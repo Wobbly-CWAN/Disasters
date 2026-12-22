@@ -207,6 +207,9 @@ namespace DisastersSelfTest
                 int at = i;
                 yield return Compare($"B44 d={WindDistances[i]:F0}", s => { added[at] = s.Added; without[at] = s.Without; });
             }
+            // A reading at M19's touchdown distance, for the record.
+            Aim(0, Above(foot + _away * 180f), look);
+            yield return Compare("reading d=180", s => { });
             var life = live.Vortex.Life;
             int last = WindDistances.Length - 1;
             for (int i = 0; i < WindDistances.Length; i++)
@@ -306,6 +309,7 @@ namespace DisastersSelfTest
                 .OrderBy(v => (v.transform.position - at).sqrMagnitude).ToList();
             if (cars.Count == 0) { Check("M19 a car to sit in", false, "none loaded"); yield break; }
             var car = cars[0];
+            var carName = car.name;
             float walking = 0f;
             yield return Collect(3f, (t, l, r, p) => walking = t);
             character.SetPlayerPositionAndRotation(car.transform.position + Vector3.up * 2.5f, car.transform.rotation, true);
@@ -313,7 +317,7 @@ namespace DisastersSelfTest
             car.GetActionEnterExitInteract().RequestEnter(LocalPc(0));
             var seated = new Outcome();
             yield return Until(() => Presser.IsSeated == true, 10f, seated);
-            Check("M19 the player sits in a car", seated.Ok, $"{car.name}, {(car.transform.position - at).magnitude:F0} m away");
+            Check("M19 the player sits in a car", seated.Ok, $"{carName}, {(car.transform.position - at).magnitude:F0} m away");
             if (!seated.Ok) yield break;
             yield return Wait(3f);
             float inCar = 0f;
@@ -323,8 +327,9 @@ namespace DisastersSelfTest
             yield return Wait(4f);
             float withMusic = 0f;
             yield return Collect(3f, (t, l, r, p) => withMusic = t);
-            Info($"DATA wind M19 car='{car.name}' mixOnFoot={walking:F5} inCar={inCar:F5} inCarWithMusic={withMusic:F5} gameMusicPlaying={gameMusic} startedMusic='{_music}'");
+            Info($"DATA wind M19 car='{carName}' carAlive={(bool)car} seated={Presser.IsSeated == true} mixOnFoot={walking:F5} inCar={inCar:F5} inCarWithMusic={withMusic:F5} gameMusicPlaying={gameMusic} startedMusic='{_music}'");
             Check("M19 music is on", music.isValid(), _music ?? "no music event");
+            Check("M19 the car is still there with the player in it", car && Presser.IsSeated == true, carName);
 
             var camera = ModCameras.All.First(c => c.LocalPlayerId == Presser.LocalPlayerId).Camera.transform;
             var live = Standing(camera.position + _away * 100f);
@@ -336,7 +341,7 @@ namespace DisastersSelfTest
                 Check("M19 at 100 m in a running car with music, added is at least the rest of the mix", s.Added >= s.Without && d > 90f && d < 110f,
                     $"{Db(s.Added):F1} dB added, {Db(s.Without):F1} dB the rest, at {d:F0} m"));
             if (music.isValid()) { music.stop(FMOD.Studio.STOP_MODE.IMMEDIATE); music.release(); }
-            car.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+            if (car) car.GetActionEnterExitInteract().RequestExit(LocalPc(0));
             yield return Wait(2f);
             yield return Clear();
         }
