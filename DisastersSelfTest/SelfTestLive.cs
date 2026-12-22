@@ -236,8 +236,6 @@ namespace DisastersSelfTest
             roar = Engine.Vortexes[0].View.Sound.Roar;
             Settings.Active.Value = false;
             yield return Gone("mod off", 0.6f);
-            // Switched off at full volume, so the event's own tail may sound for a moment.
-            yield return Wait(1.5f);
             CheckStopped("mod off", gusts, roar);
             Settings.Active.Value = true;
             yield return WaitFor(() => Settings.File.ActiveHere, 10f);
@@ -426,7 +424,6 @@ namespace DisastersSelfTest
             Unpin();
             LeaveToMainMenu();
             yield return Gone("leaving the world", 15f);
-            yield return Wait(1.5f);
             CheckStopped("leaving the world", gusts, roar);
         }
     }
