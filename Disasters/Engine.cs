@@ -84,14 +84,15 @@ namespace Disasters
                 if (!OnlineGate.Allows(out _)) StopAll();
             }
             bool over = false;
-            foreach (var live in Vortexes)
+            for (int i = 0; i < Vortexes.Count; i++)
             {
+                var live = Vortexes[i];
                 var vortex = live.Vortex;
                 double before = vortex.Age;
                 vortex.Update(Clock.Now, seconds);
                 if (before < 0 && vortex.Age >= 0 && !vortex.Entry.EndedAt.HasValue) ReAim(vortex.Entry);
-                if (live.View == null) live.View = new VortexView(vortex);
-                else live.View.Update(Clock.Now);
+                if (live.View == null) live.View = new VortexView(vortex, i);
+                else live.View.Update(Clock.Now, i);
                 over |= vortex.Over;
             }
             if (over)

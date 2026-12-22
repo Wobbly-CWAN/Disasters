@@ -101,9 +101,16 @@ namespace Disasters
             if (ReAimed) return false;
             ReAimed = true;
             if (!targetValid || !PathBuilder.Retarget(this, target, out var path)) return false;
+            double before = Path.ArrivalAge;
             Path = path;
             // A kind with a hold keeps it, so the whole life follows the new arrival. Nothing shows at touchdown.
             if (HasHold) TimeFromArrival(path.ArrivalAge);
+            else
+            {
+                // A later arrival leaves as long after the pass as before; an earlier one needs to grow sooner.
+                Life += Math.Max(0, path.ArrivalAge - before);
+                Growth = Math.Min(Growth, Math.Max(8, Spec.GrowthOfArrival * path.ArrivalAge));
+            }
             return true;
         }
 
