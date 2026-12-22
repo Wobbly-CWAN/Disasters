@@ -25,17 +25,25 @@ namespace Disasters
             var plan = vortex.Entry.Plan;
             _rng = new Rng(plan.Seed ^ 0x5bd1e995);
             _model = TornadoModel.Create(vortex.Foot, (float)vortex.Life.Height);
-            _model.SetKind(plan);
-            foreach (var c in _model.Root.GetComponentsInChildren<MonoBehaviour>(true))
+            try
             {
-                var found = ModInterop.As<AnimationSound>(c);
-                if (found == null) continue;
-                _cow = found;
-                // The clip asks for the moo five times every 30 s; a disabled component ignores it.
-                _cow.enabled = false;
+                _model.SetKind(plan);
+                foreach (var c in _model.Root.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    var found = ModInterop.As<AnimationSound>(c);
+                    if (found == null) continue;
+                    _cow = found;
+                    // The clip asks for the moo five times every 30 s; a disabled component ignores it.
+                    _cow.enabled = false;
+                }
+                _sound = new TornadoSound(plan);
+                Update(vortex.Entry.Born, place);
             }
-            _sound = new TornadoSound(plan);
-            Update(vortex.Entry.Born, place);
+            catch
+            {
+                Destroy();
+                throw;
+            }
         }
 
         /// <param name="place">Its place in the live list now: all but the first are quieter.</param>
@@ -61,8 +69,9 @@ namespace Disasters
 
         internal void Destroy()
         {
-            _sound.Stop();
-            _model.Destroy();
+            // Also reached from a constructor that failed, before there is a sound.
+            try { _sound?.Stop(); }
+            finally { _model.Destroy(); }
         }
     }
 }
