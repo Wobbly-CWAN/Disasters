@@ -25,6 +25,8 @@ namespace Disasters
 
         private GameObject _holder;
         internal GameObject Root { get; private set; }
+        /// <summary>What the model hangs under; things added to it go when it goes.</summary>
+        internal Transform Holder => _holder ? _holder.transform : null;
         internal string Report { get; private set; }
 
         internal static IEnumerator Load(Action<string> failed)

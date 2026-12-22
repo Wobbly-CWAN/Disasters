@@ -52,6 +52,7 @@ namespace Disasters
             {
                 Clock.Advance(seconds);
                 Preload();
+                LookAssets.Preload();
                 if (Vortexes.Count > 0) Run(seconds);
                 RefreshMenu();
             }

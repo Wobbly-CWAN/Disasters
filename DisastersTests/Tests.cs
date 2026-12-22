@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Disasters;
 
-internal static class Tests
+internal static partial class Tests
 {
     private const int Seeds = 2000;
     private const double Frame = 1.0 / 30, RunSpeed = 8;
@@ -16,6 +16,9 @@ internal static class Tests
         Rolls();
         B4();
         B43();
+        B49();
+        B50B51();
+        B52();
         Unchanged();
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {

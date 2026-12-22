@@ -13,11 +13,13 @@ namespace Disasters
         private readonly TornadoModel _model;
         private readonly TornadoSound _sound;
         private readonly AnimationSound _cow;
+        private readonly Scenery _scenery;
         private readonly Rng _rng;
         private double? _nextMoo;
 
         internal TornadoModel Model => _model;
         internal TornadoSound Sound => _sound;
+        internal Scenery Scenery => _scenery;
 
         internal VortexView(Vortex vortex)
         {
@@ -35,6 +37,7 @@ namespace Disasters
                 _cow.enabled = false;
             }
             _sound = new TornadoSound(plan);
+            _scenery = new Scenery(vortex, _model.Holder);
             Update(vortex.Entry.Born);
         }
 
@@ -42,6 +45,7 @@ namespace Disasters
         {
             var life = _vortex.Life;
             _model.Apply(_vortex.Foot, life);
+            _scenery.Apply();
             _sound.Update(_vortex.Foot, life, _vortex.Entry.Order);
             Moo(life);
         }
