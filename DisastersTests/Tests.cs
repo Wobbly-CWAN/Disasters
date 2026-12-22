@@ -21,6 +21,7 @@ internal static partial class Tests
         B50B51();
         B52();
         B11B12();
+        EventTests.Run(Check);
         Loudness();
         Unchanged();
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })

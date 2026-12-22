@@ -20,7 +20,7 @@ namespace Disasters
     /// <summary>Starts, runs and stops tornados.</summary>
     internal static class Engine
     {
-        internal const int MostAtOnce = 3;
+        internal static int MostAtOnce => Settings.MostAtOnce.Value;
         private const float LinecastRise = 15f, AreaRefresh = 2f;
 
         internal static readonly EventClock Clock = new EventClock();
@@ -54,8 +54,15 @@ namespace Disasters
                 Preload();
                 LookAssets.Preload();
                 if (Vortexes.Count > 0) Run(seconds);
-                // The tornados are gone and the last vehicle has been seen to.
-                else if (_scope != null && !ObjectCatch.Busy) End();
+                else if (_scope != null)
+                {
+                    // The storm goes with the last tornado; the scope stays until the last vehicle has been seen to.
+                    Storm.End();
+                    if (!ObjectCatch.Busy) End();
+                }
+                Storm.Tick();
+                RandomEvents.Tick(seconds);
+                NearView.Tick(seconds);
                 RefreshMenu();
             }
             catch (Exception e)
@@ -138,8 +145,14 @@ namespace Disasters
                 target = p;
                 found = true;
             }
-            var old = plan.Path;
-            bool again = plan.ReAim(found ? target.Point : default, found);
+            var others = new List<Neighbour>();
+            foreach (var live in Vortexes)
+            {
+                var e = live.Vortex.Entry;
+                if (e != entry && !e.EndedAt.HasValue) others.Add(new Neighbour { Plan = e.Plan, Born = e.Born, Target = e.Target });
+            }
+            bool again = RandomEvent.ReAim(plan, entry.Born, entry.Target, target.Key, found ? target.Point : default, found, others);
+            if (again) entry.Target = target.Key;
             Plugin.Write.LogInfo($"tornado {entry.Id} touched down; " + (again
                 ? $"aimed again, {plan.Path.Start.DistanceTo(target.Point):F0} m from its player"
                 : "keeps its path"));
@@ -182,10 +195,11 @@ namespace Disasters
             if (!Settings.File.ActiveHere) return "Disasters is off in this world";
             if (!OnlineGate.Allows(out var reason)) return reason;
             if (ModWorld.Kind != WorldKind.Island) return "Only on the island";
+            if (!Settings.Tornados.Value) return "Tornados are off in this world";
             if (_loadFailed) return "The tornado model didn't load";
             if (!TornadoModel.Prefab) return "Still loading";
             if (Vortexes.Any(v => v.Vortex.Entry.Plan.Kind == TornadoKind.Super)) return "One supertornado is enough";
-            if (Vortexes.Count >= MostAtOnce) return "Three tornados are enough";
+            if (Vortexes.Count >= MostAtOnce) return MostAtOnce == 1 ? "One tornado is enough" : $"{MostAtOnce} tornados are enough";
             if (presser != null && Targets.Tier(Read(presser)) == TargetTier.None) return "Go outside first";
             return null;
         }
@@ -199,7 +213,7 @@ namespace Disasters
             var refusal = Refusal(presser);
             if (refusal != null) { Plugin.Write.LogInfo("no tornado: " + refusal); return null; }
             uint s = seed ?? NextSeed();
-            var chosen = kind ?? KindRoll.Pick(s, KindRoll.SummonChance);
+            var chosen = kind ?? (Settings.Supertornados.Value ? KindRoll.Pick(s, KindRoll.SummonChance) : TornadoKind.Normal);
             // A supertornado is alone.
             if (Vortexes.Count > 0) chosen = TornadoKind.Normal;
             var at = Read(presser).Point;
@@ -219,7 +233,9 @@ namespace Disasters
                 plan = TornadoPlan.Summon(s, TornadoKind.Normal, at, yaw, Ground.Terrain, clear, null, others);
             }
             if (plan.Path.Faults > 0) Plugin.Write.LogInfo($"summon: the best start has faults ({plan.Path.Faults})");
-            return Start(plan) ? plan : null;
+            if (!Start(plan, target: (int)presser.NetworkId)) return null;
+            Storm.Request();
+            return plan;
         }
 
         /// <summary>A tornado that comes by itself, heading for a player.</summary>
@@ -227,16 +243,18 @@ namespace Disasters
         {
             if (Refusal(null) != null) return null;
             uint s = seed ?? NextSeed();
-            var chosen = kind ?? KindRoll.Pick(s, KindRoll.RandomEventChance);
+            var chosen = kind ?? (Settings.Supertornados.Value ? KindRoll.Pick(s, KindRoll.RandomEventChance) : TornadoKind.Normal);
             if (Vortexes.Count > 0) chosen = TornadoKind.Normal;
             var targets = Targets.Deal(Players(), 1, new Rng(s ^ 0x1b873593));
             if (targets.Count == 0) return null;
             var plan = TornadoPlan.Natural(s, chosen, targets[0].Point, Ground.Terrain, height, Points());
-            return Start(plan) ? plan : null;
+            if (!Start(plan, target: targets[0].Key)) return null;
+            Storm.Request();
+            return plan;
         }
 
         /// <summary>Starts a plan as it is; <paramref name="age"/> skips into its life (negative is the buildup).</summary>
-        internal static bool Start(TornadoPlan plan, double? age = null)
+        internal static bool Start(TornadoPlan plan, double? age = null, int target = 0)
         {
             if (_scope == null)
             {
@@ -248,6 +266,7 @@ namespace Disasters
                 {
                     // Also reached when the world unloads or the mod is switched off here: gone at once.
                     _scope = null;
+                    Storm.End();
                     ObjectCatch.ReleaseAll();
                     Apply(new EventState());
                     Phase = EnginePhase.Idle;
@@ -260,6 +279,7 @@ namespace Disasters
                 Id = _nextId++,
                 Order = next.Vortexes.Count,
                 Plan = plan,
+                Target = target,
                 Born = age.HasValue ? Clock.Now - plan.Buildup - age.Value : Clock.Now,
             };
             next.Vortexes.Add(entry);
@@ -297,6 +317,16 @@ namespace Disasters
             if (next.Vortexes.Count == 0) return;
             Apply(next);
             Phase = EnginePhase.Ending;
+        }
+
+        /// <summary>Takes away the ones that came by themselves: their storm was refused.</summary>
+        internal static void DropRandom()
+        {
+            var next = Copy();
+            next.Vortexes.RemoveAll(v => !v.Plan.Summoned);
+            Apply(next);
+            // The next tick ends the scope, once traffic care is done with it.
+            if (Vortexes.Count == 0) Phase = EnginePhase.Idle;
         }
 
         /// <summary>Removes everything at once.</summary>
@@ -378,6 +408,7 @@ namespace Disasters
         internal static IEnumerable<string> Debug()
         {
             yield return $"phase {Phase}, clock {Clock.Now:F1}, gate {(OnlineGate.Allows(out var reason) ? "open" : reason)}, wind {TornadoSound.Level:F2}";
+            yield return RandomEvents.Debug();
             foreach (var live in Vortexes)
             {
                 var v = live.Vortex;

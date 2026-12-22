@@ -32,6 +32,10 @@ namespace Disasters
 
         private void FixedUpdate() => Engine.FixedTick();
 
-        private void OnDestroy() => Engine.End();
+        private void OnDestroy()
+        {
+            Engine.End();
+            NearView.End();
+        }
     }
 }

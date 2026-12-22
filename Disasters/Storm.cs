@@ -1,0 +1,241 @@
+using System;
+using System.Runtime.CompilerServices;
+using ModdingToolkit;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Disasters
+{
+    internal enum StormState
+    {
+        None,
+        /// <summary>The mod's own storm: the weather from before comes back when the event ends.</summary>
+        Ours,
+        /// <summary>It was storming already: nothing to restore.</summary>
+        Borrowed,
+        /// <summary>Something else holds the weather: this event runs without.</summary>
+        Refused,
+    }
+
+    /// <summary>The storm a tornado comes with. The world save never keeps it.</summary>
+    internal static class Storm
+    {
+        private const double Margin = 30, VerifyAfter = 2;
+
+        /// <summary>For the self-test: tornados start without touching the weather.</summary>
+        internal static bool Off;
+
+        internal static StormState State { get; private set; }
+
+        private static WeatherSystem _weather;
+        private static int _storm, _previous;
+        private static float? _remaining;
+        private static ulong? _stamp;
+        private static double _checkAt;
+        private static bool _checked, _failed;
+
+        /// <summary>1.2's storms are snowstorms.</summary>
+        internal static bool Snow => _weather && _weather.GetDefaultRainingType() == WeatherRainingType.Snow;
+
+        internal static WeatherSystem Find() =>
+            _weather ? _weather : _weather = Object.FindObjectOfType<WeatherSystem>();
+
+        /// <summary>Called after a tornado has started.</summary>
+        internal static void Request()
+        {
+            if (Off || State == StormState.Ours || State == StormState.Refused) return;
+            try
+            {
+                var weather = Find();
+                if (!weather) return;
+                if (weather.IsStorm())
+                {
+                    State = StormState.Borrowed;
+                    return;
+                }
+                State = StormState.None;
+                var all = ModInterop.Items<WeatherData>(weather.GetAllWeatherData());
+                int storm = -1, previous = -1;
+                var current = weather.GetCurrentWeatherData();
+                for (int i = 0; i < all.Count; i++)
+                {
+                    if (storm < 0 && all[i].data.bIsStorm) storm = i;
+                    if (current != null && all[i].data == current.data) previous = i;
+                }
+                if (storm < 0 || previous < 0) { Warn($"no storm to set ({storm}) or no weather to go back to ({previous})"); return; }
+                _storm = storm;
+                _previous = previous;
+                _remaining = Remaining(weather);
+                var scene = Saved(weather);
+                int? saved = scene != null ? scene.weatherIndex : (int?)null;
+                if (!Set(weather, storm, (float)(Needed() + Margin))) return;
+                // The game wrote the storm into the world save. Put back what was there, so a reload, a crash or leaving
+                // in mid-event never brings the storm back.
+                if (scene != null) scene.weatherIndex = saved.Value;
+                _stamp = Stamp(weather);
+                State = StormState.Ours;
+                _checked = false;
+                _checkAt = Engine.Clock.Now + VerifyAfter;
+                Plugin.Write.LogInfo($"storm: weather {previous} -> {storm} ({(Snow ? "snow" : "rain")}), " +
+                    $"{(_remaining.HasValue ? _remaining.Value.ToString("F0") : "?")} s were left");
+            }
+            catch (Exception e)
+            {
+                Warn(e.ToString());
+            }
+        }
+
+        /// <summary>Watches that the storm is still there, and keeps it long enough.</summary>
+        internal static void Tick()
+        {
+            if (State == StormState.None || State == StormState.Refused) return;
+            var weather = Find();
+            if (!weather) return;
+            if (State == StormState.Borrowed)
+            {
+                if (!weather.IsStorm()) TakenAway();
+                return;
+            }
+            bool ours = IsOurs(weather);
+            if (!_checked)
+            {
+                if (Engine.Clock.Now < _checkAt) return;
+                _checked = true;
+                if (!ours || !weather.IsStorm())
+                {
+                    // A lock from another mod: don't fight it.
+                    State = StormState.Refused;
+                    Plugin.Write.LogInfo("storm: something else holds the weather; summoned tornados go without, random ones are dropped");
+                    Engine.DropRandom();
+                    return;
+                }
+            }
+            if (!ours) { TakenAway(); return; }
+            Extend(weather);
+        }
+
+        /// <summary>The event is over, or the world or the mod is going: the previous weather comes back if the storm is
+        /// still ours.</summary>
+        internal static void End()
+        {
+            var state = State;
+            State = StormState.None;
+            if (state != StormState.Ours) return;
+            try
+            {
+                var weather = _weather;
+                if (!weather || !IsOurs(weather)) return;
+                var scene = Saved(weather);
+                int? saved = scene != null ? scene.weatherIndex : (int?)null;
+                if (!Set(weather, _previous, _remaining.HasValue ? Mathf.Max(1f, _remaining.Value) : (float?)null)) return;
+                Plugin.Write.LogInfo($"storm: back to weather {_previous}" + (saved.HasValue && saved.Value != _previous ? $" (saved {saved})" : ""));
+            }
+            catch (Exception e)
+            {
+                Plugin.Write.LogWarning("storm: the weather couldn't be put back: " + e.Message);
+            }
+        }
+
+        private static void TakenAway()
+        {
+            State = StormState.None;
+            Plugin.Write.LogInfo("storm: the weather was changed; the tornados dissipate");
+            Engine.StopAll();
+        }
+
+        private static bool IsOurs(WeatherSystem weather)
+        {
+            var stamp = Stamp(weather);
+            if (stamp.HasValue && _stamp.HasValue) return stamp.Value == _stamp.Value;
+            var current = weather.GetCurrentWeatherData();
+            var all = ModInterop.Items<WeatherData>(weather.GetAllWeatherData());
+            return current != null && _storm < all.Count && current.data == all[_storm].data;
+        }
+
+        // Seconds until the last live tornado is gone.
+        private static double Needed()
+        {
+            double latest = Engine.Clock.Now;
+            foreach (var live in Engine.Vortexes)
+            {
+                var e = live.Vortex.Entry;
+                if (!e.EndedAt.HasValue) latest = Math.Max(latest, e.Born + e.Plan.Buildup + e.Plan.Life);
+            }
+            return latest - Engine.Clock.Now;
+        }
+
+        // A tornado added to the event, or one aimed again, may outlast the storm: move the expiry, not the weather.
+        private static void Extend(WeatherSystem weather)
+        {
+            double needed = Needed();
+            if (needed <= 0) return;
+            var elapsed = Elapsed(weather);
+            var expire = Expire(weather);
+            if (!elapsed.HasValue || !expire.HasValue) return;
+            if (elapsed.Value + needed + 1 > expire.Value) SetExpire(weather, (float)(elapsed.Value + needed + Margin));
+        }
+
+        private static bool Set(WeatherSystem weather, int index, float? expire)
+        {
+            var set = ModInterop.Method(typeof(WeatherSystem), "ServerSetWeatherByIndex", typeof(int), typeof(bool), typeof(float?));
+            if (set == null) return false;
+            ModInterop.Call(set, weather, index, false, expire);
+            return true;
+        }
+
+        private static double? Elapsed(WeatherSystem weather)
+        {
+            var stamp = Stamp(weather);
+            var network = HawkNetworking.HawkNetworkManager.DefaultInstance;
+            if (!stamp.HasValue || !network) return null;
+            return (network.GetTimestep() - stamp.Value) / 1000.0;
+        }
+
+        private static float? Remaining(WeatherSystem weather)
+        {
+            var elapsed = Elapsed(weather);
+            var expire = Expire(weather);
+            if (elapsed.HasValue && expire.HasValue) return (float)(expire.Value - elapsed.Value);
+            Warn("the weather's remaining time can't be read; it gets a new one when it comes back");
+            return null;
+        }
+
+        // The game's private fields, each in a method of its own, so a build without one fails there alone.
+        internal static ulong? Stamp(WeatherSystem weather)
+        {
+            try { return ChangedTime(weather); }
+            catch (MissingFieldException) { return null; }
+        }
+
+        private static float? Expire(WeatherSystem weather)
+        {
+            try { return ExpireTime(weather); }
+            catch (MissingFieldException) { return null; }
+        }
+
+        private static SaveWorldDataScene Saved(WeatherSystem weather)
+        {
+            try { return SaveOf(weather); }
+            catch (MissingFieldException) { return null; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ulong ChangedTime(WeatherSystem weather) => weather.changedTime;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static float ExpireTime(WeatherSystem weather) => weather.weatherExpire;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static SaveWorldDataScene SaveOf(WeatherSystem weather) => weather.saveWorldScene;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SetExpire(WeatherSystem weather, float expire) => weather.weatherExpire = expire;
+
+        private static void Warn(string what)
+        {
+            if (_failed) return;
+            _failed = true;
+            Plugin.Write.LogWarning("storm: " + what);
+        }
+    }
+}

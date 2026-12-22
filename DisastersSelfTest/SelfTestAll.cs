@@ -1,6 +1,6 @@
 // Mode = all: every run in one launch, on a copy seeded with a real save (the runner's --seed <archive> and --slot). Each
-// run cleans up after itself, so the next starts from the same place. Everything takes over an hour; leave runs out with
-// Skip to keep the launch short (saves, look and catch take about 40 minutes: --timeout 2700).
+// run cleans up after itself, so the next starts from the same place. Everything takes well over an hour (--timeout 6600);
+// leave runs out with Skip to keep the launch short (saves, look and catch take about 40 minutes: --timeout 2700).
 using System;
 using System.Collections;
 using System.Linq;
@@ -12,7 +12,7 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        protected override float WorldLimit => 2600f;
+        protected override float WorldLimit => 6000f;
 
         private IEnumerator Everything()
         {
@@ -30,6 +30,9 @@ namespace DisastersSelfTest
                 ("census", Census, 1200f),
                 ("look", () => Look(false), 700f),
                 ("catch", Catching, 1500f),
+                ("storm", StormSection, 500f),
+                ("events", EventsSection, 500f),
+                ("night", NightSection, 700f),
                 ("cost", () => Look(true), 400f),
             };
             var skip = _skip.Value.Split(',').Select(x => x.Trim()).ToList();

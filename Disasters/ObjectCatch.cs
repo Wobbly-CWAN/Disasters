@@ -13,7 +13,7 @@ namespace Disasters
     /// anything of the game's, and whatever it holds it lets go on every way out.</summary>
     internal static class ObjectCatch
     {
-        internal const int Budget = 60, SwapsPerFrame = 2;
+        internal const int SwapsPerFrame = 2;
         private const float ScanEvery = 0.2f, Beyond = 10f, Under = 10f, ShelterEvery = 0.25f;
         private const double SwapTimeout = 2;
 
@@ -39,7 +39,7 @@ namespace Disasters
             internal GameObject Copy;
         }
 
-        internal static readonly Dictionary<int, Held> Entries = new Dictionary<int, Held>();
+        internal static readonly HeldSet<Held> Entries = new HeldSet<Held>();
         // The one place that says which vehicles carry our hold, so none is left behind.
         private static readonly Dictionary<int, PlayerVehicle> Holds = new Dictionary<int, PlayerVehicle>();
         private static readonly HashSet<int> Ignored = new HashSet<int>();
@@ -183,7 +183,7 @@ namespace Disasters
 
             foreach (var item in found.OrderBy(f => f.Distance))
             {
-                if (Entries.Count >= Budget) break;
+                if (Entries.Full) break;
                 int id = item.Owner.GetInstanceID();
                 if (Entries.ContainsKey(id) || Ignored.Contains(id) || (Resting.TryGetValue(id, out var until) && now < until)) continue;
                 try
@@ -214,7 +214,7 @@ namespace Disasters
             // Still waiting for its care: it was pushed before, and stays ours to bring back.
             if (vehicle && TrafficCare.Take(vehicle)) held.Traffic = held.Pushed = true;
             Bind(held, owner, vehicle);
-            Entries[held.Id] = held;
+            Entries.TryHold(held.Id, held);
         }
 
         // Ties an entry to an object: the one found, or the copy the game replaced it with.

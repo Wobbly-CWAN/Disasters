@@ -9,6 +9,7 @@ using System.Linq;
 using BepInEx;
 using BepInEx.Configuration;
 using Disasters;
+using Sky = Disasters.Storm;
 using HarmonyLib;
 using HawkNetworking;
 using ModdingToolkit;
@@ -48,14 +49,22 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), look (slices 1c-2 and 2), cost (B54), catch or saves (slice 4a; saves on a copy of a real save), or all of them in one launch.");
-            _skip = Config.Bind("SelfTest", "Skip", "", "Mode = all: comma list of runs to leave out (saves, tornado, live, super, wind, census, look, catch, cost).");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), look (slices 1c-2 and 2), cost (B54), catch or saves (slice 4a; saves on a copy of a real save), storm or events (slice 5), night (slice 6), or all of them in one launch.");
+            _skip = Config.Bind("SelfTest", "Skip", "", "Mode = all: comma list of runs to leave out (saves, tornado, live, super, wind, census, look, catch, storm, events, night, cost).");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
             bool loaded = PluginLoaded("cwan.disasters");
             Check("Disasters is loaded", loaded);
             if (!loaded) yield break;
+            // Slices 5 and 6 turn these on in their own sections; anywhere else they would change what is measured.
+            Sky.Off = true;
+            RandomEvents.Off = true;
+            if (_mode.Value == "storm" || _mode.Value == "events" || _mode.Value == "night")
+            {
+                yield return _mode.Value == "storm" ? StormSection() : _mode.Value == "events" ? EventsSection() : NightSection();
+                yield break;
+            }
             if (_mode.Value == "live" || _mode.Value == "super")
             {
                 yield return Live(_mode.Value == "super");
@@ -134,6 +143,7 @@ namespace DisastersSelfTest
         {
             RestoreLive();
             RestoreLook();
+            RestoreSky();
             _fogBefore?.Dispose();
             _fogAfter?.Dispose();
             _moo?.Harmony.UnpatchSelf();

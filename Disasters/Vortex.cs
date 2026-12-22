@@ -11,6 +11,8 @@ namespace Disasters
         internal TornadoPlan Plan;
         /// <summary>The clock when its buildup began.</summary>
         internal double Born;
+        /// <summary>Whom it heads for, by network ID.</summary>
+        internal int Target;
         /// <summary>The clock when it was stopped early, and the state it had then.</summary>
         internal double? EndedAt;
         internal LifeState EndFrom;

@@ -3,6 +3,21 @@ using System.Collections.Generic;
 
 namespace Disasters
 {
+    /// <summary>What all the tornados hold between them: one set, so the limit counts them together (B38).</summary>
+    internal sealed class HeldSet<T> : Dictionary<int, T>
+    {
+        internal const int Most = 60;
+
+        internal bool Full => Count >= Most;
+
+        internal bool TryHold(int id, T held)
+        {
+            if (Full || ContainsKey(id)) return false;
+            Add(id, held);
+            return true;
+        }
+    }
+
     /// <summary>A plain vector, so the forces run in the tests without the game.</summary>
     internal struct V3
     {

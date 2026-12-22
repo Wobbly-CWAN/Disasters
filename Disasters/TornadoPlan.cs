@@ -37,6 +37,8 @@ namespace Disasters
         /// <summary>The arrival age at planning time; Path.ArrivalAge changes if it re-aims.</summary>
         internal double PlannedArrival { get; private set; }
         internal TornadoPath Path { get; private set; }
+        /// <summary>The position the path was last aimed at.</summary>
+        internal Point2 Aim { get; private set; }
         internal bool ReAimed { get; private set; }
 
         private sealed class Draws
@@ -53,6 +55,7 @@ namespace Disasters
             var spec = plan.Spec;
             plan.Miss = d.MissShare * plan.Height;
             plan.Buildup = spec.BuildupRandom;
+            plan.Aim = target;
             // The path's length depends on the life, so the drawn parts of it are set first.
             plan.Hold = d.After;
             plan.Life = d.Life;
@@ -81,6 +84,7 @@ namespace Disasters
             plan.Miss = Math.Min(d.MissShare * plan.Height,
                                  Math.Min(spec.SummonMissMaxOfHeight * plan.Height, spec.SummonMissMaxOfStart * start));
             plan.Buildup = spec.BuildupSummoned;
+            plan.Aim = presser;
             plan.Hold = d.After;
             plan.Path = PathBuilder.Summon(plan, presser, yaw, start, d.Speed, d.After, terrain, clear, players);
             plan.PlannedArrival = plan.Path.ArrivalAge;
@@ -95,14 +99,17 @@ namespace Disasters
         }
 
         /// <summary>The one second look, at touchdown: the same start, size, miss and speed, aimed at where the player is
-        /// now. Returns false and keeps the path if the player can't be aimed at. It only ever acts once.</summary>
-        internal bool ReAim(Point2 target, bool targetValid)
+        /// now. Returns false and keeps the path if the player can't be aimed at or <paramref name="allowed"/> turns the new
+        /// path down. It only ever acts once.</summary>
+        internal bool ReAim(Point2 target, bool targetValid, Func<TornadoPath, bool> allowed = null)
         {
             if (ReAimed) return false;
             ReAimed = true;
             if (!targetValid || !PathBuilder.Retarget(this, target, out var path)) return false;
+            if (allowed != null && !allowed(path)) return false;
             double before = Path.ArrivalAge;
             Path = path;
+            Aim = target;
             // A kind with a hold keeps it, so the whole life follows the new arrival. Nothing shows at touchdown.
             if (HasHold) TimeFromArrival(path.ArrivalAge);
             else

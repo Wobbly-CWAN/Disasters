@@ -1,0 +1,188 @@
+using System;
+using System.Collections.Generic;
+using ModdingToolkit;
+using UnityEngine;
+using UnityEngine.Rendering.PostProcessing;
+using Object = UnityEngine.Object;
+
+namespace Disasters
+{
+    /// <summary>What a tornado does to a view: the fog pushed out so it shows, and brown fog, a darker warm tint and shake
+    /// for the player near it. Each camera on its own, so the other half of a split screen stays as it was.</summary>
+    internal static class NearView
+    {
+        private const float ShelterEvery = 0.25f;
+        private static readonly Color Day = new Color(0.45f, 0.36f, 0.26f), Night = new Color(0.24f, 0.19f, 0.16f);
+        private static readonly Color Tint = new Color(0.90f, 0.80f, 0.66f);
+
+        /// <summary>One camera's state.</summary>
+        internal sealed class View
+        {
+            /// <summary>0 to 1: how far the fog is pushed, and toward what.</summary>
+            internal float Push;
+            internal double Distance;
+            internal bool Super;
+            internal float Closeness;
+            internal bool Sheltered;
+            internal float NextShelter, NextShake;
+        }
+
+        internal static readonly Dictionary<int, View> Views = new Dictionary<int, View>();
+        internal static ModVolume Volume { get; private set; }
+
+        private static ModScope _scope;
+        private static ModCameraHook _before, _after;
+        private static PostProcessProfile _profile;
+        private static bool _saved, _broken;
+        private static float _savedEnd;
+        private static Color _savedColour;
+
+        internal static bool Active => _scope != null;
+
+        internal static void Tick(float seconds)
+        {
+            if (_broken) return;
+            try { Step(seconds); }
+            catch (Exception e)
+            {
+                _broken = true;
+                Plugin.Write.LogError($"The tornado's fog and tint stopped after an error: {e}");
+                End();
+            }
+        }
+
+        /// <summary>Puts everything back at once.</summary>
+        internal static void End() => _scope?.End();
+
+        private static void Step(float seconds)
+        {
+            if (_scope == null)
+            {
+                if (Engine.Vortexes.Count == 0) return;
+                Begin();
+                if (_scope == null) return;
+            }
+            bool anything = Engine.Vortexes.Count > 0;
+            foreach (var camera in ModCameras.All)
+            {
+                if (!camera.IsValid) continue;
+                if (!Views.TryGetValue(camera.LocalPlayerId, out var view)) Views[camera.LocalPlayerId] = view = new View();
+                Follow(camera, view, seconds);
+                anything |= view.Push > 0 || view.Closeness > 0;
+                Volume?.SetWeight(camera, view.Closeness * (GameInfo.Version >= new Version(1, 2)
+                    ? NearMath.VolumeWeight : NearMath.VolumeWeightOld));
+            }
+            if (!anything) End();
+        }
+
+        private static void Follow(ModCamera camera, View view, float seconds)
+        {
+            var player = camera.Player;
+            var position = player?.Position;
+            var at = position ?? camera.Camera.transform.position;
+            double nearest = double.MaxValue, close = 0;
+            bool super = false;
+            foreach (var live in Engine.Vortexes)
+            {
+                var v = live.Vortex;
+                var plan = v.Entry.Plan;
+                // Not yet begun, or already over.
+                if (v.Life.Phase == TornadoPhase.Gone) continue;
+                double d = new Vector2(at.x - v.Foot.x, at.z - v.Foot.z).magnitude;
+                bool isSuper = plan.Kind == TornadoKind.Super;
+                if (d < nearest) { nearest = d; super = isSuper; }
+                close = Math.Max(close, NearMath.Closeness(d, LifeCurve.PullRadius(plan, v.Life), v.Life.Power, isSuper));
+            }
+            bool there = nearest < double.MaxValue;
+            if (there) { view.Distance = nearest; view.Super = super; }
+            view.Push = Mathf.MoveTowards(view.Push, there ? 1f : 0f, seconds / (float)NearMath.PushEaseSeconds);
+
+            if (close > 0 && player != null && Time.unscaledTime >= view.NextShelter)
+            {
+                view.NextShelter = Time.unscaledTime + ShelterEvery;
+                var read = Engine.Read(player);
+                view.Sheltered = read.InSpecialScene || read.UnderCover;
+            }
+            if (view.Sheltered || camera.InAmbientTrigger) close = 0;
+            view.Closeness = Mathf.MoveTowards(view.Closeness, (float)close, seconds / (float)NearMath.CloseEaseSeconds);
+
+            double shake = NearMath.Shake(view.Closeness, view.Super);
+            if (shake > 0 && player != null && Engine.Clock.Now >= view.NextShake)
+            {
+                view.NextShake = (float)(Engine.Clock.Now + NearMath.ShakeEvery);
+                player.ShakeCamera((float)NearMath.ShakeSeconds, (float)shake, (float)NearMath.ShakeBuildUp);
+            }
+        }
+
+        private static void Begin()
+        {
+            var scope = ModScope.Begin(Settings.File, "tornado view");
+            if (scope.Ended) return;
+            _scope = scope;
+            scope.OnEnd(() =>
+            {
+                _scope = null;
+                _before?.Dispose();
+                _after?.Dispose();
+                Restore();
+                Volume?.Dispose();
+                Volume = null;
+                if (_profile)
+                {
+                    foreach (var setting in ModInterop.Items<PostProcessEffectSettings>(_profile.settings))
+                        if (setting) Object.Destroy(setting);
+                    Object.Destroy(_profile);
+                }
+                _profile = null;
+                Views.Clear();
+            });
+            // After every writer of the game's and of the graphics mods' hooks.
+            _before = ModCameras.OnBeforeRender(Plugin.Instance, "disasters fog", Before, 20);
+            _after = ModCameras.OnAfterRender(Plugin.Instance, "disasters fog back", _ => Restore());
+            try { Tinting(); }
+            catch (Exception e) { Plugin.Write.LogWarning("no tint near a tornado: " + e.Message); }
+        }
+
+        private static void Tinting()
+        {
+            _profile = ScriptableObject.CreateInstance<PostProcessProfile>();
+            _profile.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            var grading = _profile.AddSettings<ColorGrading>();
+            grading.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            grading.enabled.Override(true);
+            grading.colorFilter.Override(Tint);
+            Volume = ModPostFx.AddVolume(Plugin.Instance, "disasters dust", 100f, _ => _profile);
+            // A camera's weight is 1 until set.
+            foreach (var camera in ModCameras.All) Volume.SetWeight(camera, 0f);
+        }
+
+        private static void Before(ModCamera camera)
+        {
+            // Indoors and in caves the game has its own fog.
+            if (!Views.TryGetValue(camera.LocalPlayerId, out var view))
+            {
+                // A player who just joined: no tint until their camera has been looked at.
+                Volume?.SetWeight(camera, 0f);
+                return;
+            }
+            if (camera.InAmbientTrigger) return;
+            if (view.Push <= 0 && view.Closeness <= 0) return;
+            _savedEnd = RenderSettings.fogEndDistance;
+            _savedColour = RenderSettings.fogColor;
+            _saved = true;
+            double pushed = NearMath.PushedFogEnd(_savedEnd, view.Distance, view.Super);
+            float end = Mathf.Lerp(_savedEnd, (float)pushed, view.Push);
+            RenderSettings.fogEndDistance = Mathf.Lerp(end, (float)NearMath.NearFogEnd, view.Closeness);
+            RenderSettings.fogColor = Color.Lerp(_savedColour, ModTime.IsDay ? Day : Night, view.Closeness);
+        }
+
+        // The game restores only the colour.
+        private static void Restore()
+        {
+            if (!_saved) return;
+            _saved = false;
+            RenderSettings.fogEndDistance = _savedEnd;
+            RenderSettings.fogColor = _savedColour;
+        }
+    }
+}

@@ -60,11 +60,11 @@ namespace Disasters
                 }
                 catch (Exception e) { _dustBroken = Broken("dust", e); Quietly(() => { Ring?.Dust.Hide(); Ring?.Debris.Hide(); }); }
 
-            if (!_flashBroken && entry.Plan.Kind == TornadoKind.Super)
+            if (!_flashBroken)
                 try
                 {
                     Test("flash");
-                    if (_flash == null) _flash = new CloudFlash(_holder);
+                    if (_flash == null) _flash = new CloudFlash(_holder, entry.Plan.Kind != TornadoKind.Super);
                     _flash.Apply(_plan, _vortex, stopAge);
                 }
                 catch (Exception e) { _flashBroken = Broken("flashes", e); Quietly(() => _flash?.Hide()); }
