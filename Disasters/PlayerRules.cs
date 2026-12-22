@@ -143,10 +143,7 @@ namespace Disasters
             var row = Catch.Row(CatchKind.Player);
             move.Twister = t;
             move.Act = PlayerAct.Lift;
-            bool high = t.Super
-                ? f.Position.Y - t.Foot.Y >= LifeCurve.Lerp(row.ThrowMetresFrom, row.ThrowMetresTo, e.ThrowAt)
-                : Catch.Share(t, f.Position) >= LifeCurve.Lerp(row.ThrowFrom, row.ThrowTo, e.ThrowAt);
-            if (!high && now - e.LiftedAt < LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, e.ThrowAfter)) return move;
+            if (!Catch.HighEnough(CatchKind.Player, t, f.Position, e.ThrowAt) && now - e.LiftedAt < LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, e.ThrowAfter)) return move;
             e.State = PlayerState.Thrown;
             e.RestUntil = now + row.Rest;
             move.Act = PlayerAct.Throw;

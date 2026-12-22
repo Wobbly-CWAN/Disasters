@@ -23,7 +23,9 @@ namespace Disasters
         public static V3 operator *(V3 a, double s) => new V3(a.X * s, a.Y * s, a.Z * s);
     }
 
-    internal enum CatchKind { Prop, Car, Heavy, Player }
+    internal enum CatchKind { Prop, Car, Heavy, Player,
+        /// <summary>A road vehicle or boat with someone in it.</summary>
+        Occupied }
 
     /// <summary>One column of the strength table. Factors are shares of the tornado's height.</summary>
     internal sealed class CatchRow
@@ -38,6 +40,8 @@ namespace Disasters
         internal double OuterLift = 0.7, OuterBase = 10, OuterPerStrength = 18;
         /// <summary>A super throws at this height in metres instead of a share of its own; 0 is unused.</summary>
         internal double ThrowMetresFrom, ThrowMetresTo;
+        /// <summary>The spin it is given when lifted, in rad/s.</summary>
+        internal double SpinFrom = 1, SpinTo = 3;
     }
 
     /// <summary>What the forces need to know about one tornado this step.</summary>
@@ -69,8 +73,30 @@ namespace Disasters
             Out = 9, OutPerStrength = 0, ThrowUp = 4, Rest = 8, OuterLift = 0,
         };
 
+        // A vehicle with someone in it, whatever its mass: a weak outer pull, so a driver who keeps going gets away.
+        private static readonly CatchRow Occupied = new CatchRow
+        {
+            Pull = 0.6, SuperPull = 0.5, Lift = 0.35, SuperLift = 0.25, Up = 5, UpPerStrength = 2.5,
+            ThrowFrom = 0.35, ThrowTo = 0.55, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 6, SecondsTo = 8,
+            Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.3, OuterBase = 4, OuterPerStrength = 6,
+            SpinFrom = 0.5, SpinTo = 1,
+        };
+
         internal static CatchRow Row(CatchKind kind) =>
-            kind == CatchKind.Prop ? Prop : kind == CatchKind.Car ? Car : kind == CatchKind.Player ? Player : Heavy;
+            kind == CatchKind.Prop ? Prop : kind == CatchKind.Car ? Car : kind == CatchKind.Player ? Player
+            : kind == CatchKind.Occupied ? Occupied : Heavy;
+
+        /// <summary>Whether what is lifted is high enough to be thrown; <paramref name="at"/> (0 to 1) is its own place in
+        /// the row's range.</summary>
+        internal static bool HighEnough(CatchKind kind, Twister t, V3 position, double at)
+        {
+            var row = Row(kind);
+            // Someone aboard is thrown at a height in metres by a super, whose own height is far too much.
+            if (t.Super && row.ThrowMetresFrom > 0)
+                return position.Y - t.Foot.Y >= LifeCurve.Lerp(row.ThrowMetresFrom, row.ThrowMetresTo, at);
+            double from = t.Super ? row.SuperThrowFrom : row.ThrowFrom, to = t.Super ? row.SuperThrowTo : row.ThrowTo;
+            return Share(t, position) >= LifeCurve.Lerp(from, to, at);
+        }
 
         internal static double PullRadius(CatchKind kind, Twister t)
         {
@@ -123,8 +149,8 @@ namespace Disasters
             if (d > reach || reach <= 0) return default;
             var row = Row(kind);
             double s = t.Strength, k = 1 - d / reach;
-            // A player is never pushed harder than by a 70 m tornado, so a runner still gets away.
-            if (kind == CatchKind.Player) s = Math.Min(1, s);
+            // Nobody is pushed harder than by a 70 m tornado, so a runner or a driver still gets away.
+            if (kind == CatchKind.Player || kind == CatchKind.Occupied) s = Math.Min(1, s);
             var wanted = inward * (6 + 8 * s) + round * (8 * s);
             var a = ((wanted - velocity.Flat) * Gain).Clamped(row.OuterBase + row.OuterPerStrength * s);
             a.Y = gravity * row.OuterLift * Math.Min(1, Math.Max(0, 1.5 * k));

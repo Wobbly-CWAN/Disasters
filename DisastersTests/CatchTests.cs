@@ -183,10 +183,46 @@ internal static class CatchTests
         Is("M16 a parked car during a job", new ObjectFacts { Vehicle = true, AnyJob = true }, Verdict.Job);
         Is("M16 traffic during a job", new ObjectFacts { Vehicle = true, AnyJob = true, Traffic = true }, Verdict.Traffic);
         Is("a parked car with a hose", new ObjectFacts { Vehicle = true, Below = new[] { "PortableHosePipe", "GUIDComponent" } }, Verdict.Car);
-        Is("an occupied car", new ObjectFacts { Vehicle = true, Occupied = true }, Verdict.Occupied);
+        Driven(Is);
         Is("M17 a locked car", new ObjectFacts { Vehicle = true, Locked = true }, Verdict.Locked);
         Is("a bumper car", new ObjectFacts { Vehicle = true, Above = new[] { "PlayerBumperCar", "PlayerVehicle" } }, Verdict.Ride);
         Is("a car with money in it", new ObjectFacts { Vehicle = true, Below = new[] { "MoneyBag" } }, Verdict.Precious);
+    }
+
+    private static void Driven(Action<string, ObjectFacts, Verdict> Is)
+    {
+        ObjectFacts Aboard(params string[] above) =>
+            new ObjectFacts { Vehicle = true, Occupied = true, Above = above.Concat(new[] { "PlayerVehicle" }).ToArray() };
+        ObjectFacts Car() => Aboard("PlayerVehicleRoad");
+        Is("B78 a car with a driver", Car(), Verdict.Driven);
+        Is("B78 a boat with a driver", Aboard("PlayerVehicleSea"), Verdict.Driven);
+        Is("B78 a hovercraft with a driver", Aboard("PlayerHovercraft"), Verdict.Occupied);
+        foreach (var air in new[] { "PlayerPlane", "PlayerHelicopter" })
+            Is("B78 an occupied " + air, Aboard(air, "PlayerVehicleAir"), Verdict.Ride);
+        var onJob = Car();
+        onJob.AnyJob = true;
+        Is("B78 a driver during a job", onJob, Verdict.Job);
+        onJob.Traffic = true;
+        Is("B78 a passenger in traffic during a job", onJob, Verdict.Job);
+        var riding = Car();
+        riding.Traffic = true;
+        Is("B78 a passenger in traffic", riding, Verdict.Driven);
+        var kept = Car();
+        kept.NoKnockout = true;
+        Is("B78 No knockout leaves a car with a driver", kept, Verdict.Occupied);
+        Is("B78 No knockout doesn't keep an empty car", new ObjectFacts { Vehicle = true, NoKnockout = true }, Verdict.Car);
+        var locked = Car();
+        locked.Locked = true;
+        Is("B78 a locked car with a driver", locked, Verdict.Locked);
+        var hung = Car();
+        hung.HeldByPlayer = true;
+        Is("B78 a car with a driver and someone hanging on", hung, Verdict.Occupied);
+        var money = Car();
+        money.Below = new[] { "MoneyBag" };
+        Is("B78 a driver with money aboard", money, Verdict.Precious);
+        _check("B78 the sitter's own seat joint doesn't count as hanging on; a hand does, and a sitter on a loose thing",
+            !CatchRules.PlayerHolds(false, true, true) && CatchRules.PlayerHolds(true, true, true)
+            && CatchRules.PlayerHolds(false, true, false), "");
     }
 
     private static void Saves()
