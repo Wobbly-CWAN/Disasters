@@ -109,7 +109,9 @@ namespace Disasters
         private static void Stop(ref EventInstance instance)
         {
             if (!instance.isValid()) return;
-            instance.stop(FMOD.Studio.STOP_MODE.ALLOWFADEOUT);
+            // An ending has already faded it to nothing: the event's own release tail would only keep a silent sound alive.
+            instance.getVolume(out float volume);
+            instance.stop(volume < 0.001f ? FMOD.Studio.STOP_MODE.IMMEDIATE : FMOD.Studio.STOP_MODE.ALLOWFADEOUT);
             instance.release();
             instance = default;
         }
