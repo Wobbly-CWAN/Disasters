@@ -21,6 +21,16 @@ namespace Disasters
             internal int Lifts, Throws, Pushes;
         }
 
+        internal static readonly NoKnockoutRule NoKnockout =
+            new NoKnockoutRule(CheatsRules, message => Plugin.Write.LogInfo(message));
+
+        private static Type CheatsRules()
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                if (assembly.GetName().Name == "CheatsMenu") return assembly.GetType("CheatsMenu.Rules", true);
+            return null;
+        }
+
         internal static readonly Dictionary<uint, Local> Entries = new Dictionary<uint, Local>();
         private static readonly List<Pulling> Running = new List<Pulling>();
         private static readonly HashSet<uint> Here = new HashSet<uint>();
@@ -98,6 +108,7 @@ namespace Disasters
                 Locked = IsLocked(ragdoll),
                 KnockedOut = ragdoll.IsKnockedout(),
                 Grounded = movement && movement.IsGrounded(),
+                NoKnockout = NoKnockout.On(now),
             };
             var move = PlayerRules.Step(local.State, facts, Running, now, () =>
             {

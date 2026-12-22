@@ -20,6 +20,51 @@ internal static class PlayerTests
         B75();
         B76();
         B77();
+        NoKnockout();
+    }
+
+    private static void NoKnockout()
+    {
+        var said = new List<string>();
+        var rule = new NoKnockoutRule(() => typeof(FakeCheats), said.Add);
+        FakeCheats.Value = false;
+        FakeCheats.Asked = 0;
+        bool off = rule.On(0);
+        FakeCheats.Value = true;
+        bool cached = rule.On(0.9), on = rule.On(1.0);
+        _check("No knockout is read from the Cheats Menu's class, once a second",
+            !off && !cached && on && FakeCheats.Asked == 2 && said.Count == 0, $"off {off}, at 0.9 s {cached}, at 1 s {on}, {FakeCheats.Asked} asks");
+
+        foreach (var (name, find) in new (string, Func<Type>)[]
+                 {
+                     ("not installed", () => null), ("no such method", () => typeof(string)),
+                     ("no such rule", () => typeof(FakeOtherCheats)), ("the lookup throws", () => throw new TypeLoadException("gone")),
+                     ("the rule throws", () => typeof(FakeBrokenCheats)),
+                 })
+        {
+            said.Clear();
+            rule.Rules = find;
+            bool any = rule.On(0) | rule.On(1.5) | rule.On(3);
+            _check($"No knockout with {name}: off, logged once", !any && said.Count == 1, $"{said.Count} lines");
+        }
+
+        // Every place round a tornado, the outer ring first, without one knockout ever tried.
+        int acts = 0, tries = 0;
+        foreach (double height in new[] { 25.0, 45, 160 })
+        {
+            var t = Twisting(height);
+            var e = new PlayerEntry(1);
+            for (double d = Catch.PullRadius(CatchKind.Player, t) + 2, now = 0; d > 0; d -= 0.5, now += Dt)
+                if (PlayerRules.Step(e, new PlayerFacts { Position = new V3(d, 1, 0), Grounded = true, NoKnockout = true }, One(t), now,
+                                     () => { tries++; return true; }).Act != PlayerAct.Nothing) acts++;
+        }
+        _check("No knockout: never pushed, the outer ring included", acts == 0 && tries == 0, $"{acts} acts, {tries} knockouts tried");
+
+        var near = new PlayerFacts { Position = new V3(5, 1, 0), Grounded = true };
+        var up = Up(Twisting(45), near, out var air);
+        air.NoKnockout = true;
+        var move = PlayerRules.Step(up, air, One(Twisting(45)), 0.5, () => true);
+        _check("No knockout switched on in mid-air: let go", move.Act == PlayerAct.Nothing && up.State == PlayerState.Free, move.Act.ToString());
     }
 
     private static Twister Twisting(double height, double x = 0, double z = 0) => new Twister
@@ -371,4 +416,26 @@ internal static class PlayerTests
         // Lands 1.13 s after the throw: along the edge is the first turn that stays inside.
         _check("B77 not past 1,250 m", edge.X + back.X * 1.13 <= 1250, $"throw turned to ({back.X:F1}, {back.Z:F1})");
     }
+}
+
+// Stand-ins for the Cheats Menu's internal class, and for ways it could have changed.
+internal enum FakeRule { InfiniteMoney, NoTimeLimits, NoKnockout }
+
+internal static class FakeCheats
+{
+    internal static bool Value;
+    internal static int Asked;
+    internal static bool On(FakeRule rule) { Asked++; return Value && rule == FakeRule.NoKnockout; }
+}
+
+internal enum FakeOtherRule { InfiniteMoney }
+
+internal static class FakeOtherCheats
+{
+    internal static bool On(FakeOtherRule rule) => rule == FakeOtherRule.InfiniteMoney;
+}
+
+internal static class FakeBrokenCheats
+{
+    internal static bool On(FakeRule rule) => throw new InvalidOperationException("not ready: " + rule);
 }

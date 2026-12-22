@@ -21,6 +21,8 @@ namespace Disasters
         /// <summary>The hip.</summary>
         internal V3 Position;
         internal bool Seated, Dead, InCutscene, Locked, KnockedOut, Grounded;
+        /// <summary>The Cheats Menu's "No knockout" is on: nothing ever moves them.</summary>
+        internal bool NoKnockout;
     }
 
     internal struct PlayerMove
@@ -72,6 +74,12 @@ namespace Disasters
         internal static PlayerMove Step(PlayerEntry e, PlayerFacts f, IReadOnlyList<Pulling> running, double now, Func<bool> knockout)
         {
             var move = default(PlayerMove);
+            if (f.NoKnockout)
+            {
+                // Switched on in mid-air, they are let go with no throw.
+                if (e.State == PlayerState.Lifted) e.State = PlayerState.Free;
+                return move;
+            }
             if (e.State == PlayerState.Thrown)
             {
                 if (now < e.RestUntil) return move;
