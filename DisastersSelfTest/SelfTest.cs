@@ -48,7 +48,7 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), catch or saves (slice 4a; saves on a copy of a real save).");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), catch or saves (slice 4a; saves on a copy of a real save), or all of them in one launch.");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
@@ -80,12 +80,22 @@ namespace DisastersSelfTest
                 yield return Saves();
                 yield break;
             }
+            if (_mode.Value == "all")
+            {
+                yield return Everything();
+                yield break;
+            }
             if (_mode.Value != "tornado")
             {
                 Check("a known Mode", false, $"'{_mode.Value}' is unknown or not built yet (run A is 'tornado')");
                 yield break;
             }
+            yield return TornadoRun();
+        }
 
+        // Spike run A.
+        private IEnumerator TornadoRun()
+        {
             yield return Guard("A0 facts", Facts());
             yield return Guard("A1 load", LoadPrefab(), 60f);
             if (_loaded)
