@@ -30,6 +30,8 @@ namespace Disasters
 
         private void Update() => Engine.Tick(Time.deltaTime);
 
+        private void FixedUpdate() => Engine.FixedTick();
+
         private void OnDestroy() => Engine.End();
     }
 }

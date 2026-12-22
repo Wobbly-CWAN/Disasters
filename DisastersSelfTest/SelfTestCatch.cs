@@ -1,0 +1,463 @@
+// Slice 4a's runs. Mode = catch: things are really lifted, what must stay stays, traffic goes back, and every way out lets
+// go (B56 to B61, B63, M9, M13, M14, M16, M17). Mode = saves: every field of every save file compared (B62, M15).
+// Both only ever on a test copy; saves runs on a copy of the player's own save (the runner's --seed <archive>).
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Disasters;
+using HawkNetworking;
+using ModdingToolkit;
+using ModdingToolkit.Testing;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DisastersSelfTest
+{
+    public partial class SelfTest
+    {
+        private const string Barrel = "7a470d58bac632146ad99d46a9a2e84a", Bag = "Game/Prefabs/Props/MoneyBag.prefab";
+        private static readonly Vector3 City = new Vector3(-315.3f, 41.94f, -166.42f);
+
+        private sealed class Tracked
+        {
+            internal string Name;
+            internal GameObject Original;
+            internal Vector3 From;
+            internal float Up, Air, Below, Moved;
+            internal bool Held;
+
+            internal GameObject Now => Original && ObjectCatch.Copies.TryGetValue(IdOf(Original), out var copy) && copy ? copy : Original;
+
+            private static int IdOf(GameObject go)
+            {
+                var owner = go.GetComponent<WorldDynamicObject>();
+                return owner ? owner.GetInstanceID() : 0;
+            }
+
+            internal void Look()
+            {
+                var now = Now;
+                if (!now) return;
+                var body = now.GetComponentInChildren<Rigidbody>();
+                var at = body ? body.position : now.transform.position;
+                Moved = Mathf.Max(Moved, Vector3.Distance(at, From));
+                float ground = Ground.Terrain(at.x, at.z, out var h) ? (float)h : From.y;
+                float over = at.y - ground;
+                Up = Mathf.Max(Up, at.y - From.y);
+                Below = Mathf.Min(Below, over);
+                if (over > 2f) Air += Time.deltaTime;
+                var wdo = now.GetComponent<WorldDynamicObject>();
+                Held |= wdo && ObjectCatch.Entries.ContainsKey(wdo.GetInstanceID());
+            }
+        }
+
+        private readonly List<GameObject> _spawned = new List<GameObject>();
+
+        private IEnumerator Spawn(string address, Vector3 at, List<Tracked> into, string name, bool asSceneObject = true)
+        {
+            GameObject made = null;
+            var method = ModInterop.Method(typeof(NetworkPrefab), "SpawnNetworkPrefab", typeof(string));
+            // Not marked as replaced, so it stands for a thing the world came with (M14's swap).
+            ModInterop.Call(method, null, address, (Action<HawkNetworkBehaviour>)(b => { if (b) made = b.gameObject; }),
+                            (Vector3?)at, (Quaternion?)Quaternion.identity, null, true, false, false, !asSceneObject);
+            var done = new Outcome();
+            yield return Until(() => made, 15f, done);
+            Check($"spawn {name}", done.Ok);
+            if (!made) yield break;
+            _spawned.Add(made);
+            into.Add(new Tracked { Name = name, Original = made });
+        }
+
+        private static Vector3 OnGround(Vector3 at, float lift)
+        {
+            if (Ground.Terrain(at.x, at.z, out var h)) at.y = (float)h;
+            if (Physics.Raycast(at + Vector3.up * 20f, Vector3.down, out var hit, 40f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                at.y = hit.point.y;
+            return at + Vector3.up * lift;
+        }
+
+        private IEnumerator Teleport(Vector3 at)
+        {
+            var character = Character();
+            character.SetPlayerPositionAndRotation(at + Vector3.up * 1.5f, character.GetPlayerRotation(), true);
+            yield return Wait(10f);
+        }
+
+        // The address of a vehicle prefab, taken from one the world already has.
+        private static string VehicleAddress(Func<PlayerVehicle, bool> pick)
+        {
+            foreach (var v in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
+            {
+                if (!v || !pick(v)) continue;
+                var reference = HawkNetworkManager.DefaultInstance.GetNetworkAssetReference(v.GetAssetId());
+                if (reference != null) return reference.AssetGUID;
+            }
+            return null;
+        }
+
+        private static float Mass(PlayerVehicle v) => v.GetComponentsInChildren<Rigidbody>().Where(b => !b.isKinematic).Sum(b => b.mass);
+
+        private static bool PlainCar(PlayerVehicle v) => !Candidates.Occupied(v) && !Candidates.TrafficDriver(v)
+            && ModInterop.As<PlayerVehicleRoad>(v) != null && Mass(v) < Catch.HeavyMass;
+
+        /// <summary>A tornado that reaches <paramref name="point"/> shortly: already grown, and past its re-aim.</summary>
+        private static TornadoPlan Aim(Vector3 point, double height, uint seed, double lead, out Vector3 meets)
+        {
+            var plan = TornadoPlan.Summon(seed, TornadoKind.Normal, new Point2(point.x, point.z), 0, Ground.Terrain, null, height,
+                                          new List<Point2>());
+            var at = plan.Path.At(plan.Path.ArrivalAge);
+            meets = new Vector3((float)at.X, point.y, (float)at.Z);
+            _lead = Math.Max(0, plan.Path.ArrivalAge - lead);
+            return plan;
+        }
+
+        private static double _lead;
+
+        private static IEnumerator Watch(List<Tracked> all, float seconds, Func<bool> enough = null)
+        {
+            for (float t = 0; t < seconds; t += Time.deltaTime)
+            {
+                foreach (var one in all) one.Look();
+                if (enough != null && enough()) yield break;
+                yield return null;
+            }
+        }
+
+        private IEnumerator Settle(List<Tracked> all)
+        {
+            yield return Wait(4f);
+            foreach (var one in all)
+                if (one.Now) one.From = one.Now.transform.position;
+        }
+
+        private void CleanSpawned()
+        {
+            foreach (var made in _spawned)
+            {
+                if (!made) continue;
+                var behaviour = made.GetComponent<HawkNetworkBehaviour>();
+                if (behaviour && behaviour.networkObject != null) behaviour.networkObject.Destroy();
+            }
+            _spawned.Clear();
+        }
+
+        private IEnumerator LetGo(string what, float limit)
+        {
+            var done = new Outcome();
+            yield return Until(() => !ObjectCatch.Busy, limit, done);
+            Check($"{what}: everything is let go", done.Ok && ObjectCatch.HoldCount == 0,
+                  $"entries {ObjectCatch.Entries.Count}, holds {ObjectCatch.HoldCount}, in care {TrafficCare.Count}");
+        }
+
+        private IEnumerator Ready()
+        {
+            Check("D0 the world is the island", ModWorld.Kind == WorldKind.Island, ModWorld.Kind.ToString());
+            Settings.Active.Value = true;
+            _activated = true;
+            var ready = new Outcome();
+            yield return Until(() => Settings.File.ActiveHere && TornadoModel.Prefab, 60f, ready);
+            Check("D0 active here and the model loaded", ready.Ok);
+        }
+
+        private IEnumerator Catching()
+        {
+            yield return Ready();
+            HookLog(null);
+            yield return Guard("B56 lifts", Lifts(45, "B56", 4, 2, 8f), 180f);
+            yield return Guard("B58 a small one", Lifts(25, "B58", 3, 1, 5f), 180f);
+            yield return Guard("B59 M13 M17 left alone", LeftAlone(), 180f);
+            yield return Guard("B57 traffic", Traffic(), 420f);
+            yield return Guard("B60 bus", Bus(), 180f);
+            yield return Guard("B61 ways out", WaysOut(), 420f);
+            yield return Guard("M16 job", OnJob(), 240f);
+            UnhookLog();
+            Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        // Five barrels and two parked cars on a 45 or 25 m tornado's path.
+        private IEnumerator Place(List<Tracked> props, List<Tracked> cars, Vector3 meets)
+        {
+            for (int i = 0; i < 5; i++)
+                yield return Spawn(Barrel, OnGround(meets + new Vector3((i - 2) * 3f, 0, (i % 2) * 3f), 1f), props, "barrel " + i);
+            var car = VehicleAddress(PlainCar);
+            Check("a car to copy", car != null);
+            for (int i = 0; car != null && i < 2; i++)
+                yield return Spawn(car, OnGround(meets + new Vector3(i == 0 ? -7f : 7f, 0, -6f), 1f), cars, "car " + i);
+        }
+
+        private IEnumerator Lifts(double height, string id, int wantProps, int wantCars, float up)
+        {
+            yield return Teleport(City);
+            var plan = Aim(Character().GetPlayerPosition(), height, 4242, 12, out var meets);
+            var props = new List<Tracked>();
+            var cars = new List<Tracked>();
+            yield return Place(props, cars, meets);
+            // Far enough away for the cars to be pinned (B24), still near enough for the street to stay loaded.
+            yield return Teleport(meets + new Vector3(0, 2f, 75f));
+            var all = props.Concat(cars).ToList();
+            yield return Settle(all);
+            Engine.Start(plan, _lead);
+            yield return Watch(all, 30f);
+            foreach (var one in all) Info($"DATA {id} {one.Name}: up {one.Up:F1} m, air {one.Air:F1} s, lowest {one.Below:F1} m");
+            Check($"{id} props are lifted", props.Count(p => p.Up > up && p.Air >= 2f) >= wantProps,
+                  $"{props.Count(p => p.Up > up)} of {props.Count} over {up} m");
+            Check($"{id} parked cars are lifted", cars.Count(c => c.Up > up) >= wantCars, $"{cars.Count(c => c.Up > up)} of {cars.Count}");
+            Check($"{id} M14 replaced before lifting", ObjectCatch.Swapped > 0, $"{ObjectCatch.Swapped} replaced");
+            Check($"{id} M14 no copy is replaced again", all.All(o => !o.Now || o.Now == o.Original
+                  || !o.Now.GetComponent<WorldDynamicObject>().IsAllowedToBeReplaced()));
+            Check($"{id} B29 nothing falls through", all.All(o => o.Below > -3f), $"lowest {all.Min(o => o.Below):F1} m");
+            Info($"DATA {id} B63 step {ObjectCatch.StepMs / Math.Max(1, ObjectCatch.Steps):F3} ms, longest scan {ObjectCatch.LongestScan:F1} ms");
+            Check($"{id} B63 cost", ObjectCatch.StepMs / Math.Max(1, ObjectCatch.Steps) < 1.0 && ObjectCatch.LongestScan < 3f);
+            Engine.StopAll();
+            yield return Watch(all, 8f);
+            Check($"{id} everything lands", all.All(o => !o.Now || !Ground.Terrain(o.Now.transform.position.x, o.Now.transform.position.z, out var h)
+                  || o.Now.transform.position.y - h < 8f));
+            yield return LetGo(id, 100f);
+            CleanSpawned();
+        }
+
+        private IEnumerator LeftAlone()
+        {
+            yield return Teleport(City);
+            var plan = Aim(Character().GetPlayerPosition(), 45, 77, 12, out var meets);
+            var kept = new List<Tracked>();
+            var cars = new List<Tracked>();
+            yield return Spawn(Bag, OnGround(meets + Vector3.right * 2f, 1f), kept, "money bag");
+            yield return Spawn(Barrel, OnGround(meets + Vector3.left * 2f, 1f), kept, "mission item");
+            yield return Spawn(Barrel, OnGround(meets + Vector3.forward * 3f, 1f), kept, "protected prop");
+            yield return Spawn(Barrel, OnGround(meets + Vector3.back * 3f, 1f), kept, "key in a keyhole");
+            var car = VehicleAddress(PlainCar);
+            if (car != null) yield return Spawn(car, OnGround(meets + Vector3.right * 8f, 1f), cars, "locked car");
+            yield return Wait(2f);
+
+            GameObject lockHandle = new GameObject("self-test lock"), keyhole = new GameObject("self-test keyhole");
+            if (kept.Count == 4)
+            {
+                ModInterop.AddComponent<GUIDComponent>(kept[1].Original);
+                kept[2].Original.GetComponent<WorldDynamicObject>().SetAllowedSceneChanged(false);
+                // A joint on something else that holds it, as a keyhole holds its key.
+                keyhole.transform.position = kept[3].Original.transform.position;
+                keyhole.AddComponent<Rigidbody>().isKinematic = true;
+                keyhole.AddComponent<FixedJoint>().connectedBody = kept[3].Original.GetComponent<Rigidbody>();
+            }
+            foreach (var one in cars) one.Original.GetComponent<PlayerVehicle>().SetLockMovement(lockHandle, true);
+            var all = kept.Concat(cars).ToList();
+            yield return Settle(all);
+            Engine.Start(plan, _lead);
+            var player = Character().GetPlayerPosition();
+            yield return Watch(all, 25f);
+            foreach (var one in all) Check($"M13 M17 {one.Name} stays", !one.Held && one.Up < 2f && one.Moved < 3f,
+                                           $"held {one.Held}, up {one.Up:F1} m, moved {one.Moved:F1} m");
+            Check("M9 the player is not an entry", ObjectCatch.Entries.Values.All(e => !e.Owner || !e.Owner.GetComponentInParent<PlayerCharacter>()),
+                  $"player moved {Vector3.Distance(player, Character().GetPlayerPosition()):F1} m");
+            Engine.StopAll();
+            yield return LetGo("M17", 100f);
+            foreach (var one in cars) one.Original.GetComponent<PlayerVehicle>().SetLockMovement(lockHandle, false);
+            Object.Destroy(lockHandle);
+            Object.Destroy(keyhole);
+            CleanSpawned();
+        }
+
+        private IEnumerator Traffic()
+        {
+            yield return Teleport(City);
+            var traffic = UnitySingleton<TrafficManager>.Instance;
+            var found = new Outcome();
+            yield return Until(() => traffic.GetTrafficCount() >= 1, 60f, found);
+            if (!found.Ok) { Skip("B57 traffic", "no traffic here"); yield break; }
+            int before = traffic.GetTrafficCount();
+            Tracked car = null;
+            for (uint go = 0; go < 4 && (car == null || car.Up < 8f); go++)
+            {
+                var near = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                    .Where(v => v && v.gameObject.activeInHierarchy && Candidates.TrafficDriver(v))
+                    .OrderBy(v => Vector3.Distance(v.transform.position, Character().GetPlayerPosition())).FirstOrDefault();
+                if (!near) break;
+                car = new Tracked { Name = "traffic car", Original = near.gameObject, From = near.transform.position };
+                var speed = near.GetComponent<Rigidbody>().velocity;
+                var plan = Aim(near.transform.position + speed * 3f, 45, 900 + go, 3, out _);
+                Engine.Start(plan, _lead);
+                yield return Watch(new List<Tracked> { car }, 20f);
+                Engine.StopAll();
+                yield return Wait(1f);
+            }
+            Check("B57 a traffic car is lifted", car != null && car.Up >= 8f, car == null ? "none seen" : $"up {car.Up:F1} m");
+            float began = Time.time;
+            yield return LetGo("B23", 100f);
+            var back = new Outcome();
+            yield return Until(() => traffic.GetTrafficCount() >= before, 60f, back);
+            Check("B23 traffic is back", back.Ok, $"{traffic.GetTrafficCount()} of {before}, after {Time.time - began:F0} s");
+        }
+
+        private IEnumerator Bus()
+        {
+            yield return Teleport(City);
+            var bus = VehicleAddress(v => !Candidates.TrafficDriver(v) && Mass(v) > Catch.HeavyMass);
+            var car = VehicleAddress(PlainCar);
+            if (bus == null || car == null) { Skip("B60 bus", "no heavy vehicle or car to copy"); yield break; }
+            var plan = Aim(Character().GetPlayerPosition(), 45, 5150, 12, out var meets);
+            var all = new List<Tracked>();
+            yield return Spawn(bus, OnGround(meets + Vector3.left * 7f, 1f), all, "bus");
+            yield return Spawn(car, OnGround(meets + Vector3.right * 7f, 1f), all, "car");
+            yield return Settle(all);
+            Engine.Start(plan, _lead);
+            yield return Watch(all, 30f);
+            Check("B60 the bus is lifted, lower than the car", all.Count == 2 && all[0].Up > 3f && all[0].Up < all[1].Up,
+                  all.Count == 2 ? $"bus {all[0].Up:F1} m, car {all[1].Up:F1} m" : "not spawned");
+            Engine.StopAll();
+            yield return LetGo("B60", 100f);
+            CleanSpawned();
+        }
+
+        // Each way out, taken while something is in the air.
+        private IEnumerator WaysOut()
+        {
+            var ways = new (string Name, Action Out, Action Back)[]
+            {
+                ("stop all", () => Engine.StopAll(), () => { }),
+                ("mod off", () => Settings.Active.Value = false, () => Settings.Active.Value = true),
+                ("a friend joins", () => OnlineGate.Forced = "self-test friend", () => OnlineGate.Forced = null),
+                ("its own end", () => { }, () => { }),
+                ("leaving", null, () => { }),
+            };
+            foreach (var way in ways)
+            {
+                yield return Teleport(City);
+                var plan = Aim(Character().GetPlayerPosition(), 45, 31337, 10, out var meets);
+                var props = new List<Tracked>();
+                var cars = new List<Tracked>();
+                yield return Place(props, cars, meets);
+                var all = props.Concat(cars).ToList();
+                yield return Settle(all);
+                Engine.Start(plan, way.Name == "its own end" ? plan.Life - 40 : _lead);
+                var lifted = new Outcome();
+                yield return Until(() => ObjectCatch.Entries.Values.Any(e => e.Lifted), 30f, lifted);
+                if (!lifted.Ok && way.Name != "its own end") Check($"B61 {way.Name}: something was in the air", false);
+                if (way.Out != null)
+                {
+                    way.Out();
+                    yield return Wait(1f);
+                    if (way.Name != "its own end") Check($"B61 {way.Name}: nothing is pulled", ObjectCatch.Entries.Count == 0,
+                                                         $"{ObjectCatch.Entries.Count}");
+                    yield return LetGo("B61 " + way.Name, way.Name == "its own end" ? 200f : 100f);
+                }
+                else
+                {
+                    var reloaded = new Outcome();
+                    yield return ReloadWorld(reloaded);
+                    Check("B61 leaving: back in the world", reloaded.Ok, reloaded.Detail);
+                    Check("B61 leaving: nothing is held", !ObjectCatch.Busy && ObjectCatch.HoldCount == 0);
+                    _spawned.Clear();
+                }
+                way.Back();
+                Check($"B31 {way.Name}: no handle left", !GameObject.Find("Disasters tornado handle") || ObjectCatch.HoldCount == 0);
+                Engine.End();
+                CleanSpawned();
+                yield return Wait(2f);
+            }
+        }
+
+        private IEnumerator StartAJob()
+        {
+            yield return Teleport(new Vector3(-11.84f, 41.63f, -336.25f));
+            var controller = LocalPc(0);
+            var employment = controller.GetPlayerControllerEmployment();
+            var here = Character().GetPlayerPosition();
+            foreach (var dispenser in Object.FindObjectsOfType<JobDispensorBehaviour>()
+                         .OrderBy(d => (d.transform.position - here).sqrMagnitude).Take(4).ToList())
+            {
+                dispenser.StartJob(controller, null);
+                var started = new Outcome();
+                yield return Until(() => employment.GetActiveJob(), 10f, started);
+                if (started.Ok) break;
+            }
+            yield return Wait(5f);
+        }
+
+        private IEnumerator OnJob()
+        {
+            yield return StartAJob();
+            var employment = LocalPc(0).GetPlayerControllerEmployment();
+            if (!employment.GetActiveJob()) { Check("M16 a job is active", false, "none started"); yield break; }
+            var plan = Aim(Character().GetPlayerPosition(), 45, 616, 12, out var meets);
+            var all = new List<Tracked>();
+            var car = VehicleAddress(PlainCar);
+            if (car != null) yield return Spawn(car, OnGround(meets + Vector3.right * 6f, 1f), all, "empty vehicle");
+            yield return Spawn(Barrel, OnGround(meets, 1f), all, "prop");
+            yield return Settle(all);
+            Engine.Start(plan, _lead);
+            yield return Watch(all, 25f);
+            foreach (var one in all) Check($"M16 on a job: {one.Name} stays", !one.Held && one.Up < 2f, $"held {one.Held}, up {one.Up:F1} m");
+            Engine.StopAll();
+            yield return LetGo("M16", 100f);
+            employment.RequestQuitJob(false);
+            yield return Wait(3f);
+            CleanSpawned();
+        }
+
+        // ------------------------------------------------------------------ B62, M15
+
+        private IEnumerator Snapshot(string name, Dictionary<string, string> into)
+        {
+            var saved = false;
+            var answered = false;
+            ModSaves.SaveNow(this, ok => { saved = ok; answered = true; });
+            var done = new Outcome();
+            yield return Until(() => answered, 40f, done);
+            Check($"M15 {name}: the game saved", saved);
+            into[name] = ModSaves.BackupMyWorld(this, "self-test " + name);
+            Check($"M15 {name}: the slot is copied", into[name] != null, into[name] ?? "");
+        }
+
+        private IEnumerator Saves()
+        {
+            yield return Ready();
+            var copies = new Dictionary<string, string>();
+            yield return Guard("M15 city", Compare("city", copies, () => Teleport(City)), 400f);
+            yield return Guard("M15 job", Compare("job", copies, StartAJob), 420f);
+            var job = LocalPc(0).GetPlayerControllerEmployment();
+            if (job.GetActiveJob()) job.RequestQuitJob(false);
+            yield return Wait(3f);
+            yield return Guard("M15 own car and money", Compare("car and bag", copies, OwnCarAndBag), 420f);
+        }
+
+        private IEnumerator OwnCarAndBag()
+        {
+            yield return Teleport(City);
+            var here = Character().GetPlayerPosition();
+            var made = new List<Tracked>();
+            var car = VehicleAddress(PlainCar);
+            if (car != null) yield return Spawn(car, OnGround(here + Vector3.forward * 12f, 1f), made, "own car", false);
+            if (made.Count > 0) LocalPc(0).GetPlayerControllerEmployment().SetPersonalVehicle(made[0].Original.GetComponent<PlayerVehicle>());
+            yield return Spawn(Bag, OnGround(here + Vector3.forward * 10f, 1f), made, "money bag", false);
+            yield return Wait(3f);
+        }
+
+        // The same stretch of time without and with a tornado: what both change is the game's own doing.
+        private IEnumerator Compare(string place, Dictionary<string, string> copies, Func<IEnumerator> setUp)
+        {
+            yield return setUp();
+            yield return Snapshot(place + " a", copies);
+            yield return Wait(90f);
+            yield return Snapshot(place + " b", copies);
+            var plan = Aim(Character().GetPlayerPosition(), 45, 8080, 15, out _);
+            Engine.Start(plan, _lead);
+            yield return Wait(40f);
+            int lifts = ObjectCatch.Lifts;
+            Engine.StopAll();
+            yield return Wait(8f);
+            yield return LetGo("M15 " + place, 100f);
+            yield return Snapshot(place + " c", copies);
+            Info($"DATA M15 {place}: lifted {lifts} times");
+            if (copies.Values.Any(v => v == null)) yield break;
+            var control = SaveDiff.Folders(copies[place + " a"], copies[place + " b"]);
+            var changed = SaveDiff.Folders(copies[place + " b"], copies[place + " c"]);
+            foreach (var one in control) Info($"DATA M15 {place} control {one.Key} {one.Value}");
+            foreach (var one in changed) Info($"DATA M15 {place} tornado {one.Key} {one.Value}");
+            var bad = SaveDiff.Unexplained(changed, control);
+            Check($"B62 M15 {place}: the tornado changed nothing in the save", bad.Count == 0,
+                  bad.Count == 0 ? $"{changed.Count} changes, all ordinary" : string.Join("; ", bad.Take(10)));
+        }
+    }
+}

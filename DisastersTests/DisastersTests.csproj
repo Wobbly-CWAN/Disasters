@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Disasters/Rng.cs;../Disasters/KindSpec.cs;../Disasters/TornadoPlan.cs;../Disasters/PathBuilder.cs;../Disasters/LifeCurve.cs;../Disasters/Targets.cs;../Disasters/EventClock.cs;../Disasters/WindGain.cs" />
+    <Compile Include="../Disasters/Catch.cs;../Disasters/CatchRules.cs;../DisastersSelfTest/SaveDiff.cs" />
   </ItemGroup>
 </Project>

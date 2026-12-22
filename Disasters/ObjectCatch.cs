@@ -1,0 +1,511 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using HawkNetworking;
+using ModdingToolkit;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Disasters
+{
+    /// <summary>Pulls loose things and vehicles into the running tornados. Host only, in the physics step. It never destroys
+    /// anything of the game's, and whatever it holds it lets go on every way out.</summary>
+    internal static class ObjectCatch
+    {
+        internal const int Budget = 60, SwapsPerFrame = 2;
+        private const float ScanEvery = 0.2f, Beyond = 10f, Under = 10f, ShelterEvery = 0.25f;
+        private const double SwapTimeout = 2;
+
+        internal enum Stage { New, Waking, Swapping, Settling, Relocking, Ready }
+
+        internal sealed class Held
+        {
+            internal int Id;
+            internal WorldDynamicObject Owner;
+            internal PlayerVehicle Vehicle;
+            internal Rigidbody Main;
+            internal Rigidbody[] Bodies;
+            internal CatchKind Kind;
+            internal Stage Stage;
+            /// <summary>A traffic car; whether any force has touched it.</summary>
+            internal bool Traffic, Pushed, Lifted;
+            internal double Half, Spread, ThrowAt, ThrowAfter, LiftedAt;
+            internal Engine.Live Pull;
+            internal int Frame;
+            internal long Step;
+            internal double SwapAt;
+            internal ModHook Replaced;
+            internal GameObject Copy;
+        }
+
+        internal static readonly Dictionary<int, Held> Entries = new Dictionary<int, Held>();
+        // The one place that says which vehicles carry our hold, so none is left behind.
+        private static readonly Dictionary<int, PlayerVehicle> Holds = new Dictionary<int, PlayerVehicle>();
+        private static readonly HashSet<int> Ignored = new HashSet<int>();
+        private static readonly Dictionary<int, double> Resting = new Dictionary<int, double>();
+        private static readonly Dictionary<int, WorldDynamicObject> Owners = new Dictionary<int, WorldDynamicObject>();
+        private static readonly List<Held> Work = new List<Held>();
+        private static readonly List<V3> Sheltered = new List<V3>();
+        private static readonly Rng Luck = new Rng((uint)DateTime.UtcNow.Ticks);
+
+        private static GameObject _handle;
+        private static long _step;
+        private static int _swapFrame, _swaps, _nextVortex, _backedUpWorld;
+        private static double _nextScan, _nextShelter;
+
+        /// <summary>For the self-test and the log, since the last release of everything.</summary>
+        internal static int Lifts { get; private set; }
+        internal static int Swapped { get; private set; }
+        internal static float LongestScan { get; private set; }
+        internal static int HoldCount => Holds.Count;
+        internal static double StepMs { get; private set; }
+        internal static int Steps { get; private set; }
+        /// <summary>The copies the game made, by the original's instance ID, for the self-test.</summary>
+        internal static readonly Dictionary<int, GameObject> Copies = new Dictionary<int, GameObject>();
+
+        /// <summary>Something is still held or looked after.</summary>
+        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || TrafficCare.Count > 0;
+
+        /// <summary>A copy of the world's save, once each time a world is loaded, before the first tornado in it.</summary>
+        internal static void BackupOnce()
+        {
+            var world = UnitySingleton<WorldManager>.Instance;
+            int id = world ? world.GetInstanceID() : 0;
+            if (id == _backedUpWorld) return;
+            _backedUpWorld = id;
+            if (ModSaves.BackupMyWorld(Plugin.Instance, "before the first tornado") == null)
+                Plugin.Write.LogWarning("The world wasn't backed up before this tornado.");
+        }
+
+        // ------------------------------------------------------------------ the physics step
+
+        internal static void Step(double now)
+        {
+            float started = Time.realtimeSinceStartup;
+            _step++;
+            if (Time.frameCount != _swapFrame) { _swapFrame = Time.frameCount; _swaps = 0; }
+            bool any = false;
+            foreach (var live in Engine.Vortexes) any |= Active(live);
+            if (any && now >= _nextScan)
+            {
+                // One tornado a turn, so each is looked round every fifth of a second.
+                _nextScan = now + ScanEvery / Engine.Vortexes.Count;
+                float began = Time.realtimeSinceStartup;
+                Scan(Engine.Vortexes[_nextVortex++ % Engine.Vortexes.Count], now);
+                LongestScan = Math.Max(LongestScan, (Time.realtimeSinceStartup - began) * 1000f);
+            }
+            if (Entries.Count > 0 && now >= _nextShelter) FindSheltered(now);
+            Work.Clear();
+            Work.AddRange(Entries.Values);
+            foreach (var held in Work)
+            {
+                try
+                {
+                    if (!Entries.TryGetValue(held.Id, out var current) || current != held) continue;
+                    // Stopped or over: everything is let go, ready or not.
+                    if (!any) Release(held, now);
+                    else if (held.Stage != Stage.Ready) Prepare(held, now);
+                    else Move(held, now);
+                }
+                catch (Exception e)
+                {
+                    // One bad object is dropped, not the whole event.
+                    Plugin.Write.LogError($"Left one object alone after an error: {e}");
+                    Ignored.Add(held.Id);
+                    Release(held, now);
+                }
+            }
+            TrafficCare.Step(now);
+            StepMs += (Time.realtimeSinceStartup - started) * 1000.0;
+            Steps++;
+        }
+
+        // ------------------------------------------------------------------ finding
+
+        private static V3 Plain(Vector3 v) => new V3(v.x, v.y, v.z);
+        private static Vector3 Unity(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
+
+        // Nothing pulls before touchdown or once it is stopped, whatever its power still says.
+        private static bool Active(Engine.Live live) =>
+            Engine.Vortexes.Contains(live) && !live.Vortex.Entry.EndedAt.HasValue && live.Vortex.Age >= 0 && live.Vortex.Life.Power > 0;
+
+        internal static Twister Twister(Engine.Live live)
+        {
+            var vortex = live.Vortex;
+            var plan = vortex.Entry.Plan;
+            // The speed from the path: the foot itself only moves once a frame.
+            Point2 here = plan.Path.At(vortex.Age), next = plan.Path.At(vortex.Age + 0.1);
+            return new Twister
+            {
+                Foot = Plain(vortex.Foot),
+                Velocity = new V3((next.X - here.X) * 10, 0, (next.Z - here.Z) * 10),
+                Height = vortex.Life.Height,
+                Width = vortex.Life.Width,
+                Power = vortex.Life.Power,
+                Strength = LifeCurve.Strength(vortex.Life),
+                Super = plan.Kind == TornadoKind.Super,
+            };
+        }
+
+        private static void Scan(Engine.Live live, double now)
+        {
+            bool anyJob = Candidates.AnyJob();
+            Revalidate(anyJob, now);
+            if (!Active(live)) return;
+            var t = Twister(live);
+            // A supertornado's wide pull is left for later: it takes what is close to the lift.
+            float reach = (float)(t.Super ? Catch.LiftRadius(CatchKind.Prop, t) : Catch.PullRadius(CatchKind.Prop, t)) + Beyond;
+            var foot = live.Vortex.Foot;
+            var found = new List<(double Distance, WorldDynamicObject Owner, Rigidbody Main, PlayerVehicle Vehicle)>();
+            var seen = new HashSet<int>();
+
+            // Parked vehicles' colliders can be off, so vehicles are found by distance from the game's own list.
+            foreach (var v in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
+            {
+                if (!v || !v.gameObject.activeInHierarchy) continue;
+                var p = v.transform.position;
+                double d = Catch.Distance(t, Plain(p));
+                if (d > reach || p.y < foot.y - Under || p.y > foot.y + t.Height) continue;
+                var owner = v.GetWorldDynamicObject();
+                var body = v.GetComponent<Rigidbody>();
+                if (owner && body && seen.Add(owner.GetInstanceID())) found.Add((d, owner, body, v));
+            }
+            foreach (var c in Physics.OverlapCapsule(foot + Vector3.down * Under, foot + Vector3.up * (float)t.Height, reach,
+                                                     ~0, QueryTriggerInteraction.Ignore))
+            {
+                var body = c ? c.attachedRigidbody : null;
+                if (!body || body.isKinematic) continue;
+                int id = body.GetInstanceID();
+                if (!Owners.TryGetValue(id, out var owner)) Owners[id] = owner = body.GetComponentInParent<WorldDynamicObject>();
+                if (!owner || !seen.Add(owner.GetInstanceID()) || owner.GetComponentInParent<PlayerVehicle>()) continue;
+                found.Add((Catch.Distance(t, Plain(body.position)), owner, body, null));
+            }
+
+            foreach (var item in found.OrderBy(f => f.Distance))
+            {
+                if (Entries.Count >= Budget) break;
+                int id = item.Owner.GetInstanceID();
+                if (Entries.ContainsKey(id) || Ignored.Contains(id) || (Resting.TryGetValue(id, out var until) && now < until)) continue;
+                try
+                {
+                    var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, anyJob, now);
+                    if (CatchRules.Lasting(verdict)) Ignored.Add(id);
+                    if (!CatchRules.Takes(verdict) || Candidates.Roofed(item.Owner, item.Main, now)) continue;
+                    Take(item.Owner, item.Vehicle, verdict == Verdict.Traffic);
+                }
+                catch (Exception e)
+                {
+                    Plugin.Write.LogError($"Left one object alone after an error: {e}");
+                    Ignored.Add(id);
+                }
+            }
+        }
+
+        private static void Take(WorldDynamicObject owner, PlayerVehicle vehicle, bool traffic)
+        {
+            var held = new Held
+            {
+                Id = owner.GetInstanceID(),
+                Spread = Luck.Range(1, 1.25),
+                ThrowAt = Luck.Next01(),
+                ThrowAfter = Luck.Next01(),
+                Traffic = traffic,
+            };
+            // Still waiting for its care: it was pushed before, and stays ours to bring back.
+            if (vehicle && TrafficCare.Take(vehicle)) held.Traffic = held.Pushed = true;
+            Bind(held, owner, vehicle);
+            Entries[held.Id] = held;
+        }
+
+        // Ties an entry to an object: the one found, or the copy the game replaced it with.
+        private static void Bind(Held held, WorldDynamicObject owner, PlayerVehicle vehicle)
+        {
+            held.Owner = owner;
+            held.Vehicle = vehicle;
+            held.Bodies = owner.GetComponentsInChildren<Rigidbody>();
+            held.Main = vehicle ? vehicle.GetComponent<Rigidbody>() : held.Bodies.OrderByDescending(b => b.mass).FirstOrDefault(b => !b.isKinematic);
+            float mass = held.Bodies.Where(b => b && !b.isKinematic).Sum(b => b.mass);
+            held.Kind = !vehicle ? CatchKind.Prop : mass > Catch.HeavyMass ? CatchKind.Heavy : CatchKind.Car;
+            var size = new Bounds(owner.transform.position, Vector3.one);
+            foreach (var c in owner.GetComponentsInChildren<Collider>())
+                if (c && c.enabled && !c.isTrigger) size.Encapsulate(c.bounds);
+            held.Half = Math.Min(8, Math.Max(size.extents.x, size.extents.z));
+        }
+
+        // What was fine to take may not be any more: someone got in, grabbed it, locked it or took a job.
+        private static void Revalidate(bool anyJob, double now)
+        {
+            foreach (var held in Entries.Values.ToList())
+            {
+                if (held.Stage != Stage.Ready) continue;
+                if (!held.Owner || !held.Main || !held.Owner.gameObject.activeInHierarchy
+                    || !CatchRules.Takes(Candidates.Judge(held.Owner, held.Main, held.Vehicle, anyJob, now))) Release(held, now);
+            }
+        }
+
+        private static void FindSheltered(double now)
+        {
+            _nextShelter = now + ShelterEvery;
+            Sheltered.Clear();
+            foreach (var player in Net.LocalPlayers)
+            {
+                var read = Engine.Read(player);
+                if (read.HasPosition && (read.UnderCover || read.InSpecialScene)) Sheltered.Add(new V3(read.X, read.Y, read.Z));
+            }
+        }
+
+        // ------------------------------------------------------------------ making ready
+
+        internal static bool Holding(PlayerVehicle vehicle) => Holds.ContainsKey(vehicle.GetInstanceID());
+
+        private static void Hold(PlayerVehicle vehicle)
+        {
+            int id = vehicle.GetInstanceID();
+            if (Holds.ContainsKey(id)) return;
+            if (!_handle) _handle = new GameObject("Disasters tornado handle");
+            vehicle.AddNotAllowedOptimizationHandle(_handle);
+            Holds[id] = vehicle;
+        }
+
+        internal static void Unhold(int id)
+        {
+            if (!Holds.TryGetValue(id, out var vehicle)) return;
+            Holds.Remove(id);
+            if (vehicle && _handle) vehicle.RemoveNotAllowedOptimizationHandle(_handle);
+        }
+
+        // Game 0.9.6.5 has no such class, so it keeps every vehicle's colliders on. Kept out of line, so that only this
+        // method fails to compile there.
+        private static bool _wakes = true;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void WakeColliders(PlayerVehicle vehicle)
+        {
+            var near = vehicle.GetComponentInChildren<VehicleSceneCollidersPerformance>();
+            if (near) near.WakeUp();
+        }
+
+        // A vehicle's colliders may be off and its body pinned: wake it, then take our hold, which unpins it.
+        private static void Wake(Held held)
+        {
+            if (_wakes)
+            {
+                try { WakeColliders(held.Vehicle); }
+                catch (TypeLoadException) { _wakes = false; }
+                catch (MissingMethodException) { _wakes = false; }
+            }
+            Hold(held.Vehicle);
+            held.Frame = Time.frameCount;
+        }
+
+        // A mission or a shop holds it when the pin is still there a frame after our hold.
+        private static bool Locked(PlayerVehicle vehicle) =>
+            vehicle.IsLockedMovement() || vehicle.GetComponentsInChildren<Transform>(true).Any(c => c.name == "Movement Lock");
+
+        private static void Prepare(Held held, double now)
+        {
+            // While it is being replaced the old one is switched off, so it isn't asked then.
+            bool replacing = held.Stage == Stage.Swapping || held.Stage == Stage.Settling;
+            if (!replacing && (!held.Owner || !held.Owner.gameObject.activeInHierarchy)) { Release(held, now); return; }
+            switch (held.Stage)
+            {
+                case Stage.New:
+                    if (held.Vehicle)
+                    {
+                        Wake(held);
+                        held.Stage = Stage.Waking;
+                    }
+                    else SwapOrReady(held, now);
+                    break;
+                case Stage.Waking:
+                case Stage.Relocking:
+                    if (Time.frameCount <= held.Frame) break;
+                    if (Locked(held.Vehicle))
+                    {
+                        Ignored.Add(held.Id);
+                        Release(held, now);
+                    }
+                    else if (held.Stage == Stage.Waking) SwapOrReady(held, now);
+                    else held.Stage = Stage.Ready;
+                    break;
+                case Stage.Swapping:
+                    if (held.Copy)
+                    {
+                        held.Stage = Stage.Settling;
+                        held.Step = _step;
+                    }
+                    else if (now - held.SwapAt > SwapTimeout)
+                    {
+                        Plugin.Write.LogWarning($"The game didn't replace {(held.Owner ? held.Owner.name : "an object")}: left alone.");
+                        Ignored.Add(held.Id);
+                        Release(held, now);
+                    }
+                    break;
+                case Stage.Settling:
+                    // The game puts a car back once, a physics step after the replacement.
+                    if (_step < held.Step + 2) break;
+                    if (!held.Copy || !held.Copy.activeInHierarchy) { Release(held, now); break; }
+                    Bind(held, held.Copy.GetComponent<WorldDynamicObject>(), held.Copy.GetComponent<PlayerVehicle>());
+                    if (held.Vehicle)
+                    {
+                        Wake(held);
+                        held.Stage = Stage.Relocking;
+                    }
+                    else held.Stage = Stage.Ready;
+                    break;
+            }
+        }
+
+        // A thing the world came with is replaced by a copy the first time it crosses a chunk border, and in the air that
+        // stops it dead. So it is replaced now, on the ground, the way the game does when a player grabs it.
+        private static void SwapOrReady(Held held, double now)
+        {
+            var owner = held.Owner;
+            if (!owner.IsAllowedToBeReplaced() || (held.Vehicle && held.Vehicle.IsPersonalVehicle()))
+            {
+                held.Stage = Stage.Ready;
+                return;
+            }
+            if (_swaps >= SwapsPerFrame) return;
+            var hook = ModInterop.Hook(Plugin.Instance, owner, nameof(WorldDynamicObject.onReplacement),
+                                       (Action<HawkNetworkObject>)(replacement => OnReplaced(held, replacement)));
+            if (!hook.Active)
+            {
+                Ignored.Add(held.Id);
+                Release(held, now);
+                return;
+            }
+            _swaps++;
+            if (held.Vehicle) Unhold(held.Vehicle.GetInstanceID());
+            held.Replaced = hook;
+            held.Stage = Stage.Swapping;
+            held.SwapAt = now;
+            owner.ForceReplacement();
+        }
+
+        private static void OnReplaced(Held held, HawkNetworkObject replacement)
+        {
+            var behaviour = replacement?.GetNetworkBehaviour();
+            if (!behaviour) return;
+            var copy = behaviour.gameObject;
+            var owner = copy.GetComponent<WorldDynamicObject>();
+            if (!owner || !Entries.TryGetValue(held.Id, out var current) || current != held) return;
+            // Known under the copy at once, so the next look round doesn't take it a second time.
+            Entries.Remove(held.Id);
+            Copies[held.Id] = copy;
+            held.Id = owner.GetInstanceID();
+            held.Copy = copy;
+            Entries[held.Id] = held;
+            Swapped++;
+        }
+
+        // ------------------------------------------------------------------ moving
+
+        private static void Move(Held held, double now)
+        {
+            if (!held.Owner || !held.Main || !held.Owner.gameObject.activeInHierarchy
+                || (held.Vehicle && Candidates.Occupied(held.Vehicle))) { Release(held, now); return; }
+            var position = Plain(held.Main.worldCenterOfMass);
+
+            if (held.Lifted && !Active(held.Pull)) { Release(held, now); return; }
+            if (!held.Lifted)
+            {
+                // The one it is deepest in owns it.
+                double deepest = 0;
+                bool near = false;
+                held.Pull = null;
+                foreach (var live in Engine.Vortexes)
+                {
+                    if (!Active(live)) continue;
+                    var other = Twister(live);
+                    double d = Catch.Distance(other, position), reach = Catch.PullRadius(held.Kind, other);
+                    near |= d <= reach + Beyond;
+                    double k = 1 - d / reach;
+                    if (d > reach || (held.Pull != null && k <= deepest)) continue;
+                    held.Pull = live;
+                    deepest = k;
+                }
+                if (held.Pull == null)
+                {
+                    if (!near) Release(held, now);
+                    return;
+                }
+            }
+
+            var t = Twister(held.Pull);
+            double gravity = -Physics.gravity.y;
+            if (!held.Lifted && Catch.Distance(t, position) <= Catch.LiftRadius(held.Kind, t))
+            {
+                held.Lifted = true;
+                held.LiftedAt = now;
+                Lifts++;
+                var axis = new Vector3((float)Luck.Range(-1, 1), (float)Luck.Range(-1, 1), (float)Luck.Range(-1, 1));
+                held.Main.AddTorque(axis.normalized * (float)Luck.Range(1, 3), ForceMode.VelocityChange);
+            }
+            var velocity = Plain(held.Main.velocity);
+            var a = held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity)
+                                : Catch.Outer(held.Kind, t, position, velocity, gravity);
+            Push(held, Unity(a), ForceMode.Acceleration);
+            held.Pushed = true;
+
+            if (!held.Lifted) return;
+            var row = Catch.Row(held.Kind);
+            double from = t.Super ? row.SuperThrowFrom : row.ThrowFrom, to = t.Super ? row.SuperThrowTo : row.ThrowTo;
+            if (Catch.Share(t, position) < LifeCurve.Lerp(from, to, held.ThrowAt)
+                && now - held.LiftedAt < LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, held.ThrowAfter)) return;
+            var outward = Catch.Clear(position, Catch.Outward(t, position), Sheltered);
+            Push(held, Unity(Catch.Throw(held.Kind, t.Strength, outward)), ForceMode.VelocityChange);
+            Resting[held.Id] = now + row.Rest;
+            Release(held, now);
+        }
+
+        private static void Push(Held held, Vector3 force, ForceMode mode)
+        {
+            foreach (var body in held.Bodies)
+                if (body && !body.isKinematic) body.AddForce(force, mode);
+        }
+
+        // ------------------------------------------------------------------ letting go
+
+        private static void Release(Held held, double now)
+        {
+            if (Entries.TryGetValue(held.Id, out var current) && current == held) Entries.Remove(held.Id);
+            held.Replaced?.Dispose();
+            held.Replaced = null;
+            // A vehicle keeps our hold until it has settled; the care takes it from there.
+            if (held.Vehicle && Holds.ContainsKey(held.Vehicle.GetInstanceID()))
+                TrafficCare.Add(held.Vehicle, held.Traffic && held.Pushed, now);
+        }
+
+        /// <summary>Everything at once, when the event ends or the world or the mod goes away.</summary>
+        internal static void ReleaseAll()
+        {
+            if (Lifts > 0 || Candidates.Unknown.Count > 0)
+                Plugin.Write.LogInfo($"the tornado lifted {Lifts} times, replaced {Swapped}; traffic back {TrafficCare.Returned}, " +
+                    $"recycled {TrafficCare.Recycled}; longest look round {LongestScan:F1} ms; left for their scripts: " +
+                    (Candidates.Unknown.Count == 0 ? "none" : string.Join(", ", Candidates.Unknown)));
+            foreach (var held in Entries.Values) held.Replaced?.Dispose();
+            Entries.Clear();
+            foreach (var id in Holds.Keys.ToList())
+            {
+                try { Unhold(id); }
+                catch (Exception e) { Plugin.Write.LogError($"A vehicle kept the tornado's hold: {e}"); }
+            }
+            Holds.Clear();
+            TrafficCare.Clear();
+            if (_handle) Object.Destroy(_handle);
+            _handle = null;
+            Ignored.Clear();
+            Resting.Clear();
+            Owners.Clear();
+            Sheltered.Clear();
+            Candidates.Forget();
+            Copies.Clear();
+            Lifts = Swapped = Steps = 0;
+            LongestScan = 0;
+            StepMs = 0;
+            _nextScan = _nextShelter = 0;
+        }
+    }
+}

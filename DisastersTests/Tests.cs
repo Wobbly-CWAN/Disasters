@@ -16,6 +16,7 @@ internal static class Tests
         Rolls();
         B4();
         B43();
+        CatchTests.Run(Check);
         Unchanged();
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {

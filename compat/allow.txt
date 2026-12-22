@@ -1,0 +1,3 @@
+# References some builds lack, reached only behind a guard (RefCheck --allow).
+# 0.9.6.5: no class that turns vehicle colliders off, so nothing to wake (ObjectCatch.WakeColliders).
+VehicleSceneCollidersPerformance

@@ -53,7 +53,23 @@ namespace Disasters
                 Clock.Advance(seconds);
                 Preload();
                 if (Vortexes.Count > 0) Run(seconds);
+                // The tornados are gone and the last vehicle has been seen to.
+                else if (_scope != null && !ObjectCatch.Busy) End();
                 RefreshMenu();
+            }
+            catch (Exception e)
+            {
+                Plugin.Write.LogError($"The tornado stopped after an error: {e}");
+                End();
+            }
+        }
+
+        internal static void FixedTick()
+        {
+            if (_scope == null || !Net.IsAuthority) return;
+            try
+            {
+                ObjectCatch.Step(Clock.Now);
             }
             catch (Exception e)
             {
@@ -102,7 +118,7 @@ namespace Disasters
             }
             Phase = Vortexes.Count == 0 ? EnginePhase.Idle
                   : Vortexes.All(v => v.Vortex.Entry.EndedAt.HasValue) ? EnginePhase.Ending : EnginePhase.Running;
-            if (Vortexes.Count == 0) End();
+            if (Vortexes.Count == 0 && !ObjectCatch.Busy) End();
         }
 
         private static void ReAim(VortexEntry entry)
@@ -225,10 +241,12 @@ namespace Disasters
                 var scope = ModScope.Begin(Settings.File, "tornado");
                 if (scope.Ended) return false;
                 _scope = scope;
+                ObjectCatch.BackupOnce();
                 scope.OnEnd(() =>
                 {
                     // Also reached when the world unloads or the mod is switched off here: gone at once.
                     _scope = null;
+                    ObjectCatch.ReleaseAll();
                     Apply(new EventState());
                     Phase = EnginePhase.Idle;
                 });

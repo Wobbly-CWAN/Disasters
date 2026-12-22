@@ -1,0 +1,192 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Disasters;
+using DisastersSelfTest;
+
+/// <summary>Slice 4a's parts that need no game: the forces (B55, M18), the rules (M9, M13, M16, M17) and the save
+/// comparison (M15).</summary>
+internal static class CatchTests
+{
+    private const double G = 19.62, Dt = 0.02;
+    private static Action<string, bool, string> _check;
+
+    internal static void Run(Action<string, bool, string> check)
+    {
+        _check = check;
+        B55();
+        Forces();
+        Rules();
+        Saves();
+    }
+
+    private static Twister At45(double x) => new Twister
+    {
+        Foot = new V3(x, 0, 0), Velocity = new V3(4.5, 0, 0), Height = 45, Width = 1, Power = 1,
+        Strength = Math.Sqrt(45.0 / 70),
+    };
+
+    // Points with ground friction under the shipped Catch code, passed by a 45 m tornado: sim/forces.py's steps.
+    private static (double peak, double air, double land) Fly(CatchKind kind, double friction, double half)
+    {
+        var rng = new Rng(5);
+        var row = Catch.Row(kind);
+        var peaks = new List<double>();
+        var airs = new List<double>();
+        var lands = new List<double>();
+        double reach = Catch.PullRadius(kind, At45(0));
+        for (int i = 0; i < 600; i++)
+        {
+            var p = new V3(60, 0, rng.Range(-reach, reach));
+            var v = default(V3);
+            double axis = -60 - reach, spread = rng.Range(1, 1.25);
+            double throwAt = rng.Range(row.ThrowFrom, row.ThrowTo), after = rng.Range(row.SecondsFrom, row.SecondsTo);
+            double liftedAt = -1, peak = 0, air = 0, land = double.NaN;
+            bool thrown = false;
+            for (int step = 0; step < 3000; step++)
+            {
+                double now = step * Dt;
+                axis += 4.5 * Dt;
+                var t = At45(axis);
+                var a = default(V3);
+                if (!thrown && liftedAt < 0 && Catch.Distance(t, p) <= Catch.LiftRadius(kind, t)) liftedAt = now;
+                if (!thrown)
+                    a = liftedAt >= 0 ? Catch.Lifted(kind, t, p, v, half, spread, G) : Catch.Outer(kind, t, p, v, G);
+                bool ground = p.Y <= 1e-3;
+                double pressed = ground ? Math.Max(0, G - a.Y) : 0;
+                v += (a - new V3(0, G, 0)) * Dt;
+                if (ground && v.Y < 0) v.Y = 0;
+                double flat = v.Flat.Length;
+                if (flat > 0)
+                {
+                    double scale = Math.Max(0, flat - friction * pressed * Dt) / flat;
+                    v.X *= scale;
+                    v.Z *= scale;
+                }
+                p += v * Dt;
+                p.Y = Math.Max(0, p.Y);
+                peak = Math.Max(peak, p.Y);
+                if (p.Y > 1) air += Dt;
+                if (liftedAt >= 0 && !thrown && (Catch.Share(t, p) > throwAt || now - liftedAt > after))
+                {
+                    v += Catch.Throw(kind, t.Strength, Catch.Outward(t, p));
+                    thrown = true;
+                }
+                if (thrown && double.IsNaN(land) && p.Y <= 0.01) land = Catch.Distance(t, p);
+            }
+            if (liftedAt < 0) continue;
+            peaks.Add(peak);
+            airs.Add(air);
+            if (!double.IsNaN(land)) lands.Add(land);
+        }
+        return (Median(peaks), Median(airs), Median(lands));
+    }
+
+    private static double Median(List<double> v) => v.Count == 0 ? double.NaN : v.OrderBy(x => x).ElementAt(v.Count / 2);
+
+    private static void B55()
+    {
+        foreach (var (kind, friction, half, peak, air, land) in new[]
+                 {
+                     (CatchKind.Prop, 0.6, 1.0, 37.0, 7.2, 76.0), (CatchKind.Car, 1.0, 2.5, 31, 6.2, 73), (CatchKind.Heavy, 1.0, 4.0, 19, 4.2, 53),
+                 })
+        {
+            var got = Fly(kind, friction, half);
+            bool near = Within(got.peak, peak) && Within(got.air, air) && Within(got.land, land);
+            _check($"B55 45 m {kind}", near, $"up {got.peak:F0} m (want {peak}), {got.air:F1} s in the air (want {air}), lands {got.land:F0} m out (want {land})");
+        }
+    }
+
+    private static bool Within(double got, double want) => Math.Abs(got - want) <= 0.2 * want;
+
+    private static void Forces()
+    {
+        var t = At45(0);
+        var falling = Catch.Outer(CatchKind.Prop, t, new V3(25, 10, 0), new V3(0, -15, 0), G);
+        var rising = Catch.Outer(CatchKind.Prop, t, new V3(25, 10, 0), new V3(0, 15, 0), G);
+        _check("M18 the outer pull ignores up and down", Math.Abs(falling.Y - rising.Y) < 1e-9 && falling.Y >= 0 && falling.Y <= 0.7 * G + 1e-9,
+            $"{falling.Y:F2} falling, {rising.Y:F2} rising");
+        var still = t;
+        still.Power = 0;
+        _check("no pull at power 0", Catch.PullRadius(CatchKind.Prop, still) == 0 && Catch.LiftRadius(CatchKind.Prop, still) == 0, "both radii");
+        var super = t;
+        super.Super = true;
+        _check("a supertornado's factors", Math.Abs(Catch.PullRadius(CatchKind.Prop, super) - 0.65 * 45) < 1e-9
+            && Math.Abs(Catch.LiftRadius(CatchKind.Prop, super) - 0.25 * 45) < 1e-9, "0.65 h and 0.25 h");
+        _check("the funnel's radius", Math.Abs(Catch.Funnel(0) - 0.104) < 1e-9 && Math.Abs(Catch.Funnel(1) - 0.4) < 1e-9
+            && Math.Abs(Catch.Funnel(0.35) - 0.1725) < 1e-9, "from the plan's table");
+
+        var from = new V3(0, 0, 0);
+        var out_ = new V3(1, 0, 0);
+        var turned = Catch.Clear(from, out_, new[] { new V3(40, 0, 2) });
+        double along = turned.X * 40 + turned.Z * 2;
+        _check("4.4 no throw at someone under cover", (new V3(40, 0, 2) - turned * along).Length >= 6, $"turned to ({turned.X:F2}, {turned.Z:F2})");
+        var free = Catch.Clear(from, out_, new[] { new V3(-40, 0, 0) });
+        _check("4.4 someone behind doesn't turn it", Math.Abs(free.X - 1) < 1e-9, $"({free.X:F2}, {free.Z:F2})");
+    }
+
+    private static ObjectFacts Prop(params string[] scripts)
+    {
+        var all = new[] { "WorldDynamicObject", "DynamicObject" }.Concat(scripts).ToArray();
+        return new ObjectFacts { Above = new[] { "WorldDynamicObject" }, Below = all, Own = all };
+    }
+
+    private static void Rules()
+    {
+        void Is(string name, ObjectFacts f, Verdict want)
+        {
+            var got = CatchRules.Judge(f);
+            _check(name, got == want, got.ToString());
+        }
+        Is("a plain prop", Prop("Food"), Verdict.Prop);
+        Is("an unknown script", Prop("SomethingNew"), Verdict.UnknownScript);
+        foreach (var precious in new[] { "MoneyBag", "MuseumArtifact", "FishingFish", "GUIDComponent", "HandTool", "Bomb" })
+            Is("M13 " + precious, Prop(precious), Verdict.Precious);
+        Is("M9 a player's part", new ObjectFacts { Above = new[] { "PlayerCharacter" } }, Verdict.Player);
+        var key = Prop();
+        key.JointIn = true;
+        Is("M13 a key in a keyhole", key, Verdict.Attached);
+        var quest = Prop();
+        quest.SceneChangeAllowed = false;
+        Is("M13 protected by the game", quest, Verdict.Protected);
+        var held = Prop();
+        held.Grabbed = true;
+        Is("held", held, Verdict.Held);
+        var hinged = Prop();
+        hinged.JointOut = true;
+        Is("a prop joined to the world", hinged, Verdict.Attached);
+        var frozen = Prop();
+        frozen.Kinematic = true;
+        Is("a fixed body", frozen, Verdict.Fixed);
+        Is("a car a player hangs on to", new ObjectFacts { Vehicle = true, HeldByPlayer = true }, Verdict.Occupied);
+        var onJob = Prop();
+        onJob.AnyJob = true;
+        Is("M16 a prop during a job", onJob, Verdict.Job);
+        Is("M16 a parked car during a job", new ObjectFacts { Vehicle = true, AnyJob = true }, Verdict.Job);
+        Is("M16 traffic during a job", new ObjectFacts { Vehicle = true, AnyJob = true, Traffic = true }, Verdict.Traffic);
+        Is("a parked car with a hose", new ObjectFacts { Vehicle = true, Below = new[] { "PortableHosePipe", "GUIDComponent" } }, Verdict.Car);
+        Is("an occupied car", new ObjectFacts { Vehicle = true, Occupied = true }, Verdict.Occupied);
+        Is("M17 a locked car", new ObjectFacts { Vehicle = true, Locked = true }, Verdict.Locked);
+        Is("a bumper car", new ObjectFacts { Vehicle = true, Above = new[] { "PlayerBumperCar", "PlayerVehicle" } }, Verdict.Ride);
+        Is("a car with money in it", new ObjectFacts { Vehicle = true, Below = new[] { "MoneyBag" } }, Verdict.Precious);
+    }
+
+    private static void Saves()
+    {
+        var a = SaveDiff.Flatten("{ \"money\": 5, \"cars\": [ {\"id\":\"a\\\"b\"}, {} ], \"time\": 1.5 }");
+        _check("M15 fields by path", a["money"] == "5" && a["cars[0].id"] == "a\\\"b" && a["cars[count]"] == "2", string.Join(" ", a.Keys));
+        _check("M15 a binary file is one value", SaveDiff.Flatten("\u0001\u0002junk").ContainsKey("(whole file)"), "");
+        var root = Path.Combine(Path.GetTempPath(), "disasters-savediff-" + Guid.NewGuid().ToString("N"));
+        string x = Path.Combine(root, "x"), y = Path.Combine(root, "y");
+        Directory.CreateDirectory(x);
+        Directory.CreateDirectory(y);
+        File.WriteAllText(Path.Combine(x, "W.sav"), "{\"money\":5,\"time\":1,\"found\":[1]}");
+        File.WriteAllText(Path.Combine(y, "W.sav"), "{\"money\":6,\"time\":2,\"found\":[]}");
+        var changed = SaveDiff.Folders(x, y);
+        var bad = SaveDiff.Unexplained(changed, new SortedDictionary<string, string>());
+        Directory.Delete(root, true);
+        _check("M15 money and finds are noticed, clocks aren't", bad.Any(b => b.Contains("money")) && bad.Any(b => b.Contains("found"))
+            && !bad.Any(b => b.Contains("W.sav:time")), string.Join("; ", bad));
+    }
+}

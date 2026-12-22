@@ -39,6 +39,7 @@ namespace DisastersSelfTest
             OnlineGate.Forced = null;
             TornadoSound.Muted = false;
             Engine.End();
+            CleanSpawned();
             if (_activated && Settings.File != null && Settings.File.CanEdit) Settings.Active.Value = false;
         }
 

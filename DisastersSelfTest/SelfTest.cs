@@ -48,7 +48,7 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c).");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), catch or saves (slice 4a; saves on a copy of a real save).");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
@@ -68,6 +68,16 @@ namespace DisastersSelfTest
             if (_mode.Value == "census")
             {
                 yield return Census();
+                yield break;
+            }
+            if (_mode.Value == "catch")
+            {
+                yield return Catching();
+                yield break;
+            }
+            if (_mode.Value == "saves")
+            {
+                yield return Saves();
                 yield break;
             }
             if (_mode.Value != "tornado")
