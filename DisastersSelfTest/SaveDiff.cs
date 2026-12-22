@@ -87,12 +87,26 @@ namespace DisastersSelfTest
             return text.ToString();
         }
 
-        /// <summary>The paths that differ between two folders, as "file:path". A file only one side has is "file:(file)".</summary>
+        private const string Unreadable = "(unreadable)";
+
+        /// <summary>One save file's values by path. A game save is .NET binary; the slot's picture and the time it was saved
+        /// are left out.</summary>
+        internal static Dictionary<string, string> Values(string file)
+        {
+            var values = SaveDump.Read(File.ReadAllBytes(file));
+            if (Path.GetFileName(file) != "SlotInfo.sav") return values;
+            return values.Where(v => v.Key != "dateTime" && !v.Key.StartsWith("smallImageData", StringComparison.Ordinal))
+                         .ToDictionary(v => v.Key, v => v.Value);
+        }
+
+        /// <summary>The paths that differ between two folders, as "file:path". A file only one side has is "file:(file)", one
+        /// that can't be read is "file:(unreadable)".</summary>
         internal static SortedDictionary<string, string> Folders(string before, string after)
         {
             var changed = new SortedDictionary<string, string>(StringComparer.Ordinal);
             var a = Files(before);
             var b = Files(after);
+            if (a.Count == 0 || b.Count == 0) changed["(folder):" + Unreadable] = $"{a.Count} and {b.Count} save files";
             foreach (var name in a.Keys.Union(b.Keys))
             {
                 if (!a.ContainsKey(name) || !b.ContainsKey(name))
@@ -100,8 +114,17 @@ namespace DisastersSelfTest
                     changed[name + ":(file)"] = a.ContainsKey(name) ? "gone" : "new";
                     continue;
                 }
-                var x = Flatten(File.ReadAllText(a[name]));
-                var y = Flatten(File.ReadAllText(b[name]));
+                Dictionary<string, string> x, y;
+                try
+                {
+                    x = Values(a[name]);
+                    y = Values(b[name]);
+                }
+                catch (Exception e)
+                {
+                    changed[name + ":" + Unreadable] = e.GetType().Name + ": " + e.Message;
+                    continue;
+                }
                 foreach (var path in x.Keys.Union(y.Keys))
                 {
                     x.TryGetValue(path, out var was);
@@ -118,13 +141,23 @@ namespace DisastersSelfTest
 
         private static string Short(string s) => s == null ? "(none)" : s.Length > 60 ? s.Substring(0, 60) + "..." : s;
 
-        // Time of day, time played and when it was saved.
-        private static readonly string[] MayChange = { "time", "date", "lastplayed", "playtime", "timestep" };
+        // The clocks: these change by themselves.
+        private static readonly string[] Clocks = { "timeOfDay", "time", "lastplayed", "playtime", "timestep" };
 
-        /// <summary>What changed that neither the run without a tornado changed too, nor is a clock.</summary>
-        internal static List<string> Unexplained(SortedDictionary<string, string> withTornado, SortedDictionary<string, string> control) =>
-            withTornado.Where(c => !control.ContainsKey(c.Key) && !MayChange.Any(m => Field(c.Key).IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0))
-                       .Select(c => c.Key + " " + c.Value).ToList();
+        /// <summary>Every change over the tornado that isn't a clock, or the weather changing as it also did without one.
+        /// That the control changed a field too excuses nothing else: it is only said, with both values.</summary>
+        internal static List<string> Unexplained(SortedDictionary<string, string> withTornado, SortedDictionary<string, string> control)
+        {
+            var bad = new List<string>();
+            foreach (var change in withTornado)
+            {
+                var field = Field(change.Key);
+                bool too = control.TryGetValue(change.Key, out var without);
+                if (Clocks.Contains(field, StringComparer.OrdinalIgnoreCase) || (field == "weatherIndex" && too)) continue;
+                bad.Add(change.Key + " " + change.Value + (too ? $" (also in control: {without})" : ""));
+            }
+            return bad;
+        }
 
         private static string Field(string key)
         {
