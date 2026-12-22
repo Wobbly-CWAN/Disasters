@@ -41,6 +41,78 @@ namespace DisastersSelfTest
             if (_activated && Settings.File != null && Settings.File.CanEdit) Settings.Active.Value = false;
         }
 
+        private static void ShowUi(bool on)
+        {
+            foreach (var pc in LocalPcs()) pc.SetAllUIVisible(on);
+        }
+
+        private static float Rms(FMOD.ChannelGroup group)
+        {
+            if (group.getDSP(FMOD.CHANNELCONTROL_DSP_INDEX.HEAD, out var dsp) != FMOD.RESULT.OK) return -1f;
+            dsp.setMeteringEnabled(true, true);
+            if (dsp.getMeteringInfo(IntPtr.Zero, out var output) != FMOD.RESULT.OK) return -1f;
+            float sum = 0f;
+            for (int i = 0; i < output.numchannels; i++) sum += output.rmslevel[i] * output.rmslevel[i];
+            return output.numchannels > 0 ? Mathf.Sqrt(sum / output.numchannels) : 0f;
+        }
+
+        // How loud each candidate is by itself, 5 m ahead of the listener at full volume with its own distances, and the
+        // whole mix with and without it.
+        private IEnumerator Candidates()
+        {
+            FMODUnity.RuntimeManager.CoreSystem.getMasterChannelGroup(out var master);
+            var camera = ModCameras.All.First(c => c.LocalPlayerId == 0).Camera.transform;
+            foreach (var path in new[]
+                     {
+                         "none",
+                         "event:/Objects/WeatherStation/Objects_Weather_Storm_Cyclone",
+                         "event:/Objects/WeatherJob/Objects_WeatherJob_Thermal_Wind",
+                         "event:/Objects/WeatherStation/Objects_Weather_Storm_Plane_Interior_DoorWind",
+                     })
+            {
+                var instance = default(FMOD.Studio.EventInstance);
+                string about = "";
+                if (path != "none")
+                {
+                    try
+                    {
+                        var d = FMODUnity.RuntimeManager.GetEventDescription(path);
+                        d.is3D(out bool is3D);
+                        d.isOneshot(out bool oneShot);
+                        d.getMinMaxDistance(out float min, out float max);
+                        d.getLength(out int length);
+                        about = $"is3D={is3D} oneShot={oneShot} distance={min}..{max} lengthMs={length}";
+                        instance = FMODUnity.RuntimeManager.CreateInstance(path);
+                        instance.set3DAttributes(FMODUnity.RuntimeUtils.To3DAttributes(camera.position + camera.forward * 5f));
+                        instance.start();
+                    }
+                    catch (Exception e) { about = e.Message; }
+                }
+                float own = 0f, mix = 0f, peak = 0f;
+                int n = 0;
+                yield return Wait(1f);
+                float until = Time.time + 4f;
+                while (Time.time < until)
+                {
+                    float level = path == "none" ? 0f : Level(instance);
+                    Level(instance);
+                    own += level;
+                    peak = Mathf.Max(peak, level);
+                    mix += Rms(master);
+                    n++;
+                    yield return null;
+                }
+                var state = FMOD.Studio.PLAYBACK_STATE.STOPPED;
+                if (instance.isValid())
+                {
+                    instance.getPlaybackState(out state);
+                    instance.stop(FMOD.Studio.STOP_MODE.IMMEDIATE);
+                    instance.release();
+                }
+                Info($"DATA B8c {path} {about} state={state} rms={own / n:F5} peak={peak:F5} master={mix / n:F5}");
+            }
+        }
+
         private static ModPlayer Presser => Net.LocalPlayers.First();
 
         private static Vector3 Flat(float yaw) => Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
@@ -77,6 +149,7 @@ namespace DisastersSelfTest
                 postfix: new HarmonyMethod(typeof(SelfTest), nameof(AfterMoo))));
             Check("B9 the sound patch applies", _mooLive.Active, _mooLive.Error);
 
+            yield return Guard("B8 candidates", Candidates(), 60f);
             yield return Guard("B7 summon", Summons(super), 120f);
             yield return Guard("B10 stop", Stops(super), 120f);
             yield return Guard("B6 B8 B9 a whole life", WholeLife(super), 600f);
@@ -98,7 +171,8 @@ namespace DisastersSelfTest
             TornadoPlan plan;
             if (!super)
             {
-                // The real button.
+                // The real button. The pinned pictures hide the UI, which the menu needs.
+                ShowUi(true);
                 ModMenu.Open(Presser);
                 yield return Wait(1f);
                 bool opened = KitProbe.OpenEntry(Presser, "Disasters");
@@ -109,6 +183,7 @@ namespace DisastersSelfTest
                 Check("B7 the menu has the page and the button", opened && pressed, $"open={opened} press={pressed}");
                 Check("B7 the menu is closed afterwards", !ModMenu.IsOpen(Presser));
                 if (ModMenu.IsOpen(Presser)) ModMenu.Close(Presser);
+                ShowUi(false);
                 plan = Engine.Vortexes.Count == 1 ? Engine.Vortexes[0].Vortex.Entry.Plan : null;
             }
             else plan = DisasterMenu.Summon(Presser, 4242u, TornadoKind.Super, 160);
@@ -167,6 +242,7 @@ namespace DisastersSelfTest
             var model = live.View.Model;
             var wind = live.View.Sound.Wind;
             var before = model.Root.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled && r.gameObject.activeInHierarchy).Select(r => r.name).ToList();
+            ShowUi(true);
             ModMenu.Open(Presser);
             yield return Wait(0.5f);
             KitProbe.OpenEntry(Presser, "Disasters");
