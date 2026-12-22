@@ -1,0 +1,18 @@
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
+  <!-- Builds Disasters for Steam (net472) and PC Game Pass (net6.0) with WobblyCWAN.Sdk; see its README for the settings. -->
+  <PropertyGroup>
+    <!-- The DLL file name must equal the assembly name (BepInEx Chainloader constraint). -->
+    <AssemblyName>Disasters</AssemblyName>
+    <RootNamespace>Disasters</RootNamespace>
+    <Product>Disasters</Product>
+    <Version>0.1.0</Version>
+    <BepInExPluginGuid>cwan.disasters</BepInExPluginGuid>
+    <BepInExPluginName>Disasters</BepInExPluginName>
+    <!-- The oldest toolkit the mod needs: the package it builds against, MyPluginInfo.TOOLKIT_MIN and the netkan's min_version. -->
+    <ToolkitVersion>0.4.8</ToolkitVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager" />
+  </ItemGroup>
+</Project>

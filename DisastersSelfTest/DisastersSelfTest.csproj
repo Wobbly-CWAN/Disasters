@@ -1,0 +1,25 @@
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
+  <!-- In-game test for Disasters, for both editions like the mod. Never released: CwanPack runs only on Disasters.csproj.
+       Build it with -p:KitDir=<the test kit's bin/Release folder> (see README.md). -->
+  <PropertyGroup>
+    <AssemblyName>DisastersSelfTest</AssemblyName>
+    <RootNamespace>DisastersSelfTest</RootNamespace>
+    <Product>DisastersSelfTest</Product>
+    <Version>0.0.1</Version>
+    <BepInExPluginGuid>cwan.disastersselftest</BepInExPluginGuid>
+    <ToolkitVersion>0.4.8</ToolkitVersion>
+    <!-- The kit's build for this edition: <KitDir>/net472 (Steam) or <KitDir>/net6.0 (Game Pass). -->
+    <KitDll Condition="'$(KitDir)' != ''">$(KitDir)/$(TargetFramework)/ModdingToolkit.Testing.dll</KitDll>
+  </PropertyGroup>
+
+  <Target Name="NeedKit" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(KitDir)' == ''" Text="Pass -p:KitDir=&lt;ModdingToolkit/src/ModdingToolkit.Testing/bin/Release&gt;." />
+    <Error Condition="'$(KitDir)' != '' And !Exists('$(KitDll)')" Text="No test kit for $(TargetFramework) at $(KitDll): build ModdingToolkit/src/ModdingToolkit.Testing in Release." />
+  </Target>
+
+  <ItemGroup>
+    <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
+    <ProjectReference Include="../Disasters/Disasters.csproj" Private="false" />
+    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity" />
+  </ItemGroup>
+</Project>
