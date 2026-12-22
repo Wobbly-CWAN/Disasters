@@ -65,7 +65,7 @@ namespace Disasters
         internal static readonly Dictionary<int, GameObject> Copies = new Dictionary<int, GameObject>();
 
         /// <summary>Something is still held or looked after.</summary>
-        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || TrafficCare.Count > 0;
+        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || TrafficCare.Count > 0 || PlayerCatch.Busy;
 
         /// <summary>A copy of the world's save, once each time a world is loaded, before the first tornado in it.</summary>
         internal static void BackupOnce()
@@ -126,7 +126,7 @@ namespace Disasters
         private static Vector3 Unity(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
 
         // Nothing pulls before touchdown or once it is stopped, whatever its power still says.
-        private static bool Active(Engine.Live live) =>
+        internal static bool Active(Engine.Live live) =>
             Engine.Vortexes.Contains(live) && !live.Vortex.Entry.EndedAt.HasValue && live.Vortex.Age >= 0 && live.Vortex.Life.Power > 0;
 
         internal static Twister Twister(Engine.Live live)
@@ -190,8 +190,10 @@ namespace Disasters
                 {
                     var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, anyJob, now);
                     if (CatchRules.Lasting(verdict)) Ignored.Add(id);
-                    if (!CatchRules.Takes(verdict) || Candidates.Roofed(item.Owner, item.Main, now)) continue;
-                    Take(item.Owner, item.Vehicle, verdict == Verdict.Traffic);
+                    if (!CatchRules.Takes(verdict)) continue;
+                    if (verdict == Verdict.Driven ? Candidates.Sheltered(item.Owner, item.Main, now)
+                                                  : Candidates.Roofed(item.Owner, item.Main, now)) continue;
+                    Take(item.Owner, item.Vehicle, verdict);
                 }
                 catch (Exception e)
                 {
@@ -201,7 +203,7 @@ namespace Disasters
             }
         }
 
-        private static void Take(WorldDynamicObject owner, PlayerVehicle vehicle, bool traffic)
+        private static void Take(WorldDynamicObject owner, PlayerVehicle vehicle, Verdict verdict)
         {
             var held = new Held
             {
@@ -209,10 +211,12 @@ namespace Disasters
                 Spread = Luck.Range(1, 1.25),
                 ThrowAt = Luck.Next01(),
                 ThrowAfter = Luck.Next01(),
-                Traffic = traffic,
+                Traffic = verdict == Verdict.Traffic,
             };
             // Still waiting for its care: it was pushed before, and stays ours to bring back.
             if (vehicle && TrafficCare.Take(vehicle)) held.Traffic = held.Pushed = true;
+            // A car a player is in is never sent back into the traffic pool.
+            if (verdict == Verdict.Driven) held.Traffic = false;
             Bind(held, owner, vehicle);
             Entries.TryHold(held.Id, held);
         }
@@ -224,12 +228,19 @@ namespace Disasters
             held.Vehicle = vehicle;
             held.Bodies = owner.GetComponentsInChildren<Rigidbody>();
             held.Main = vehicle ? vehicle.GetComponent<Rigidbody>() : held.Bodies.OrderByDescending(b => b.mass).FirstOrDefault(b => !b.isKinematic);
-            float mass = held.Bodies.Where(b => b && !b.isKinematic).Sum(b => b.mass);
-            held.Kind = !vehicle ? CatchKind.Prop : mass > Catch.HeavyMass ? CatchKind.Heavy : CatchKind.Car;
+            held.Kind = KindOf(held, vehicle && Candidates.Occupied(vehicle));
             var size = new Bounds(owner.transform.position, Vector3.one);
             foreach (var c in owner.GetComponentsInChildren<Collider>())
                 if (c && c.enabled && !c.isTrigger) size.Encapsulate(c.bounds);
             held.Half = Math.Min(8, Math.Max(size.extents.x, size.extents.z));
+        }
+
+        private static CatchKind KindOf(Held held, bool driven)
+        {
+            if (!held.Vehicle) return CatchKind.Prop;
+            if (driven) return CatchKind.Occupied;
+            float mass = held.Bodies.Where(b => b && !b.isKinematic).Sum(b => b.mass);
+            return mass > Catch.HeavyMass ? CatchKind.Heavy : CatchKind.Car;
         }
 
         // What was fine to take may not be any more: someone got in, grabbed it, locked it or took a job.
@@ -237,10 +248,26 @@ namespace Disasters
         {
             foreach (var held in Entries.Values.ToList())
             {
-                if (held.Stage != Stage.Ready) continue;
-                if (!held.Owner || !held.Main || !held.Owner.gameObject.activeInHierarchy
-                    || !CatchRules.Takes(Candidates.Judge(held.Owner, held.Main, held.Vehicle, anyJob, now))) Release(held, now);
+                if (held.Stage == Stage.Ready) Rejudge(held, anyJob, now);
             }
+        }
+
+        // Someone getting in or out changes the row it is moved by; anything that may not be taken now is let go.
+        private static void Rejudge(Held held, bool anyJob, double now)
+        {
+            if (!held.Owner || !held.Main || !held.Owner.gameObject.activeInHierarchy) { Release(held, now); return; }
+            var verdict = Candidates.Judge(held.Owner, held.Main, held.Vehicle, anyJob, now);
+            bool driven = verdict == Verdict.Driven;
+            // Cover keeps a driver out; once the car is in the air only a special scene lets it go.
+            if (!CatchRules.Takes(verdict)
+                || (driven && (held.Lifted ? Ground.InSpecialArea(held.Main.worldCenterOfMass)
+                                           : Candidates.Sheltered(held.Owner, held.Main, now))))
+            {
+                Release(held, now);
+                return;
+            }
+            held.Kind = KindOf(held, driven);
+            if (driven) held.Traffic = false;
         }
 
         private static void FindSheltered(double now)
@@ -361,7 +388,8 @@ namespace Disasters
         private static void SwapOrReady(Held held, double now)
         {
             var owner = held.Owner;
-            if (!owner.IsAllowedToBeReplaced() || (held.Vehicle && held.Vehicle.IsPersonalVehicle()))
+            // The game replaced a vehicle itself when the driver got in.
+            if ((held.Vehicle && Candidates.Occupied(held.Vehicle)) || !owner.IsAllowedToBeReplaced() || (held.Vehicle && held.Vehicle.IsPersonalVehicle()))
             {
                 held.Stage = Stage.Ready;
                 return;
@@ -403,8 +431,13 @@ namespace Disasters
 
         private static void Move(Held held, double now)
         {
-            if (!held.Owner || !held.Main || !held.Owner.gameObject.activeInHierarchy
-                || (held.Vehicle && Candidates.Occupied(held.Vehicle))) { Release(held, now); return; }
+            if (!held.Owner || !held.Main || !held.Owner.gameObject.activeInHierarchy) { Release(held, now); return; }
+            // Got in or out since the last look round: judged now, so no force lands on someone who must be left alone.
+            if (held.Vehicle && Candidates.Occupied(held.Vehicle) != (held.Kind == CatchKind.Occupied))
+            {
+                Rejudge(held, Candidates.AnyJob(), now);
+                if (!Entries.TryGetValue(held.Id, out var still) || still != held) return;
+            }
             var position = Plain(held.Main.worldCenterOfMass);
 
             if (held.Lifted && !Active(held.Pull)) { Release(held, now); return; }
@@ -432,6 +465,14 @@ namespace Disasters
                 }
             }
 
+            // Nobody is carried out of the world.
+            if (held.Lifted && held.Kind == CatchKind.Occupied && Catch.NearEdge(position))
+            {
+                Resting[held.Id] = now + Catch.Row(held.Kind).Rest;
+                Release(held, now);
+                return;
+            }
+
             var t = Twister(held.Pull);
             double gravity = -Physics.gravity.y;
             if (!held.Lifted && Catch.Distance(t, position) <= Catch.LiftRadius(held.Kind, t))
@@ -440,7 +481,8 @@ namespace Disasters
                 held.LiftedAt = now;
                 Lifts++;
                 var axis = new Vector3((float)Luck.Range(-1, 1), (float)Luck.Range(-1, 1), (float)Luck.Range(-1, 1));
-                held.Main.AddTorque(axis.normalized * (float)Luck.Range(1, 3), ForceMode.VelocityChange);
+                var spin = Catch.Row(held.Kind);
+                held.Main.AddTorque(axis.normalized * (float)Luck.Range(spin.SpinFrom, spin.SpinTo), ForceMode.VelocityChange);
             }
             var velocity = Plain(held.Main.velocity);
             var a = held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity)
@@ -450,11 +492,13 @@ namespace Disasters
 
             if (!held.Lifted) return;
             var row = Catch.Row(held.Kind);
-            double from = t.Super ? row.SuperThrowFrom : row.ThrowFrom, to = t.Super ? row.SuperThrowTo : row.ThrowTo;
-            if (Catch.Share(t, position) < LifeCurve.Lerp(from, to, held.ThrowAt)
+            if (!Catch.HighEnough(held.Kind, t, position, held.ThrowAt)
                 && now - held.LiftedAt < LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, held.ThrowAfter)) return;
             var outward = Catch.Clear(position, Catch.Outward(t, position), Sheltered);
-            Push(held, Unity(Catch.Throw(held.Kind, t.Strength, outward)), ForceMode.VelocityChange);
+            var thrown = Catch.Throw(held.Kind, t.Strength, outward);
+            // With someone aboard, down on land inside the world if any direction has it.
+            if (held.Kind == CatchKind.Occupied) thrown = Catch.Landing(position, velocity, thrown, gravity, Ground.Terrain);
+            Push(held, Unity(thrown), ForceMode.VelocityChange);
             Resting[held.Id] = now + row.Rest;
             Release(held, now);
         }

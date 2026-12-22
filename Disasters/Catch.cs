@@ -38,7 +38,9 @@ namespace Disasters
         public static V3 operator *(V3 a, double s) => new V3(a.X * s, a.Y * s, a.Z * s);
     }
 
-    internal enum CatchKind { Prop, Car, Heavy }
+    internal enum CatchKind { Prop, Car, Heavy, Player,
+        /// <summary>A road vehicle or boat with someone in it.</summary>
+        Occupied }
 
     /// <summary>One column of the strength table. Factors are shares of the tornado's height.</summary>
     internal sealed class CatchRow
@@ -49,6 +51,12 @@ namespace Disasters
         internal double SecondsFrom = 7, SecondsTo = 11;
         internal double Out = 9, OutPerStrength = 5, ThrowUp = 5;
         internal double Rest = 3;
+        /// <summary>The share of its weight taken off in the outer ring, and that pull's limit.</summary>
+        internal double OuterLift = 0.7, OuterBase = 10, OuterPerStrength = 18;
+        /// <summary>A super throws at this height in metres instead of a share of its own; 0 is unused.</summary>
+        internal double ThrowMetresFrom, ThrowMetresTo;
+        /// <summary>The spin it is given when lifted, in rad/s.</summary>
+        internal double SpinFrom = 1, SpinTo = 3;
     }
 
     /// <summary>What the forces need to know about one tornado this step.</summary>
@@ -72,7 +80,38 @@ namespace Disasters
             ThrowFrom = 0.25, ThrowTo = 0.45, SuperThrowFrom = 0.18, SuperThrowTo = 0.3, Out = 7, OutPerStrength = 4, ThrowUp = 4,
         };
 
-        internal static CatchRow Row(CatchKind kind) => kind == CatchKind.Prop ? Prop : kind == CatchKind.Car ? Car : Heavy;
+        // A player on foot: nothing of their weight is taken off outside, so a jump feels normal.
+        private static readonly CatchRow Player = new CatchRow
+        {
+            Pull = 0.7, SuperPull = 0.65, Lift = 0.3, SuperLift = 0.22, LeastLift = 4, Up = 6, UpPerStrength = 3,
+            ThrowFrom = 0.45, ThrowTo = 0.7, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 4, SecondsTo = 6,
+            Out = 9, OutPerStrength = 0, ThrowUp = 4, Rest = 8, OuterLift = 0,
+        };
+
+        // A vehicle with someone in it, whatever its mass: a weak outer pull, so a driver who keeps going gets away.
+        private static readonly CatchRow Occupied = new CatchRow
+        {
+            Pull = 0.6, SuperPull = 0.5, Lift = 0.35, SuperLift = 0.25, Up = 5, UpPerStrength = 2.5,
+            ThrowFrom = 0.35, ThrowTo = 0.55, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 6, SecondsTo = 8,
+            Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.3, OuterBase = 4, OuterPerStrength = 6,
+            SpinFrom = 0.5, SpinTo = 1,
+        };
+
+        internal static CatchRow Row(CatchKind kind) =>
+            kind == CatchKind.Prop ? Prop : kind == CatchKind.Car ? Car : kind == CatchKind.Player ? Player
+            : kind == CatchKind.Occupied ? Occupied : Heavy;
+
+        /// <summary>Whether what is lifted is high enough to be thrown; <paramref name="at"/> (0 to 1) is its own place in
+        /// the row's range.</summary>
+        internal static bool HighEnough(CatchKind kind, Twister t, V3 position, double at)
+        {
+            var row = Row(kind);
+            // Someone aboard is thrown at a height in metres by a super, whose own height is far too much.
+            if (t.Super && row.ThrowMetresFrom > 0)
+                return position.Y - t.Foot.Y >= LifeCurve.Lerp(row.ThrowMetresFrom, row.ThrowMetresTo, at);
+            double from = t.Super ? row.SuperThrowFrom : row.ThrowFrom, to = t.Super ? row.SuperThrowTo : row.ThrowTo;
+            return Share(t, position) >= LifeCurve.Lerp(from, to, at);
+        }
 
         internal static double PullRadius(CatchKind kind, Twister t)
         {
@@ -123,10 +162,13 @@ namespace Disasters
             double reach = PullRadius(kind, t);
             Around(t, position, out var d, out var inward, out var round);
             if (d > reach || reach <= 0) return default;
+            var row = Row(kind);
             double s = t.Strength, k = 1 - d / reach;
+            // Nobody is pushed harder than by a 70 m tornado, so a runner or a driver still gets away.
+            if (kind == CatchKind.Player || kind == CatchKind.Occupied) s = Math.Min(1, s);
             var wanted = inward * (6 + 8 * s) + round * (8 * s);
-            var a = ((wanted - velocity.Flat) * Gain).Clamped(10 + 18 * s);
-            a.Y = gravity * 0.7 * Math.Min(1, Math.Max(0, 1.5 * k));
+            var a = ((wanted - velocity.Flat) * Gain).Clamped(row.OuterBase + row.OuterPerStrength * s);
+            a.Y = gravity * row.OuterLift * Math.Min(1, Math.Max(0, 1.5 * k));
             return a;
         }
 
@@ -156,6 +198,36 @@ namespace Disasters
         {
             Around(t, position, out _, out var inward, out _);
             return inward * -1;
+        }
+
+        private const double LandReach = 1250, DryBy = 0.5;
+
+        /// <summary>Past here nothing of a player is thrown, and nobody is carried on.</summary>
+        internal static bool NearEdge(V3 position) => Math.Abs(position.X) > LandReach || Math.Abs(position.Z) > LandReach;
+
+        /// <summary><paramref name="thrown"/> turned so that what is thrown comes down on land inside the world; kept as it
+        /// is when none of the directions does. <paramref name="velocity"/> is what it has before the throw.</summary>
+        internal static V3 Landing(V3 from, V3 velocity, V3 thrown, double gravity, TerrainProbe ground)
+        {
+            double sea = PathBuilder.SeaLevel;
+            double under = ground(from.X, from.Z, out var below) ? Math.Max(sea, below) : sea;
+            double height = Math.Max(0, from.Y - under), up = velocity.Y + thrown.Y;
+            double fall = (up + Math.Sqrt(up * up + 2 * gravity * height)) / gravity;
+            foreach (int degrees in Turns)
+            {
+                var turned = Turned(thrown, degrees);
+                var at = from + (velocity + turned).Flat * fall;
+                if (!NearEdge(at) && ground(at.X, at.Z, out var h) && h >= sea + DryBy) return turned;
+            }
+            return thrown;
+        }
+
+        private static readonly int[] Turns = { 0, 30, -30, 60, -60, 90, -90, 180 };
+
+        private static V3 Turned(V3 v, int degrees)
+        {
+            double a = degrees * Math.PI / 180, cos = Math.Cos(a), sin = Math.Sin(a);
+            return new V3(v.X * cos - v.Z * sin, v.Y, v.X * sin + v.Z * cos);
         }
 
         private const double ShelterMiss = 6, ShelterReach = 80;

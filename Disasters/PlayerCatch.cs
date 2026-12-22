@@ -1,0 +1,203 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using ModdingToolkit;
+using UnityEngine;
+
+namespace Disasters
+{
+    /// <summary>Pushes, lifts and throws local players on foot, as <see cref="PlayerRules"/> says. Host only, in the physics
+    /// step. It holds no lock, joint or hook on anyone, so letting go is forgetting them.</summary>
+    internal static class PlayerCatch
+    {
+        private const double ShelterEvery = 0.25, Half = 1;
+
+        internal sealed class Local
+        {
+            internal PlayerEntry State;
+            internal double NextShelter;
+            /// <summary>For the self-test: when last picked up and thrown, and how high over the foot.</summary>
+            internal double ThrownAt = -1, ThrownHeight;
+            internal int Lifts, Throws, Pushes;
+        }
+
+        internal static readonly NoKnockoutRule NoKnockout =
+            new NoKnockoutRule(CheatsRules, message => Plugin.Write.LogInfo(message));
+
+        private static Type CheatsRules()
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                if (assembly.GetName().Name == "CheatsMenu") return assembly.GetType("CheatsMenu.Rules", true);
+            return null;
+        }
+
+        internal static readonly Dictionary<uint, Local> Entries = new Dictionary<uint, Local>();
+        private static readonly List<Pulling> Running = new List<Pulling>();
+        private static readonly HashSet<uint> Here = new HashSet<uint>();
+        private static readonly List<uint> Gone = new List<uint>();
+
+        /// <summary>Someone is in the air.</summary>
+        internal static bool Busy
+        {
+            get
+            {
+                foreach (var one in Entries.Values)
+                    if (one.State.State == PlayerState.Lifted) return true;
+                return false;
+            }
+        }
+
+        internal static void Step(double now)
+        {
+            Running.Clear();
+            foreach (var live in Engine.Vortexes)
+                if (ObjectCatch.Active(live))
+                    Running.Add(new Pulling { Id = live.Vortex.Entry.Id, Twister = ObjectCatch.Twister(live) });
+            if (Running.Count == 0 && Entries.Count == 0) return;
+            Here.Clear();
+            foreach (var player in Net.LocalPlayers)
+            {
+                uint id = player.NetworkId;
+                try
+                {
+                    var controller = ModInterop.As<PlayerController>(player.GameController);
+                    var character = controller != null ? controller.GetPlayerCharacter() : null;
+                    if (!character) continue;
+                    Here.Add(id);
+                    Step(id, player, character, now);
+                }
+                catch (Exception e)
+                {
+                    // One bad player is let go, not the whole event.
+                    Plugin.Write.LogError($"Left a player alone after an error: {e}");
+                    Entries.Remove(id);
+                }
+            }
+            Gone.Clear();
+            foreach (var id in Entries.Keys)
+                if (!Here.Contains(id)) Gone.Add(id);
+            foreach (var id in Gone) Entries.Remove(id);
+        }
+
+        private static V3 Plain(Vector3 v) => new V3(v.x, v.y, v.z);
+        private static Vector3 Unity(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
+
+        private static void Step(uint id, ModPlayer player, PlayerCharacter character, double now)
+        {
+            if (!Entries.TryGetValue(id, out var local))
+            {
+                if (Running.Count == 0) return;
+                Entries[id] = local = new Local { State = new PlayerEntry(unchecked((uint)DateTime.UtcNow.Ticks) ^ (id * 0x9e3779b9u)) };
+            }
+            var hip = character.GetHipRigidbody();
+            var ragdoll = character.GetRagdollController();
+            if (!hip || !ragdoll) { Entries.Remove(id); return; }
+            var at = hip.position;
+            if (now >= local.NextShelter)
+            {
+                local.NextShelter = now + ShelterEvery;
+                ReadShelter(local.State, character, at);
+            }
+            var movement = character.GetPlayerCharacterMovement();
+            var facts = new PlayerFacts
+            {
+                Position = Plain(at),
+                Seated = player.IsSeated == true,
+                Dead = player.IsDead == true,
+                InCutscene = player.InCutscene == true,
+                Locked = IsLocked(ragdoll),
+                KnockedOut = ragdoll.IsKnockedout(),
+                Grounded = movement && movement.IsGrounded(),
+                NoKnockout = NoKnockout.On(now),
+            };
+            var move = PlayerRules.Step(local.State, facts, Running, now, () =>
+            {
+                ragdoll.Knockout();
+                return ragdoll.IsKnockedout();
+            });
+            if (move.Act == PlayerAct.Nothing) return;
+
+            var t = move.Twister;
+            var velocity = Plain(hip.velocity);
+            double gravity = -Physics.gravity.y;
+            if (move.Grabbed)
+            {
+                local.Lifts++;
+                LetGoOf(character);
+                Plugin.Write.LogInfo($"the tornado picked up player {id}");
+            }
+            if (move.Act == PlayerAct.Throw)
+            {
+                var thrown = Catch.Throw(CatchKind.Player, t.Strength, Catch.Outward(t, facts.Position));
+                thrown = Catch.Landing(facts.Position, velocity, thrown, gravity, Ground.Terrain);
+                Push(character, Unity(thrown), ForceMode.VelocityChange);
+                local.Throws++;
+                local.ThrownAt = now;
+                local.ThrownHeight = facts.Position.Y - t.Foot.Y;
+                Plugin.Write.LogInfo($"the tornado threw player {id} at {local.ThrownHeight:F0} m after {now - local.State.LiftedAt:F1} s");
+                return;
+            }
+            // Everything from the hip's place and speed, so the body isn't pulled apart.
+            var a = move.Act == PlayerAct.Lift
+                ? Catch.Lifted(CatchKind.Player, t, facts.Position, velocity, Half, local.State.Spread, gravity)
+                : Catch.Outer(CatchKind.Player, t, facts.Position, velocity, gravity);
+            if (move.Act == PlayerAct.Outer) local.Pushes++;
+            Push(character, Unity(a), ForceMode.Acceleration);
+        }
+
+        // Game 0.9.6.5 can't be asked; there a Knockout() it refuses counts as "No knockout". Kept out of line, so that only
+        // the asking fails to compile there.
+        private static bool _asks = true;
+
+        private static bool IsLocked(RagdollController ragdoll)
+        {
+            if (!_asks) return false;
+            try { return AskLocked(ragdoll); }
+            catch (MissingMethodException) { _asks = false; }
+            return false;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool AskLocked(RagdollController ragdoll) => ragdoll.IsRagdollStateLocked();
+
+        private static void ReadShelter(PlayerEntry entry, PlayerCharacter character, Vector3 hip)
+        {
+            var head = hip + Vector3.up;
+            bool special = Engine.InSpecialScene(character);
+            entry.Read(PlayerRules.Sheltered(special, Ground.RoofRays(head, character.transform), Ground.InAmbient(head),
+                                             Ground.InTunnel(head)), special);
+        }
+
+        private static void Push(PlayerCharacter character, Vector3 force, ForceMode mode)
+        {
+            foreach (var part in ModInterop.Items<RagdollPart>(character.GetPlayerBody().GetRagdollParts()))
+            {
+                var body = part ? part.GetRigidbody() : null;
+                if (body && !body.isKinematic) body.AddForce(force, mode);
+            }
+        }
+
+        // A knockout opens their own hands; whoever on this machine holds them lets go here.
+        private static void LetGoOf(PlayerCharacter held)
+        {
+            foreach (var player in Net.LocalPlayers)
+            {
+                var controller = ModInterop.As<PlayerController>(player.GameController);
+                var other = controller != null ? controller.GetPlayerCharacter() : null;
+                if (!other || other.GetInstanceID() == held.GetInstanceID()) continue;
+                var body = other.GetPlayerBody();
+                if (!body) continue;
+                LetGo(body.GetLeftHand(), held);
+                LetGo(body.GetRightHand(), held);
+            }
+        }
+
+        private static void LetGo(RagdollHandJoint hand, PlayerCharacter held)
+        {
+            var grabbed = hand ? hand.GetGrabbingObject() : null;
+            if (grabbed && grabbed.transform.IsChildOf(held.transform)) hand.ForceUngrab();
+        }
+
+        internal static void ReleaseAll() => Entries.Clear();
+    }
+}

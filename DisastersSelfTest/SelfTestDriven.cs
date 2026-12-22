@@ -1,0 +1,207 @@
+// Mode = driven (also a section of Mode = all): a car with a driver in it (B80), one driven out of the way, and one under
+// "No knockout". Each check brings its own car and tornado and cleans up after itself. Test copies only.
+using System;
+using System.Collections;
+using System.Linq;
+using Disasters;
+using HarmonyLib;
+using ModdingToolkit;
+using ModdingToolkit.Testing;
+using UnityEngine;
+
+namespace DisastersSelfTest
+{
+    public partial class SelfTest
+    {
+        private PatchGroup _pedal;
+        private PlayerVehicle _driven;
+        private static bool _floor;
+
+        private enum RoadTest { NoKnockout }
+
+        private static class NeverKnocked
+        {
+            internal static bool On(RoadTest rule) => rule == RoadTest.NoKnockout;
+        }
+
+        private IEnumerator Driven()
+        {
+            yield return Ready();
+            HookLog(null);
+            yield return Guard("B80 a driver who stops", StoppedDriver(), 200f);
+            yield return DrivenDone();
+            yield return Guard("B80 a driver who keeps going", MovingDriver(), 150f);
+            yield return DrivenDone();
+            yield return Guard("B80 a driver under no knockout", KeptDriver(), 120f);
+            yield return DrivenDone();
+            UnhookLog();
+            Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        private IEnumerator DrivenDone()
+        {
+            Engine.End();
+            _floor = false;
+            _pedal?.Harmony.UnpatchSelf();
+            _pedal = null;
+            RestorePlayers();
+            if (_driven)
+            {
+                _driven.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+                yield return Wait(2f);
+                // The game's copy of the car that was spawned, made when the player got in.
+                var behaviour = _driven ? _driven.GetComponent<HawkNetworking.HawkNetworkBehaviour>() : null;
+                if (behaviour && behaviour.networkObject != null) behaviour.networkObject.Destroy();
+                _driven = null;
+            }
+            CleanSpawned();
+            Character().GetRagdollController().Wakeup(true);
+            yield return Wait(3f);
+        }
+
+        // A spawned car on the spot, facing along, with the player at its wheel.
+        private IEnumerator Board(Vector3 at, Vector3 along)
+        {
+            var address = VehicleAddress(PlainCar);
+            Check("B80 a plain car to copy", address != null);
+            if (address == null) yield break;
+            var made = new System.Collections.Generic.List<Tracked>();
+            yield return Spawn(address, OnGround(at, 1f), made, "a car to drive");
+            if (made.Count == 0) yield break;
+            var car = made[0].Original.GetComponent<PlayerVehicle>();
+            car.transform.rotation = Quaternion.LookRotation(along);
+            yield return Wait(3f);
+            var character = Character();
+            character.SetPlayerPositionAndRotation(car.transform.position + Vector3.up * 2.5f, car.transform.rotation, true);
+            yield return Wait(2f);
+            car.GetActionEnterExitInteract().RequestEnter(LocalPc(0));
+            var seated = new Outcome();
+            yield return Until(() => Presser.IsSeated == true, 10f, seated);
+            Check("B80 the player sits in the car", seated.Ok);
+            if (!seated.Ok) yield break;
+            yield return Wait(3f);
+            _driven = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Where(v => v && v.gameObject.activeInHierarchy && Candidates.Occupied(v))
+                .OrderBy(v => (v.transform.position - at).sqrMagnitude).FirstOrDefault();
+            Check("B80 the car with the player in it", _driven);
+        }
+
+        // The plan and, after Board, the player at the wheel where its path will pass.
+        private IEnumerator InThePath(Func<TornadoPlan, Vector3, Vector3> facing, Action<TornadoPlan, Vector3> found, float metres)
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 45, 16, 30f, (at, p) => Open(at) && (metres <= 0 || Clear(at, facing(p, at), metres)), out var meets);
+            yield return Board(meets, facing(plan, meets));
+            found(plan, meets);
+        }
+
+        private static Vector3 Across(TornadoPlan plan, Vector3 at)
+        {
+            var side = Vector3.Cross(Vector3.up, Heading(plan));
+            return Clear(at, side, 72f) ? side : -side;
+        }
+
+        private ObjectCatch.Held HeldCar()
+        {
+            if (!_driven) return null;
+            var owner = _driven.GetWorldDynamicObject();
+            return owner && ObjectCatch.Entries.TryGetValue(owner.GetInstanceID(), out var held) ? held : null;
+        }
+
+        private static int Health(PlayerVehicle car)
+        {
+            var damage = car ? car.GetComponent<PlayerVehicleDestructable>() : null;
+            return damage ? damage.GetHealth() : -1;
+        }
+
+        private IEnumerator StoppedDriver()
+        {
+            TornadoPlan plan = null;
+            yield return InThePath(Across, (p, at) => plan = p, 0f);
+            if (!_driven) yield break;
+            var from = _driven.transform.position;
+            int health = Health(_driven);
+            bool driven = false, lifted = false, out_ = false;
+            float up = 0f;
+            Engine.Start(plan, _lead);
+            yield return Watching(35f, () =>
+            {
+                if (!_driven) return;
+                var held = HeldCar();
+                driven |= held != null && held.Kind == CatchKind.Occupied;
+                lifted |= held != null && held.Lifted;
+                out_ |= Presser.IsSeated != true;
+                up = Mathf.Max(up, _driven.transform.position.y - from.y);
+            }, () => lifted && HeldCar() == null);
+            Check("B80 the car is taken with its driver", driven && lifted, $"as occupied {driven}, lifted {lifted}");
+            Check("B80 up 8 m or more", up >= 8f, $"{up:F1} m");
+            Info($"DATA B80 left the seat in the air: {out_}");
+            var body = _driven ? _driven.GetComponent<Rigidbody>() : null;
+            var landed = new Outcome();
+            yield return Until(() => !body || body.velocity.magnitude < 2f, 25f, landed);
+            yield return Wait(10f);
+            Info($"DATA B80 health {health} -> {Health(_driven)}, car {(_driven ? "there" : "gone")}, seated {Presser.IsSeated}");
+            Check("B80 the driver is alive 10 s after landing", !Character().IsDead(), $"came to rest {landed.Ok}");
+        }
+
+        private static void Pedal(ref VehicleRoadInput input)
+        {
+            if (!_floor) return;
+            input.acceleration = 1f;
+            input.steering = 0f;
+            input.bHandbrake = false;
+        }
+
+        // Real wheels and a real engine: what the offline run (B73) can only guess. Logged, not passed or failed.
+        private IEnumerator MovingDriver()
+        {
+            TornadoPlan plan = null;
+            yield return InThePath(Across, (p, at) => plan = p, 72f);
+            if (!_driven) yield break;
+            _pedal = ModPatches.Group(this, "test pedal", g => g.Patch(
+                g.Method(typeof(PlayerVehicleRoadMovement), "SimulateVehicleInput", typeof(VehicleRoadInput)),
+                prefix: new HarmonyMethod(typeof(SelfTest), nameof(Pedal))));
+            Check("B80 the drive patch applies", _pedal.Active, _pedal.Error);
+            var body = _driven.GetComponent<Rigidbody>();
+            var from = _driven.transform.position;
+            bool lifted = false;
+            float fastest = 0f, driving = 0f;
+            Engine.Start(plan, _lead);
+            yield return Watching(40f, () =>
+            {
+                if (!_driven || Engine.Vortexes.Count == 0) return;
+                var held = HeldCar();
+                lifted |= held != null && held.Lifted;
+                var twister = ObjectCatch.Twister(Engine.Vortexes[0]);
+                var at = _driven.transform.position;
+                if (!_floor && driving == 0f && ObjectCatch.Active(Engine.Vortexes[0])
+                    && Catch.Distance(twister, new V3(at.x, at.y, at.z)) <= Catch.PullRadius(CatchKind.Occupied, twister)) _floor = true;
+                if (_floor && (driving += Time.deltaTime) > 8f) _floor = false;
+                if (body) fastest = Mathf.Max(fastest, body.velocity.magnitude);
+            });
+            float went = _driven ? Vector3.Distance(_driven.transform.position, from) : -1f;
+            Info($"DATA B80 driving away: lifted {lifted}, went {went:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");
+        }
+
+        private IEnumerator KeptDriver()
+        {
+            TornadoPlan plan = null;
+            yield return InThePath(Across, (p, at) => plan = p, 0f);
+            if (!_driven) yield break;
+            _cheats = PlayerCatch.NoKnockout.Rules;
+            PlayerCatch.NoKnockout.Rules = () => typeof(NeverKnocked);
+            var from = _driven.transform.position;
+            bool held = false;
+            float moved = 0f;
+            Engine.Start(plan, _lead);
+            yield return Watching(35f, () =>
+            {
+                if (!_driven) return;
+                held |= HeldCar() != null;
+                moved = Mathf.Max(moved, Vector3.Distance(_driven.transform.position, from));
+            });
+            Check("B80 under no knockout the car is left alone", !held && moved < 1f, $"held {held}, moved {moved:F1} m");
+        }
+    }
+}

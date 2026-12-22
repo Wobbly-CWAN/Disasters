@@ -27,7 +27,10 @@ namespace Disasters
         }
 
         /// <summary>A roof over at least 3 of 5 points. Trees (terrain colliders) and loose things don't count.</summary>
-        internal static bool UnderRoof(Vector3 head, Transform self)
+        internal static bool UnderRoof(Vector3 head, Transform self) => RoofRays(head, self) >= 3;
+
+        /// <summary>How many of the 5 points around the head have a roof over them.</summary>
+        internal static int RoofRays(Vector3 head, Transform self)
         {
             int mask = LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain");
             var offsets = new[] { Vector3.zero, Vector3.forward, Vector3.back, Vector3.left, Vector3.right };
@@ -43,7 +46,26 @@ namespace Disasters
                     break;
                 }
             }
-            return covered >= 3;
+            return covered;
+        }
+
+        private const int TunnelLayer = 22;
+
+        internal static bool InTunnel(Vector3 head) => Physics.CheckSphere(head, 0.5f, 1 << TunnelLayer, QueryTriggerInteraction.Collide);
+
+        /// <summary>Inside the trigger of a special scene (a house, the mine), for what has no player character to ask by.</summary>
+        internal static bool InSpecialArea(Vector3 at)
+        {
+            foreach (var c in Physics.OverlapSphere(at, 0.2f, ~0, QueryTriggerInteraction.Collide))
+                if (c && c.GetComponentInParent<SpecialSceneArea>()) return true;
+            return false;
+        }
+
+        internal static bool InAmbient(Vector3 head)
+        {
+            foreach (var c in Physics.OverlapSphere(head, 0.2f, ~0, QueryTriggerInteraction.Collide))
+                if (c && c.GetComponent<AmbientTrigger>()) return true;
+            return false;
         }
     }
 }

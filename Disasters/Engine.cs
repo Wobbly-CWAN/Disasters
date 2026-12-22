@@ -77,6 +77,16 @@ namespace Disasters
             if (_scope == null || !Net.IsAuthority) return;
             try
             {
+                PlayerCatch.Step(Clock.Now);
+            }
+            catch (Exception e)
+            {
+                Plugin.Write.LogError($"The tornado stopped after an error: {e}");
+                End();
+                return;
+            }
+            try
+            {
                 ObjectCatch.Step(Clock.Now);
             }
             catch (Exception e)
@@ -267,6 +277,7 @@ namespace Disasters
                     // Also reached when the world unloads or the mod is switched off here: gone at once.
                     _scope = null;
                     Storm.End();
+                    PlayerCatch.ReleaseAll();
                     ObjectCatch.ReleaseAll();
                     Apply(new EventState());
                     Phase = EnginePhase.Idle;
@@ -333,6 +344,7 @@ namespace Disasters
         internal static void End()
         {
             _scope?.End();
+            PlayerCatch.ReleaseAll();
             Phase = EnginePhase.Idle;
         }
 
@@ -378,7 +390,7 @@ namespace Disasters
             return read;
         }
 
-        private static bool InSpecialScene(PlayerCharacter character)
+        internal static bool InSpecialScene(PlayerCharacter character)
         {
             if (Clock.Now >= _nextAreas)
             {

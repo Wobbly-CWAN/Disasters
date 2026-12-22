@@ -21,8 +21,9 @@ namespace Disasters
         // By the object's instance ID: scripts don't change, so they are read once.
         private static readonly Dictionary<int, Scripts> Read = new Dictionary<int, Scripts>();
         private static readonly Dictionary<int, (double At, bool Under)> Roofs = new Dictionary<int, (double, bool)>();
-        // Bodies held by a joint on something else, and those a player's hand holds.
-        private static readonly HashSet<int> HeldByJoint = new HashSet<int>(), HeldByPlayer = new HashSet<int>();
+        // Bodies held by a joint on something else, those a player's hand holds and those a player sits on.
+        private static readonly HashSet<int> HeldByJoint = new HashSet<int>(), HeldByPlayer = new HashSet<int>(),
+                                             SatOn = new HashSet<int>();
         private static double _nextJoints;
 
         /// <summary>The names of scripts that kept something loose on the ground, for the log.</summary>
@@ -36,6 +37,7 @@ namespace Disasters
             Roofs.Clear();
             HeldByJoint.Clear();
             HeldByPlayer.Clear();
+            SatOn.Clear();
             Unknown.Clear();
             Unlisted.Clear();
             _nextJoints = 0;
@@ -82,13 +84,14 @@ namespace Disasters
             _nextJoints = now + JointsKeep;
             HeldByJoint.Clear();
             HeldByPlayer.Clear();
+            SatOn.Clear();
             foreach (var joint in Object.FindObjectsOfType<Joint>())
             {
                 var other = joint.connectedBody;
                 if (!other) continue;
                 if (joint.GetComponentInParent<PlayerCharacter>())
                 {
-                    HeldByPlayer.Add(other.GetInstanceID());
+                    (joint.GetComponent<PlayerAttach>() ? SatOn : HeldByPlayer).Add(other.GetInstanceID());
                     continue;
                 }
                 // A keyhole's joint holds its key from outside the key: the holder need not be a loose thing itself.
@@ -150,12 +153,12 @@ namespace Disasters
                 Below = scripts.Below,
                 Own = scripts.Own,
                 AnyJob = anyJob,
-                HeldByPlayer = HeldByPlayer.Contains(main.GetInstanceID()),
             };
             if (vehicle)
             {
                 facts.Vehicle = true;
                 facts.Occupied = Occupied(vehicle);
+                facts.NoKnockout = facts.Occupied && PlayerCatch.NoKnockout.On(now);
                 // The game's own pin of a parked vehicle reads as locked too, until our hold has taken it off.
                 facts.Locked = ObjectCatch.Holding(vehicle) && vehicle.IsLockedMovement();
                 facts.Traffic = TrafficDriver(vehicle);
@@ -168,10 +171,20 @@ namespace Disasters
                 facts.JointOut = JointOut(owner);
                 facts.JointIn = HeldByJoint.Contains(main.GetInstanceID());
             }
+            facts.HeldByPlayer = CatchRules.PlayerHolds(HeldByPlayer.Contains(main.GetInstanceID()),
+                                                        SatOn.Contains(main.GetInstanceID()), facts.Occupied);
             var verdict = CatchRules.Judge(facts);
             if (verdict == Verdict.UnknownScript) Unknown.UnionWith(facts.Own.Where(n => !CatchRules.Allowed.Contains(n)));
             if (verdict == Verdict.UnknownProp) Unlisted.Add(CatchRules.Plain(facts.Name));
             return verdict;
+        }
+
+        /// <summary>Whether whoever is aboard is under cover, by the players' own rule, taken at the vehicle's centre.</summary>
+        internal static bool Sheltered(WorldDynamicObject owner, Rigidbody main, double now)
+        {
+            var at = main.worldCenterOfMass;
+            return PlayerRules.Sheltered(Ground.InSpecialArea(at), Roofed(owner, main, now) ? PlayerRules.RoofRaysNeeded : 0,
+                                         Ground.InAmbient(at), Ground.InTunnel(at));
         }
 
         /// <summary>One ray up: anything solid that isn't loose or a tree is a roof.</summary>

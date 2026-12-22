@@ -17,6 +17,7 @@ internal static partial class Tests
         B4();
         B43();
         CatchTests.Run(Check);
+        PlayerTests.Run(Check);
         B49();
         B50B51();
         B52();

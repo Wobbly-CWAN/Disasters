@@ -1,0 +1,554 @@
+// Mode = players (also a section of Mode = all): players on foot and shelter in the game (B14 to B20 without B80, B64,
+// B79, B81). Each check puts the player on open ground, brings a tornado and cleans up after itself. Test copies only.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Disasters;
+using HarmonyLib;
+using ModdingToolkit;
+using ModdingToolkit.Testing;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DisastersSelfTest
+{
+    public partial class SelfTest
+    {
+        private PatchGroup _noKnockout, _steering;
+        private Func<Type> _cheats;
+        private GameObject _roof;
+        private static PlayerCharacterMovement _steered;
+        private static Vector3 _steer;
+
+        private IEnumerator Players()
+        {
+            yield return Ready();
+            HookLog(null);
+            yield return Guard("B14 B15 on the path", OnThePath(), 200f);
+            yield return PlayerDone();
+            yield return Guard("B16 B17 cover", UnderCover(), 150f);
+            yield return PlayerDone();
+            yield return Guard("B18 no knockout", KnockoutBlocked(), 90f);
+            yield return PlayerDone();
+            yield return Guard("B18 no knockout rule, from afar", RuleFromAfar(), 120f);
+            yield return PlayerDone();
+            yield return Guard("B64 outer ring", OuterRing(), 90f);
+            yield return PlayerDone();
+            yield return Guard("B19 runs away", RunsAway(), 120f);
+            yield return PlayerDone();
+            yield return Guard("B20 two players", TwoPlayers(), 220f);
+            yield return PlayerDone();
+            yield return Guard("B79 holding a prop", HoldingAProp(), 150f);
+            yield return PlayerDone();
+            yield return Guard("B81 mod off in the air", ModOffAloft(), 150f);
+            yield return PlayerDone();
+            UnhookLog();
+            Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        private void RestorePlayers()
+        {
+            _noKnockout?.Harmony.UnpatchSelf();
+            _steering?.Harmony.UnpatchSelf();
+            _noKnockout = _steering = null;
+            if (_cheats != null) PlayerCatch.NoKnockout.Rules = _cheats;
+            _cheats = null;
+            _steered = null;
+            if (_roof) Object.Destroy(_roof);
+        }
+
+        private IEnumerator PlayerDone()
+        {
+            Engine.End();
+            RestorePlayers();
+            CleanSpawned();
+            Unpin();
+            ShowUi(true);
+            yield return DropJoinedPlayers();
+            // B81 turns the mod off; on again even when it didn't get that far.
+            if (_activated) Settings.Active.Value = true;
+            var character = Character();
+            character.GetRagdollController().Wakeup(true);
+            yield return Wait(3f);
+        }
+
+        // ------------------------------------------------------------------ where
+
+        private static bool Open(Vector3 at) =>
+            Ground.Terrain(at.x, at.z, out var h) && h > PathBuilder.SeaLevel + 1 && Mathf.Abs((float)h - at.y) < 1.5f
+            && Ground.RoofRays(at + Vector3.up * 1.5f, null) == 0
+            && !Physics.CheckSphere(at + Vector3.up * 1.6f, 0.8f, LayerMask.GetMask("Building", "World", "WorldLarge"), QueryTriggerInteraction.Ignore);
+
+        private static Vector3 Floor(Vector3 at)
+        {
+            if (Ground.Terrain(at.x, at.z, out var h)) at.y = (float)h;
+            return at;
+        }
+
+        // Nothing in the way of a run from here.
+        private static bool Clear(Vector3 from, Vector3 along, float metres)
+        {
+            for (float d = 4f; d <= metres; d += 4f)
+            {
+                var at = Floor(from + along * d);
+                if (Ground.RoofRays(at + Vector3.up * 1.5f, null) > 0) return false;
+                if (Physics.CheckSphere(at + Vector3.up * 1.6f, 0.8f, LayerMask.GetMask("Building", "World", "WorldLarge"), QueryTriggerInteraction.Ignore))
+                    return false;
+            }
+            return true;
+        }
+
+        private IEnumerator OpenSpot(Action<Vector3> found)
+        {
+            yield return Teleport(City);
+            var centre = Character().GetPlayerPosition();
+            for (float r = 0f; r <= 120f; r += 15f)
+                for (int a = 0; a < 360; a += 30)
+                {
+                    var at = Floor(centre + Quaternion.Euler(0, a, 0) * Vector3.forward * r);
+                    if (!Open(at)) continue;
+                    found(at);
+                    yield break;
+                }
+            Check("D open ground near the city", false);
+            found(Floor(centre));
+        }
+
+        // A tornado that passes within maxMiss of the point, arriving lead seconds from its start; meets is where the path is
+        // then, and good says the place will do.
+        private static TornadoPlan PlanAt(Vector3 point, double height, double lead, float maxMiss, Func<Vector3, TornadoPlan, bool> good,
+                                          out Vector3 meets)
+        {
+            TornadoPlan plan = null;
+            meets = point;
+            for (uint seed = 1; seed <= 300; seed++)
+            {
+                plan = Aim(point, height, seed, lead, out var at);
+                meets = Floor(at);
+                if (Vector3.Distance(Floor(at), Floor(point)) <= maxMiss && (good == null || good(meets, plan))) break;
+            }
+            return plan;
+        }
+
+        private static Vector3 Heading(TornadoPlan plan)
+        {
+            var path = plan.Path;
+            Point2 a = path.At(path.ArrivalAge), b = path.At(path.ArrivalAge + 1);
+            return new Vector3((float)(b.X - a.X), 0, (float)(b.Z - a.Z)).normalized;
+        }
+
+        private IEnumerator Stand(Vector3 at)
+        {
+            var character = Character();
+            character.SetPlayerPositionAndRotation(at + Vector3.up * 1.2f, character.GetPlayerRotation(), true);
+            character.GetRagdollController().Wakeup(true);
+            yield return Wait(4f);
+        }
+
+        // ------------------------------------------------------------------ watching
+
+        private static uint IdOfPlayer(int local)
+        {
+            var character = Character(local);
+            foreach (var player in Net.LocalPlayers)
+            {
+                var controller = ModInterop.As<PlayerController>(player.GameController);
+                if (controller != null && character && controller.GetPlayerCharacter()
+                    && controller.GetPlayerCharacter().GetInstanceID() == character.GetInstanceID()) return player.NetworkId;
+            }
+            return 0;
+        }
+
+        private static PlayerCatch.Local Caught(uint id) => PlayerCatch.Entries.TryGetValue(id, out var one) ? one : null;
+
+        private static Vector3 Hip(int local = 0) => Character(local).GetHipRigidbody().position;
+
+        // The most a player was touched by while watching: the entry is gone once the tornado is.
+        private sealed class Touched
+        {
+            internal int Lifts, Pushes, Throws;
+            internal float Moved, Up;
+            internal bool Knocked;
+
+            internal void Look(uint id, int local, Vector3 from)
+            {
+                var one = Caught(id);
+                if (one != null)
+                {
+                    Lifts = Math.Max(Lifts, one.Lifts);
+                    Pushes = Math.Max(Pushes, one.Pushes);
+                    Throws = Math.Max(Throws, one.Throws);
+                }
+                var at = Hip(local);
+                var flat = at - from;
+                flat.y = 0;
+                Moved = Mathf.Max(Moved, flat.magnitude);
+                Up = Mathf.Max(Up, at.y - from.y);
+                Knocked |= Character(local).GetRagdollController().IsKnockedout();
+            }
+
+            public override string ToString() => $"lifts {Lifts}, pushed {Pushes} steps, moved {Moved:F1} m, up {Up:F1} m, knocked out {Knocked}";
+        }
+
+        private static IEnumerator Watching(float seconds, Action look, Func<bool> enough = null)
+        {
+            for (float t = 0; t < seconds; t += Time.deltaTime)
+            {
+                look();
+                if (enough != null && enough()) yield break;
+                yield return null;
+            }
+        }
+
+        // Lying down, on the ground and alive, then up again as a jump gets them up.
+        private IEnumerator StandsUp(string id)
+        {
+            var character = Character();
+            var ragdoll = character.GetRagdollController();
+            var hip = character.GetHipRigidbody();
+            var landed = new Outcome();
+            yield return Until(() => character.GetPlayerCharacterMovement().IsGrounded() && hip.velocity.magnitude < 3f, 20f, landed);
+            Check($"{id} lands alive", landed.Ok && !character.IsDead(), $"grounded {landed.Ok}, dead {character.IsDead()}");
+            for (float t = 0; t < 10f && ragdoll.IsKnockedout(); t += 0.5f)
+            {
+                ragdoll.Wakeup();
+                yield return Wait(0.5f);
+            }
+            Check($"{id} stands up after jump", !ragdoll.IsKnockedout());
+        }
+
+        // ------------------------------------------------------------------ B14, B15
+
+        private IEnumerator OnThePath()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return PathRun(spot, "players-out", true);
+            yield return PlayerDone();
+            yield return PathRun(spot, "players-own", false);
+        }
+
+        // One throw with five pictures, from a pinned camera (and with the checks) or from the player's own.
+        private IEnumerator PathRun(Vector3 spot, string shots, bool outside)
+        {
+            var plan = PlanAt(spot, 45, 12, 30f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            var character = Character();
+            uint id = IdOfPlayer(0);
+            var parts = ModInterop.Items<RagdollPart>(character.GetPlayerBody().GetRagdollParts()).ToList();
+            var rest = parts.Select(p => p.transform.localPosition).ToArray();
+            var head = character.GetPlayerBody().GetHead().GetRigidbody();
+            var hip = character.GetHipRigidbody();
+            float headHip = (head.position - hip.position).magnitude, change = 0f;
+            int samples = 0, snaps = 0;
+            var from = Hip();
+            var seen = new Touched();
+            if (outside) yield return Pin(meets + Vector3.Cross(Vector3.up, Heading(plan)) * 60f + Vector3.up * 20f, meets + Vector3.up * 14f);
+            else ShowUi(false);
+            Engine.Start(plan, _lead);
+            yield return Watching(25f, () => seen.Look(id, 0, from), () => seen.Lifts > 0);
+            var moments = new Queue<float>(new[] { 0f, 1.5f, 3f, 5f, 7f });
+            int frame = 1;
+            for (float t = 0; t < 9f; t += Time.deltaTime)
+            {
+                seen.Look(id, 0, from);
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    if (parts[i].bParent) continue;
+                    samples++;
+                    if ((parts[i].transform.localPosition - rest[i]).magnitude >= 0.3f) snaps++;
+                }
+                change = Mathf.Max(change, Mathf.Abs((head.position - hip.position).magnitude - headHip));
+                if (moments.Count > 0 && t >= moments.Peek())
+                {
+                    moments.Dequeue();
+                    yield return Shot($"{shots}-{frame++}");
+                }
+                yield return null;
+            }
+            var one = Caught(id);
+            double took = one != null && one.ThrownAt >= 0 ? one.ThrownAt - one.State.LiftedAt : -1;
+            double height = one != null ? one.ThrownHeight : 0;
+            Engine.StopAll();
+            if (!outside) yield break;
+            Info($"DATA B14 {seen}, thrown after {took:F1} s at {height:F0} m");
+            Check("B14 knocked out", seen.Lifts > 0 && seen.Knocked, seen.ToString());
+            Check("B14 up 15 m or more", seen.Up >= 15f, $"{seen.Up:F1} m");
+            Check("B14 thrown within 7 s", took >= 0 && took <= 7, $"{took:F1} s");
+            float share = samples > 0 ? 100f * snaps / samples : 100f;
+            Check("B15 the body holds together", samples > 0 && share < 5f && change < 0.3f,
+                  $"{snaps} of {samples} part samples snapped ({share:F2}%), head to hip changed {change:F2} m");
+            yield return StandsUp("B14");
+        }
+
+        // ------------------------------------------------------------------ B16, B17
+
+        // A plain slab over the spot, on the layer buildings are on.
+        private void Roof(Vector3 floor)
+        {
+            _roof = new GameObject("DisastersSelfTest roof") { layer = LayerMask.NameToLayer("Building") };
+            _roof.transform.position = floor + Vector3.up * 5f;
+            ModInterop.AddComponent<BoxCollider>(_roof).size = new Vector3(6f, 0.4f, 6f);
+        }
+
+        private static bool FindTree(out Vector3 under)
+        {
+            foreach (var terrain in Terrain.activeTerrains)
+            {
+                var data = terrain.terrainData;
+                var trees = data.treeInstances;
+                for (int i = 0; i < trees.Length; i++)
+                {
+                    var at = Floor(Vector3.Scale(trees[i].position, data.size) + terrain.transform.position + Vector3.right * 1.2f);
+                    if (Vector3.Distance(at, City) > 250f) continue;
+                    var head = at + Vector3.up * 1.5f;
+                    if (Ground.RoofRays(head, null) > 0) continue;
+                    if (!Physics.Raycast(head, Vector3.up, out var hit, 30f, LayerMask.GetMask("Terrain"), QueryTriggerInteraction.Ignore)
+                        || !(hit.collider is TerrainCollider)) continue;
+                    under = at;
+                    return true;
+                }
+            }
+            under = default;
+            return false;
+        }
+
+        private IEnumerator UnderCover()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 45, 4, 8f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            Roof(Floor(meets));
+            yield return Wait(1f);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            Engine.Start(plan, _lead);
+            yield return Watching(14f, () => seen.Look(id, 0, from));
+            Check("B16 under a roof: not touched", seen.Lifts == 0 && seen.Pushes == 0 && !seen.Knocked && seen.Moved < 1.5f, seen.ToString());
+            yield return PlayerDone();
+
+            yield return Teleport(City);
+            if (!FindTree(out var tree)) { Skip("B17 under a tree", "no tree near the city"); yield break; }
+            plan = PlanAt(tree, 45, 8, 8f, null, out _);
+            yield return Stand(tree);
+            from = Hip();
+            seen = new Touched();
+            Engine.Start(plan, _lead);
+            yield return Watching(20f, () => seen.Look(id, 0, from), () => seen.Lifts > 0);
+            Check("B17 under a tree: taken", seen.Lifts > 0, seen.ToString());
+            Engine.StopAll();
+            yield return StandsUp("B17");
+        }
+
+        // ------------------------------------------------------------------ B18, B64, B19
+
+        private static bool RefuseKnockout() => false;
+
+        private IEnumerator KnockoutBlocked()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            // Already over the player when it starts: the outer ring before a first refusal is another matter.
+            var plan = PlanAt(spot, 45, 0, 8f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            _noKnockout = ModPatches.Group(this, "test no knockout", g => g.Patch(g.Method(typeof(RagdollController), "Knockout"),
+                prefix: new HarmonyMethod(typeof(SelfTest), nameof(RefuseKnockout))));
+            Check("B18 the knockout patch applies", _noKnockout.Active, _noKnockout.Error);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            Engine.Start(plan, _lead);
+            yield return Watching(10f, () => seen.Look(id, 0, from));
+            Check("B18 no knockout: moved under 0.5 m", seen.Lifts == 0 && !seen.Knocked && seen.Moved < 0.5f, seen.ToString());
+        }
+
+        // Stands in for the Cheats Menu's class, which a test copy may not have, so the mod's own lookup is what runs.
+        private enum TestRule { NoKnockout }
+
+        private static class TestCheats
+        {
+            internal static bool On(TestRule rule) => rule == TestRule.NoKnockout;
+        }
+
+        private IEnumerator RuleFromAfar()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 45, 16, 8f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            _cheats = PlayerCatch.NoKnockout.Rules;
+            PlayerCatch.NoKnockout.Rules = () => typeof(TestCheats);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            Engine.Start(plan, _lead);
+            float inRing = 0f;
+            yield return Watching(30f, () =>
+            {
+                seen.Look(id, 0, from);
+                if (Engine.Vortexes.Count == 0) return;
+                var twister = ObjectCatch.Twister(Engine.Vortexes[0]);
+                var at = Hip();
+                if (ObjectCatch.Active(Engine.Vortexes[0])
+                    && Catch.Distance(twister, new V3(at.x, at.y, at.z)) <= Catch.PullRadius(CatchKind.Player, twister)) inRing += Time.deltaTime;
+            });
+            Check("B18 the tornado came over the player", inRing > 2f, $"{inRing:F1} s inside its pull");
+            Check("B18 no knockout rule: never pushed, moved under 0.5 m", seen.Lifts == 0 && seen.Pushes == 0 && !seen.Knocked && seen.Moved < 0.5f,
+                  seen.ToString());
+        }
+
+        private IEnumerator OuterRing()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var side = Vector3.zero;
+            // 22 m beside the path: outside the lift radius (13.5 m), inside the pull (31.5 m).
+            var plan = PlanAt(spot, 45, 0, 30f, (at, p) =>
+            {
+                var right = Vector3.Cross(Vector3.up, Heading(p));
+                side = Floor(at + right * 22f);
+                if (!Open(side)) side = Floor(at - right * 22f);
+                return Open(side);
+            }, out _);
+            yield return Stand(side);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            Engine.Start(plan, _lead);
+            yield return Watching(5f, () => seen.Look(id, 0, from));
+            Check("B64 standing in the outer ring: moved 3 m or more", seen.Moved >= 3f, seen.ToString());
+        }
+
+        private static void Steer(PlayerCharacterMovement __instance, ref Vector2 __result)
+        {
+            if (!_steered || __instance.GetInstanceID() != _steered.GetInstanceID()) return;
+            var hip = Character().GetHipRigidbody().transform;
+            __result = new Vector2(Vector3.Dot(_steer, hip.right), Vector3.Dot(_steer, hip.forward));
+        }
+
+        private IEnumerator RunsAway()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var away = Vector3.zero;
+            var plan = PlanAt(spot, 70, 20, 30f, (at, p) =>
+            {
+                if (!Open(at)) return false;
+                away = Vector3.Cross(Vector3.up, Heading(p));
+                if (!Clear(at, away, 72f)) away = -away;
+                return Clear(at, away, 72f);
+            }, out var meets);
+            yield return Stand(meets);
+            _steering = ModPatches.Group(this, "test steering", g => g.Patch(
+                g.Method(typeof(PlayerCharacterMovement), "GetMovement", typeof(float), typeof(float)),
+                postfix: new HarmonyMethod(typeof(SelfTest), nameof(Steer))));
+            Check("B19 the movement patch applies", _steering.Active, _steering.Error);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            Engine.Start(plan, _lead);
+            float running = 0f;
+            yield return Watching(40f, () =>
+            {
+                seen.Look(id, 0, from);
+                if (Engine.Vortexes.Count == 0) return;
+                var twister = ObjectCatch.Twister(Engine.Vortexes[0]);
+                var at = Hip();
+                if (!_steered && running == 0f
+                    && Catch.Distance(twister, new V3(at.x, at.y, at.z)) <= Catch.PullRadius(CatchKind.Player, twister))
+                {
+                    _steered = Character().GetPlayerCharacterMovement();
+                    _steer = away * 8f;
+                }
+                if (_steered && (running += Time.deltaTime) > 9f) _steered = null;
+            });
+            Check("B19 the player ran", seen.Moved >= 25f, $"{seen.Moved:F1} m");
+            Check("B19 running from a 70 m tornado: gets away", seen.Lifts == 0 && !seen.Knocked, seen.ToString());
+        }
+
+        // ------------------------------------------------------------------ B20, B79, B81
+
+        private IEnumerator TwoPlayers()
+        {
+            var join = new Outcome();
+            yield return JoinLocalPlayer(join);
+            Check("B20 a second local player", join.Ok, join.Detail);
+            if (!join.Ok) yield break;
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var covered = Vector3.zero;
+            var plan = PlanAt(spot, 45, 8, 30f, (at, p) =>
+            {
+                covered = Floor(at + Vector3.Cross(Vector3.up, Heading(p)) * 8f);
+                return Open(at) && Open(covered);
+            }, out var meets);
+            var second = Character(1);
+            second.SetPlayerPositionAndRotation(covered + Vector3.up * 1.2f, second.GetPlayerRotation(), true);
+            second.GetRagdollController().Wakeup(true);
+            yield return Stand(meets);
+            Roof(covered);
+            yield return Wait(1f);
+            uint first = IdOfPlayer(0), other = IdOfPlayer(1);
+            Vector3 fromFirst = Hip(), fromOther = Hip(1);
+            Touched open = new Touched(), under = new Touched();
+            Engine.Start(plan, _lead);
+            yield return Watching(25f, () =>
+            {
+                open.Look(first, 0, fromFirst);
+                under.Look(other, 1, fromOther);
+            });
+            Check("B20 the one in the open is taken", open.Lifts > 0, open.ToString());
+            Check("B20 the one under a roof is not", under.Lifts == 0 && under.Pushes == 0 && !under.Knocked, under.ToString());
+        }
+
+        private IEnumerator HoldingAProp()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 45, 14, 30f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            yield return Hold();
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            Engine.Start(plan, _lead);
+            yield return Watching(30f, () => seen.Look(id, 0, from), () => seen.Lifts > 0);
+            yield return Frames(5);
+            Check("B79 the hand is empty", seen.Lifts > 0 && _hand && !_hand.IsGrabbing(), seen.ToString());
+            yield return Watching(10f, () => seen.Look(id, 0, from), () => seen.Throws > 0);
+            yield return Watching(2f, () => seen.Look(id, 0, from));
+            Check("B79 thrown as without one", seen.Throws > 0 && seen.Up >= 15f, seen.ToString());
+            Engine.StopAll();
+            yield return StandsUp("B79");
+        }
+
+        private IEnumerator ModOffAloft()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 45, 10, 30f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            var from = Hip();
+            Engine.Start(plan, _lead);
+            var high = new Outcome();
+            yield return Until(() => Hip().y - from.y >= 10f, 30f, high);
+            Check("B81 the player is 10 m up", high.Ok, $"{Hip().y - from.y:F1} m");
+            Settings.Active.Value = false;
+            yield return new WaitForFixedUpdate();
+            var parts = ModInterop.Items<RagdollPart>(Character().GetPlayerBody().GetRagdollParts()).Select(p => p.GetRigidbody()).ToList();
+            float before = parts.Average(b => b.velocity.y), time = Time.fixedTime;
+            for (int i = 0; i < 8; i++) yield return new WaitForFixedUpdate();
+            float falls = (parts.Average(b => b.velocity.y) - before) / Mathf.Max(0.001f, Time.fixedTime - time);
+            Check("B81 no force once the mod is off", PlayerCatch.Entries.Count == 0 && Engine.Vortexes.Count == 0 && falls < -12f,
+                  $"entries {PlayerCatch.Entries.Count}, tornados {Engine.Vortexes.Count}, falling at {falls:F1} m/s2");
+            yield return StandsUp("B81");
+            Settings.Active.Value = true;
+            var back = new Outcome();
+            yield return Until(() => Settings.File.ActiveHere, 10f, back);
+            Check("B81 the mod is on again", back.Ok);
+        }
+    }
+}

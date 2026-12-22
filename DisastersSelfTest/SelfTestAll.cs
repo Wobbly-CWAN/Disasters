@@ -12,7 +12,7 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        protected override float WorldLimit => 6000f;
+        protected override float WorldLimit => 6900f;
 
         private IEnumerator Everything()
         {
@@ -30,6 +30,8 @@ namespace DisastersSelfTest
                 ("census", Census, 1200f),
                 ("look", () => Look(false), 700f),
                 ("catch", Catching, 1500f),
+                ("players", Players, 900f),
+                ("driven", Driven, 500f),
                 ("storm", StormSection, 500f),
                 ("events", EventsSection, 500f),
                 ("night", NightSection, 700f),

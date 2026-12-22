@@ -9,6 +9,8 @@ namespace Disasters
     internal enum Verdict
     {
         Prop, Car, Traffic,
+        /// <summary>A road vehicle or boat with someone in it.</summary>
+        Driven,
         Player, NotLoose, Fixed, Ride, Person, Puzzle, Precious, Occupied, Locked, Job, Held, Protected, Attached, UnknownScript, UnknownProp,
     }
 
@@ -23,6 +25,8 @@ namespace Disasters
         /// <summary>Some local player is on a job.</summary>
         internal bool AnyJob;
         internal bool Grabbed, SceneChangeAllowed = true;
+        /// <summary>The Cheats Menu's "No knockout" is on.</summary>
+        internal bool NoKnockout;
         /// <summary>A joint of its own to the world, a fixed body or another object; a joint on another thing holding it;
         /// a player's hand holding it.</summary>
         internal bool JointOut, JointIn, HeldByPlayer;
@@ -142,7 +146,12 @@ namespace Disasters
             return name.Trim();
         }
 
-        internal static bool Takes(Verdict v) => v == Verdict.Prop || v == Verdict.Car || v == Verdict.Traffic;
+        internal static bool Takes(Verdict v) =>
+            v == Verdict.Prop || v == Verdict.Car || v == Verdict.Traffic || v == Verdict.Driven;
+
+        /// <summary>A player hangs on to it. A seat holds its sitter to the vehicle with a joint as well, which only
+        /// counts while nobody is counted as aboard.</summary>
+        internal static bool PlayerHolds(bool byHand, bool bySeat, bool occupiedVehicle) => byHand || (bySeat && !occupiedVehicle);
 
         /// <summary>A reason that lasts: what the thing is, not what is happening to it.</summary>
         internal static bool Lasting(Verdict v) => v == Verdict.Ride || v == Verdict.Person || v == Verdict.Puzzle
@@ -160,7 +169,16 @@ namespace Disasters
                 if (Skip.TryGetValue(name, out var rule) && (f.Vehicle ? rule.Vehicles : rule.Below)) return rule.Why;
             if (f.Vehicle)
             {
-                if (f.Occupied || f.HeldByPlayer) return Verdict.Occupied;
+                if (f.HeldByPlayer) return Verdict.Occupied;
+                if (f.Occupied)
+                {
+                    // Losing a taxi or a delivery truck fails the job.
+                    if (f.AnyJob) return Verdict.Job;
+                    if (f.Locked) return Verdict.Locked;
+                    // Road vehicles and boats only: not a hovercraft or a ball to ride in.
+                    if (!f.Above.Contains("PlayerVehicleRoad") && !f.Above.Contains("PlayerVehicleSea")) return Verdict.Occupied;
+                    return f.NoKnockout ? Verdict.Occupied : Verdict.Driven;
+                }
                 if (f.Locked) return Verdict.Locked;
                 if (f.Traffic) return Verdict.Traffic;
                 return f.AnyJob ? Verdict.Job : Verdict.Car;
