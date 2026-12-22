@@ -37,6 +37,7 @@ namespace DisastersSelfTest
             _mooLive?.Harmony.UnpatchSelf();
             _mooLive = null;
             OnlineGate.Forced = null;
+            TornadoSound.Muted = false;
             Engine.End();
             if (_activated && Settings.File != null && Settings.File.CanEdit) Settings.Active.Value = false;
         }
@@ -54,63 +55,6 @@ namespace DisastersSelfTest
             float sum = 0f;
             for (int i = 0; i < output.numchannels; i++) sum += output.rmslevel[i] * output.rmslevel[i];
             return output.numchannels > 0 ? Mathf.Sqrt(sum / output.numchannels) : 0f;
-        }
-
-        // How loud each candidate is by itself, 5 m ahead of the listener at full volume with its own distances, and the
-        // whole mix with and without it.
-        private IEnumerator Candidates()
-        {
-            FMODUnity.RuntimeManager.CoreSystem.getMasterChannelGroup(out var master);
-            var camera = ModCameras.All.First(c => c.LocalPlayerId == 0).Camera.transform;
-            foreach (var path in new[]
-                     {
-                         "none",
-                         "event:/Objects/WeatherStation/Objects_Weather_Storm_Cyclone",
-                         "event:/Objects/WeatherJob/Objects_WeatherJob_Thermal_Wind",
-                         "event:/Objects/WeatherStation/Objects_Weather_Storm_Plane_Interior_DoorWind",
-                     })
-            {
-                var instance = default(FMOD.Studio.EventInstance);
-                string about = "";
-                if (path != "none")
-                {
-                    try
-                    {
-                        var d = FMODUnity.RuntimeManager.GetEventDescription(path);
-                        d.is3D(out bool is3D);
-                        d.isOneshot(out bool oneShot);
-                        d.getMinMaxDistance(out float min, out float max);
-                        d.getLength(out int length);
-                        about = $"is3D={is3D} oneShot={oneShot} distance={min}..{max} lengthMs={length}";
-                        instance = FMODUnity.RuntimeManager.CreateInstance(path);
-                        instance.set3DAttributes(FMODUnity.RuntimeUtils.To3DAttributes(camera.position + camera.forward * 5f));
-                        instance.start();
-                    }
-                    catch (Exception e) { about = e.Message; }
-                }
-                float own = 0f, mix = 0f, peak = 0f;
-                int n = 0;
-                yield return Wait(1f);
-                float until = Time.time + 4f;
-                while (Time.time < until)
-                {
-                    float level = path == "none" ? 0f : Level(instance);
-                    Level(instance);
-                    own += level;
-                    peak = Mathf.Max(peak, level);
-                    mix += Rms(master);
-                    n++;
-                    yield return null;
-                }
-                var state = FMOD.Studio.PLAYBACK_STATE.STOPPED;
-                if (instance.isValid())
-                {
-                    instance.getPlaybackState(out state);
-                    instance.stop(FMOD.Studio.STOP_MODE.IMMEDIATE);
-                    instance.release();
-                }
-                Info($"DATA B8c {path} {about} state={state} rms={own / n:F5} peak={peak:F5} master={mix / n:F5}");
-            }
         }
 
         private static ModPlayer Presser => Net.LocalPlayers.First();
@@ -149,7 +93,6 @@ namespace DisastersSelfTest
                 postfix: new HarmonyMethod(typeof(SelfTest), nameof(AfterMoo))));
             Check("B9 the sound patch applies", _mooLive.Active, _mooLive.Error);
 
-            yield return Guard("B8 candidates", Candidates(), 60f);
             yield return Guard("B7 summon", Summons(super), 120f);
             yield return Guard("B10 stop", Stops(super), 120f);
             yield return Guard("B6 B8 B9 a whole life", WholeLife(super), 600f);
@@ -232,11 +175,13 @@ namespace DisastersSelfTest
             Check($"B10 {what}: nothing left within {limit:F1} s", gone.Ok && seconds <= limit && !Holders(), $"{seconds:F2} s");
         }
 
+        private static TornadoKind Kind(bool super) => super ? TornadoKind.Super : TornadoKind.Normal;
+
         private IEnumerator Stops(bool super)
         {
             float seconds = super ? 9f : 6f;
             // Stop all, pressed in the menu while the first one is full size.
-            if (Engine.Vortexes.Count == 0) DisasterMenu.Summon(Presser, 11u, TornadoKind.Normal);
+            if (Engine.Vortexes.Count == 0) DisasterMenu.Summon(Presser, 11u, Kind(super));
             var live = Engine.Vortexes[0];
             yield return Until(() => live.Vortex.Life.Phase == TornadoPhase.Hold, 90f);
             var model = live.View.Model;
@@ -259,14 +204,14 @@ namespace DisastersSelfTest
             Check("B10 the wind is stopped", state == FMOD.Studio.PLAYBACK_STATE.STOPPED, state.ToString());
 
             // A friend joining, during the buildup.
-            DisasterMenu.Summon(Presser, 12u, TornadoKind.Normal);
+            DisasterMenu.Summon(Presser, 12u, Kind(super));
             yield return Wait(super ? 12f : 7f);
             OnlineGate.Forced = "test: a friend joined";
             yield return Gone("a friend joining", 7f);
             Check("B10 none starts while they are there", DisasterMenu.Summon(Presser, 13u) == null && Engine.Vortexes.Count == 0);
             OnlineGate.Forced = null;
 
-            DisasterMenu.Summon(Presser, 14u, TornadoKind.Normal);
+            DisasterMenu.Summon(Presser, 14u, Kind(super));
             yield return Wait(14f);
             Settings.Active.Value = false;
             yield return Gone("mod off", 0.6f);
@@ -287,26 +232,40 @@ namespace DisastersSelfTest
             return output.numchannels > 0 ? Mathf.Sqrt(sum / output.numchannels) : 0f;
         }
 
-        // Pins the camera (and so the listener) this far from the funnel and reads the wind's level for a while.
-        private IEnumerator Listen(Engine.Live live, float distance, Action<float> result)
+        // Pins the camera (and so the listener) this far from the funnel and reads the whole mix with the wind silenced
+        // and with it, so the difference is the tornado's own.
+        private IEnumerator Listen(Engine.Live live, float distance, Action<float, float, float> result)
         {
+            FMODUnity.RuntimeManager.CoreSystem.getMasterChannelGroup(out var master);
             var player = Character().GetPlayerPosition();
-            var best = new List<float>();
-            float until = Time.time + 2.5f;
-            while (Time.time < until)
+            var side = player - live.Vortex.Foot;
+            side.y = 0f;
+            var means = new float[2];
+            float own = 0f;
+            for (int pass = 0; pass < 2; pass++)
             {
-                var foot = live.Vortex.Foot;
-                var side = player - foot;
-                side.y = 0f;
-                var eye = foot + side.normalized * distance + Vector3.up * 4f;
-                yield return Pin(eye, foot + Vector3.up * (float)(0.5 * live.Vortex.Life.Height));
-                float level = Level(live.View.Sound.Wind);
-                if (Time.time > until - 1.5f) best.Add(level);
-                yield return null;
+                TornadoSound.Muted = pass == 0;
+                var levels = new List<float>();
+                float until = Time.time + 3f;
+                while (Time.time < until)
+                {
+                    var foot = live.Vortex.Foot;
+                    yield return Pin(foot + side.normalized * distance + Vector3.up * 4f, foot + Vector3.up * (float)(0.5 * live.Vortex.Life.Height));
+                    float level = Rms(master);
+                    float wind = Level(live.View.Sound.Wind);
+                    if (Time.time > until - 2f)
+                    {
+                        levels.Add(level * level);
+                        if (pass == 1) own = Mathf.Max(own, wind);
+                    }
+                    yield return null;
+                }
+                means[pass] = levels.Count > 0 ? Mathf.Sqrt(levels.Average()) : -1f;
             }
-            float mean = best.Count > 0 ? best.Average() : -1f;
-            Info($"DATA B8 distance={distance:F0} rms={mean:F5} samples={best.Count}");
-            result(mean);
+            TornadoSound.Muted = false;
+            float added = Mathf.Sqrt(Mathf.Max(0f, means[1] * means[1] - means[0] * means[0]));
+            Info($"DATA B8 distance={distance:F0} masterWithout={means[0]:F5} masterWith={means[1]:F5} added={added:F5} ownPeak={own:F5}");
+            result(means[0], means[1], added);
         }
 
         private static void Describe()
@@ -395,11 +354,12 @@ namespace DisastersSelfTest
                 if (!listened && vortex.Life.Phase == TornadoPhase.Hold)
                 {
                     listened = true;
-                    float close = 0f, away = 0f;
-                    yield return Listen(live, 20f, v => close = v);
-                    yield return Listen(live, 200f, v => away = v);
-                    Check("B8 the wind is clearly above silence at 20 m", close > 0.003f, $"rms {close:F5}");
-                    Check("B8 it is quieter at 200 m", away >= 0f && away < close * 0.7f, $"rms {away:F5} against {close:F5}");
+                    float without = 0f, with = 0f, close = 0f, away = 0f;
+                    yield return Listen(live, 20f, (a, b, c) => { without = a; with = b; close = c; });
+                    yield return Listen(live, 200f, (a, b, c) => away = c);
+                    Check("B8 the wind at least doubles the mix at 20 m", with >= 2f * without && close > 0.02f,
+                        $"{with:F5} with, {without:F5} without");
+                    Check("B8 it adds less at 200 m", away < close * 0.7f, $"{away:F5} against {close:F5}");
                 }
                 if (!farShot && listened)
                 {
