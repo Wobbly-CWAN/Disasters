@@ -15,6 +15,7 @@ internal static class Tests
     {
         Rolls();
         B4();
+        B43();
         Unchanged();
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {
@@ -36,6 +37,27 @@ internal static class Tests
         StartRule();
         Console.WriteLine(_failed == 0 ? "RESULT PASS" : "RESULT FAIL " + _failed);
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void B43()
+    {
+        // Levels at full power for a 45 m tornado, and the shape of the curve for every size and kind.
+        var at = new[] { 5.0, 60, 100, 150 };
+        var want = new[] { 0.90, 0.63, 0.48, 0.37 };
+        var got = at.Select(d => TornadoSound.Gain(d, 45, 1, false)).ToArray();
+        Check("B43 45 m levels", Enumerable.Range(0, at.Length).All(i => Math.Abs(got[i] - want[i]) <= 0.02),
+            string.Join(" / ", got.Select(g => g.ToString("F3"))));
+        bool never = true, falls = true;
+        foreach (var super in new[] { false, true })
+            foreach (var h in new[] { 15.0, 25, 45, 70, 110, 160 })
+                for (int d = 0; d < 600; d++)
+                {
+                    double here = TornadoSound.Gain(d, h, 1, super), next = TornadoSound.Gain(d + 1, h, 1, super);
+                    never &= next <= here;
+                    if (d >= 0.5 * h) falls &= next < here;
+                }
+        Check("B43 never rises from 0 to 600 m", never, "both kinds, 15 to 160 m");
+        Check("B43 falls everywhere beyond half the height", falls, "both kinds, 15 to 160 m");
     }
 
     private static void B4()

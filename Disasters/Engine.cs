@@ -357,7 +357,7 @@ namespace Disasters
 
         internal static IEnumerable<string> Debug()
         {
-            yield return $"phase {Phase}, clock {Clock.Now:F1}, gate {(OnlineGate.Allows(out var reason) ? "open" : reason)}";
+            yield return $"phase {Phase}, clock {Clock.Now:F1}, gate {(OnlineGate.Allows(out var reason) ? "open" : reason)}, wind {TornadoSound.Level:F2}";
             foreach (var live in Vortexes)
             {
                 var v = live.Vortex;

@@ -1,0 +1,344 @@
+// Slice 1c's wind run (Mode = wind): B44 to B48, with the absolute levels of review M19. B43 is in DisastersTests.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Disasters;
+using ModdingToolkit;
+using ModdingToolkit.Testing;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DisastersSelfTest
+{
+    public partial class SelfTest
+    {
+        // What the game's banks give offline for these scenes (scratch/disasters/fmod-offline/slice1c.txt, loud.py), RMS in
+        // dB per channel. The listener hears the source in the middle, so both channels are the same.
+        private static readonly float[] WindDistances = { 250f, 150f, 80f, 40f, 10f };
+        private static readonly float[] OfflineFull = { -29.3f, -25.0f, -21.6f, -18.0f, -16.8f };
+        private static readonly float[] FormingDistances = { 60f, 70f, 80f, 90f, 100f, 110f, 120f };
+        private static readonly float[] OfflineForming = { -23.2f, -26.2f, -26.7f, -27.7f, -28.0f, -28.4f, -28.9f };
+        private const float Within = 3f, TestHeight = 45f;
+
+        private struct Sound
+        {
+            internal float Without, With, Peak;
+            internal float Added;
+            internal float WithoutLeft, WithoutRight, WithLeft, WithRight;
+            internal float Left => Root(WithLeft, WithoutLeft);
+            internal float Right => Root(WithRight, WithoutRight);
+            internal static float Root(float with, float without) => Mathf.Sqrt(Mathf.Max(0f, with * with - without * without));
+        }
+
+        private static float Db(float v) => v > 1e-7f ? 20f * Mathf.Log10(v) : -140f;
+        private static float Linear(float db) => Mathf.Pow(10f, db / 20f);
+        // Offline per-channel level as the in-game meter counts it: the two channels' squares summed.
+        private static float Meter(float perChannelDb) => Mathf.Sqrt(2f) * Linear(perChannelDb);
+
+        private static bool MasterLevels(out float total, out float left, out float right, out float peak)
+        {
+            total = left = right = peak = 0f;
+            FMODUnity.RuntimeManager.CoreSystem.getMasterChannelGroup(out var master);
+            if (master.getDSP(FMOD.CHANNELCONTROL_DSP_INDEX.HEAD, out var dsp) != FMOD.RESULT.OK) return false;
+            dsp.setMeteringEnabled(true, true);
+            if (dsp.getMeteringInfo(IntPtr.Zero, out var output) != FMOD.RESULT.OK) return false;
+            for (int i = 0; i < output.numchannels; i++)
+            {
+                float square = output.rmslevel[i] * output.rmslevel[i];
+                total += square;
+                peak = Mathf.Max(peak, output.peaklevel[i]);
+                // Above stereo: front, then surround and back pairs. Centre and LFE belong to neither ear.
+                if (output.numchannels > 2 && (i == 2 || i == 3)) continue;
+                if (i % 2 == 0) left += square; else right += square;
+            }
+            total = Mathf.Sqrt(total);
+            left = Mathf.Sqrt(left);
+            right = Mathf.Sqrt(right);
+            return output.numchannels > 0;
+        }
+
+        // Reads the whole mix for a while: mean square over the window.
+        private static IEnumerator Collect(float seconds, Action<float, float, float, float> result, Action everyFrame = null)
+        {
+            float total = 0f, left = 0f, right = 0f, peak = 0f;
+            int n = 0;
+            float until = Time.time + seconds;
+            while (Time.time < until)
+            {
+                everyFrame?.Invoke();
+                yield return null;
+                if (!MasterLevels(out var t, out var l, out var r, out var p)) continue;
+                total += t * t;
+                left += l * l;
+                right += r * r;
+                peak = Mathf.Max(peak, p);
+                n++;
+            }
+            if (n == 0) { result(-1f, -1f, -1f, -1f); yield break; }
+            result(Mathf.Sqrt(total / n), Mathf.Sqrt(left / n), Mathf.Sqrt(right / n), peak);
+        }
+
+        // The mix with the wind silenced and then with it, so the difference is the tornado's own.
+        private IEnumerator Compare(string what, Action<Sound> result, Action everyFrame = null)
+        {
+            var sound = new Sound();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                TornadoSound.Muted = pass == 0;
+                float settle = Time.time + 1f;
+                while (Time.time < settle) { everyFrame?.Invoke(); yield return null; }
+                yield return Collect(3f, (t, l, r, p) =>
+                {
+                    if (pass == 0) { sound.Without = t; sound.WithoutLeft = l; sound.WithoutRight = r; }
+                    else { sound.With = t; sound.WithLeft = l; sound.WithRight = r; sound.Peak = p; }
+                }, everyFrame);
+            }
+            TornadoSound.Muted = false;
+            sound.Added = Sound.Root(sound.With, sound.Without);
+            var cameras = string.Join(";", ModCameras.All.Select(c => $"{c.LocalPlayerId}:{c.Camera.transform.position} ambient={c.InAmbientTrigger}"));
+            Info($"DATA wind {what} without={sound.Without:F5} ({Db(sound.Without):F1} dB) with={sound.With:F5} added={sound.Added:F5} ({Db(sound.Added):F1} dB) " +
+                 $"leftAdded={sound.Left:F5} rightAdded={sound.Right:F5} masterPeak={sound.Peak:F3} ({Db(sound.Peak):F1} dBFS) level={TornadoSound.Level:F3} cameras={cameras}");
+            result(sound);
+        }
+
+        private void Aim(int player, Vector3 eye, Vector3 look)
+        {
+            if (_focus[player]) _focus[player].transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye, Vector3.up));
+        }
+
+        // A tornado that stands where it is put, at full size, for as long as it is needed.
+        private Engine.Live Standing(Vector3 at)
+        {
+            var values = TornadoPlan.Natural(21u, TornadoKind.Normal, new Point2(at.x, at.z), Ground.Terrain, TestHeight).Values();
+            values.Speed = 0.0001;
+            values.Life = 100000;
+            values.Growth = 30;
+            values.Dissipation = 20;
+            values.Arrival = 40;
+            var plan = TornadoPlan.FromValues(values, new[] { new Point2(at.x, at.z), new Point2(at.x + 20, at.z) });
+            return Engine.Start(plan, 35) ? Engine.Vortexes[Engine.Vortexes.Count - 1] : null;
+        }
+
+        private static Vector3 Above(Vector3 at)
+        {
+            float y = at.y;
+            if (Ground.Terrain(at.x, at.z, out var h)) y = Mathf.Max(y, (float)h);
+            return new Vector3(at.x, y + 4f, at.z);
+        }
+
+        private IEnumerator Wind()
+        {
+            Check("B0 the world is the island", ModWorld.Kind == WorldKind.Island, ModWorld.Kind.ToString());
+            Settings.Active.Value = true;
+            _activated = true;
+            var ready = new Outcome();
+            yield return Until(() => Settings.File.ActiveHere && TornadoModel.Prefab, 60f, ready);
+            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.File.ActiveHere}");
+            if (!ready.Ok) yield break;
+            HookLog(null);
+            yield return Guard("B45 forming", Forming(), 90f);
+            yield return Guard("B44 B46 distance", Distances(), 120f);
+            yield return Guard("B47 split-screen", Split(), 150f);
+            yield return Guard("M19 engine and music", EngineAndMusic(), 120f);
+            yield return Guard("B48 stop", Stops(false), 150f);
+            yield return Guard("B48 leave", Leaves(), 120f);
+            UnhookLog();
+            Check("B10 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        private IEnumerator Clear()
+        {
+            Engine.End();
+            yield return Wait(1.5f);
+        }
+
+        private IEnumerator Forming()
+        {
+            yield return Wait(3f);
+            var camera = ModCameras.All.First(c => c.LocalPlayerId == Presser.LocalPlayerId).Camera.transform;
+            var plan = DisasterMenu.Summon(Presser, 31u, TornadoKind.Normal, TestHeight);
+            if (plan == null) { Check("B45 a tornado is summoned", false); yield break; }
+            var live = Engine.Vortexes[0];
+            // 1.2 s of settling and reading without the wind, then the last 3 s with it.
+            yield return Until(() => live.Vortex.Age >= -5.0, 20f);
+            float without = 0f, with = 0f;
+            TornadoSound.Muted = true;
+            yield return Wait(0.5f);
+            yield return Collect((float)(-3.0 - live.Vortex.Age) - 0.2f, (t, l, r, p) => without = t);
+            TornadoSound.Muted = false;
+            yield return Until(() => live.Vortex.Age >= -3.0, 5f);
+            var foot = live.Vortex.Foot;
+            var eye = camera.position;
+            float d = new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude;
+            float peak = 0f;
+            yield return Collect((float)-live.Vortex.Age, (t, l, r, p) => { with = t; peak = p; });
+            float added = Sound.Root(with, without);
+            bool inTable = d >= FormingDistances[0] && d <= FormingDistances[FormingDistances.Length - 1];
+            int i = 0;
+            while (i < FormingDistances.Length - 2 && d > FormingDistances[i + 1]) i++;
+            float expected = Meter(Mathf.Lerp(OfflineForming[i], OfflineForming[i + 1],
+                                              (d - FormingDistances[i]) / (FormingDistances[i + 1] - FormingDistances[i])));
+            Info($"DATA wind B45 distance={d:F1} without={without:F5} with={with:F5} added={added:F5} ({Db(added):F1} dB) offline={expected:F5} ({Db(expected):F1} dB) peak={peak:F3} level={TornadoSound.Level:F3}");
+            Check("B45 forming: added is at least twice the mix without it", added >= 2f * without, $"{added:F5} added, {without:F5} without, at {d:F0} m");
+            Check($"B45 forming: within {Within:F0} dB of the offline level", inTable && Mathf.Abs(Db(added) - Db(expected)) <= Within,
+                $"{Db(added):F1} dB against {Db(expected):F1} dB at {d:F0} m");
+            yield return Clear();
+        }
+
+        private Vector3 _footAt, _away;
+
+        private IEnumerator Distances()
+        {
+            var player = Character().GetPlayerPosition();
+            _away = Flat(ClearYaw(player, 100f));
+            _footAt = player;
+            var live = Standing(_footAt);
+            if (live == null) { Check("B44 a standing tornado starts", false); yield break; }
+            yield return Wait(1f);
+            var foot = live.Vortex.Foot;
+            var look = foot + Vector3.up * (0.5f * (float)live.Vortex.Life.Height);
+            yield return Pin(Above(foot + _away * WindDistances[0]), look);
+            var added = new float[WindDistances.Length];
+            var without = new float[WindDistances.Length];
+            for (int i = 0; i < WindDistances.Length; i++)
+            {
+                Aim(0, Above(foot + _away * WindDistances[i]), look);
+                int at = i;
+                yield return Compare($"B44 d={WindDistances[i]:F0}", s => { added[at] = s.Added; without[at] = s.Without; });
+            }
+            var life = live.Vortex.Life;
+            int last = WindDistances.Length - 1;
+            for (int i = 0; i < WindDistances.Length; i++)
+            {
+                float d = WindDistances[i];
+                double gain = TornadoSound.Gain(d, life.Height, life.Wind, false), near = TornadoSound.Gain(WindDistances[last], life.Height, life.Wind, false);
+                float predicted = Db((float)(gain / near)), got = Db(added[i]) - Db(added[last]);
+                float offline = Meter(OfflineFull[i]);
+                if (i > 0) Check($"B44 {d:F0} m is louder than {WindDistances[i - 1]:F0} m", added[i] > added[i - 1], $"{added[i]:F5} against {added[i - 1]:F5}");
+                if (i < last) Check($"B44 {d:F0} m against 10 m within {Within:F0} dB of Gain", Mathf.Abs(got - predicted) <= Within, $"{got:F1} dB, predicted {predicted:F1}");
+                Check($"B44 {d:F0} m within {Within:F0} dB of the offline level", Mathf.Abs(Db(added[i]) - Db(offline)) <= Within,
+                    $"{Db(added[i]):F1} dB against {Db(offline):F1} dB");
+            }
+            Check("B44 at 250 m added is at least 1.5 times the mix without it", added[0] >= 1.5f * without[0], $"{added[0]:F5} added, {without[0]:F5} without");
+
+            // B46: the camera looks along the circle, so the tornado is to one side.
+            var eye = Above(foot + _away * 100f);
+            var ahead = Vector3.Cross(Vector3.up, _away);
+            var right = Vector3.Cross(Vector3.up, ahead);
+            bool onRight = Vector3.Dot(-_away, right) > 0f;
+            Aim(0, eye, eye + ahead * 10f);
+            yield return Compare($"B46 sideways, tornado on the {(onRight ? "right" : "left")}", s =>
+            {
+                float near = onRight ? s.Right : s.Left, far = onRight ? s.Left : s.Right;
+                Check("B46 the ear toward the tornado is at least 6 dB louder", Db(near) - Db(far) >= 6f, $"{Db(near) - Db(far):F1} dB");
+            });
+            yield return Clear();
+        }
+
+        private IEnumerator Split()
+        {
+            var live = Standing(_footAt);
+            if (live == null) { Check("B47 a standing tornado starts", false); yield break; }
+            yield return Wait(1f);
+            var foot = live.Vortex.Foot;
+            var look = foot + Vector3.up * (0.5f * (float)live.Vortex.Life.Height);
+            var close = Above(foot + _away * 20f);
+            var far = Above(foot + _away * 400f);
+            yield return Pin(close, look);
+            float single = 0f;
+            yield return Compare("B47 one camera at 20 m", s => single = s.Added);
+            Unpin();
+            var join = new Outcome();
+            yield return JoinLocalPlayer(join);
+            if (join.Ok) yield return WaitFor(() => ModCameras.All.Count == 2, 10f);
+            if (!join.Ok || ModCameras.All.Count != 2)
+            {
+                Check("B47 a second player joins", false, join.Detail ?? $"{ModCameras.All.Count} cameras");
+                yield break;
+            }
+            yield return Pin(close, look);
+            Aim(1, far, look);
+            yield return Wait(2f);
+            float split = 0f;
+            yield return Compare("B47 cameras at 20 m and 400 m", s => split = s.Added);
+            Check("B47 split-screen is within 3 dB of one camera at 20 m", Mathf.Abs(Db(split) - Db(single)) <= 3f, $"{Db(split):F1} dB against {Db(single):F1} dB");
+            Unpin();
+            yield return DropJoinedPlayers();
+            yield return Clear();
+        }
+
+        // ------------------------------------------------------------------ M19: in a running car, with music
+
+        private static string _music;
+
+        private static FMOD.Studio.EventInstance StartMusic()
+        {
+            FMODUnity.RuntimeManager.StudioSystem.getBankList(out var banks);
+            var found = new List<KeyValuePair<string, FMOD.Studio.EventDescription>>();
+            foreach (var bank in banks)
+            {
+                if (bank.getEventList(out var events) != FMOD.RESULT.OK) continue;
+                foreach (var e in events)
+                    if (e.getPath(out string path) == FMOD.RESULT.OK && path.IndexOf("music", StringComparison.OrdinalIgnoreCase) >= 0)
+                        found.Add(new KeyValuePair<string, FMOD.Studio.EventDescription>(path, e));
+            }
+            Info($"DATA wind music events: {string.Join(", ", found.Select(f => f.Key).Take(20))}");
+            foreach (var pair in found.OrderBy(f => f.Key, StringComparer.Ordinal))
+            {
+                pair.Value.isOneshot(out bool oneShot);
+                pair.Value.is3D(out bool is3D);
+                if (oneShot || is3D || pair.Value.createInstance(out var instance) != FMOD.RESULT.OK) continue;
+                _music = pair.Key;
+                instance.start();
+                return instance;
+            }
+            return default;
+        }
+
+        private IEnumerator EngineAndMusic()
+        {
+            var character = Character();
+            var at = character.GetPlayerPosition();
+            var cars = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Where(v => v && v.gameObject.activeInHierarchy && v.GetComponentInChildren<PlayerVehicleRoadSound>() && v.GetActionEnterExitInteract()
+                            && v.GetActionEnterExitInteract().GetControllersInVehicleCount() == 0)
+                .OrderBy(v => (v.transform.position - at).sqrMagnitude).ToList();
+            if (cars.Count == 0) { Check("M19 a car to sit in", false, "none loaded"); yield break; }
+            var car = cars[0];
+            float walking = 0f;
+            yield return Collect(3f, (t, l, r, p) => walking = t);
+            character.SetPlayerPositionAndRotation(car.transform.position + Vector3.up * 2.5f, car.transform.rotation, true);
+            yield return Wait(2f);
+            car.GetActionEnterExitInteract().RequestEnter(LocalPc(0));
+            var seated = new Outcome();
+            yield return Until(() => Presser.IsSeated == true, 10f, seated);
+            Check("M19 the player sits in a car", seated.Ok, $"{car.name}, {(car.transform.position - at).magnitude:F0} m away");
+            if (!seated.Ok) yield break;
+            yield return Wait(3f);
+            float inCar = 0f;
+            yield return Collect(3f, (t, l, r, p) => inCar = t);
+            bool gameMusic = UnitySingleton<MusicManager>.Instance.IsMusicPlaying();
+            var music = StartMusic();
+            yield return Wait(4f);
+            float withMusic = 0f;
+            yield return Collect(3f, (t, l, r, p) => withMusic = t);
+            Info($"DATA wind M19 car='{car.name}' mixOnFoot={walking:F5} inCar={inCar:F5} inCarWithMusic={withMusic:F5} gameMusicPlaying={gameMusic} startedMusic='{_music}'");
+            Check("M19 music is on", music.isValid(), _music ?? "no music event");
+
+            var camera = ModCameras.All.First(c => c.LocalPlayerId == Presser.LocalPlayerId).Camera.transform;
+            var live = Standing(camera.position + _away * 100f);
+            if (live == null) { Check("M19 a standing tornado starts", false); yield break; }
+            yield return Wait(1.5f);
+            var foot = live.Vortex.Foot;
+            float d = new Vector2(camera.position.x - foot.x, camera.position.z - foot.z).magnitude;
+            yield return Compare($"M19 car and music, d={d:F0}", s =>
+                Check("M19 at 100 m in a running car with music, added is at least the rest of the mix", s.Added >= s.Without && d > 90f && d < 110f,
+                    $"{Db(s.Added):F1} dB added, {Db(s.Without):F1} dB the rest, at {d:F0} m"));
+            if (music.isValid()) { music.stop(FMOD.Studio.STOP_MODE.IMMEDIATE); music.release(); }
+            car.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+            yield return Wait(2f);
+            yield return Clear();
+        }
+    }
+}

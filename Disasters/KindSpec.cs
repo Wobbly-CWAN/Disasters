@@ -32,7 +32,7 @@ namespace Disasters
             DirectMissMax = 0.1, NearMissMin = 0.2, NearMissMax = 0.5, CloseMissMin = 0.5, CloseMissMax = 0.8,
             SummonMissMaxOfHeight = 0.8,
             BendRadius = 250, PullFactor = 0.65, InnerFactor = 0.22, FullWidth = 1.25,
-            FunnelStartX = 0.55, GrowWidthFrom = 0.2, CloudUntilX = 0.6, BuildupWind = 0.4, EndScale = 1.6,
+            FunnelStartX = 0.55, GrowWidthFrom = 0.2, CloudUntilX = 0.6, BuildupWind = 0.7, EndScale = 1.6,
             RetargetMin = 230, RetargetMinSummoned = 200, RetargetMax = 550,
             PlayerClearRandom = 230, PlayerClearSummoned = 200,
         };
@@ -72,7 +72,7 @@ namespace Disasters
         internal double PullFactor = 0.7, InnerFactor = 0.25;
 
         // The curves.
-        internal double FullWidth = 1, FunnelStartX = 0.35, GrowWidthFrom, CloudUntilX = 0.5, BuildupWind = 0.25, EndScale = 1;
+        internal double FullWidth = 1, FunnelStartX = 0.35, GrowWidthFrom, CloudUntilX = 0.5, BuildupWind = 0.6, EndScale = 1;
 
         // How far a player may be from the start to be aimed at again at touchdown.
         internal double RetargetMin, RetargetMinSummoned, RetargetMax = 400;

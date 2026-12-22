@@ -177,6 +177,20 @@ namespace DisastersSelfTest
 
         private static TornadoKind Kind(bool super) => super ? TornadoKind.Super : TornadoKind.Normal;
 
+        private static bool Stopped(FMOD.Studio.EventInstance instance, out string state)
+        {
+            var playback = FMOD.Studio.PLAYBACK_STATE.STOPPED;
+            if (instance.isValid()) instance.getPlaybackState(out playback);
+            state = playback.ToString();
+            return playback == FMOD.Studio.PLAYBACK_STATE.STOPPED;
+        }
+
+        private static void CheckStopped(string what, FMOD.Studio.EventInstance gusts, FMOD.Studio.EventInstance roar)
+        {
+            bool a = Stopped(gusts, out var first), b = Stopped(roar, out var second);
+            Check($"B48 {what}: both layers are stopped", a && b, $"gusts {first}, roar {second}");
+        }
+
         private IEnumerator Stops(bool super)
         {
             float seconds = super ? 9f : 6f;
@@ -185,7 +199,9 @@ namespace DisastersSelfTest
             var live = Engine.Vortexes[0];
             yield return Until(() => live.Vortex.Life.Phase == TornadoPhase.Hold, 90f);
             var model = live.View.Model;
-            var wind = live.View.Sound.Wind;
+            var gusts = live.View.Sound.Gusts;
+            var roar = live.View.Sound.Roar;
+            Check("B48 both layers play before the stop", !Stopped(gusts, out _) && !Stopped(roar, out _));
             var before = model.Root.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled && r.gameObject.activeInHierarchy).Select(r => r.name).ToList();
             ShowUi(true);
             ModMenu.Open(Presser);
@@ -198,23 +214,31 @@ namespace DisastersSelfTest
             Check("B10 Stop all can be pressed", pressed);
             Check("B10 Stop all hides nothing at once", before.All(after.Contains), $"{before.Count} then {after.Count} parts");
             yield return Gone("Stop all", seconds);
+            // Gone waits two frames: a silent wind has no tail to sit out.
+            CheckStopped("Stop all, at once", gusts, roar);
             yield return Wait(1.5f);
-            var state = FMOD.Studio.PLAYBACK_STATE.STOPPED;
-            if (wind.isValid()) wind.getPlaybackState(out state);
-            Check("B10 the wind is stopped", state == FMOD.Studio.PLAYBACK_STATE.STOPPED, state.ToString());
+            CheckStopped("Stop all, 1.5 s later", gusts, roar);
 
             // A friend joining, during the buildup.
             DisasterMenu.Summon(Presser, 12u, Kind(super));
             yield return Wait(super ? 12f : 7f);
+            gusts = Engine.Vortexes[0].View.Sound.Gusts;
+            roar = Engine.Vortexes[0].View.Sound.Roar;
             OnlineGate.Forced = "test: a friend joined";
             yield return Gone("a friend joining", 7f);
+            CheckStopped("a friend joining", gusts, roar);
             Check("B10 none starts while they are there", DisasterMenu.Summon(Presser, 13u) == null && Engine.Vortexes.Count == 0);
             OnlineGate.Forced = null;
 
             DisasterMenu.Summon(Presser, 14u, Kind(super));
             yield return Wait(14f);
+            gusts = Engine.Vortexes[0].View.Sound.Gusts;
+            roar = Engine.Vortexes[0].View.Sound.Roar;
             Settings.Active.Value = false;
             yield return Gone("mod off", 0.6f);
+            // Switched off at full volume, so the event's own tail may sound for a moment.
+            yield return Wait(1.5f);
+            CheckStopped("mod off", gusts, roar);
             Settings.Active.Value = true;
             yield return WaitFor(() => Settings.File.ActiveHere, 10f);
         }
@@ -252,7 +276,7 @@ namespace DisastersSelfTest
                     var foot = live.Vortex.Foot;
                     yield return Pin(foot + side.normalized * distance + Vector3.up * 4f, foot + Vector3.up * (float)(0.5 * live.Vortex.Life.Height));
                     float level = Rms(master);
-                    float wind = Level(live.View.Sound.Wind);
+                    float wind = Level(live.View.Sound.Roar);
                     if (Time.time > until - 2f)
                     {
                         levels.Add(level * level);
@@ -268,9 +292,9 @@ namespace DisastersSelfTest
             result(means[0], means[1], added);
         }
 
-        private static void Describe()
+        private static void Describe(string path)
         {
-            var d = FMODUnity.RuntimeManager.GetEventDescription(TornadoSound.Event);
+            var d = FMODUnity.RuntimeManager.GetEventDescription(path);
             d.is3D(out bool is3D);
             d.isOneshot(out bool oneShot);
             d.getLength(out int length);
@@ -282,7 +306,7 @@ namespace DisastersSelfTest
                 d.getParameterDescriptionByIndex(i, out var p);
                 parameters.Add($"{(string)p.name}[{p.minimum}..{p.maximum} default {p.defaultvalue} flags {p.flags}]");
             }
-            Info($"DATA B8 event={TornadoSound.Event} is3D={is3D} oneShot={oneShot} lengthMs={length} distance={min}..{max} parameters={string.Join(", ", parameters)}");
+            Info($"DATA B8 event={path} is3D={is3D} oneShot={oneShot} lengthMs={length} distance={min}..{max} parameters={string.Join(", ", parameters)}");
         }
 
         private IEnumerator WholeLife(bool super)
@@ -294,9 +318,10 @@ namespace DisastersSelfTest
             if (plan == null) yield break;
             var live = Engine.Vortexes[0];
             yield return Frames(3);
-            Check("B8 a wind event can be used", TornadoSound.Event != null && live.View.Sound.Wind.isValid(), TornadoSound.Event ?? "none");
-            if (TornadoSound.Event != null) Describe();
-            if (super) Check("B8 the super has its rumble", live.View.Sound.Rumble.isValid());
+            Check("B8 both wind layers can be used", live.View.Sound.Gusts.isValid() && live.View.Sound.Roar.isValid(),
+                $"{TornadoSound.GustsEvent ?? "no gusts"}, {TornadoSound.RoarEvent ?? "no roar"}");
+            if (TornadoSound.GustsEvent != null) Describe(TornadoSound.GustsEvent);
+            if (TornadoSound.RoarEvent != null) Describe(TornadoSound.RoarEvent);
 
             int samples = 0, near = 0;
             float nextSample = 0f, nextLog = 0f, worst = 0f;
@@ -335,12 +360,12 @@ namespace DisastersSelfTest
                 if (Time.time >= nextLog)
                 {
                     nextLog = Time.time + 10f;
-                    live.View.Sound.Wind.getPlaybackState(out var s);
-                    live.View.Sound.Wind.getTimelinePosition(out int position);
+                    live.View.Sound.Roar.getPlaybackState(out var s);
+                    live.View.Sound.Roar.getTimelinePosition(out int position);
                     states.Add($"{vortex.Age:F0}s:{s}@{position}");
                 }
                 // The wind still sounds shortly before the funnel breaks from the ground.
-                if (vortex.Age < plan.Life - plan.Dissipation * 0.5) live.View.Sound.Wind.getPlaybackState(out playback);
+                if (vortex.Age < plan.Life - plan.Dissipation * 0.5) live.View.Sound.Roar.getPlaybackState(out playback);
 
                 if (!ropeShot && vortex.Age > -plan.Buildup * 0.05)
                 {
@@ -396,9 +421,13 @@ namespace DisastersSelfTest
             DisasterMenu.Summon(Presser, 15u, TornadoKind.Normal);
             yield return Wait(14f);
             Check("B10 one is running before leaving", Engine.Vortexes.Count == 1);
+            var gusts = Engine.Vortexes[0].View.Sound.Gusts;
+            var roar = Engine.Vortexes[0].View.Sound.Roar;
             Unpin();
             LeaveToMainMenu();
             yield return Gone("leaving the world", 15f);
+            yield return Wait(1.5f);
+            CheckStopped("leaving the world", gusts, roar);
         }
     }
 }

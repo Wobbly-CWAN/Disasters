@@ -1,74 +1,91 @@
 using System;
 using FMOD.Studio;
 using FMODUnity;
+using ModdingToolkit;
 using UnityEngine;
 
 namespace Disasters
 {
-    /// <summary>A tornado's wind: one looping 3D sound at its foot, and for a supertornado a second, lower one as a rumble.
-    /// FMOD has a listener per camera, so split-screen hears it from whoever is nearest.</summary>
-    internal sealed class TornadoSound
+    /// <summary>A tornado's wind: two looping 3D sounds at its foot, gusts and a roar. The level is set here from the
+    /// cameras' distances, and the events only give the direction. FMOD has a listener per camera, so split-screen hears
+    /// it from whoever is nearest.</summary>
+    internal sealed partial class TornadoSound
     {
-        // The game's storm cyclone event is left out: measured next to the listener it adds almost nothing to the mix, a
-        // ninth of what the thermal wind does.
-        private static readonly string[] Events =
-        {
-            "event:/Objects/WeatherJob/Objects_WeatherJob_Thermal_Wind",
-            "event:/Objects/WeatherStation/Objects_Weather_Storm_Plane_Interior_DoorWind",
-        };
+        private const string GustsPath = "event:/Objects/WeatherJob/Objects_WeatherJob_Thermal_Wind",
+                             RoarPath = "event:/Objects/WeatherStation/Objects_Weather_Storm_Cyclone",
+                             SparePath = "event:/Objects/WeatherStation/Objects_Weather_Storm_Plane_Interior_DoorWind";
 
-        private const float RumblePitch = 0.45f, RumbleVolume = 0.7f, SuperPitch = 0.7f, SuperMaxDistance = 600f;
+        private const float MinDistance = 30f, MaxDistance = 4000f, PulledDistance = 8f, Ease = 1.5f;
+        // Don't raise these: louder clips.
+        private const float GustsVolume = 0.4f, RoarVolume = 2f, GustsAlone = 0.7f, RoarAlone = 2.5f;
+        private const float OtherTornado = 0.6f, Indoors = 0.6f, SplitScreen = 1.25f;
 
-        /// <summary>The event in use: the first that exists, is 3D and isn't a one-shot. Null until one is found.</summary>
-        internal static string Event { get; private set; }
-        private static bool _reported;
+        /// <summary>The events in use, or null. The spare stands in for the roar when neither can be used.</summary>
+        internal static string GustsEvent { get; private set; }
+        internal static string RoarEvent { get; private set; }
+        private static bool _picked;
 
         /// <summary>For the self-test: silences the wind to hear the rest of the mix.</summary>
         internal static bool Muted;
 
+        private static float _loudest;
+        private static int _loudestFrame = -1;
+        /// <summary>The loudest tornado's gain this frame.</summary>
+        internal static float Level => Time.frameCount - _loudestFrame <= 1 ? _loudest : 0f;
+
         private readonly bool _super;
-        internal EventInstance Wind;
-        internal EventInstance Rumble;
+        internal EventInstance Gusts;
+        internal EventInstance Roar;
+        /// <summary>This tornado's eased gain.</summary>
+        internal float Own { get; private set; }
+        /// <summary>The events' distance range couldn't be set, so the source is pulled in toward the camera.</summary>
+        private bool _pull;
+        private bool _started;
 
         internal TornadoSound(TornadoPlan plan)
         {
             _super = plan.Kind == TornadoKind.Super;
-            if (!Pick()) return;
-            Wind = Start();
-            if (_super) Rumble = Start();
+            Pick();
+            if (GustsEvent != null) Gusts = Start(GustsEvent);
+            if (RoarEvent != null) Roar = Start(RoarEvent);
         }
 
-        private static bool Pick()
+        private static void Pick()
         {
-            if (Event != null) return true;
-            foreach (var path in Events)
-            {
-                try
-                {
-                    var description = RuntimeManager.GetEventDescription(path);
-                    if (!description.isValid()) continue;
-                    description.is3D(out bool is3D);
-                    description.isOneshot(out bool oneShot);
-                    if (!is3D || oneShot) continue;
-                    Event = path;
-                    return true;
-                }
-                catch (Exception e)
-                {
-                    Plugin.Write.LogDebug($"wind event {path}: {e.Message}");
-                }
-            }
-            if (!_reported) Plugin.Write.LogError("No wind sound: none of the game's wind events can be used.");
-            _reported = true;
-            return false;
+            if (_picked) return;
+            _picked = true;
+            if (Usable(GustsPath)) GustsEvent = GustsPath;
+            if (Usable(RoarPath)) RoarEvent = RoarPath;
+            if (GustsEvent == null && RoarEvent == null && Usable(SparePath)) RoarEvent = SparePath;
+            if (GustsEvent == null && RoarEvent == null) Plugin.Write.LogError("No wind sound: none of the game's wind events can be used.");
         }
 
-        private static EventInstance Start()
+        private static bool Usable(string path)
         {
             try
             {
-                var instance = RuntimeManager.CreateInstance(Event);   // throws when the bank isn't loaded
+                var description = RuntimeManager.GetEventDescription(path);
+                if (!description.isValid()) return false;
+                description.is3D(out bool is3D);
+                description.isOneshot(out bool oneShot);
+                return is3D && !oneShot;
+            }
+            catch (Exception e)
+            {
+                Plugin.Write.LogDebug($"wind event {path}: {e.Message}");
+                return false;
+            }
+        }
+
+        private EventInstance Start(string path)
+        {
+            try
+            {
+                var instance = RuntimeManager.CreateInstance(path);   // throws when the bank isn't loaded
                 instance.setVolume(0f);
+                if (instance.setProperty(EVENT_PROPERTY.MINIMUM_DISTANCE, MinDistance) != FMOD.RESULT.OK
+                    || instance.setProperty(EVENT_PROPERTY.MAXIMUM_DISTANCE, MaxDistance) != FMOD.RESULT.OK)
+                    _pull = true;
                 instance.start();
                 return instance;
             }
@@ -79,31 +96,64 @@ namespace Disasters
             }
         }
 
-        internal void Update(Vector3 foot, LifeState life, float volume)
+        internal void Update(Vector3 foot, LifeState life, int order)
         {
             float h = (float)life.Height;
             var position = foot + Vector3.up * (0.3f * h);
             float strength = Mathf.Clamp01((float)LifeCurve.Strength(life));
-            float max = _super ? SuperMaxDistance : Mathf.Clamp(80f + 6f * h, 120f, 400f);
-            float level = Muted ? 0f : (float)life.Wind * volume;
-            Set(Wind, position, level, _super ? SuperPitch : Mathf.Lerp(1.15f, 0.85f, strength), 0.4f * h, max);
-            if (_super) Set(Rumble, position, level * RumbleVolume, RumblePitch, 0.4f * h, max);
+
+            double loudest = 0;
+            int listeners = 0;
+            var nearest = Vector3.zero;
+            float nearestDistance = 0f;
+            var cameras = ModCameras.All;
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                var camera = cameras[i];
+                if (!camera.IsValid || !camera.Camera.isActiveAndEnabled) continue;
+                var eye = camera.Camera.transform.position;
+                float d = new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude;
+                double g = Gain(d, h, life.Wind, _super) * (order > 0 ? OtherTornado : 1f) * (camera.InAmbientTrigger ? Indoors : 1f);
+                if (listeners++ == 0 || g > loudest)
+                {
+                    loudest = g;
+                    nearest = eye;
+                    nearestDistance = d;
+                }
+            }
+            if (listeners > 0)
+            {
+                float target = Mathf.Min(1f, (float)loudest * (listeners > 1 ? SplitScreen : 1f));
+                // Eased so that a camera cut doesn't click.
+                Own = _started ? Mathf.MoveTowards(Own, target, Ease * Time.deltaTime) : target;
+                _started = true;
+                if (_pull) position = nearest + (position - nearest).normalized * Mathf.Min(nearestDistance, PulledDistance);
+            }
+            if (Time.frameCount != _loudestFrame) _loudest = 0f;
+            _loudestFrame = Time.frameCount;
+            _loudest = Mathf.Max(_loudest, Own);
+
+            float gusts = RoarEvent == null ? GustsAlone : GustsVolume;
+            float roar = GustsEvent == null ? RoarAlone : RoarVolume;
+            float level = Muted ? 0f : Own;
+            // With no camera the sounds stay where they were.
+            bool move = listeners > 0 || !_pull;
+            Set(Gusts, move, position, level * gusts, _super ? 0.6f : 0.8f);
+            Set(Roar, move, position, level * roar, _super ? 0.7f : Mathf.Lerp(1.15f, 0.85f, strength));
         }
 
-        private static void Set(EventInstance instance, Vector3 position, float volume, float pitch, float min, float max)
+        private static void Set(EventInstance instance, bool move, Vector3 position, float volume, float pitch)
         {
             if (!instance.isValid()) return;
-            instance.set3DAttributes(RuntimeUtils.To3DAttributes(position));
-            instance.setProperty(EVENT_PROPERTY.MINIMUM_DISTANCE, min);
-            instance.setProperty(EVENT_PROPERTY.MAXIMUM_DISTANCE, max);
+            if (move) instance.set3DAttributes(RuntimeUtils.To3DAttributes(position));
             instance.setVolume(volume);
             instance.setPitch(pitch);
         }
 
         internal void Stop()
         {
-            Stop(ref Wind);
-            Stop(ref Rumble);
+            Stop(ref Gusts);
+            Stop(ref Roar);
         }
 
         private static void Stop(ref EventInstance instance)

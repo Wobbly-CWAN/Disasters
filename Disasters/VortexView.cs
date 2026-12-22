@@ -42,7 +42,7 @@ namespace Disasters
         {
             var life = _vortex.Life;
             _model.Apply(_vortex.Foot, life);
-            _sound.Update(_vortex.Foot, life, _vortex.Entry.Order > 0 ? 0.8f : 1f);
+            _sound.Update(_vortex.Foot, life, _vortex.Entry.Order);
             Moo(life);
         }
 
