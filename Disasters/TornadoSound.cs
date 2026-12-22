@@ -133,8 +133,8 @@ namespace Disasters
             _loudestFrame = Time.frameCount;
             _loudest = Mathf.Max(_loudest, Own);
 
-            float gusts = RoarEvent == null ? GustsAlone : GustsVolume;
-            float roar = GustsEvent == null ? RoarAlone : RoarVolume;
+            float gusts = Roar.isValid() ? GustsVolume : GustsAlone;
+            float roar = Gusts.isValid() ? RoarVolume : RoarAlone;
             float level = Muted ? 0f : Own;
             // With no camera the sounds stay where they were.
             bool move = listeners > 0 || !_pull;
