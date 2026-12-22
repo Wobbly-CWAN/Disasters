@@ -27,7 +27,7 @@ namespace DisastersSelfTest
         private const float FogEnd = 120f;
         private static readonly Color FogColor = new Color(0.45f, 0.36f, 0.24f);
 
-        private ConfigEntry<string> _mode, _only;
+        private ConfigEntry<string> _mode, _only, _skip;
         private TornadoModel _tornado;
         private bool _loaded;
 
@@ -48,7 +48,8 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), catch or saves (slice 4a; saves on a copy of a real save), or all of them in one launch.");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), look (slices 1c-2 and 2), cost (B54), catch or saves (slice 4a; saves on a copy of a real save), or all of them in one launch.");
+            _skip = Config.Bind("SelfTest", "Skip", "", "Mode = all: comma list of runs to leave out (saves, tornado, live, super, wind, census, look, catch, cost).");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
@@ -63,6 +64,11 @@ namespace DisastersSelfTest
             if (_mode.Value == "wind")
             {
                 yield return Wind();
+                yield break;
+            }
+            if (_mode.Value == "look" || _mode.Value == "cost")
+            {
+                yield return Look(_mode.Value == "cost");
                 yield break;
             }
             if (_mode.Value == "census")
@@ -127,6 +133,7 @@ namespace DisastersSelfTest
         protected override void Restore()
         {
             RestoreLive();
+            RestoreLook();
             _fogBefore?.Dispose();
             _fogAfter?.Dispose();
             _moo?.Harmony.UnpatchSelf();

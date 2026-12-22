@@ -52,6 +52,7 @@ namespace Disasters
             {
                 Clock.Advance(seconds);
                 Preload();
+                LookAssets.Preload();
                 if (Vortexes.Count > 0) Run(seconds);
                 // The tornados are gone and the last vehicle has been seen to.
                 else if (_scope != null && !ObjectCatch.Busy) End();

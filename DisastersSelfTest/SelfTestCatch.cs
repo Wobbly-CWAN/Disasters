@@ -142,6 +142,43 @@ namespace DisastersSelfTest
             _spawned.Clear();
         }
 
+        // A barrel put in the player's hand, as a grab puts it there.
+        private RagdollHandJoint _hand;
+        private Tracked _held;
+
+        private IEnumerator Hold()
+        {
+            _held = null;
+            var character = Character();
+            var here = character.GetPlayerPosition();
+            _hand = Object.FindObjectsOfType<RagdollHandJoint>().OrderBy(h => (h.transform.position - here).sqrMagnitude).FirstOrDefault();
+            var made = new List<Tracked>();
+            if (_hand) yield return Spawn(Barrel, _hand.transform.position + character.GetPlayerRotation() * Vector3.forward * 0.8f, made, "held prop");
+            if (made.Count > 0)
+            {
+                ModInterop.Call(ModInterop.Method(typeof(RagdollHandJoint), "ForceGrab", typeof(GameObject)), _hand, made[0].Original, null, true);
+                yield return Wait(2f);
+                _held = made[0];
+            }
+            Check("a player holds a prop", _held != null && IsHeld(), _hand ? "" : "no hand found");
+        }
+
+        private bool IsHeld()
+        {
+            if (_held == null || !_held.Original || !_hand) return false;
+            var loose = _held.Original.GetComponentInChildren<DynamicObject>();
+            return _hand.IsGrabbing() && loose && loose.HasGrabbers();
+        }
+
+        private void CheckStillHeld(string id)
+        {
+            bool taken = _held != null && _held.Original && ObjectCatch.Copies.ContainsKey(_held.Original.GetComponent<WorldDynamicObject>().GetInstanceID());
+            Check($"{id} a prop a player holds stays held", IsHeld() && !_held.Held && !taken,
+                  _held == null || !_held.Original ? "the prop is gone" : $"held by the hand {IsHeld()}, taken by the tornado {_held.Held}, replaced {taken}, " +
+                  $"{Vector3.Distance(_held.Original.transform.position, _hand ? _hand.transform.position : Vector3.zero):F1} m from the hand");
+            if (_hand) _hand.ForceUngrab();
+        }
+
         private IEnumerator LetGo(string what, float limit)
         {
             var done = new Outcome();
@@ -197,8 +234,12 @@ namespace DisastersSelfTest
             yield return Teleport(meets + new Vector3(0, 2f, 75f));
             var all = props.Concat(cars).ToList();
             yield return Settle(all);
+            var calm = new List<float>();
+            for (float t = 0; t < 2f; t += Time.unscaledDeltaTime) { yield return null; calm.Add(Time.unscaledDeltaTime * 1000f); }
+            yield return Pin(meets + new Vector3(10f, 16f, 50f), meets + Vector3.up * 12f);
             Engine.Start(plan, _lead);
-            yield return Watch(all, 30f);
+            yield return WatchAndShoot(all, id, calm);
+            Unpin();
             foreach (var one in all) Info($"DATA {id} {one.Name}: up {one.Up:F1} m, air {one.Air:F1} s, lowest {one.Below:F1} m");
             Check($"{id} props are lifted", props.Count(p => p.Up > up && p.Air >= 2f) >= wantProps,
                   $"{props.Count(p => p.Up > up)} of {props.Count} over {up} m");
@@ -215,6 +256,32 @@ namespace DisastersSelfTest
                   || o.Now.transform.position.y - h < 8f));
             yield return LetGo(id, 100f);
             CleanSpawned();
+        }
+
+        // 30 s of watching with a picture at four moments. The frames a picture takes are left out of the frame time.
+        private IEnumerator WatchAndShoot(List<Tracked> all, string id, List<float> calm)
+        {
+            var moments = new Queue<float>(new[] { 10f, 14f, 18f, 23f });
+            var frames = new List<float>();
+            int skip = 0;
+            for (float t = 0; t < 30f; t += Time.deltaTime)
+            {
+                foreach (var one in all) one.Look();
+                if (moments.Count > 0 && t >= moments.Peek())
+                {
+                    moments.Dequeue();
+                    yield return Shot($"lift-{id}-{4 - moments.Count}");
+                    skip = 3;
+                }
+                yield return null;
+                if (skip > 0) skip--;
+                else frames.Add(Time.unscaledDeltaTime * 1000f);
+            }
+            calm.Sort();
+            frames.Sort();
+            if (calm.Count > 0 && frames.Count > 0)
+                Info($"DATA {id} frame time median {calm[calm.Count / 2]:F1} ms before, {frames[frames.Count / 2]:F1} ms with the tornado, " +
+                     $"95th percentile {calm[calm.Count * 95 / 100]:F1} and {frames[frames.Count * 95 / 100]:F1} ms");
         }
 
         private IEnumerator LeftAlone()
@@ -278,7 +345,16 @@ namespace DisastersSelfTest
                 var speed = near.GetComponent<Rigidbody>().velocity;
                 var plan = Aim(near.transform.position + speed * 3f, 45, 900 + go, 3, out _);
                 Engine.Start(plan, _lead);
-                yield return Watch(new List<Tracked> { car }, 20f);
+                float began0 = Time.time;
+                yield return Watch(new List<Tracked> { car }, 20f, () => car.Up > 6f);
+                if (car.Up > 6f && car.Now)
+                {
+                    var at = car.Now.transform.position;
+                    yield return Pin(at + new Vector3(8f, 4f, 30f), at);
+                    yield return Shot("lift-traffic");
+                    Unpin();
+                }
+                yield return Watch(new List<Tracked> { car }, 20f - (Time.time - began0));
                 Engine.StopAll();
                 yield return Wait(1f);
             }
@@ -419,7 +495,18 @@ namespace DisastersSelfTest
             var job = LocalPc(0).GetPlayerControllerEmployment();
             if (job.GetActiveJob()) job.RequestQuitJob(false);
             yield return Wait(3f);
-            yield return Guard("M15 own car and money", Compare("car and bag", copies, OwnCarAndBag), 420f);
+            yield return Guard("M15 own car and money", Compare("car and bag", copies, OwnCarAndBag, hold: true), 420f);
+            yield return Guard("M15 reload", Compare("reload", copies, () => Teleport(City), reload: true), 600f);
+        }
+
+        private IEnumerator Reload(string place, Func<IEnumerator> setUp)
+        {
+            var back = new Outcome();
+            yield return ReloadWorld(back);
+            Check($"M15 {place}: the world loads again", back.Ok, back.Detail ?? "");
+            _spawned.Clear();
+            yield return Ready();
+            yield return setUp();
         }
 
         private IEnumerator OwnCarAndBag()
@@ -435,11 +522,15 @@ namespace DisastersSelfTest
         }
 
         // The same stretch of time without and with a tornado: what both change is the game's own doing.
-        private IEnumerator Compare(string place, Dictionary<string, string> copies, Func<IEnumerator> setUp)
+        private IEnumerator Compare(string place, Dictionary<string, string> copies, Func<IEnumerator> setUp, bool hold = false,
+                                    bool reload = false)
         {
             yield return setUp();
+            if (hold) yield return Hold();
             yield return Snapshot(place + " a", copies);
-            yield return Wait(90f);
+            yield return Wait(reload ? 30f : 90f);
+            // The same reload on both sides, so that what loading itself changes is in the control too.
+            if (reload) yield return Reload(place, setUp);
             yield return Snapshot(place + " b", copies);
             var plan = Aim(Character().GetPlayerPosition(), 45, 8080, 15, out _);
             Engine.Start(plan, _lead);
@@ -448,6 +539,13 @@ namespace DisastersSelfTest
             Engine.StopAll();
             yield return Wait(8f);
             yield return LetGo("M15 " + place, 100f);
+            if (hold) CheckStillHeld("M15 " + place);
+            if (reload)
+            {
+                // Saved first, so that what the tornado left is what gets loaded.
+                yield return Snapshot(place + " after the tornado", copies);
+                yield return Reload(place, setUp);
+            }
             yield return Snapshot(place + " c", copies);
             Info($"DATA M15 {place}: lifted {lifts} times");
             if (copies.Values.Any(v => v == null)) yield break;

@@ -1,0 +1,216 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+using ModdingToolkit;
+
+namespace Disasters
+{
+    /// <summary>One particle system whose puffs we place ourselves every frame, so it can be shown at any age.</summary>
+    internal sealed class Puffs
+    {
+        private readonly ParticleSystem _system;
+        private readonly ParticleSystem.Particle[] _particles;
+        private readonly PuffLook _look;
+        /// <summary>A mesh puff's own width; particle size multiplies it.</summary>
+        private readonly float _unit = 1f;
+        private int _count;
+
+        internal int Shown { get; private set; }
+        internal ParticleSystem System => _system;
+
+        internal Puffs(Transform holder, string name, PuffLook look, int most)
+        {
+            _look = look;
+            _particles = new ParticleSystem.Particle[most];
+            var o = new GameObject("Disasters " + name);
+            o.transform.SetParent(holder, false);
+            _system = o.AddComponent<ParticleSystem>();
+            var main = _system.main;
+            main.playOnAwake = false;
+            main.loop = true;
+            main.maxParticles = most;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.simulationSpeed = 0f;
+            var emission = _system.emission;
+            emission.enabled = false;
+            var renderer = o.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = look.Material;
+            renderer.renderMode = look.Mode;
+            renderer.maxParticleSize = 10f;   // the default shrinks a puff that fills the view
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            if (look.Mode == ParticleSystemRenderMode.Mesh && look.Mesh)
+            {
+                renderer.mesh = look.Mesh;
+                var size = look.Mesh.bounds.size;
+                _unit = Mathf.Max(0.01f, Mathf.Max(size.x, Mathf.Max(size.y, size.z)));
+            }
+            if (look.Sheet)
+            {
+                // Game Pass strips these setters, which the game itself never calls; there the sheet stays off.
+                object sheet = _system.textureSheetAnimation;
+                Set(sheet, "numTilesX", look.TilesX);
+                Set(sheet, "numTilesY", look.TilesY);
+                Set(sheet, "enabled", true);
+            }
+            _system.Play();
+        }
+
+        private static void Set(object module, string property, object value)
+        {
+            var found = module.GetType().GetProperty(property);
+            if (found != null && found.CanWrite) found.SetValue(module, value, null);
+            else Plugin.Write.LogWarning($"puffs: '{property}' can't be set on this build");
+        }
+
+        internal void Add(Vector3 position, double size, double alpha, Color colour, double turn)
+        {
+            if (alpha <= 0.004 || size <= 0 || _count >= _particles.Length) return;
+            if (_look.Cutout) { size *= alpha; alpha = 1; }
+            colour.a = (float)alpha;
+            var p = _particles[_count];
+            p.position = position;
+            p.velocity = Vector3.zero;
+            p.startSize = (float)size / _unit;
+            p.startColor = colour;
+            p.rotation3D = new Vector3(0f, 0f, (float)turn);
+            p.startLifetime = 1000f;
+            p.remainingLifetime = 1000f;
+            _particles[_count++] = p;
+        }
+
+        internal void Flush()
+        {
+            _system.SetParticles(_particles, _count);
+            Shown = _count;
+            _count = 0;
+        }
+
+        internal void Hide()
+        {
+            _count = 0;
+            if (_system) Flush();
+        }
+    }
+
+    /// <summary>The colours of one tornado's sky.</summary>
+    internal static class SkyColours
+    {
+        private static readonly Color Pale = new Color(0.72f, 0.74f, 0.77f), Dark = new Color(0.28f, 0.29f, 0.33f);
+        private static readonly Color Tan = new Color(0.72f, 0.60f, 0.42f), Night = new Color(0.60f, 0.56f, 0.50f),
+                                      Spray = new Color(0.90f, 0.93f, 0.95f);
+        private static readonly Color Bits = new Color(0.16f, 0.13f, 0.10f);
+
+        /// <summary>The cloud's colour as it gathers, pale to dark; darker for a supertornado and at night.</summary>
+        internal static Color Cloud(double cover, bool super)
+        {
+            var c = Color.Lerp(Pale, Dark, (float)cover) * (super ? 0.7f : 1f) * (ModTime.IsDay ? 1f : 0.55f);
+            c.a = 1f;
+            return c;
+        }
+
+        internal static Color Dust(bool water) => water ? Spray : ModTime.IsDay ? Tan : Night;
+
+        internal static Color Debris => Bits;
+    }
+
+    /// <summary>The cloud the funnel hangs from: it hides the funnel's top, so nothing ends in clear air.</summary>
+    internal sealed class CloudCap
+    {
+        private readonly Puffs _puffs;
+        private readonly bool _super;
+
+        internal Puffs Puffs => _puffs;
+
+        internal CloudCap(Transform holder, PuffLook look, SkyPlan plan, bool super)
+        {
+            _super = super;
+            _puffs = new Puffs(holder, "cloud", look, plan.Clouds);
+        }
+
+        internal void Apply(SkyPlan plan, Vortex vortex, double? stopAge, float fade)
+        {
+            var colour = SkyColours.Cloud(vortex.Life.Cloud, _super);
+            float ground = vortex.Foot.y;
+            for (int i = 0; i < plan.Clouds; i++)
+            {
+                var s = plan.Cloud(i, vortex.Age, stopAge);
+                var shaded = colour * (float)s.Shade;
+                _puffs.Add(new Vector3((float)s.X, ground + (float)s.Y, (float)s.Z), s.Size, s.Alpha * fade, shaded, s.Turn);
+            }
+            _puffs.Flush();
+        }
+    }
+
+    /// <summary>The dust at the foot and the dark bits rising with the spin.</summary>
+    internal sealed class DustRing
+    {
+        private readonly Puffs _dust, _debris;
+        private Vector3 _ground;
+        private bool _settled, _water;
+
+        internal Puffs Dust => _dust;
+        internal Puffs Debris => _debris;
+
+        internal DustRing(Transform holder, PuffLook look, SkyPlan plan)
+        {
+            _dust = new Puffs(holder, "dust", look, plan.Dusts);
+            _debris = new Puffs(holder, "debris", look, plan.Debris);
+        }
+
+        internal void Apply(SkyPlan plan, Vortex vortex, double? stopAge, float fade)
+        {
+            // Once it has broken away, what is left settles where it was, not under the funnel.
+            bool feeding = vortex.Age < FlyingPlan.BreakAge(vortex.Entry.Plan) && !stopAge.HasValue;
+            if (feeding || !_settled)
+            {
+                _ground = vortex.Foot;
+                _water = Ground.Terrain(_ground.x, _ground.z, out var h) && h < PathBuilder.SeaLevel;
+                _settled = !feeding;
+            }
+            var colour = SkyColours.Dust(_water);
+            for (int i = 0; i < plan.Dusts; i++)
+            {
+                var s = plan.Dust(i, vortex.Age, stopAge);
+                _dust.Add(new Vector3((float)s.X, _ground.y + (float)s.Y, (float)s.Z), s.Size, s.Alpha * fade,
+                          colour * (float)s.Shade, s.Turn);
+            }
+            _dust.Flush();
+            for (int i = 0; i < plan.Debris; i++)
+            {
+                var s = plan.Bit(i, vortex.Age, stopAge);
+                _debris.Add(new Vector3((float)s.X, _ground.y + (float)s.Y, (float)s.Z), s.Size * fade, s.Alpha,
+                            SkyColours.Debris, s.Turn);
+            }
+            _debris.Flush();
+        }
+    }
+
+    /// <summary>Lightning inside a supertornado's cloud: a light, no damage.</summary>
+    internal sealed class CloudFlash
+    {
+        private readonly Light _light;
+
+        internal CloudFlash(Transform holder)
+        {
+            var o = new GameObject("Disasters flash");
+            o.transform.SetParent(holder, false);
+            _light = o.AddComponent<Light>();
+            _light.type = LightType.Point;
+            _light.color = new Color(0.8f, 0.85f, 1f);
+            _light.intensity = 4f;
+            _light.shadows = LightShadows.None;
+            _light.enabled = false;
+        }
+
+        internal void Apply(SkyPlan plan, Vortex vortex, double? stopAge)
+        {
+            bool on = plan.Flash(vortex.Age, out var at, stopAge);
+            _light.enabled = on;
+            if (!on) return;
+            _light.range = (float)at.Size;
+            _light.transform.position = new Vector3((float)at.X, vortex.Foot.y + (float)at.Y, (float)at.Z);
+        }
+
+        internal void Hide() => _light.enabled = false;
+    }
+}

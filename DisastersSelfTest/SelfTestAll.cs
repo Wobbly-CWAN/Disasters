@@ -1,5 +1,6 @@
 // Mode = all: every run in one launch, on a copy seeded with a real save (the runner's --seed <archive> and --slot). Each
-// run cleans up after itself, so the next starts from the same place. It takes long: give the runner TIMEOUT=9000.
+// run cleans up after itself, so the next starts from the same place. Everything takes over an hour; leave runs out with
+// Skip to keep the launch short (saves, look and catch take about 40 minutes: --timeout 2700).
 using System;
 using System.Collections;
 using System.Linq;
@@ -11,26 +12,31 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        protected override float WorldLimit => 9000f;
+        protected override float WorldLimit => 2600f;
 
         private IEnumerator Everything()
         {
             yield return Wait(5f);
             var start = Character().GetPlayerPosition();
-            // Saves first, while the world is closest to the seeded one; catch last, as it reloads the world.
+            // Saves first, while the world is closest to the seeded one; catch after the rest, as it reloads the world; cost last,
+            // as it adds a second player.
             var runs = new (string Name, Func<IEnumerator> Run, float Limit)[]
             {
-                ("saves", Saves, 1500f),
+                ("saves", Saves, 1300f),
                 ("tornado", TornadoRun, 1200f),
                 ("live", () => Live(false), 900f),
                 ("super", () => Live(true), 900f),
                 ("wind", Wind, 900f),
                 ("census", Census, 1200f),
-                ("catch", Catching, 2400f),
+                ("look", () => Look(false), 700f),
+                ("catch", Catching, 1500f),
+                ("cost", () => Look(true), 400f),
             };
+            var skip = _skip.Value.Split(',').Select(x => x.Trim()).ToList();
             foreach (var run in runs)
             {
-                Info($"DATA all: {run.Name}");
+                if (skip.Contains(run.Name)) { Info($"DATA all: {run.Name} left out"); continue; }
+                Info($"DATA all: {run.Name} at {Time.realtimeSinceStartup:F0} s");
                 yield return Guard(run.Name, run.Run(), run.Limit);
                 yield return Guard(run.Name + " cleanup", CleanUp(start), 120f);
             }
