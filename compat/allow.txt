@@ -1,3 +1,5 @@
 # References some builds lack, reached only behind a guard (RefCheck --allow).
 # 0.9.6.5: no class that turns vehicle colliders off, so nothing to wake (ObjectCatch.WakeColliders).
 VehicleSceneCollidersPerformance
+# 0.9.6.5: a ragdoll can't be asked whether it is locked (PlayerCatch.AskLocked).
+RagdollController::IsRagdollStateLocked()

@@ -65,7 +65,7 @@ namespace Disasters
         internal static readonly Dictionary<int, GameObject> Copies = new Dictionary<int, GameObject>();
 
         /// <summary>Something is still held or looked after.</summary>
-        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || TrafficCare.Count > 0;
+        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || TrafficCare.Count > 0 || PlayerCatch.Busy;
 
         /// <summary>A copy of the world's save, once each time a world is loaded, before the first tornado in it.</summary>
         internal static void BackupOnce()
@@ -127,7 +127,7 @@ namespace Disasters
         private static Vector3 Unity(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
 
         // Nothing pulls before touchdown or once it is stopped, whatever its power still says.
-        private static bool Active(Engine.Live live) =>
+        internal static bool Active(Engine.Live live) =>
             Engine.Vortexes.Contains(live) && !live.Vortex.Entry.EndedAt.HasValue && live.Vortex.Age >= 0 && live.Vortex.Life.Power > 0;
 
         internal static Twister Twister(Engine.Live live)
