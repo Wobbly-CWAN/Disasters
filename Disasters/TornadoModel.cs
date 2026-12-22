@@ -71,6 +71,123 @@ namespace Disasters
             return model;
         }
 
+        // The parts Apply drives, with their own values to work from.
+        private sealed class Part
+        {
+            internal Transform Transform;
+            internal Renderer Renderer;
+            internal Vector3 Position;
+            internal Color Colour;
+            internal float Wobble, WidthFactor = 1f;
+        }
+
+        private readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
+        private Part _funnel;
+        private readonly Part[] _rings = new Part[4];
+        private Transform _cow;
+        private Vector3 _cowScale;
+        private bool _super;
+        private const float SuperColour = 0.6f, SuperSpin = 0.6f, CowHeight = 70f;
+
+        /// <summary>Finds the parts and gives a supertornado its own look. Call once before <see cref="Apply"/>.</summary>
+        internal void SetKind(TornadoPlan plan)
+        {
+            _super = plan.Kind == TornadoKind.Super;
+            _funnel = Find("Tornado", "_Colour");
+            // Tight to wide, as LifeState's Rings2, Rings, RingsTop, Rings3.
+            _rings[0] = Find("Tornado Rings 2", "_BaseColour");
+            _rings[1] = Find("Tornado Rings", "_BaseColour");
+            _rings[2] = Find("Tornado Rings Top", "_BaseColour");
+            _rings[3] = Find("Tornado Rings 3", "_BaseColour");
+            _cow = Child("Cow");
+            if (_cow) _cowScale = _cow.localScale;
+            if (!_super) return;
+            if (_rings[2] != null) _rings[2].WidthFactor = 0.85f;
+            if (_rings[3] != null) _rings[3].WidthFactor = 0.7f;
+            foreach (var animator in Root.GetComponentsInChildren<Animator>(true)) animator.speed = SuperSpin;
+        }
+
+        private Transform Child(string name)
+        {
+            foreach (var t in Root.GetComponentsInChildren<Transform>(true))
+                if (t.name == name && t != Root.transform) return t;
+            Plugin.Write.LogWarning($"tornado model: no part '{name}'");
+            return null;
+        }
+
+        private Part Find(string name, string colour)
+        {
+            var t = Child(name);
+            if (!t) return null;
+            var part = new Part { Transform = t, Renderer = t.GetComponent<Renderer>(), Position = t.localPosition };
+            var material = part.Renderer ? part.Renderer.sharedMaterial : null;
+            if (material)
+            {
+                if (material.HasProperty(colour)) part.Colour = material.GetColor(colour);
+                if (material.HasProperty("_Wobblepower")) part.Wobble = material.GetFloat("_Wobblepower");
+            }
+            return part;
+        }
+
+        /// <summary>Gives the model the shape of one moment: its place, height and each part's width, length and whether
+        /// it shows. Parts hang from the top, so a short one ends higher up.</summary>
+        internal void Apply(Vector3 ground, LifeState state)
+        {
+            if (!Root) return;
+            float height = (float)state.Height;
+            Root.transform.localScale = Prefab.transform.localScale * (height / FullHeight);
+            Root.transform.position = ground;
+            Shape(_funnel, (float)state.Width, (float)state.Length, state.FunnelVisible, "_Colour", -1f, (float)state.Wobble);
+            double[] rings = { state.Rings2, state.Rings, state.RingsTop, state.Rings3 };
+            for (int i = 0; i < _rings.Length; i++)
+            {
+                if (_rings[i] == null) continue;
+                double r = rings[i];
+                Shape(_rings[i], (float)state.RingWidth(r) * _rings[i].WidthFactor, (float)LifeState.RingLength(r),
+                      LifeState.RingVisible(r), "_BaseColour", (float)LifeState.RingCutoff(r), 1f);
+            }
+            if (!_cow) return;
+            bool shows = state.Cow > 0.001;
+            if (_cow.gameObject.activeSelf != shows) _cow.gameObject.SetActive(shows);
+            // A supertornado's cow keeps the size it has on a 70 m one.
+            float size = (float)state.Cow * (_super ? Mathf.Min(1f, CowHeight / height) : 1f);
+            _cow.localScale = _cowScale * size;
+        }
+
+        private void Shape(Part part, float width, float length, bool visible, string colour, float cutoff, float wobble)
+        {
+            if (part == null || !part.Renderer) return;
+            part.Transform.localScale = new Vector3(width, length, width);
+            var position = part.Position;
+            position.y += (float)LifeState.MeshTop * (1f - length);
+            part.Transform.localPosition = position;
+            part.Renderer.enabled = visible;
+            var material = part.Renderer.sharedMaterial;
+            if (!material) return;
+            part.Renderer.GetPropertyBlock(_block);
+            if (_super)
+            {
+                var dark = part.Colour * SuperColour;
+                dark.a = part.Colour.a;
+                if (material.HasProperty(colour)) _block.SetColor(colour, dark);
+                Slow(material, "_TileSpeed");
+                Slow(material, "_TilingSPeed1");   // the game's spelling
+                Slow(material, "_TilingSpeed2");
+            }
+            if (cutoff >= 0f && material.HasProperty("_Cutoff")) _block.SetFloat("_Cutoff", cutoff);
+            if (material.HasProperty("_Wobblepower")) _block.SetFloat("_Wobblepower", part.Wobble * wobble);
+            part.Renderer.SetPropertyBlock(_block);
+        }
+
+        private void Slow(Material material, string name)
+        {
+            if (!material.HasProperty(name)) return;
+            // A speed is a number on some shaders and a direction on others; the slot's type decides which the shader reads.
+            var vector = material.GetVector(name);
+            if (vector != Vector4.zero) _block.SetVector(name, vector * SuperSpin);
+            else _block.SetFloat(name, material.GetFloat(name) * SuperSpin);
+        }
+
         internal void SetVisible(bool on)
         {
             if (_holder) _holder.SetActive(on);

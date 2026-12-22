@@ -13,6 +13,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager" />
+    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity" />
   </ItemGroup>
 </Project>

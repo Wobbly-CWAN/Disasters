@@ -14,6 +14,7 @@ internal static class Tests
     private static int Main()
     {
         Rolls();
+        B4();
         Unchanged();
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {
@@ -35,6 +36,35 @@ internal static class Tests
         StartRule();
         Console.WriteLine(_failed == 0 ? "RESULT PASS" : "RESULT FAIL " + _failed);
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void B4()
+    {
+        TargetPlayer P(int key, double y = 30, double ground = 29, bool cover = false, bool seated = false) => new TargetPlayer
+            { Key = key, HasPosition = true, X = 0, Y = y, Z = 0, Ground = ground, UnderCover = cover, Seated = seated };
+        var open = P(1);
+        var cover = P(2, cover: true);
+        var sea = P(3, ground: 2);
+        var flying = P(4, y: 80, seated: true);
+        Check("B4 tiers", Targets.Tier(open) == TargetTier.A && Targets.Tier(cover) == TargetTier.B
+            && Targets.Tier(sea) == TargetTier.C && Targets.Tier(flying) == TargetTier.C, "A, B, sea, flying");
+        var away = new List<TargetPlayer> { open, open, open, open, open, open };
+        var dead = away[0]; dead.Dead = true;
+        var cut = away[1]; cut.InCutscene = true;
+        var special = away[2]; special.InSpecialScene = true;
+        var lost = away[3]; lost.HasPosition = false;
+        var low = away[4]; low.Y = -16;
+        var far = away[5]; far.X = 1301;
+        var left = new[] { dead, cut, special, lost, low, far };
+        Check("B4 left out", left.All(p => Targets.Tier(p) == TargetTier.None), "dead, cutscene, special scene, none, low, edge");
+        Check("B4 best tier only", Targets.Best(new[] { sea, cover, open }).Single().Key == 1
+            && Targets.Best(new[] { sea, cover }).Single().Key == 2 && Targets.Best(new[] { flying, dead }).Single().Key == 4, "A, then B, then C");
+        bool two = Enumerable.Range(1, 200).All(seed =>
+            Targets.Deal(new[] { P(1), P(5), cover }, 2, new Rng((uint)seed)).Select(p => p.Key).OrderBy(k => k).SequenceEqual(new[] { 1, 5 }));
+        Check("B4 two tornados, two players", two, "200 seeds");
+        Check("B4 one player takes all", Targets.Deal(new[] { open }, 3, new Rng(1)).All(p => p.Key == 1)
+            && Targets.Deal(new[] { open }, 3, new Rng(1)).Count == 3, "3 of 3");
+        Check("B4 nobody", Targets.Best(left).Count == 0 && Targets.Deal(left, 2, new Rng(1)).Count == 0, "empty");
     }
 
     private static void Check(string name, bool ok, string detail)

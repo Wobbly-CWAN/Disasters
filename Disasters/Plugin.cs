@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using BepInEx;
+using BepInEx.Logging;
 using ModdingToolkit;
+using UnityEngine;
 
 // Lets the self-test project read the mod's internal members.
 [assembly: InternalsVisibleTo("DisastersSelfTest")]
@@ -15,11 +17,19 @@ namespace Disasters
     public class Plugin : ToolkitMod
     {
         internal static Plugin Instance { get; private set; }
+        /// <summary>The mod's log, for its other classes.</summary>
+        internal static ManualLogSource Write => Instance.Log;
 
         private void Awake()
         {
             Instance = this;
             Log.LogInfo($"Disasters on game {GameInfo.Version} ({GameInfo.Flavour})");
+            Settings.Bind(this);
+            DisasterMenu.Bind(this);
         }
+
+        private void Update() => Engine.Tick(Time.deltaTime);
+
+        private void OnDestroy() => Engine.End();
     }
 }

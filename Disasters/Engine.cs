@@ -1,0 +1,380 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using ModdingToolkit;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Disasters
+{
+    internal enum EnginePhase { Idle, Running, Ending }
+
+    /// <summary>Every live tornado's decided facts. All changes to what runs go through <see cref="Engine.Apply"/>, so
+    /// another machine could be handed the same.</summary>
+    internal sealed class EventState
+    {
+        internal readonly List<VortexEntry> Vortexes = new List<VortexEntry>();
+    }
+
+    /// <summary>Starts, runs and stops tornados.</summary>
+    internal static class Engine
+    {
+        internal const int MostAtOnce = 3;
+        private const float LinecastRise = 15f, AreaRefresh = 2f;
+
+        internal static readonly EventClock Clock = new EventClock();
+
+        internal sealed class Live
+        {
+            internal Vortex Vortex;
+            internal VortexView View;
+        }
+
+        internal static readonly List<Live> Vortexes = new List<Live>();
+        internal static EnginePhase Phase { get; private set; }
+
+        private static ModScope _scope;
+        private static IEnumerator _loading;
+        private static bool _loadFailed;
+        private static int _nextId = 1;
+        private static uint _nextSeed;
+        private static double _nextGate, _nextAreas = -1;
+        private static SpecialSceneArea[] _areas = new SpecialSceneArea[0];
+        private static string _info, _refusal;
+        private static double _nextRefresh;
+
+        // ------------------------------------------------------------------ the tick
+
+        internal static void Tick(float seconds)
+        {
+            try
+            {
+                Clock.Advance(seconds);
+                Preload();
+                if (Vortexes.Count > 0) Run(seconds);
+                RefreshMenu();
+            }
+            catch (Exception e)
+            {
+                Plugin.Write.LogError($"The tornado stopped after an error: {e}");
+                End();
+            }
+        }
+
+        private static void Preload()
+        {
+            if (TornadoModel.Prefab || _loadFailed || (_loading == null && !Settings.File.ActiveHere)) return;
+            if (_loading == null)
+                _loading = TornadoModel.Load(error =>
+                {
+                    _loadFailed = true;
+                    Plugin.Write.LogError("The tornado model didn't load: " + error);
+                });
+            if (!_loading.MoveNext()) _loading = null;
+        }
+
+        private static void Run(float seconds)
+        {
+            if (Clock.Now >= _nextGate)
+            {
+                _nextGate = Clock.Now + 1;
+                // A friend without the mod can't see what would throw them, so it ends.
+                if (!OnlineGate.Allows(out _)) StopAll();
+            }
+            bool over = false;
+            foreach (var live in Vortexes)
+            {
+                var vortex = live.Vortex;
+                double before = vortex.Age;
+                vortex.Update(Clock.Now, seconds);
+                if (before < 0 && vortex.Age >= 0 && !vortex.Entry.EndedAt.HasValue) ReAim(vortex.Entry);
+                if (live.View == null) live.View = new VortexView(vortex);
+                else live.View.Update(Clock.Now);
+                over |= vortex.Over;
+            }
+            if (over)
+            {
+                var next = Copy();
+                foreach (var live in Vortexes)
+                    if (live.Vortex.Over) next.Vortexes.Remove(live.Vortex.Entry);
+                Apply(next);
+            }
+            Phase = Vortexes.Count == 0 ? EnginePhase.Idle
+                  : Vortexes.All(v => v.Vortex.Entry.EndedAt.HasValue) ? EnginePhase.Ending : EnginePhase.Running;
+            if (Vortexes.Count == 0) End();
+        }
+
+        private static void ReAim(VortexEntry entry)
+        {
+            var plan = entry.Plan;
+            var target = default(TargetPlayer);
+            bool found = false;
+            var players = Players();
+            // The one nearest to where the path was headed.
+            var aim = plan.Path.At(plan.Path.ArrivalAge);
+            foreach (var p in players)
+            {
+                if (Targets.Tier(p) == TargetTier.None) continue;
+                if (found && p.Point.DistanceTo(aim) >= target.Point.DistanceTo(aim)) continue;
+                target = p;
+                found = true;
+            }
+            var old = plan.Path;
+            bool again = plan.ReAim(found ? target.Point : default, found);
+            Plugin.Write.LogInfo($"tornado {entry.Id} touched down; " + (again
+                ? $"aimed again, {plan.Path.Start.DistanceTo(target.Point):F0} m from its player"
+                : "keeps its path"));
+        }
+
+        // ------------------------------------------------------------------ the one way anything changes
+
+        private static EventState Copy()
+        {
+            var state = new EventState();
+            foreach (var live in Vortexes) state.Vortexes.Add(live.Vortex.Entry);
+            return state;
+        }
+
+        internal static void Apply(EventState state)
+        {
+            for (int i = Vortexes.Count - 1; i >= 0; i--)
+            {
+                var id = Vortexes[i].Vortex.Entry.Id;
+                if (state.Vortexes.Any(v => v.Id == id)) continue;
+                Vortexes[i].View?.Destroy();
+                Vortexes.RemoveAt(i);
+            }
+            foreach (var entry in state.Vortexes)
+            {
+                var live = Vortexes.FirstOrDefault(v => v.Vortex.Entry.Id == entry.Id);
+                if (live != null) { live.Vortex.Set(entry); continue; }
+                var vortex = new Vortex(entry);
+                vortex.Update(Clock.Now, 0f);
+                Vortexes.Add(new Live { Vortex = vortex });
+            }
+            if (Vortexes.Count > 0 && Phase == EnginePhase.Idle) Phase = EnginePhase.Running;
+        }
+
+        // ------------------------------------------------------------------ starting
+
+        /// <summary>Why nothing can be started now, or null.</summary>
+        internal static string Refusal(ModPlayer presser)
+        {
+            if (!Settings.File.ActiveHere) return "Disasters is off in this world";
+            if (!OnlineGate.Allows(out var reason)) return reason;
+            if (ModWorld.Kind != WorldKind.Island) return "Only on the island";
+            if (_loadFailed) return "The tornado model didn't load";
+            if (!TornadoModel.Prefab) return "Still loading";
+            if (Vortexes.Any(v => v.Vortex.Entry.Plan.Kind == TornadoKind.Super)) return "One supertornado is enough";
+            if (Vortexes.Count >= MostAtOnce) return "Three tornados are enough";
+            if (presser != null && Targets.Tier(Read(presser)) == TargetTier.None) return "Go outside first";
+            return null;
+        }
+
+        /// <summary>A tornado a player asked for, coming from where they look.</summary>
+        /// <param name="yaw">Their camera's yaw in degrees.</param>
+        /// <param name="camera">Where they look from, for a start they can see.</param>
+        internal static TornadoPlan Summon(ModPlayer presser, double yaw, Vector3 camera, uint? seed = null,
+                                           TornadoKind? kind = null, double? height = null)
+        {
+            var refusal = Refusal(presser);
+            if (refusal != null) { Plugin.Write.LogInfo("no tornado: " + refusal); return null; }
+            uint s = seed ?? NextSeed();
+            var chosen = kind ?? KindRoll.Pick(s, KindRoll.SummonChance);
+            // A supertornado is alone.
+            if (Vortexes.Count > 0) chosen = TornadoKind.Normal;
+            var at = Read(presser).Point;
+            var others = Points();
+            Func<TornadoPath, bool> clear = path =>
+            {
+                var start = path.Start;
+                float ground = Ground.Terrain(start.X, start.Z, out var h) ? (float)Math.Max(h, PathBuilder.SeaLevel)
+                                                                          : (float)PathBuilder.SeaLevel;
+                return !Physics.Linecast(camera, new Vector3((float)start.X, ground + LinecastRise, (float)start.Z),
+                    LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain"), QueryTriggerInteraction.Ignore);
+            };
+            var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, others);
+            if (chosen == TornadoKind.Super && plan.Path.Faults >= PathBuilder.TooCloseFault)
+            {
+                Plugin.Write.LogInfo("no start far enough for a supertornado: a normal one instead");
+                plan = TornadoPlan.Summon(s, TornadoKind.Normal, at, yaw, Ground.Terrain, clear, null, others);
+            }
+            if (plan.Path.Faults > 0) Plugin.Write.LogInfo($"summon: the best start has faults ({plan.Path.Faults})");
+            return Start(plan) ? plan : null;
+        }
+
+        /// <summary>A tornado that comes by itself, heading for a player.</summary>
+        internal static TornadoPlan StartNatural(uint? seed = null, TornadoKind? kind = null, double? height = null)
+        {
+            if (Refusal(null) != null) return null;
+            uint s = seed ?? NextSeed();
+            var chosen = kind ?? KindRoll.Pick(s, KindRoll.RandomEventChance);
+            if (Vortexes.Count > 0) chosen = TornadoKind.Normal;
+            var targets = Targets.Deal(Players(), 1, new Rng(s ^ 0x1b873593));
+            if (targets.Count == 0) return null;
+            var plan = TornadoPlan.Natural(s, chosen, targets[0].Point, Ground.Terrain, height, Points());
+            return Start(plan) ? plan : null;
+        }
+
+        /// <summary>Starts a plan as it is; <paramref name="age"/> skips into its life (negative is the buildup).</summary>
+        internal static bool Start(TornadoPlan plan, double? age = null)
+        {
+            if (_scope == null)
+            {
+                var scope = ModScope.Begin(Settings.File, "tornado");
+                if (scope.Ended) return false;
+                _scope = scope;
+                scope.OnEnd(() =>
+                {
+                    // Also reached when the world unloads or the mod is switched off here: gone at once.
+                    _scope = null;
+                    Apply(new EventState());
+                    Phase = EnginePhase.Idle;
+                });
+                _nextGate = Clock.Now + 1;
+            }
+            var next = Copy();
+            var entry = new VortexEntry
+            {
+                Id = _nextId++,
+                Order = next.Vortexes.Count,
+                Plan = plan,
+                Born = age.HasValue ? Clock.Now - plan.Buildup - age.Value : Clock.Now,
+            };
+            next.Vortexes.Add(entry);
+            Apply(next);
+            Phase = EnginePhase.Running;
+            Plugin.Write.LogInfo($"tornado {entry.Id}: {plan.Kind}{(plan.Summoned ? " summoned" : "")}, seed {plan.Seed}, " +
+                $"{plan.Height:F0} m, starts at ({plan.Path.Start.X:F0}, {plan.Path.Start.Z:F0}), {plan.Path.Speed:F1} m/s, " +
+                $"arrives {plan.Path.ArrivalAge:F0} s after touchdown, lasts {plan.Life:F0} s");
+            return true;
+        }
+
+        private static uint NextSeed()
+        {
+            if (_nextSeed == 0) _nextSeed = (uint)DateTime.UtcNow.Ticks;
+            return _nextSeed += 0x9e3779b9u;
+        }
+
+        // ------------------------------------------------------------------ stopping
+
+        /// <summary>Ends every tornado over a few seconds, from the shape it has now.</summary>
+        internal static void StopAll()
+        {
+            var next = new EventState();
+            foreach (var live in Vortexes)
+            {
+                var e = live.Vortex.Entry;
+                if (!e.EndedAt.HasValue)
+                {
+                    e.EndFrom = live.Vortex.Life;
+                    e.EndedAt = Clock.Now;
+                    Plugin.Write.LogInfo($"tornado {e.Id} stopped at age {live.Vortex.Age:F1}");
+                }
+                next.Vortexes.Add(e);
+            }
+            if (next.Vortexes.Count == 0) return;
+            Apply(next);
+            Phase = EnginePhase.Ending;
+        }
+
+        /// <summary>Removes everything at once.</summary>
+        internal static void End()
+        {
+            _scope?.End();
+            Phase = EnginePhase.Idle;
+        }
+
+        // ------------------------------------------------------------------ players
+
+        private static List<TargetPlayer> Players()
+        {
+            var list = new List<TargetPlayer>();
+            foreach (var p in Net.LocalPlayers) list.Add(Read(p));
+            return list;
+        }
+
+        // Every living local player, for the kinds that must not start near any of them.
+        private static List<Point2> Points()
+        {
+            var list = new List<Point2>();
+            foreach (var p in Players())
+                if (p.HasPosition && !p.Dead) list.Add(p.Point);
+            return list;
+        }
+
+        internal static TargetPlayer Read(ModPlayer player)
+        {
+            var read = new TargetPlayer { Key = (int)player.NetworkId, Ground = double.NaN };
+            var position = player.Position;
+            if (!position.HasValue) return read;
+            var at = position.Value;
+            read.HasPosition = true;
+            read.X = at.x;
+            read.Y = at.y;
+            read.Z = at.z;
+            read.Dead = player.IsDead == true;
+            read.InCutscene = player.InCutscene == true;
+            read.Seated = player.IsSeated == true;
+            if (Ground.Terrain(at.x, at.z, out var h)) read.Ground = h;
+            var controller = ModInterop.As<PlayerController>(player.GameController);
+            var character = controller != null ? controller.GetPlayerCharacter() : null;
+            if (character)
+            {
+                read.InSpecialScene = InSpecialScene(character);
+                read.UnderCover = Ground.UnderRoof(at + Vector3.up, character.transform);
+            }
+            return read;
+        }
+
+        private static bool InSpecialScene(PlayerCharacter character)
+        {
+            if (Clock.Now >= _nextAreas)
+            {
+                _nextAreas = Clock.Now + AreaRefresh;
+                _areas = Object.FindObjectsOfType<SpecialSceneArea>();
+            }
+            foreach (var area in _areas)
+            {
+                if (!area) continue;
+                foreach (var c in ModInterop.Items<PlayerCharacter>(area.GetOverlappingPlayers()))
+                    if (c && c.GetInstanceID() == character.GetInstanceID()) return true;
+            }
+            return false;
+        }
+
+        // ------------------------------------------------------------------ text
+
+        internal static string Info()
+        {
+            if (Vortexes.Count == 0) return "No disaster now";
+            if (Vortexes.Count > 1) return $"{Vortexes.Count} tornados";
+            var vortex = Vortexes[0].Vortex;
+            return vortex.Age < 0 && !vortex.Entry.EndedAt.HasValue ? "A tornado is forming"
+                 : vortex.Entry.Plan.Kind == TornadoKind.Super ? "A supertornado" : "A tornado";
+        }
+
+        internal static IEnumerable<string> Debug()
+        {
+            yield return $"phase {Phase}, clock {Clock.Now:F1}, gate {(OnlineGate.Allows(out var reason) ? "open" : reason)}";
+            foreach (var live in Vortexes)
+            {
+                var v = live.Vortex;
+                yield return $"{v.Entry.Id} {v.Entry.Plan.Kind} {v.Life.Phase} age {v.Age:F1}/{v.Entry.Plan.Life:F0} h {v.Life.Height:F0} " +
+                             $"w {v.Life.Width:F2} l {v.Life.Length:F2} power {v.Life.Power:F2} at ({v.Foot.x:F0}, {v.Foot.y:F0}, {v.Foot.z:F0})";
+            }
+        }
+
+        private static void RefreshMenu()
+        {
+            if (Clock.Now < _nextRefresh) return;
+            _nextRefresh = Clock.Now + 0.5;
+            string info = Info(), refusal = Refusal(null);
+            if (info == _info && refusal == _refusal) return;
+            _info = info;
+            _refusal = refusal;
+            ModMenu.Refresh();
+        }
+    }
+}

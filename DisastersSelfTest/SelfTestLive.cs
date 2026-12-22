@@ -1,0 +1,368 @@
+// Slice 1b's run: the real tornado from the menu to its end. Mode = live (B6 to B10) or super (the same with a forced
+// 160 m supertornado). B1 to B5 are DisastersTests, which need no game.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Disasters;
+using HarmonyLib;
+using ModdingToolkit;
+using ModdingToolkit.Testing;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DisastersSelfTest
+{
+    public partial class SelfTest
+    {
+        private PatchGroup _mooLive;
+        private bool _activated;
+
+        private static readonly List<double> _mooAges = new List<double>();
+        private static readonly List<LifeState> _mooStates = new List<LifeState>();
+
+        private static void AfterMoo(AnimationSound __instance, string soundName)
+        {
+            foreach (var live in Engine.Vortexes)
+            {
+                var root = live.View?.Model.Root;
+                if (!root || !__instance.transform.IsChildOf(root.transform)) continue;
+                _mooAges.Add(live.Vortex.Age);
+                _mooStates.Add(live.Vortex.Life);
+            }
+        }
+
+        private void RestoreLive()
+        {
+            _mooLive?.Harmony.UnpatchSelf();
+            _mooLive = null;
+            OnlineGate.Forced = null;
+            Engine.End();
+            if (_activated && Settings.File != null && Settings.File.CanEdit) Settings.Active.Value = false;
+        }
+
+        private static ModPlayer Presser => Net.LocalPlayers.First();
+
+        private static Vector3 Flat(float yaw) => Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+
+        // The heading from the player with the longest clear sight, for the summon.
+        private static float ClearYaw(Vector3 player, float reach)
+        {
+            float best = 0f, longest = -1f;
+            var from = player + Vector3.up * 3f;
+            for (int i = 0; i < 12; i++)
+            {
+                var to = player + Flat(i * 30f) * reach + Vector3.up * 20f - from;
+                float clear = Physics.Raycast(from, to.normalized, out var hit, to.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                    ? hit.distance : to.magnitude;
+                if (clear > longest) { longest = clear; best = i * 30f; }
+            }
+            return best;
+        }
+
+        private static bool Holders() => Object.FindObjectsOfType<Transform>().Any(t => t.name == TornadoModel.HolderName);
+
+        private IEnumerator Live(bool super)
+        {
+            var file = Settings.File;
+            Check("B0 the world is the island", ModWorld.Kind == WorldKind.Island, ModWorld.Kind.ToString());
+            Settings.Active.Value = true;
+            _activated = true;
+            var ready = new Outcome();
+            yield return Until(() => file.ActiveHere && TornadoModel.Prefab, 60f, ready);
+            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={file.ActiveHere}");
+            if (!ready.Ok) yield break;
+            HookLog(null);
+            _mooLive = ModPatches.Group(this, "moo count", g => g.Patch(g.Method(typeof(AnimationSound), "OnPlaySound", typeof(string)),
+                postfix: new HarmonyMethod(typeof(SelfTest), nameof(AfterMoo))));
+            Check("B9 the sound patch applies", _mooLive.Active, _mooLive.Error);
+
+            yield return Guard("B7 summon", Summons(super), 120f);
+            yield return Guard("B10 stop", Stops(super), 120f);
+            yield return Guard("B6 B8 B9 a whole life", WholeLife(super), 600f);
+            yield return Guard("B10 leave", Leaves(), 120f);
+            UnhookLog();
+            Check("B10 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        // ------------------------------------------------------------------ B7 and the sheet
+
+        private IEnumerator Summons(bool super)
+        {
+            var player = Character().GetPlayerPosition();
+            float yaw = ClearYaw(player, super ? 260f : 100f);
+            yield return Pin(player - Flat(yaw) * 6f + Vector3.up * 5f, player + Flat(yaw) * 40f + Vector3.up * 14f);
+            yield return Wait(1f);
+            var camera = ModCameras.All.First(c => c.LocalPlayerId == Presser.LocalPlayerId).Camera.transform;
+
+            TornadoPlan plan;
+            if (!super)
+            {
+                // The real button.
+                ModMenu.Open(Presser);
+                yield return Wait(1f);
+                bool opened = KitProbe.OpenEntry(Presser, "Disasters");
+                yield return Wait(0.5f);
+                yield return Shot("menu");
+                bool pressed = KitProbe.Press(Presser, "Summon a tornado");
+                yield return Wait(0.5f);
+                Check("B7 the menu has the page and the button", opened && pressed, $"open={opened} press={pressed}");
+                Check("B7 the menu is closed afterwards", !ModMenu.IsOpen(Presser));
+                if (ModMenu.IsOpen(Presser)) ModMenu.Close(Presser);
+                plan = Engine.Vortexes.Count == 1 ? Engine.Vortexes[0].Vortex.Entry.Plan : null;
+            }
+            else plan = DisasterMenu.Summon(Presser, 4242u, TornadoKind.Super, 160);
+            Check("B7 one tornado started", plan != null && Engine.Vortexes.Count == 1, $"{Engine.Vortexes.Count}");
+            if (plan == null) yield break;
+            if (super) Check("B7 it is a supertornado of 160 m", plan.Kind == TornadoKind.Super && Math.Abs(plan.Height - 160) < 0.1, $"{plan.Kind} {plan.Height:F0} m");
+            CheckStart(plan, camera.position, camera.eulerAngles.y);
+
+            var live = Engine.Vortexes[0];
+            yield return Until(() => live.Vortex.Age >= 0, 40f);
+            for (int i = 0; i <= 2; i++)
+            {
+                yield return Until(() => live.Vortex.Age >= i * 10, 15f);
+                Info($"DATA B7 shot view+{i * 10} age={live.Vortex.Age:F1} foot={live.Vortex.Foot} h={live.Vortex.Life.Height:F1} w={live.Vortex.Life.Width:F2}");
+                yield return Shot("view-" + i * 10);
+            }
+        }
+
+        private void CheckStart(TornadoPlan plan, Vector3 eye, float yaw)
+        {
+            var player = Character().GetPlayerPosition();
+            var at = plan.Path.Start;
+            float dx = (float)at.X - player.x, dz = (float)at.Z - player.z;
+            float distance = Mathf.Sqrt(dx * dx + dz * dz);
+            float angle = Mathf.Abs(Mathf.DeltaAngle(yaw, Mathf.Atan2(dx, dz) * Mathf.Rad2Deg));
+            Ground.Terrain(at.X, at.Z, out var h);
+            var target = new Vector3((float)at.X, (float)Math.Max(double.IsNaN(h) ? 0 : h, 6.5) + 15f, (float)at.Z);
+            bool clear = !Physics.Linecast(eye, target, LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain"), QueryTriggerInteraction.Ignore);
+            float low = plan.Kind == TornadoKind.Super ? 225f : 60f, high = plan.Kind == TornadoKind.Super ? 285f : 115f;
+            Info($"DATA B7 distance={distance:F1} angle={angle:F1} clear={clear} faults={plan.Path.Faults} kind={plan.Kind}");
+            Check($"B7 starts {low:F0} to {high:F0} m from the presser", distance >= low && distance <= high, $"{distance:F1} m");
+            Check("B7 within 35 degrees of the view", angle <= 35f, $"{angle:F1}");
+            Check("B7 a clear line to the start", clear);
+        }
+
+        // ------------------------------------------------------------------ B10
+
+        private IEnumerator Gone(string what, float limit)
+        {
+            float t0 = Time.time;
+            var gone = new Outcome();
+            yield return Until(() => Engine.Vortexes.Count == 0, limit + 5f, gone);
+            float seconds = Time.time - t0;
+            yield return Frames(2);
+            Info($"DATA B10 {what} seconds={seconds:F2} holders={Holders()}");
+            Check($"B10 {what}: nothing left within {limit:F1} s", gone.Ok && seconds <= limit && !Holders(), $"{seconds:F2} s");
+        }
+
+        private IEnumerator Stops(bool super)
+        {
+            float seconds = super ? 9f : 6f;
+            // Stop all, pressed in the menu while the first one is full size.
+            if (Engine.Vortexes.Count == 0) DisasterMenu.Summon(Presser, 11u, TornadoKind.Normal);
+            var live = Engine.Vortexes[0];
+            yield return Until(() => live.Vortex.Life.Phase == TornadoPhase.Hold, 90f);
+            var model = live.View.Model;
+            var wind = live.View.Sound.Wind;
+            var before = model.Root.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled && r.gameObject.activeInHierarchy).Select(r => r.name).ToList();
+            ModMenu.Open(Presser);
+            yield return Wait(0.5f);
+            KitProbe.OpenEntry(Presser, "Disasters");
+            yield return Wait(0.3f);
+            bool pressed = KitProbe.Press(Presser, "Stop all");
+            var after = model.Root.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled && r.gameObject.activeInHierarchy).Select(r => r.name).ToList();
+            ModMenu.Close(Presser);
+            Check("B10 Stop all can be pressed", pressed);
+            Check("B10 Stop all hides nothing at once", before.All(after.Contains), $"{before.Count} then {after.Count} parts");
+            yield return Gone("Stop all", seconds);
+            yield return Wait(1.5f);
+            var state = FMOD.Studio.PLAYBACK_STATE.STOPPED;
+            if (wind.isValid()) wind.getPlaybackState(out state);
+            Check("B10 the wind is stopped", state == FMOD.Studio.PLAYBACK_STATE.STOPPED, state.ToString());
+
+            // A friend joining, during the buildup.
+            DisasterMenu.Summon(Presser, 12u, TornadoKind.Normal);
+            yield return Wait(super ? 12f : 7f);
+            OnlineGate.Forced = "test: a friend joined";
+            yield return Gone("a friend joining", 7f);
+            Check("B10 none starts while they are there", DisasterMenu.Summon(Presser, 13u) == null && Engine.Vortexes.Count == 0);
+            OnlineGate.Forced = null;
+
+            DisasterMenu.Summon(Presser, 14u, TornadoKind.Normal);
+            yield return Wait(14f);
+            Settings.Active.Value = false;
+            yield return Gone("mod off", 0.6f);
+            Settings.Active.Value = true;
+            yield return WaitFor(() => Settings.File.ActiveHere, 10f);
+        }
+
+        // ------------------------------------------------------------------ B6, B8, B9
+
+        private static float Level(FMOD.Studio.EventInstance instance)
+        {
+            if (!instance.isValid() || instance.getChannelGroup(out var group) != FMOD.RESULT.OK) return -1f;
+            if (group.getDSP(FMOD.CHANNELCONTROL_DSP_INDEX.HEAD, out var dsp) != FMOD.RESULT.OK) return -1f;
+            dsp.setMeteringEnabled(true, true);
+            if (dsp.getMeteringInfo(IntPtr.Zero, out var output) != FMOD.RESULT.OK) return -1f;
+            float sum = 0f;
+            for (int i = 0; i < output.numchannels; i++) sum += output.rmslevel[i] * output.rmslevel[i];
+            return output.numchannels > 0 ? Mathf.Sqrt(sum / output.numchannels) : 0f;
+        }
+
+        // Pins the camera (and so the listener) this far from the funnel and reads the wind's level for a while.
+        private IEnumerator Listen(Engine.Live live, float distance, Action<float> result)
+        {
+            var player = Character().GetPlayerPosition();
+            var best = new List<float>();
+            float until = Time.time + 2.5f;
+            while (Time.time < until)
+            {
+                var foot = live.Vortex.Foot;
+                var side = player - foot;
+                side.y = 0f;
+                var eye = foot + side.normalized * distance + Vector3.up * 4f;
+                yield return Pin(eye, foot + Vector3.up * (float)(0.5 * live.Vortex.Life.Height));
+                float level = Level(live.View.Sound.Wind);
+                if (Time.time > until - 1.5f) best.Add(level);
+                yield return null;
+            }
+            float mean = best.Count > 0 ? best.Average() : -1f;
+            Info($"DATA B8 distance={distance:F0} rms={mean:F5} samples={best.Count}");
+            result(mean);
+        }
+
+        private static void Describe()
+        {
+            var d = FMODUnity.RuntimeManager.GetEventDescription(TornadoSound.Event);
+            d.is3D(out bool is3D);
+            d.isOneshot(out bool oneShot);
+            d.getLength(out int length);
+            d.getMinMaxDistance(out float min, out float max);
+            d.getParameterDescriptionCount(out int count);
+            var parameters = new List<string>();
+            for (int i = 0; i < count; i++)
+            {
+                d.getParameterDescriptionByIndex(i, out var p);
+                parameters.Add($"{(string)p.name}[{p.minimum}..{p.maximum} default {p.defaultvalue} flags {p.flags}]");
+            }
+            Info($"DATA B8 event={TornadoSound.Event} is3D={is3D} oneShot={oneShot} lengthMs={length} distance={min}..{max} parameters={string.Join(", ", parameters)}");
+        }
+
+        private IEnumerator WholeLife(bool super)
+        {
+            _mooAges.Clear();
+            _mooStates.Clear();
+            var plan = Engine.StartNatural(super ? 4243u : 7u, super ? TornadoKind.Super : TornadoKind.Normal, super ? 160 : (double?)null);
+            Check("B6 one that comes by itself starts", plan != null);
+            if (plan == null) yield break;
+            var live = Engine.Vortexes[0];
+            yield return Frames(3);
+            Check("B8 a wind event can be used", TornadoSound.Event != null && live.View.Sound.Wind.isValid(), TornadoSound.Event ?? "none");
+            if (TornadoSound.Event != null) Describe();
+            if (super) Check("B8 the super has its rumble", live.View.Sound.Rumble.isValid());
+
+            int samples = 0, near = 0;
+            float nextSample = 0f, nextLog = 0f, worst = 0f;
+            bool ropeShot = false, farShot = false, listened = false, animated = false;
+            float? normalized = null;
+            var states = new List<string>();
+            var animator = live.View.Model.Root.GetComponentsInChildren<Animator>(true).FirstOrDefault();
+            var playback = FMOD.Studio.PLAYBACK_STATE.STOPPED;
+            double lastAge = -100;
+            var player = Character().GetPlayerPosition();
+            var side = Vector3.zero;
+            while (Engine.Vortexes.Count > 0 && live.Vortex.Age < plan.Life + 5)
+            {
+                var vortex = live.Vortex;
+                lastAge = vortex.Age;
+                var root = live.View?.Model.Root;
+                if (!root) break;
+                if (animator)
+                {
+                    float t = animator.GetCurrentAnimatorStateInfo(0).normalizedTime;
+                    if (normalized.HasValue && t != normalized.Value) animated = true;
+                    normalized = t;
+                }
+                if (Time.time >= nextSample && vortex.Age >= 0)
+                {
+                    nextSample = Time.time + 0.25f;
+                    var at = root.transform.position;
+                    if (Ground.Terrain(at.x, at.z, out var h) && h >= 6.5)
+                    {
+                        samples++;
+                        float off = Mathf.Abs(at.y - (float)h);
+                        worst = Mathf.Max(worst, off);
+                        if (off <= 2f) near++;
+                    }
+                }
+                if (Time.time >= nextLog)
+                {
+                    nextLog = Time.time + 10f;
+                    live.View.Sound.Wind.getPlaybackState(out var s);
+                    live.View.Sound.Wind.getTimelinePosition(out int position);
+                    states.Add($"{vortex.Age:F0}s:{s}@{position}");
+                }
+                // The wind still sounds shortly before the funnel breaks from the ground.
+                if (vortex.Age < plan.Life - plan.Dissipation * 0.5) live.View.Sound.Wind.getPlaybackState(out playback);
+
+                if (!ropeShot && vortex.Age > -plan.Buildup * 0.05)
+                {
+                    ropeShot = true;
+                    side = player - vortex.Foot;
+                    side.y = 0f;
+                    var foot = vortex.Foot;
+                    yield return Pin(foot + side.normalized * 70f + Vector3.up * 20f, foot + Vector3.up * (float)(0.5 * vortex.Life.Height));
+                    yield return Shot("rope");
+                }
+                if (!listened && vortex.Life.Phase == TornadoPhase.Hold)
+                {
+                    listened = true;
+                    float close = 0f, away = 0f;
+                    yield return Listen(live, 20f, v => close = v);
+                    yield return Listen(live, 200f, v => away = v);
+                    Check("B8 the wind is clearly above silence at 20 m", close > 0.003f, $"rms {close:F5}");
+                    Check("B8 it is quieter at 200 m", away >= 0f && away < close * 0.7f, $"rms {away:F5} against {close:F5}");
+                }
+                if (!farShot && listened)
+                {
+                    farShot = true;
+                    var foot = vortex.Foot;
+                    side = player - foot;
+                    side.y = 0f;
+                    var look = foot + Vector3.up * (float)(0.5 * vortex.Life.Height);
+                    foreach (var distance in super ? new[] { 280f, 100f } : new[] { 100f })
+                    {
+                        yield return Pin(foot + side.normalized * distance + Vector3.up * 12f, look);
+                        Info($"DATA B6 shot far-{distance:F0} age={vortex.Age:F1} h={vortex.Life.Height:F1} w={vortex.Life.Width:F2}");
+                        yield return Shot("far-" + (int)distance);
+                    }
+                }
+                yield return null;
+            }
+            yield return Wait(1f);
+            Info($"DATA B6 samples={samples} within2m={near} worst={worst:F2} lastAge={lastAge:F1} life={plan.Life:F1} reAimed={plan.ReAimed}");
+            Info($"DATA B8 playback {string.Join(" ", states)}");
+            Check("B6 the base is within 2 m of the ground in 95% of samples on land", samples > 0 && near >= 0.95f * samples, $"{near} of {samples}, worst {worst:F2} m");
+            Check("B6 the animator runs", animated);
+            Check("B6 it ends by itself", Engine.Vortexes.Count == 0 && !Holders(), $"age {lastAge:F1} of {plan.Life:F1}");
+            Check("B8 still playing near the end of a full life", playback == FMOD.Studio.PLAYBACK_STATE.PLAYING, $"{playback} after {plan.Buildup + plan.Life - plan.Dissipation * 0.5:F0} s");
+            var gaps = _mooAges.Skip(1).Select((a, i) => a - _mooAges[i]).ToList();
+            Info($"DATA B9 moos={_mooAges.Count} ages={string.Join(",", _mooAges.Select(a => a.ToString("F1")))} growth={plan.Growth:F1}");
+            Check("B9 no moo before full size, then at most 1 in 25 s",
+                _mooStates.All(s => s.Phase == TornadoPhase.Hold) && _mooAges.All(a => a >= plan.Growth) && gaps.All(g => g >= 24.9),
+                $"{_mooAges.Count} moos, shortest gap {(gaps.Count > 0 ? gaps.Min() : 0):F1} s");
+        }
+
+        private IEnumerator Leaves()
+        {
+            DisasterMenu.Summon(Presser, 15u, TornadoKind.Normal);
+            yield return Wait(14f);
+            Check("B10 one is running before leaving", Engine.Vortexes.Count == 1);
+            Unpin();
+            LeaveToMainMenu();
+            yield return Gone("leaving the world", 15f);
+        }
+    }
+}

@@ -22,7 +22,7 @@ namespace DisastersSelfTest
     [BepInDependency("cwan.moddingtoolkit")]
     // Soft, so a mod that failed to load is a FAIL line below instead of a silent skip of the whole test.
     [BepInDependency("cwan.disasters", BepInDependency.DependencyFlags.SoftDependency)]
-    public class SelfTest : SelfTestPlugin
+    public partial class SelfTest : SelfTestPlugin
     {
         private const float FogEnd = 120f;
         private static readonly Color FogColor = new Color(0.45f, 0.36f, 0.24f);
@@ -48,13 +48,18 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which spike run: tornado.");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b) or super (slice 1b, a forced supertornado).");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
             bool loaded = PluginLoaded("cwan.disasters");
             Check("Disasters is loaded", loaded);
             if (!loaded) yield break;
+            if (_mode.Value == "live" || _mode.Value == "super")
+            {
+                yield return Live(_mode.Value == "super");
+                yield break;
+            }
             if (_mode.Value != "tornado")
             {
                 Check("a known Mode", false, $"'{_mode.Value}' is unknown or not built yet (run A is 'tornado')");
@@ -91,6 +96,7 @@ namespace DisastersSelfTest
 
         protected override void Restore()
         {
+            RestoreLive();
             _fogBefore?.Dispose();
             _fogAfter?.Dispose();
             _moo?.Harmony.UnpatchSelf();
