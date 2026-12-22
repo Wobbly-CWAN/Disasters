@@ -129,7 +129,7 @@ internal static class CatchTests
     private static ObjectFacts Prop(params string[] scripts)
     {
         var all = new[] { "WorldDynamicObject", "DynamicObject" }.Concat(scripts).ToArray();
-        return new ObjectFacts { Above = new[] { "WorldDynamicObject" }, Below = all, Own = all };
+        return new ObjectFacts { Name = "Barrel(Clone)", Above = new[] { "WorldDynamicObject" }, Below = all, Own = all };
     }
 
     private static void Rules()
@@ -140,6 +140,23 @@ internal static class CatchTests
             _check(name, got == want, got.ToString());
         }
         Is("a plain prop", Prop("Food"), Verdict.Prop);
+        ObjectFacts Named(string name)
+        {
+            var f = Prop();
+            f.Name = name;
+            return f;
+        }
+        foreach (var item in new[]
+                 {
+                     "Mayor_Key", "Observatory_Moon Boots Box", "Bank_Card_Blue", "Bank_Card_Red", "Bank Diamond", "JellyBasementKey",
+                     "Hermit_Trophy", "LostCow_Cow", "Pasty_LostLunch_Mission", "Detective_ShopSearch_SecretStash",
+                     "Courier_Secret Documents", "Missing Ship Part_Fin", "UFO Part Keys", "NoJellyCarEngineDynamic", "PropShop_Chair",
+                 })
+            Is("C1 " + item + " stays", Named(item + "(Clone)"), Verdict.UnknownProp);
+        foreach (var harmless in new[] { "Barrel(Clone)", "Barrel_1 (2)", "Bricks_1_Dynamic", "RubberDucky_Huge_1", "Crate.001" })
+            Is("C1 " + harmless + " goes", Named(harmless), Verdict.Prop);
+        foreach (var air in new[] { "PlayerPlane", "PlayerHelicopter" })
+            Is("aircraft stay: " + air, new ObjectFacts { Vehicle = true, Above = new[] { air, "PlayerVehicleAir", "PlayerVehicle" } }, Verdict.Ride);
         Is("an unknown script", Prop("SomethingNew"), Verdict.UnknownScript);
         foreach (var precious in new[] { "MoneyBag", "MuseumArtifact", "FishingFish", "GUIDComponent", "HandTool", "Bomb" })
             Is("M13 " + precious, Prop(precious), Verdict.Precious);
@@ -176,17 +193,56 @@ internal static class CatchTests
     {
         var a = SaveDiff.Flatten("{ \"money\": 5, \"cars\": [ {\"id\":\"a\\\"b\"}, {} ], \"time\": 1.5 }");
         _check("M15 fields by path", a["money"] == "5" && a["cars[0].id"] == "a\\\"b" && a["cars[count]"] == "2", string.Join(" ", a.Keys));
-        _check("M15 a binary file is one value", SaveDiff.Flatten("\u0001\u0002junk").ContainsKey("(whole file)"), "");
         var root = Path.Combine(Path.GetTempPath(), "disasters-savediff-" + Guid.NewGuid().ToString("N"));
         string x = Path.Combine(root, "x"), y = Path.Combine(root, "y");
         Directory.CreateDirectory(x);
         Directory.CreateDirectory(y);
-        File.WriteAllText(Path.Combine(x, "W.sav"), "{\"money\":5,\"time\":1,\"found\":[1]}");
-        File.WriteAllText(Path.Combine(y, "W.sav"), "{\"money\":6,\"time\":2,\"found\":[]}");
+        var file = Path.Combine(x, "W.sav");
+        var other = Path.Combine(y, "W.sav");
+        File.WriteAllBytes(file, Save(5, 1f, 0, "{\"step\":2}"));
+        File.WriteAllBytes(other, Save(5, 1f, 0, "{\"step\":2}"));
+        _check("C2 a copy against itself", SaveDiff.Folders(x, y).Count == 0, "");
+        File.WriteAllBytes(other, Save(6, 2f, 1, "{\"step\":3}"));
         var changed = SaveDiff.Folders(x, y);
         var bad = SaveDiff.Unexplained(changed, new SortedDictionary<string, string>());
+        _check("C2 money, a step and the weather are named, the clock isn't", bad.Count == 3 && bad.Any(b => b.StartsWith("W.sav:money 5 -> 6"))
+            && bad.Any(b => b.StartsWith("W.sav:data.step 2 -> 3")) && bad.Any(b => b.Contains("weatherIndex")), string.Join("; ", bad));
+        var too = SaveDiff.Unexplained(changed, changed);
+        _check("C2 the control excuses only the weather", too.Count == 2 && too.All(b => b.Contains("also in control")), string.Join("; ", too));
+        File.WriteAllText(other, "{\"money\":5}");
+        bad = SaveDiff.Unexplained(SaveDiff.Folders(x, y), SaveDiff.Folders(x, y));
+        _check("C2 a file that can't be read fails", bad.Count == 1 && bad[0].Contains("(unreadable)"), string.Join("; ", bad));
         Directory.Delete(root, true);
-        _check("M15 money and finds are noticed, clocks aren't", bad.Any(b => b.Contains("money")) && bad.Any(b => b.Contains("found"))
-            && !bad.Any(b => b.Contains("W.sav:time")), string.Join("; ", bad));
+    }
+
+    // A binary save in miniature: one object with a number, a clock, a second number and a text.
+    private static byte[] Save(int money, float timeOfDay, int weather, string data)
+    {
+        var bytes = new MemoryStream();
+        var w = new BinaryWriter(bytes);
+        w.Write((byte)0);
+        w.Write(1);
+        w.Write(-1);
+        w.Write(1);
+        w.Write(0);
+        w.Write((byte)12);
+        w.Write(2);
+        w.Write("Game");
+        w.Write((byte)5);
+        w.Write(1);
+        w.Write("World");
+        w.Write(4);
+        foreach (var name in new[] { "money", "timeOfDay", "weatherIndex", "data" }) w.Write(name);
+        foreach (var kind in new byte[] { 0, 0, 0, 1 }) w.Write(kind);
+        foreach (var primitive in new byte[] { 8, 11, 8 }) w.Write(primitive);
+        w.Write(2);
+        w.Write(money);
+        w.Write(timeOfDay);
+        w.Write(weather);
+        w.Write((byte)6);
+        w.Write(3);
+        w.Write(data);
+        w.Write((byte)11);
+        return bytes.ToArray();
     }
 }

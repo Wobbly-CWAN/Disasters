@@ -301,7 +301,8 @@ namespace DisastersSelfTest
             GameObject lockHandle = new GameObject("self-test lock"), keyhole = new GameObject("self-test keyhole");
             if (kept.Count == 4)
             {
-                ModInterop.AddComponent<GUIDComponent>(kept[1].Original);
+                // A real mission item carries only a loose prop's scripts; the game knows it by its prefab, we by its name.
+                kept[1].Original.name = "Mayor_Key";
                 kept[2].Original.GetComponent<WorldDynamicObject>().SetAllowedSceneChanged(false);
                 // A joint on something else that holds it, as a keyhole holds its key.
                 keyhole.transform.position = kept[3].Original.transform.position;
@@ -497,6 +498,7 @@ namespace DisastersSelfTest
             yield return Wait(3f);
             yield return Guard("M15 own car and money", Compare("car and bag", copies, OwnCarAndBag, hold: true), 420f);
             yield return Guard("M15 reload", Compare("reload", copies, () => Teleport(City), reload: true), 600f);
+            yield return Guard("M15 mission item", Compare("mission item", copies, () => Teleport(City), mission: true), 420f);
         }
 
         private IEnumerator Reload(string place, Func<IEnumerator> setUp)
@@ -521,9 +523,30 @@ namespace DisastersSelfTest
             yield return Wait(3f);
         }
 
+        private sealed class Flight
+        {
+            internal string Name;
+            internal CatchKind Kind;
+            internal bool Traffic;
+            internal float From, Up;
+        }
+
+        // What the tornado has lifted so far, and how high each got.
+        private static void Note(Dictionary<ObjectCatch.Held, Flight> into)
+        {
+            foreach (var held in ObjectCatch.Entries.Values)
+            {
+                if (!held.Lifted || !held.Owner || !held.Main) continue;
+                float y = held.Main.position.y;
+                if (!into.TryGetValue(held, out var flight))
+                    into[held] = flight = new Flight { Name = held.Owner.gameObject.name, Kind = held.Kind, Traffic = held.Traffic, From = y };
+                flight.Up = Mathf.Max(flight.Up, y - flight.From);
+            }
+        }
+
         // The same stretch of time without and with a tornado: what both change is the game's own doing.
         private IEnumerator Compare(string place, Dictionary<string, string> copies, Func<IEnumerator> setUp, bool hold = false,
-                                    bool reload = false)
+                                    bool reload = false, bool mission = false)
         {
             yield return setUp();
             if (hold) yield return Hold();
@@ -532,9 +555,25 @@ namespace DisastersSelfTest
             // The same reload on both sides, so that what loading itself changes is in the control too.
             if (reload) yield return Reload(place, setUp);
             yield return Snapshot(place + " b", copies);
-            var plan = Aim(Character().GetPlayerPosition(), 45, 8080, 15, out _);
+            var plan = Aim(Character().GetPlayerPosition(), 45, 8080, 15, out var meets);
+            var item = new List<Tracked>();
+            var barrels = new List<Tracked>();
+            if (mission)
+            {
+                yield return Spawn(Barrel, OnGround(meets + Vector3.forward * 2f, 1f), item, "mission item");
+                if (item.Count > 0) item[0].Original.name = "Mayor_Key";
+                for (int i = 0; i < 3; i++) yield return Spawn(Barrel, OnGround(meets + Vector3.right * (i - 1) * 3f, 1f), barrels, "barrel " + i);
+                yield return Settle(item.Concat(barrels).ToList());
+            }
             Engine.Start(plan, _lead);
-            yield return Wait(40f);
+            var lifted = new Dictionary<ObjectCatch.Held, Flight>();
+            var watched = item.Concat(barrels).ToList();
+            for (float t = 0; t < 40f; t += Time.deltaTime)
+            {
+                Note(lifted);
+                foreach (var one in watched) one.Look();
+                yield return null;
+            }
             int lifts = ObjectCatch.Lifts;
             Engine.StopAll();
             yield return Wait(8f);
@@ -548,12 +587,28 @@ namespace DisastersSelfTest
             }
             yield return Snapshot(place + " c", copies);
             Info($"DATA M15 {place}: lifted {lifts} times");
+            foreach (var one in lifted.Values.OrderByDescending(f => f.Up))
+                Info($"DATA M15 {place} lifted {one.Name} ({one.Kind}{(one.Traffic ? ", traffic" : "")}), up {one.Up:F1} m");
+            // A comparison beside a tornado that took nothing would prove nothing. On a job only traffic may go.
+            if (place == "job")
+                Check($"M15 {place}: no prop or parked car was lifted", lifted.Values.All(f => f.Traffic),
+                      string.Join(", ", lifted.Values.Where(f => !f.Traffic).Select(f => f.Name)));
+            else Check($"M15 {place}: something was lifted", lifts > 0, $"{lifts} lifts");
+            if (mission)
+            {
+                Check($"M15 {place}: the item stays", item.Count == 1 && !item[0].Held && item[0].Up < 2f && item[0].Moved < 3f,
+                      item.Count == 1 ? $"held {item[0].Held}, up {item[0].Up:F1} m, moved {item[0].Moved:F1} m" : "not spawned");
+                Check($"M15 {place}: the barrels beside it lift", barrels.Count == 3 && barrels.All(b => b.Held && b.Up > 2f),
+                      string.Join(", ", barrels.Select(b => $"{b.Up:F1} m")));
+                CleanSpawned();
+            }
             if (copies.Values.Any(v => v == null)) yield break;
             var control = SaveDiff.Folders(copies[place + " a"], copies[place + " b"]);
             var changed = SaveDiff.Folders(copies[place + " b"], copies[place + " c"]);
             foreach (var one in control) Info($"DATA M15 {place} control {one.Key} {one.Value}");
             foreach (var one in changed) Info($"DATA M15 {place} tornado {one.Key} {one.Value}");
             var bad = SaveDiff.Unexplained(changed, control);
+            foreach (var one in bad) Info($"DATA M15 {place} UNEXPLAINED {one}");
             Check($"B62 M15 {place}: the tornado changed nothing in the save", bad.Count == 0,
                   bad.Count == 0 ? $"{changed.Count} changes, all ordinary" : string.Join("; ", bad.Take(10)));
         }

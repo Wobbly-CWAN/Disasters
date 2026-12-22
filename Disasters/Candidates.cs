@@ -27,6 +27,8 @@ namespace Disasters
 
         /// <summary>The names of scripts that kept something loose on the ground, for the log.</summary>
         internal static readonly SortedSet<string> Unknown = new SortedSet<string>(StringComparer.Ordinal);
+        /// <summary>The names of things kept on the ground for not being on the harmless list, for the log.</summary>
+        internal static readonly SortedSet<string> Unlisted = new SortedSet<string>(StringComparer.Ordinal);
 
         internal static void Forget()
         {
@@ -35,6 +37,7 @@ namespace Disasters
             HeldByJoint.Clear();
             HeldByPlayer.Clear();
             Unknown.Clear();
+            Unlisted.Clear();
             _nextJoints = 0;
         }
 
@@ -141,6 +144,7 @@ namespace Disasters
             var scripts = ScriptsOf(owner);
             var facts = new ObjectFacts
             {
+                Name = owner.gameObject.name,
                 Kinematic = main.isKinematic,
                 Above = scripts.Above,
                 Below = scripts.Below,
@@ -166,6 +170,7 @@ namespace Disasters
             }
             var verdict = CatchRules.Judge(facts);
             if (verdict == Verdict.UnknownScript) Unknown.UnionWith(facts.Own.Where(n => !CatchRules.Allowed.Contains(n)));
+            if (verdict == Verdict.UnknownProp) Unlisted.Add(CatchRules.Plain(facts.Name));
             return verdict;
         }
 

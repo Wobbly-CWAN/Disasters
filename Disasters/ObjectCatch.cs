@@ -73,9 +73,8 @@ namespace Disasters
             var world = UnitySingleton<WorldManager>.Instance;
             int id = world ? world.GetInstanceID() : 0;
             if (id == _backedUpWorld) return;
-            _backedUpWorld = id;
-            if (ModSaves.BackupMyWorld(Plugin.Instance, "before the first tornado") == null)
-                Plugin.Write.LogWarning("The world wasn't backed up before this tornado.");
+            if (ModSaves.BackupMyWorld(Plugin.Instance, "before the first tornado") != null) _backedUpWorld = id;
+            else Plugin.Write.LogWarning("The world wasn't backed up before this tornado.");
         }
 
         // ------------------------------------------------------------------ the physics step
@@ -481,10 +480,11 @@ namespace Disasters
         /// <summary>Everything at once, when the event ends or the world or the mod goes away.</summary>
         internal static void ReleaseAll()
         {
-            if (Lifts > 0 || Candidates.Unknown.Count > 0)
+            if (Lifts > 0 || Candidates.Unknown.Count > 0 || Candidates.Unlisted.Count > 0)
                 Plugin.Write.LogInfo($"the tornado lifted {Lifts} times, replaced {Swapped}; traffic back {TrafficCare.Returned}, " +
                     $"recycled {TrafficCare.Recycled}; longest look round {LongestScan:F1} ms; left for their scripts: " +
-                    (Candidates.Unknown.Count == 0 ? "none" : string.Join(", ", Candidates.Unknown)));
+                    (Candidates.Unknown.Count == 0 ? "none" : string.Join(", ", Candidates.Unknown)) +
+                    "; not on the harmless list: " + (Candidates.Unlisted.Count == 0 ? "none" : string.Join(", ", Candidates.Unlisted)));
             foreach (var held in Entries.Values) held.Replaced?.Dispose();
             Entries.Clear();
             foreach (var id in Holds.Keys.ToList())

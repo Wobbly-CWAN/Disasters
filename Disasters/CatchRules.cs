@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Disasters
 {
@@ -7,7 +9,7 @@ namespace Disasters
     internal enum Verdict
     {
         Prop, Car, Traffic,
-        Player, NotLoose, Fixed, Ride, Person, Puzzle, Precious, Occupied, Locked, Job, Held, Protected, Attached, UnknownScript,
+        Player, NotLoose, Fixed, Ride, Person, Puzzle, Precious, Occupied, Locked, Job, Held, Protected, Attached, UnknownScript, UnknownProp,
     }
 
     /// <summary>The facts about one object that the rules judge.</summary>
@@ -15,6 +17,8 @@ namespace Disasters
     {
         /// <summary>It belongs to a WorldDynamicObject, and its main body moves.</summary>
         internal bool HasOwner = true, Kinematic;
+        /// <summary>The object's name in the world.</summary>
+        internal string Name = "";
         internal bool Vehicle, Occupied, Locked, Traffic;
         /// <summary>Some local player is on a job.</summary>
         internal bool AnyJob;
@@ -29,9 +33,14 @@ namespace Disasters
     }
 
     /// <summary>Which objects a tornado may take. Nothing may be lost for good or reach a save, so a loose thing is taken only
-    /// when every script on it is known.</summary>
+    /// when every script on it is known and its name is on the list of
+    /// harmless things: many mission items carry nothing but the scripts of any loose prop (review C1).</summary>
     internal static class CatchRules
     {
+        /// <summary>The switch for planes, helicopters, balloons and UFOs: nearly every lifted plane is wrecked on landing,
+        /// so they stay on the ground for now.</summary>
+        private const bool TakeAircraft = false;
+
         /// <summary>Scripts that leave an object alone. <c>Below</c>: also counts on a child of a loose thing;
         /// <c>Vehicles</c>: also counts on a child of a vehicle. Above the object it always counts.</summary>
         internal static readonly Dictionary<string, (Verdict Why, bool Below, bool Vehicles)> Skip =
@@ -47,6 +56,8 @@ namespace Disasters
                 { "PlayerBumperBoat", (Verdict.Ride, false, false) },
                 { "PlayerBobSled", (Verdict.Ride, false, false) },
                 { "PlayerFrog", (Verdict.Ride, false, false) },
+                // The base class of every aircraft; TakeAircraft turns this rule off.
+                { Aircraft, (Verdict.Ride, false, false) },
                 { "PuzzleKeyOrb", (Verdict.Puzzle, true, false) },
                 { "PuzzleFallingFloorDynamic", (Verdict.Puzzle, true, false) },
                 { "Wire", (Verdict.Puzzle, true, false) },
@@ -56,7 +67,6 @@ namespace Disasters
                 { "MoneyBag", (Verdict.Precious, true, true) },
                 { "MuseumArtifact", (Verdict.Precious, true, true) },
                 { "FishingFish", (Verdict.Precious, true, true) },
-                { "FishPenFish", (Verdict.Precious, true, true) },
                 { "LabFish", (Verdict.Precious, true, true) },
                 // Keys and mission items are matched by these; vehicles carry them as a matter of course.
                 { "GUIDComponent", (Verdict.Precious, true, false) },
@@ -69,20 +79,81 @@ namespace Disasters
         {
             "DynamicObject", "DestructableDynamicObject", "WorldDynamicObject", "HawkTransformSync", "ToolChunkSorter", "GrabStat",
             "VanishComponent", "WobblySurfaceMaterial", "Food", "PropColour", "PropColourSelection", "BaseParticle", "WaterObject",
-            "Umbrella", "PlayImpactOnMove", "PlayImpactOnGrab", "DynamicObjectImpactMovementSound", "RespawnPropWhenDestroyed",
+            "Umbrella", "PlayImpactOnMove", "PlayImpactOnGrab", "DynamicObjectImpactMovementSound",
         };
+
+        private const string Aircraft = "PlayerVehicleAir";
+
+        /// <summary>The loose things known to be harmless to throw about, by their plain name. Anything not here stays on the
+        /// ground: the game finds many mission items by their prefab alone. The player paid for PropShop_ things.</summary>
+        private static readonly HashSet<string> Harmless = new HashSet<string>(new[]
+        {
+            // Signs.
+            "30mph_Dynamic", "50mph_Dynamic", "Danger Sign Dynamic", "DangerDynamic", "Sign_WreckingBall_Dynamic",
+            "Blue Sky Avenue Dynamic", "Blueberry Street Dynamic", "Bready Way Dynamic", "Cupcake Av Dynamic",
+            "Disaster Drive Dynamic",
+            "Electric Avenue Dynamic", "Excitement Avenue Dynamic", "Greenlight Avenue Dynamic", "Grove Street Dynamic",
+            "Halfway Road Dynamic",
+            "Highrise Road Dynamic", "Jelly Road Dynamic", "Knowledge Street Dynamic", "LeafyLane Dynamic",
+            "Main Street Dynamic",
+            "Quickbits Street Dynamic", "Sandy Street Dynamic", "Seaside Street Dynamic", "Slippery Street Dynamic",
+            // Street and building site.
+            "Barrel", "Crate", "Pallet", "GasBottle", "BrickStack_Dynamic", "Bricks_1_Dynamic", "Bricks_2_Dynamic",
+            "FenceSection_Dynamic",
+            "Fence_BuildingSite_Dynamic", "Fence_BuildingSite_HardHat_Dynamic", "Fence_BuildingSite_WhithSign_Dynamic",
+            "ShoppingTrolly", "ShoppingTrolly_Dynamic",
+            // Garden and beach.
+            "Patio Chair", "Patio Table", "Chair", "Chair_BeachHut", "DirectorsChair", "Garden Gnome", "Lawn Flamingo Broken",
+            "LobsterCage", "PoolNoodle",
+            "Floaty_Bed", "Floaty_Crocodile", "RubberDucky", "RubberDucky_Giant", "RubberDucky_Huge", "RubberDucky_Large",
+            "RubberDucky_Mid",
+            "RubberDucky_Small", "Cow_Dynamic",
+            // Furniture and household things.
+            "AmericanFridge", "Prop_Beachseat", "Prop_Big_Chair", "Prop_Big_Chair_03_Dynamic", "Prop_Big_Clock", "Prop_Chair",
+            "Prop_Chest", "Prop_Couch",
+            "Prop_Couch_02_Dynamic", "Prop_Cupboard", "Prop_Cushion", "Prop_Desk_Chair", "Prop_Draw", "Prop_Dryer",
+            "Prop_Foot_Rest", "Prop_Fridge",
+            "Prop_FruitBowl", "Prop_Joystick", "Prop_Lamp", "Prop_Microwave", "Prop_Oven_Blue", "Prop_Oven_Grey",
+            "Prop_Oven_White",
+            "Prop_Shelf_07_Dynamic", "Prop_Small_Table", "Prop_Speaker", "Prop_Table", "Prop_Tv", "Prop_Umbrella",
+            "Prop_Washing_Machine",
+            "SI_Food_Bakery_Cake", "SI_Food_Hamburger", "SI_Prop_Bench", "SI_Prop_CarboardBox", "SI_Prop_Chair",
+            "SI_Prop_FastfoodTray",
+            "SI_Prop_FireExtinguisher", "SI_Prop_HighChair", "SI_Prop_Instrument_Guitar", "SI_Prop_Instrument_Keyboard",
+            "SI_Prop_Ladder",
+            "SI_Prop_ShelfItem", "SI_Prop_Shoe_Box", "SI_Prop_SignCaution", "SI_Prop_Stereo", "SI_Prop_Toy_Alien",
+            "SI_Prop_Toy_Banana",
+            "SI_Prop_Toy_Bear", "SI_Prop_Toy_Cat", "SI_Prop_Toy_Caterpillar", "SI_Prop_Toy_Chick", "SI_Prop_Toy_Dog",
+            "SI_Prop_Toy_Lamb",
+            "SI_Prop_Toy_Pig", "SI_Prop_Toy_Rabbit", "SI_Prop_Toy_Turtle",
+        }.Select(Plain));
+
+        /// <summary>A prefab's name without what copying adds: "(Clone)", " (2)", "_1" and ".001".</summary>
+        internal static string Plain(string name)
+        {
+            name = name.Replace("(Clone)", "");
+            string was;
+            do
+            {
+                was = name;
+                name = Regex.Replace(name.TrimEnd(), @"( \(\d+\)|_\d+|\.\d+)$", "");
+            }
+            while (name != was);
+            return name.Trim();
+        }
 
         internal static bool Takes(Verdict v) => v == Verdict.Prop || v == Verdict.Car || v == Verdict.Traffic;
 
         /// <summary>A reason that lasts: what the thing is, not what is happening to it.</summary>
         internal static bool Lasting(Verdict v) => v == Verdict.Ride || v == Verdict.Person || v == Verdict.Puzzle
-            || v == Verdict.Precious || v == Verdict.UnknownScript || v == Verdict.Player;
+            || v == Verdict.Precious || v == Verdict.UnknownScript || v == Verdict.UnknownProp
+            || v == Verdict.Player;
 
         /// <summary>The verdict, the roof aside (it costs a ray, so it is asked last and elsewhere).</summary>
         internal static Verdict Judge(ObjectFacts f)
         {
             foreach (var name in f.Above)
-                if (Skip.TryGetValue(name, out var rule)) return rule.Why;
+                if (Skip.TryGetValue(name, out var rule) && !(TakeAircraft && name == Aircraft)) return rule.Why;
             if (!f.HasOwner) return Verdict.NotLoose;
             if (f.Kinematic) return Verdict.Fixed;
             foreach (var name in f.Below)
@@ -100,6 +171,7 @@ namespace Disasters
             if (f.JointOut || f.JointIn) return Verdict.Attached;
             foreach (var name in f.Own)
                 if (!Allowed.Contains(name)) return Verdict.UnknownScript;
+            if (!Harmless.Contains(Plain(f.Name))) return Verdict.UnknownProp;
             return Verdict.Prop;
         }
     }
