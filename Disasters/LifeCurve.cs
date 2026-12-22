@@ -1,0 +1,155 @@
+using System;
+
+namespace Disasters
+{
+    internal enum TornadoPhase { Gone, Buildup, Growth, Hold, Dissipation, Ending }
+
+    /// <summary>One tornado at one moment; the model, clouds, sound and physics all read it.</summary>
+    internal struct LifeState
+    {
+        internal TornadoPhase Phase;
+        /// <summary>Height of the cloud base and the full funnel, metres.</summary>
+        internal double Height;
+        /// <summary>Funnel length, 0 to 1, measured down from the cloud.</summary>
+        internal double Length;
+        /// <summary>Funnel width, 0 to 1 (breathing a little over 1).</summary>
+        internal double Width;
+        /// <summary>0 to 1: pull, dust and shake follow it.</summary>
+        internal double Power;
+        internal double Cloud;
+        /// <summary>Wind volume, 0 to 1.</summary>
+        internal double Wind;
+        /// <summary>Times the material's own wobble.</summary>
+        internal double Wobble;
+        /// <summary>The funnel's colour, 0 its own to 1 the cloud's.</summary>
+        internal double Tint;
+        internal double Cow;
+        // How far each ring has joined, 0 to 1: tight to wide is Rings2, Rings, RingsTop, Rings3.
+        internal double Rings2, Rings, RingsTop, Rings3;
+
+        /// <summary>The funnel mesh's top in the model's local units; it stays there whatever the length.</summary>
+        internal const double MeshTop = 72.5;
+
+        /// <summary>localPosition.y of the funnel, whose y scale is Length.</summary>
+        internal double FunnelLift => MeshTop * (1 - Length);
+        internal bool FunnelVisible => Length >= 0.03;
+
+        // For a ring's value r: renderer on above 0, x and z scale, y scale (lifted as the funnel is), _Cutoff.
+        internal static bool RingVisible(double r) => r > 0;
+        internal double RingWidth(double r) => LifeCurve.Lerp(0.3, 1, r) * Width;
+        internal static double RingLength(double r) => LifeCurve.Lerp(0.3, 1, r);
+        internal static double RingCutoff(double r) => LifeCurve.Lerp(0.95, 0.5, r);
+    }
+
+    /// <summary>The shape of a tornado's life. A pure function of the plan and the age.</summary>
+    internal static class LifeCurve
+    {
+        /// <summary>How long Stop all, or losing the storm, takes to end it.</summary>
+        internal const double EndSeconds = 5;
+
+        private const double BreakAt = 0.60, BreakRamp = 0.57, RopeWidth = 0.14, RopePower = 0.15;
+
+        internal static double Lerp(double a, double b, double t) => a + (b - a) * t;
+
+        /// <summary>Smoothstep from a to b.</summary>
+        internal static double S(double a, double b, double x)
+        {
+            double t = Math.Max(0, Math.Min(1, (x - a) / (b - a)));
+            return t * t * (3 - 2 * t);
+        }
+
+        internal static LifeState At(TornadoPlan plan, double age)
+        {
+            var state = new LifeState { Height = 0.6 * plan.Height, Width = 0.08, Wobble = 1 };
+            if (age < -plan.Buildup) return state;
+
+            if (age < 0)
+            {
+                double x = (age + plan.Buildup) / plan.Buildup;
+                double y = Math.Max(0, (x - 0.35) / 0.65);
+                state.Phase = TornadoPhase.Buildup;
+                state.Cloud = S(0, 0.5, x);
+                state.Length = x < 0.35 ? 0 : 0.02 + 0.98 * y * y;
+                state.Width = Lerp(0.08, 0.18, y);
+                state.Power = RopePower * S(0.85, 1, x);
+                state.Wind = Lerp(0.25, 1, state.Power) * S(0, 0.5, x);
+                return Finish(state);
+            }
+
+            double gone = plan.Life - plan.Dissipation;
+            double q = age / plan.Growth;
+            double grown = S(0, 1, q);
+            state.Height = plan.Height * Lerp(0.6, 1, grown);
+            state.Length = 1;
+            state.Width = Lerp(0.18, 1, grown);
+            state.Power = Lerp(RopePower, 1, grown);
+            state.Cloud = 1;
+            state.Phase = q < 1 ? TornadoPhase.Growth : TornadoPhase.Hold;
+            if (q >= 1 && age < gone)
+            {
+                // Breathing, eased in and out so the width has no step at either end of the hold.
+                double envelope = S(0, 2, age - plan.Growth) * S(0, 2, gone - age);
+                state.Width = 1 + 0.06 * envelope * Math.Sin(2 * Math.PI * (age - plan.Growth) / plan.BreathePeriod);
+            }
+            state.Rings2 = S(0.10, 0.35, q);
+            state.Rings = S(0.25, 0.55, q);
+            state.RingsTop = S(0.40, 0.70, q);
+            state.Rings3 = S(0.60, 1.00, q);
+
+            if (age >= gone)
+            {
+                double z = (age - gone) / plan.Dissipation;
+                double thin = S(0, BreakAt, z);
+                double y = Math.Max(0, Math.Min(1, (z - BreakAt) / 0.32));
+                state.Phase = z < 1 ? TornadoPhase.Dissipation : TornadoPhase.Gone;
+                state.Width = Lerp(state.Width, RopeWidth, thin);
+                double power = Lerp(state.Power, RopePower, thin);
+                if (z >= BreakAt) power = 0;
+                else if (z > BreakRamp)
+                    power = Lerp(state.Power, RopePower, S(0, BreakAt, BreakRamp)) * (BreakAt - z) / (BreakAt - BreakRamp);
+                state.Power = power;
+                state.Wobble = Lerp(1, 2.5, thin);
+                state.Length = 1 - y * Math.Sqrt(y);
+                state.Tint = S(BreakAt, 0.92, z);
+                state.Cloud = 1 - S(0.75, 1, z);
+                state.Rings3 *= 1 - S(0, 0.30, z);
+                state.RingsTop *= 1 - S(0.10, 0.35, z);
+                state.Rings *= 1 - S(0.30, 0.55, z);
+                state.Rings2 *= 1 - S(0.40, 0.60, z);
+                state.Wind = Lerp(0.25, 1, state.Power) * (1 - S(BreakAt, 1, z));
+                return Finish(state);
+            }
+
+            state.Wind = Lerp(0.25, 1, state.Power);
+            return Finish(state);
+        }
+
+        /// <summary>The ending when it is stopped early, <paramref name="t"/> seconds after the stop, from the state it had
+        /// then. It is over at <see cref="EndSeconds"/>. Caught bodies are the engine's to release at once.</summary>
+        internal static LifeState EndEarly(LifeState from, double t)
+        {
+            var state = from;
+            if (from.Phase == TornadoPhase.Gone) return state;
+            double thin = S(0, 2, t), lift = S(2, 4, t), fade = S(3, 5, t);
+            state.Phase = t < EndSeconds ? TornadoPhase.Ending : TornadoPhase.Gone;
+            state.Width = Lerp(from.Width, Math.Min(from.Width, RopeWidth), thin);
+            state.Power = from.Power * (1 - thin);
+            state.Cow = from.Cow * (1 - thin);
+            state.Rings2 = from.Rings2 * (1 - thin);
+            state.Rings = from.Rings * (1 - thin);
+            state.RingsTop = from.RingsTop * (1 - thin);
+            state.Rings3 = from.Rings3 * (1 - thin);
+            state.Length = from.Length * (1 - lift);
+            state.Cloud = from.Cloud * (1 - fade);
+            state.Wind = from.Wind * (1 - fade);
+            return state;
+        }
+
+        // The cow comes and goes with the width instead of popping.
+        private static LifeState Finish(LifeState state)
+        {
+            state.Cow = S(0.7, 0.9, state.Width);
+            return state;
+        }
+    }
+}
