@@ -22,6 +22,7 @@ internal static class Tests
             B1B2();
             Summoned();
             B3();
+            Rebuild();
             ReAim();
             Escape();
             B5();
@@ -252,6 +253,37 @@ internal static class Tests
             Check($"escape {name}", run.Max < 30, $"pull arrives {warning} s after the start; from the deepest point at " +
                   $"{RunSpeed} m/s, out in {run} s running away from the axis, {best} s the best way; never reached {never}");
         }
+    }
+
+    // To the numbers and points the wire would carry (floats, and points to 0.1 m) and back.
+    private static void Rebuild()
+    {
+        double worst = 0, worstState = 0;
+        int longest = 0;
+        for (uint seed = 0; seed < Seeds; seed++)
+        {
+            foreach (bool summoned in new[] { false, true })
+            {
+                var plan = summoned ? Summon(seed, out _) : Natural(seed);
+                if (seed % 2 == 0) plan.ReAim(new Point2(Target(seed).X + 40, Target(seed).Z + 30), true);
+                var v = plan.Values();
+                v.Height = (float)v.Height; v.Buildup = (float)v.Buildup; v.Life = (float)v.Life; v.Growth = (float)v.Growth;
+                v.Dissipation = (float)v.Dissipation; v.Speed = (float)v.Speed; v.Arrival = (float)v.Arrival;
+                var samples = plan.Path.Sample()
+                    .Select(p => new Point2((short)Math.Round(p.X * 10) / 10.0, (short)Math.Round(p.Z * 10) / 10.0)).ToArray();
+                longest = Math.Max(longest, samples.Length);
+                var other = TornadoPlan.FromValues(v, samples);
+                for (double age = -plan.Buildup; age <= plan.Life; age += 0.5)
+                {
+                    worst = Math.Max(worst, plan.Path.At(age).DistanceTo(other.Path.At(age)));
+                    foreach (var (x, y) in Values(plan, LifeCurve.At(plan, age))
+                                 .Zip(Values(other, LifeCurve.At(other, age)), (x, y) => (x, y)))
+                        worstState = Math.Max(worstState, Math.Abs(x.value - y.value));
+                }
+            }
+        }
+        Check("rebuilt from values and points", worst <= 0.5 && worstState < 0.001,
+              $"position off at most {worst:0.00} m, curves {worstState:0.000000}; up to {longest} points");
     }
 
     private static void Rolls()

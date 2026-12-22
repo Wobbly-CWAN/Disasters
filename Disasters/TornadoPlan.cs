@@ -3,6 +3,17 @@ using System.Collections.Generic;
 
 namespace Disasters
 {
+    /// <summary>A plan's resolved numbers: with its path's points, all another machine needs to show the same tornado.
+    /// </summary>
+    internal struct TornadoValues
+    {
+        /// <summary>Only for looks on the receiving side.</summary>
+        internal uint Seed;
+        internal TornadoKind Kind;
+        internal bool Summoned;
+        internal double Height, Buildup, Life, Growth, Dissipation, Speed, Arrival;
+    }
+
     /// <summary>Everything decided about one tornado, from its seed, its kind and the positions it was given. Times are
     /// ages in seconds: 0 is touchdown, the buildup comes before it.</summary>
     internal sealed class TornadoPlan
@@ -94,6 +105,27 @@ namespace Disasters
             // A kind with a hold keeps it, so the whole life follows the new arrival. Nothing shows at touchdown.
             if (HasHold) TimeFromArrival(path.ArrivalAge);
             return true;
+        }
+
+        internal TornadoValues Values() => new TornadoValues
+        {
+            Seed = Seed, Kind = Kind, Summoned = Summoned, Height = Height, Buildup = Buildup, Life = Life, Growth = Growth,
+            Dissipation = Dissipation, Speed = Path.Speed, Arrival = Path.ArrivalAge,
+        };
+
+        /// <summary>A plan made elsewhere, from its numbers and <see cref="TornadoPath.Sample"/>'s points. It is never aimed
+        /// again: a new path comes with new values.</summary>
+        internal static TornadoPlan FromValues(TornadoValues v, Point2[] samples)
+        {
+            var plan = Start(v.Seed, v.Kind, v.Summoned, v.Height, out _);
+            plan.Buildup = v.Buildup;
+            plan.Life = v.Life;
+            plan.Growth = v.Growth;
+            plan.Dissipation = v.Dissipation;
+            plan.PlannedArrival = v.Arrival;
+            plan.Path = TornadoPath.FromSamples(samples, v.Speed, v.Arrival * v.Speed);
+            plan.ReAimed = true;
+            return plan;
         }
 
         private bool HasHold => Spec.HoldMax > 0;

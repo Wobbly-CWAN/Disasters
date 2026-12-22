@@ -38,10 +38,32 @@ namespace Disasters
             ClosestArc = closestArc;
         }
 
-        /// <summary>Where it is at an age. It stands over the start until touchdown.</summary>
-        internal Point2 At(double age)
+        /// <summary>Metres of path between the points of <see cref="Sample"/>.</summary>
+        internal const double SampleSpacing = 20;
+
+        /// <summary>Its points every <see cref="SampleSpacing"/>, and its end: enough to rebuild it elsewhere.</summary>
+        internal Point2[] Sample()
         {
-            double s = age * Speed;
+            double length = Arc[Arc.Length - 1];
+            var samples = new List<Point2>();
+            for (int i = 0; i * SampleSpacing < length - 0.5; i++) samples.Add(AtArc(i * SampleSpacing));
+            samples.Add(Points[Points.Length - 1]);
+            return samples.ToArray();
+        }
+
+        internal static TornadoPath FromSamples(Point2[] samples, double speed, double closestArc)
+        {
+            var arc = new double[samples.Length];
+            for (int i = 1; i < samples.Length; i++)
+                arc[i] = i < samples.Length - 1 ? i * SampleSpacing : arc[i - 1] + samples[i].DistanceTo(samples[i - 1]);
+            return new TornadoPath(samples, arc, speed, closestArc);
+        }
+
+        /// <summary>Where it is at an age. It stands over the start until touchdown.</summary>
+        internal Point2 At(double age) => AtArc(age * Speed);
+
+        private Point2 AtArc(double s)
+        {
             if (s <= 0) return Points[0];
             int last = Points.Length - 1;
             if (s >= Arc[last]) return Points[last];
