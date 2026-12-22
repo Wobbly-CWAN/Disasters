@@ -58,17 +58,25 @@ namespace Disasters
         internal static TornadoModel Create(Vector3 ground, float height)
         {
             var model = new TornadoModel { _holder = new GameObject(HolderName) };
-            model._holder.SetActive(false);   // nothing in the copy wakes while the holder is inactive
-            var root = Object.Instantiate(Prefab, model._holder.transform);
-            model.Root = root;
-            model.Report = Strip(root);
-            root.transform.localScale = Prefab.transform.localScale * (height / FullHeight);
-            root.transform.position = ground;
-            // sea-level rings, mostly underground on land
-            var rings = root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Storm Water Rings");
-            if (rings) rings.gameObject.SetActive(false);
-            model._holder.SetActive(true);
-            return model;
+            try
+            {
+                model._holder.SetActive(false);   // nothing in the copy wakes while the holder is inactive
+                var root = Object.Instantiate(Prefab, model._holder.transform);
+                model.Root = root;
+                model.Report = Strip(root);
+                root.transform.localScale = Prefab.transform.localScale * (height / FullHeight);
+                root.transform.position = ground;
+                // sea-level rings, mostly underground on land
+                var rings = root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Storm Water Rings");
+                if (rings) rings.gameObject.SetActive(false);
+                model._holder.SetActive(true);
+                return model;
+            }
+            catch
+            {
+                model.Destroy();
+                throw;
+            }
         }
 
         // The parts Apply drives, with their own values to work from.

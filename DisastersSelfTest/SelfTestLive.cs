@@ -192,6 +192,30 @@ namespace DisastersSelfTest
             Check($"B48 {what}: both layers are stopped", a && b, $"gusts {first}, roar {second}");
         }
 
+        private static List<string> Shown(TornadoModel model) =>
+            model.Root.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled && r.gameObject.activeInHierarchy).Select(r => r.name).ToList();
+
+        // The funnel's and rings' scales; 1 on an axis is full size.
+        private static Dictionary<string, Vector3> Scales(TornadoModel model) =>
+            model.Root.GetComponentsInChildren<Transform>(true)
+                .Where(t => t.name == "Tornado" || t.name.StartsWith("Tornado Rings", StringComparison.Ordinal))
+                .ToDictionary(t => t.name, t => t.localScale);
+
+        // Read two frames after a stop against what was there just before it.
+        private void CheckNoPop(string what, TornadoModel model, List<string> shown, Dictionary<string, Vector3> scales)
+        {
+            var after = Shown(model);
+            Check($"B10 {what} hides nothing at once", shown.All(after.Contains), $"{shown.Count} then {after.Count} parts");
+            var now = Scales(model);
+            float worst = 0f;
+            foreach (var pair in scales)
+            {
+                var d = now[pair.Key] - pair.Value;
+                worst = Mathf.Max(worst, Mathf.Abs(d.x), Mathf.Abs(d.y), Mathf.Abs(d.z));
+            }
+            Check($"B10 {what} shrinks nothing at once", scales.Count > 0 && worst <= 0.05f, $"{worst * 100:F1} % of full size at most");
+        }
+
         private IEnumerator Stops(bool super)
         {
             float seconds = super ? 9f : 6f;
@@ -203,17 +227,18 @@ namespace DisastersSelfTest
             var gusts = live.View.Sound.Gusts;
             var roar = live.View.Sound.Roar;
             Check("B48 both layers play before the stop", !Stopped(gusts, out _) && !Stopped(roar, out _));
-            var before = model.Root.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled && r.gameObject.activeInHierarchy).Select(r => r.name).ToList();
             ShowUi(true);
             ModMenu.Open(Presser);
             yield return Wait(0.5f);
             KitProbe.OpenEntry(Presser, "Disasters");
             yield return Wait(0.3f);
+            var shown = Shown(model);
+            var scales = Scales(model);
             bool pressed = KitProbe.Press(Presser, "Stop all");
-            var after = model.Root.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled && r.gameObject.activeInHierarchy).Select(r => r.name).ToList();
+            yield return Frames(2);
+            CheckNoPop("Stop all", model, shown, scales);
             ModMenu.Close(Presser);
             Check("B10 Stop all can be pressed", pressed);
-            Check("B10 Stop all hides nothing at once", before.All(after.Contains), $"{before.Count} then {after.Count} parts");
             yield return Gone("Stop all", seconds);
             // Gone waits two frames: a silent wind has no tail to sit out.
             CheckStopped("Stop all, at once", gusts, roar);
@@ -223,9 +248,21 @@ namespace DisastersSelfTest
             // A friend joining, during the buildup.
             DisasterMenu.Summon(Presser, 12u, Kind(super));
             yield return Wait(super ? 12f : 7f);
-            gusts = Engine.Vortexes[0].View.Sound.Gusts;
-            roar = Engine.Vortexes[0].View.Sound.Roar;
+            live = Engine.Vortexes[0];
+            model = live.View.Model;
+            gusts = live.View.Sound.Gusts;
+            roar = live.View.Sound.Roar;
             OnlineGate.Forced = "test: a friend joined";
+            // The gate is only asked once a second, so keep the last look from before it stops.
+            float asked = Time.time;
+            while (!live.Vortex.Entry.EndedAt.HasValue && Time.time - asked < 3f)
+            {
+                shown = Shown(model);
+                scales = Scales(model);
+                yield return null;
+            }
+            yield return Frames(2);
+            CheckNoPop("a friend joining", model, shown, scales);
             yield return Gone("a friend joining", 7f);
             CheckStopped("a friend joining", gusts, roar);
             Check("B10 none starts while they are there", DisasterMenu.Summon(Presser, 13u) == null && Engine.Vortexes.Count == 0);
@@ -237,8 +274,6 @@ namespace DisastersSelfTest
             roar = Engine.Vortexes[0].View.Sound.Roar;
             Settings.Active.Value = false;
             yield return Gone("mod off", 0.6f);
-            // Switched off at full volume, so the event's own tail may sound for a moment.
-            yield return Wait(1.5f);
             CheckStopped("mod off", gusts, roar);
             Settings.Active.Value = true;
             yield return WaitFor(() => Settings.File.ActiveHere, 10f);
@@ -427,7 +462,6 @@ namespace DisastersSelfTest
             Unpin();
             LeaveToMainMenu();
             yield return Gone("leaving the world", 15f);
-            yield return Wait(1.5f);
             CheckStopped("leaving the world", gusts, roar);
         }
     }

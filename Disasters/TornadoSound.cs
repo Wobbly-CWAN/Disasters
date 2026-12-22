@@ -96,7 +96,7 @@ namespace Disasters
             }
         }
 
-        internal void Update(Vector3 foot, LifeState life, int order)
+        internal void Update(Vector3 foot, LifeState life, int place)
         {
             float h = (float)life.Height;
             var position = foot + Vector3.up * (0.3f * h);
@@ -113,7 +113,7 @@ namespace Disasters
                 if (!camera.IsValid || !camera.Camera.isActiveAndEnabled) continue;
                 var eye = camera.Camera.transform.position;
                 float d = new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude;
-                double g = Gain(d, h, life.Wind, _super) * (order > 0 ? OtherTornado : 1f) * (camera.InAmbientTrigger ? Indoors : 1f);
+                double g = Gain(d, h, life.Wind, _super) * (place > 0 ? OtherTornado : 1f) * (camera.InAmbientTrigger ? Indoors : 1f);
                 if (listeners++ == 0 || g > loudest)
                 {
                     loudest = g;
@@ -133,8 +133,8 @@ namespace Disasters
             _loudestFrame = Time.frameCount;
             _loudest = Mathf.Max(_loudest, Own);
 
-            float gusts = RoarEvent == null ? GustsAlone : GustsVolume;
-            float roar = GustsEvent == null ? RoarAlone : RoarVolume;
+            float gusts = Roar.isValid() ? GustsVolume : GustsAlone;
+            float roar = Gusts.isValid() ? RoarVolume : RoarAlone;
             float level = Muted ? 0f : Own;
             // With no camera the sounds stay where they were.
             bool move = listeners > 0 || !_pull;
@@ -159,9 +159,8 @@ namespace Disasters
         private static void Stop(ref EventInstance instance)
         {
             if (!instance.isValid()) return;
-            // An ending has already faded it to nothing: the event's own release tail would only keep a silent sound alive.
-            instance.getVolume(out float volume);
-            instance.stop(volume < 0.001f ? FMOD.Studio.STOP_MODE.IMMEDIATE : FMOD.Studio.STOP_MODE.ALLOWFADEOUT);
+            // An ending has already faded it to nothing. Otherwise the picture goes in this frame, so the sound does too.
+            instance.stop(FMOD.Studio.STOP_MODE.IMMEDIATE);
             instance.release();
             instance = default;
         }

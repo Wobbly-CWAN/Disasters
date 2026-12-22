@@ -72,7 +72,7 @@ namespace Disasters
             if (player == null) { call.Error("no player"); return; }
             var refusal = Engine.Refusal(player);
             if (refusal != null) { call.Error(refusal); return; }
-            var plan = Summon(player, seed, super ? TornadoKind.Super : (TornadoKind?)null, height);
+            var plan = Summon(player, seed, super ? TornadoKind.Super : height.HasValue ? TornadoKind.Normal : (TornadoKind?)null, height);
             if (plan == null) call.Error("no tornado");
             else call.Reply($"{plan.Kind} tornado, seed {plan.Seed}, {plan.Height:F0} m");
         }

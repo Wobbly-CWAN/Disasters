@@ -19,30 +19,39 @@ namespace Disasters
         internal TornadoModel Model => _model;
         internal TornadoSound Sound => _sound;
 
-        internal VortexView(Vortex vortex)
+        internal VortexView(Vortex vortex, int place)
         {
             _vortex = vortex;
             var plan = vortex.Entry.Plan;
             _rng = new Rng(plan.Seed ^ 0x5bd1e995);
             _model = TornadoModel.Create(vortex.Foot, (float)vortex.Life.Height);
-            _model.SetKind(plan);
-            foreach (var c in _model.Root.GetComponentsInChildren<MonoBehaviour>(true))
+            try
             {
-                var found = ModInterop.As<AnimationSound>(c);
-                if (found == null) continue;
-                _cow = found;
-                // The clip asks for the moo five times every 30 s; a disabled component ignores it.
-                _cow.enabled = false;
+                _model.SetKind(plan);
+                foreach (var c in _model.Root.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    var found = ModInterop.As<AnimationSound>(c);
+                    if (found == null) continue;
+                    _cow = found;
+                    // The clip asks for the moo five times every 30 s; a disabled component ignores it.
+                    _cow.enabled = false;
+                }
+                _sound = new TornadoSound(plan);
+                Update(vortex.Entry.Born, place);
             }
-            _sound = new TornadoSound(plan);
-            Update(vortex.Entry.Born);
+            catch
+            {
+                Destroy();
+                throw;
+            }
         }
 
-        internal void Update(double now)
+        /// <param name="place">Its place in the live list now: all but the first are quieter.</param>
+        internal void Update(double now, int place)
         {
             var life = _vortex.Life;
             _model.Apply(_vortex.Foot, life);
-            _sound.Update(_vortex.Foot, life, _vortex.Entry.Order);
+            _sound.Update(_vortex.Foot, life, place);
             Moo(life);
         }
 
@@ -60,8 +69,9 @@ namespace Disasters
 
         internal void Destroy()
         {
-            _sound.Stop();
-            _model.Destroy();
+            // Also reached from a constructor that failed, before there is a sound.
+            try { _sound?.Stop(); }
+            finally { _model.Destroy(); }
         }
     }
 }

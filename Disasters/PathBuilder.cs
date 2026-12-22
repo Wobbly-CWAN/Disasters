@@ -145,8 +145,9 @@ namespace Disasters
             double direction = Math.Atan2(start.Z - target.Z, start.X - target.X);
             var shape = new Shape(plan, plan.Summoned ? k.SummonApproachRadius : k.BendRadius);
             double arc = shape.ArcAt(distance, 0);
-            // Long enough for the whole life, which for a kind with a hold grows with the new arrival.
-            double length = k.HoldMax > 0 ? arc + old.Speed * (k.HoldMax + k.LongDissipation) : old.Speed * plan.Life;
+            // Long enough for the whole life, which grows with a new arrival: all of it with a hold, a later one without.
+            double length = k.HoldMax > 0 ? arc + old.Speed * (k.HoldMax + k.LongDissipation)
+                                          : old.Speed * (plan.Life + Math.Max(0, arc / old.Speed - old.ArrivalAge));
             path = StopAtEdge(shape.Build(target, arc, direction, old.Speed, length));
             return true;
         }
