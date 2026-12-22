@@ -124,7 +124,8 @@ namespace Disasters
                 state.Wobble = Lerp(1, 2.5, thin);
                 state.Length = 1 - y * Math.Sqrt(y);
                 state.Tint = S(BreakAt, 0.92, z);
-                state.Cloud = 1 - S(0.75, 1, z);
+                // Not before the funnel's stub has stopped showing (z 0.91).
+                state.Cloud = 1 - S(0.89, 1, z);
                 state.Rings3 *= 1 - S(0, 0.30, z);
                 state.RingsTop *= 1 - S(0.10, 0.35, z);
                 state.Rings *= 1 - S(0.30, 0.55, z);
@@ -155,7 +156,7 @@ namespace Disasters
             state.RingsTop = from.RingsTop * (1 - thin);
             state.Rings3 = from.Rings3 * (1 - thin);
             state.Length = from.Length * (1 - lift);
-            state.Cloud = from.Cloud * (1 - fade);
+            state.Cloud = from.Cloud * (1 - S(3.6, 5, t));
             state.Wind = from.Wind * (1 - fade);
             return state;
         }

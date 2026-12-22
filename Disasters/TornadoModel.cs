@@ -27,6 +27,8 @@ namespace Disasters
         internal GameObject Root { get; private set; }
         /// <summary>What the model hangs under; things added to it go when it goes.</summary>
         internal Transform Holder => _holder ? _holder.transform : null;
+        /// <summary>Test only: part names and material properties to treat as missing.</summary>
+        internal static readonly HashSet<string> Missing = new HashSet<string>();
         internal string Report { get; private set; }
 
         internal static IEnumerator Load(Action<string> failed)
@@ -89,6 +91,8 @@ namespace Disasters
         private Transform _cow;
         private Vector3 _cowScale;
         private bool _super;
+        private float _tint;
+        private Color _cloudColour;
         private const float SuperColour = 0.6f, SuperSpin = 0.6f, CowHeight = 70f;
 
         /// <summary>Finds the parts and gives a supertornado its own look. Call once before <see cref="Apply"/>.</summary>
@@ -111,8 +115,9 @@ namespace Disasters
 
         private Transform Child(string name)
         {
-            foreach (var t in Root.GetComponentsInChildren<Transform>(true))
-                if (t.name == name && t != Root.transform) return t;
+            if (!Missing.Contains(name))
+                foreach (var t in Root.GetComponentsInChildren<Transform>(true))
+                    if (t.name == name && t != Root.transform) return t;
             Plugin.Write.LogWarning($"tornado model: no part '{name}'");
             return null;
         }
@@ -125,8 +130,8 @@ namespace Disasters
             var material = part.Renderer ? part.Renderer.sharedMaterial : null;
             if (material)
             {
-                if (material.HasProperty(colour)) part.Colour = material.GetColor(colour);
-                if (material.HasProperty("_Wobblepower")) part.Wobble = material.GetFloat("_Wobblepower");
+                if (Has(material, colour)) part.Colour = material.GetColor(colour);
+                if (Has(material, "_Wobblepower")) part.Wobble = material.GetFloat("_Wobblepower");
             }
             return part;
         }
@@ -137,8 +142,20 @@ namespace Disasters
         {
             if (!Root) return;
             float height = (float)state.Height;
-            Root.transform.localScale = Prefab.transform.localScale * (height / FullHeight);
-            Root.transform.position = ground;
+            var scale = Prefab.transform.localScale * (height / FullHeight);
+            var position = ground;
+            if (_funnel == null)
+            {
+                // No funnel part to shape: the whole model takes its width and length, hanging from the top.
+                float length = (float)state.Length;
+                position.y += (float)LifeState.MeshTop * scale.y * (1f - length);
+                scale = Vector3.Scale(scale, new Vector3((float)state.Width, length, (float)state.Width));
+            }
+            Root.transform.localScale = scale;
+            Root.transform.position = position;
+            // The funnel turns the cloud's colour as it lifts into it.
+            _tint = (float)state.Tint;
+            _cloudColour = SkyColours.Cloud(state.Cloud, _super);
             Shape(_funnel, (float)state.Width, (float)state.Length, state.FunnelVisible, "_Colour", -1f, (float)state.Wobble);
             double[] rings = { state.Rings2, state.Rings, state.RingsTop, state.Rings3 };
             for (int i = 0; i < _rings.Length; i++)
@@ -167,19 +184,25 @@ namespace Disasters
             var material = part.Renderer.sharedMaterial;
             if (!material) return;
             part.Renderer.GetPropertyBlock(_block);
+            if (Has(material, colour))
+            {
+                var tinted = part.Colour * (_super ? SuperColour : 1f);
+                if (part == _funnel) tinted = Color.Lerp(tinted, _cloudColour, _tint);
+                tinted.a = part.Colour.a;
+                _block.SetColor(colour, tinted);
+            }
             if (_super)
             {
-                var dark = part.Colour * SuperColour;
-                dark.a = part.Colour.a;
-                if (material.HasProperty(colour)) _block.SetColor(colour, dark);
                 Slow(material, "_TileSpeed");
                 Slow(material, "_TilingSPeed1");   // the game's spelling
                 Slow(material, "_TilingSpeed2");
             }
-            if (cutoff >= 0f && material.HasProperty("_Cutoff")) _block.SetFloat("_Cutoff", cutoff);
-            if (material.HasProperty("_Wobblepower")) _block.SetFloat("_Wobblepower", part.Wobble * wobble);
+            if (cutoff >= 0f && Has(material, "_Cutoff")) _block.SetFloat("_Cutoff", cutoff);
+            if (Has(material, "_Wobblepower")) _block.SetFloat("_Wobblepower", part.Wobble * wobble);
             part.Renderer.SetPropertyBlock(_block);
         }
+
+        private static bool Has(Material material, string name) => !Missing.Contains(name) && material.HasProperty(name);
 
         private void Slow(Material material, string name)
         {

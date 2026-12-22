@@ -48,7 +48,7 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c).");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), look (slices 1c-2 and 2) or cost (B54).");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
@@ -63,6 +63,11 @@ namespace DisastersSelfTest
             if (_mode.Value == "wind")
             {
                 yield return Wind();
+                yield break;
+            }
+            if (_mode.Value == "look" || _mode.Value == "cost")
+            {
+                yield return Look(_mode.Value == "cost");
                 yield break;
             }
             if (_mode.Value == "census")
@@ -107,6 +112,7 @@ namespace DisastersSelfTest
         protected override void Restore()
         {
             RestoreLive();
+            RestoreLook();
             _fogBefore?.Dispose();
             _fogAfter?.Dispose();
             _moo?.Harmony.UnpatchSelf();
