@@ -7,18 +7,31 @@ internal static class Tests
 {
     private const int Seeds = 2000;
     private const double Frame = 1.0 / 30, RunSpeed = 8;
-    private static readonly TornadoKind Kind = TornadoKind.Normal;
+    private static TornadoKind Kind = TornadoKind.Normal;
+    private static KindSpec Spec => KindSpec.Of(Kind);
     private static int _failed;
 
     private static int Main()
     {
-        B1B2();
-        Summoned();
-        B3();
-        ReAim();
-        Escape();
+        Rolls();
+        Unchanged();
+        foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
+        {
+            Kind = kind;
+            Console.WriteLine($"--- {kind}");
+            B1B2();
+            Summoned();
+            B3();
+            ReAim();
+            Escape();
+            B5();
+        }
+        Kind = TornadoKind.Normal;
+        Console.WriteLine("---");
         Terrain();
-        B5();
+        Kind = TornadoKind.Super;
+        SuperSpare();
+        StartRule();
         Console.WriteLine(_failed == 0 ? "RESULT PASS" : "RESULT FAIL " + _failed);
         return _failed == 0 ? 0 : 1;
     }
@@ -85,21 +98,24 @@ internal static class Tests
             missError.Add(c.distance - plan.Miss);
             ageError.Add(c.age - plan.PlannedArrival);
             double share = plan.Miss / plan.Height;
-            if (share <= Kind.DirectMissMax) direct++;
-            else if (share <= Kind.NearMissMax) near++;
+            if (share <= Spec.DirectMissMax) direct++;
+            else if (share <= Spec.NearMissMax) near++;
             else close++;
             if (!PathBuilder.InBounds(plan.Path)) outside++;
         }
         Console.WriteLine("natural, min / median / max over " + Seeds + " seeds");
-        Check("B1 peak height", height.Min >= 25 && height.Max <= 70, height + " m");
-        Check("B1 speed", speed.Min >= 3.5 && speed.Max <= 5.5, speed + " m/s");
+        Check("B1 peak height", height.Min >= Spec.HeightMin && height.Max <= Spec.HeightMin + Spec.HeightRange, height + " m");
+        Check("B1 speed", speed.Min >= Spec.SpeedMinRandom && speed.Max <= Spec.SpeedMaxRandom, speed + " m/s");
         Check("B1 power at arrival", power.Min >= 0.94, power.ToString());
-        Check("M1 arrival", arrival.Min >= 30 - 1e-6 && arrival.Max <= 50 + 1e-6, arrival + " s after touchdown");
-        Check("B2 start distance", start.Min >= 120 - 1e-6 && start.Max <= 250 + 1e-6, start + " m");
+        if (Kind == TornadoKind.Normal)
+            Check("M1 arrival", arrival.Min >= 30 - 1e-6 && arrival.Max <= 50 + 1e-6, arrival + " s after touchdown");
+        else Console.WriteLine($"info arrival {arrival} s after touchdown");
+        Check("B2 start distance", start.Min >= Spec.StartMinRandom - 1e-6 && start.Max <= Spec.StartMaxRandom + 1e-6, start + " m");
         Check("B2 closest minus planned miss", missError.Min > -3 && missError.Max < 3, missError + " m, closest " + closest);
         Check("B2 age of closest minus planned", ageError.Min > -2 && ageError.Max < 2, ageError + " s");
         double d = 100.0 * direct / Seeds, n = 100.0 * near / Seeds, cl = 100.0 * close / Seeds;
-        Check("B2 shares", Math.Abs(d - 30) <= 4 && Math.Abs(n - 45) <= 4 && Math.Abs(cl - 25) <= 4, $"{d:0.0}/{n:0.0}/{cl:0.0} %");
+        Check("B2 shares", Math.Abs(d - 100 * Spec.DirectShare) <= 4 && Math.Abs(n - 100 * Spec.NearShare) <= 4
+              && Math.Abs(cl - 100 * (1 - Spec.DirectShare - Spec.NearShare)) <= 4, $"{d:0.0}/{n:0.0}/{cl:0.0} %");
         Check("path stays in the world", outside == 0, outside + " leave it");
     }
 
@@ -124,9 +140,9 @@ internal static class Tests
             ageError.Add(c.age - plan.PlannedArrival);
         }
         Console.WriteLine("summoned");
-        Check("B1 speed", speed.Min >= 3.5 && speed.Max <= 5, speed + " m/s");
+        Check("B1 speed", speed.Min >= Spec.SpeedMinSummoned && speed.Max <= Spec.SpeedMaxSummoned, speed + " m/s");
         Check("B1 power at arrival", power.Min >= 0.94, power.ToString());
-        Check("B7 start distance", start.Min >= 70 - 1e-6 && start.Max <= 110 + 1e-6, start + " m");
+        Check("B7 start distance", start.Min >= Spec.StartMinSummoned - 1e-6 && start.Max <= Spec.StartMaxSummoned + 1e-6, start + " m");
         Check("B7 angle off the view", angle.Max <= 20 + 1e-6, angle + " deg");
         Check("B2 closest minus planned miss", missError.Min > -3 && missError.Max < 3, missError + " m");
         Check("B2 age of closest minus planned", ageError.Min > -2 && ageError.Max < 2, ageError + $" s; arrival {arrival}, life {life}");
@@ -157,7 +173,7 @@ internal static class Tests
         foreach (bool summoned in new[] { false, true })
         {
             Range over = new Range(), live = new Range(), shift = new Range(), arrival = new Range();
-            int kept = 0, outside = 0, late = 0;
+            int kept = 0, outside = 0, late = 0, unwanted = 0;
             for (uint seed = 0; seed < Seeds; seed++)
             {
                 var plan = summoned ? Summon(seed, out _) : Natural(seed);
@@ -166,10 +182,15 @@ internal static class Tests
                 double walked = 3 * plan.Buildup;
                 var at = new Point2(p.X + walked * Math.Cos(way), p.Z + walked * Math.Sin(way));
                 var start = plan.Path.Start;
-                if (!plan.ReAim(at, true)) kept++;
+                double distance = start.DistanceTo(at);
+                bool wanted = distance <= Spec.RetargetMax
+                              && distance >= (summoned ? Spec.RetargetMinSummoned : Spec.RetargetMin);
+                bool aimed = plan.ReAim(at, true);
+                if (!aimed) kept++;
+                if (aimed != wanted) unwanted++;
                 shift.Add(plan.Path.Start.DistanceTo(start));
                 var c = Closest(plan, at);
-                over.Add(c.distance - plan.Miss);
+                if (aimed) over.Add(c.distance - plan.Miss);
                 arrival.Add(plan.Path.ArrivalAge);
                 if (plan.Path.ArrivalAge > plan.Life - plan.Dissipation) late++;
                 if (!PathBuilder.InBounds(plan.Path)) outside++;
@@ -183,15 +204,15 @@ internal static class Tests
                 live.Add(best);
             }
             string name = summoned ? "summoned" : "natural";
-            Check($"M1 {name} closest minus miss, to the place at touchdown", over.Max <= 15, over + " m");
+            Check($"M1 {name} closest minus miss, to the place at touchdown", over.Max <= 15 && unwanted == 0, over + " m");
             Check($"M1 {name} start unchanged", shift.Max < 1e-6, $"moved at most {shift.Max:0.######} m; old path kept {kept}");
             Console.WriteLine($"info {name} re-aimed arrival {arrival} s, {late} arrive while dissipating, {outside} leave the world; " +
                               $"closest to a player still walking {live} m");
         }
         var one = Natural(1);
-        var far = new Point2(one.Path.Start.X + 401, one.Path.Start.Z);
+        var far = new Point2(one.Path.Start.X + Spec.RetargetMax + 1, one.Path.Start.Z);
         var old = one.Path;
-        Check("M1 over 400 m keeps the path", !one.ReAim(far, true) && one.Path == old, "401 m");
+        Check("M1 over 400 m keeps the path", !one.ReAim(far, true) && one.Path == old, Spec.RetargetMax + 1 + " m");
         Check("M1 only once", !one.ReAim(Target(1), true) && one.Path == old, "second call");
         var two = Natural(2);
         old = two.Path;
@@ -214,7 +235,7 @@ internal static class Tests
                 for (double t = 0; t <= plan.Life && double.IsNaN(reached); t += 0.1)
                 {
                     var s = LifeCurve.At(plan, t);
-                    if (plan.Path.At(t).DistanceTo(p) <= 0.7 * s.Height * s.Power) reached = t;
+                    if (plan.Path.At(t).DistanceTo(p) <= LifeCurve.PullRadius(plan, s)) reached = t;
                 }
                 if (double.IsNaN(reached)) { never++; continue; }
                 warning.Add(plan.Buildup + reached);
@@ -233,13 +254,74 @@ internal static class Tests
         }
     }
 
+    private static void Rolls()
+    {
+        foreach (double chance in new[] { KindRoll.RandomEventChance, KindRoll.SummonChance })
+        {
+            int supers = 0;
+            for (uint seed = 0; seed < Seeds; seed++)
+                if (KindRoll.Pick(seed, chance) == TornadoKind.Super) supers++;
+            double share = 100.0 * supers / Seeds;
+            Check("KindRoll share", Math.Abs(share - 100 * chance) <= 1.5, $"{share:0.0} % for {100 * chance:0} %");
+        }
+    }
+
+    // A normal tornado is the same whether or not its kind was rolled.
+    private static void Unchanged()
+    {
+        int different = 0;
+        for (uint seed = 0; seed < Seeds; seed++)
+        {
+            var before = Natural(seed).Path.Points;
+            KindRoll.Pick(seed, KindRoll.RandomEventChance);
+            if (!before.SequenceEqual(Natural(seed).Path.Points)) different++;
+        }
+        Check("normal plans unchanged by KindRoll", different == 0, different + " differ");
+    }
+
+    // Standing still for 10 s after touchdown, then leaving sideways at 5 m/s, gets a player out of a supertornado.
+    private static void SuperSpare()
+    {
+        foreach (bool summoned in new[] { false, true })
+        {
+            var spare = new Range();
+            for (uint seed = 0; seed < Seeds; seed++)
+            {
+                var plan = summoned ? Summon(seed, out _) : Natural(seed);
+                double r = plan.Spec.PullFactor * plan.Height;
+                spare.Add((plan.Path.Start.DistanceTo(Target(seed)) - r) / plan.Path.Speed - 10 - (r + 10) / 5);
+            }
+            Check($"escape formula {(summoned ? "summoned" : "natural")}", spare.Min >= 0, $"spare {spare} s");
+        }
+    }
+
+    // No supertornado starts near any player, and a summon that can't avoid it says so.
+    private static void StartRule()
+    {
+        int near = 0, told = 0;
+        for (uint seed = 0; seed < 200; seed++)
+        {
+            var p = Target(seed);
+            var players = new[] { p, new Point2(p.X + 320, p.Z) };
+            var natural = TornadoPlan.Natural(seed, TornadoKind.Super, p, players: players);
+            if (natural.Path.Faults < PathBuilder.TooCloseFault && natural.Path.Start.DistanceTo(players[1]) < 230) near++;
+            var summon = TornadoPlan.Summon(seed, TornadoKind.Super, p, 90, players: players);
+            if (summon.Path.Faults < PathBuilder.TooCloseFault && summon.Path.Start.DistanceTo(players[1]) < 200) near++;
+            var ring = new List<Point2>();
+            for (int i = -3; i <= 3; i++)
+                ring.Add(new Point2(p.X + 255 * Math.Cos(i * 0.12), p.Z + 255 * Math.Sin(i * 0.12)));
+            if (TornadoPlan.Summon(seed, TornadoKind.Super, p, 90, players: ring).Path.Faults >= PathBuilder.TooCloseFault) told++;
+        }
+        Check("start rule", near == 0 && told == 200, $"{near} near starts unflagged; {told} of 200 boxed-in summons flagged");
+    }
+
     private static double RunOut(TornadoPlan plan, Point2 p, double from, double way)
     {
         for (double t = 0; t <= 60; t += 0.1)
         {
             var q = new Point2(p.X + Math.Cos(way) * RunSpeed * t, p.Z + Math.Sin(way) * RunSpeed * t);
             var s = LifeCurve.At(plan, from + t);
-            if (plan.Path.At(from + t).DistanceTo(q) > 0.7 * s.Height * s.Power) return t;
+            if (plan.Path.At(from + t).DistanceTo(q) > LifeCurve.PullRadius(plan, s)) return t;
         }
         return 60;
     }
@@ -261,7 +343,7 @@ internal static class Tests
         Check("starts on land by a coast", wet == 0, wet + " of 200 at sea");
         Console.WriteLine($"info player 20 m from the walls' margin: {edge} of 200 paths leave it before reaching them");
         int calls = 0;
-        var seen = TornadoPlan.Summon(1, Kind, new Point2(0, 0), 0, null, path => { calls++; return false; });
+        var seen = TornadoPlan.Summon(1, TornadoKind.Normal, new Point2(0, 0), 0, null, path => { calls++; return false; });
         Check("nothing clear: 24 variants, then the best", calls == 24 && seen.Path.Faults == 1, $"{calls} calls, faults {seen.Path.Faults}");
     }
 
@@ -327,9 +409,9 @@ internal static class Tests
                 {
                     var from = LifeCurve.At(plan, age);
                     var last = from;
-                    for (double t = 0; t <= LifeCurve.EndSeconds + Frame; t += Frame)
+                    for (double t = 0; t <= LifeCurve.EndSeconds(plan) + Frame; t += Frame)
                     {
-                        var now = LifeCurve.EndEarly(from, t);
+                        var now = LifeCurve.EndEarly(plan, from, t);
                         Step(plan, last, now);
                         last = now;
                     }

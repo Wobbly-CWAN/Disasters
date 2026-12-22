@@ -62,50 +62,71 @@ namespace Disasters
         internal const double SeaLevel = 6.5;   // terrain under this is sea
         private const double Step = 5, NoiseSpacing = 60, MaxTurn = 50 * Math.PI / 180;
         private const int Tries = 16, SummonTries = 24;
+        /// <summary>A path with this many faults or more starts too near a player: the worst there is. A summoned
+        /// supertornado with it becomes a normal one instead.</summary>
+        internal const int TooCloseFault = 10000;
         private const uint ApproachNoise = 0x2545f491, DepartureNoise = 0x6a09e667, DirectionNoise = 0xbb67ae85;
 
         internal static TornadoPath Natural(TornadoPlan plan, Point2 target, double startDistance, double speedShare,
-                                            TerrainProbe terrain)
+                                            TerrainProbe terrain, IReadOnlyList<Point2> players)
         {
-            var k = plan.Kind;
+            var k = plan.Spec;
             var shape = new Shape(plan, k.BendRadius);
-            // Long enough for the slowest, earliest arrival; no longer than the fastest, latest one.
-            double arc = Math.Min(shape.ArcAt(startDistance, k.SpeedMin * k.ArrivalMin), k.SpeedMax * k.ArrivalMax);
-            double lo = Math.Max(k.SpeedMin, arc / k.ArrivalMax), hi = Math.Min(k.SpeedMax, arc / k.ArrivalMin);
-            double speed = lo + (hi - lo) * speedShare;
+            double arc, speed;
+            if (k.ArrivalMax > 0)
+            {
+                // Long enough for the slowest, earliest arrival; no longer than the fastest, latest one.
+                arc = Math.Min(shape.ArcAt(startDistance, k.SpeedMinRandom * k.ArrivalMin), k.SpeedMaxRandom * k.ArrivalMax);
+                double lo = Math.Max(k.SpeedMinRandom, arc / k.ArrivalMax), hi = Math.Min(k.SpeedMaxRandom, arc / k.ArrivalMin);
+                speed = lo + (hi - lo) * speedShare;
+            }
+            else
+            {
+                arc = shape.ArcAt(startDistance, 0);
+                speed = k.SpeedMinRandom + (k.SpeedMaxRandom - k.SpeedMinRandom) * speedShare;
+            }
+            double length = k.HoldMax > 0 ? arc + speed * (k.HoldMax + k.LongDissipation) : speed * plan.Life;
             var directions = new Rng(plan.Seed ^ DirectionNoise);
-            return Best(Tries, () => shape.Build(target, arc, directions.Range(0, 2 * Math.PI), speed, speed * plan.Life),
-                        terrain, null);
+            return Best(Tries, () => shape.Build(target, arc, directions.Range(0, 2 * Math.PI), speed, length),
+                        terrain, null, players, k.PlayerClearRandom);
         }
 
         internal static TornadoPath Summon(TornadoPlan plan, Point2 presser, double yaw, double startDistance, double speedShare,
-                                           double after, TerrainProbe terrain, Func<TornadoPath, bool> clear)
+                                           double after, TerrainProbe terrain, Func<TornadoPath, bool> clear,
+                                           IReadOnlyList<Point2> players)
         {
-            var k = plan.Kind;
+            var k = plan.Spec;
             var shape = new Shape(plan, k.SummonApproachRadius);
             double arc = shape.ArcAt(startDistance, 0);
-            double speed = k.SummonSpeedMin + (k.SummonSpeedMax - k.SummonSpeedMin) * speedShare;
+            double speed = k.SpeedMinSummoned + (k.SpeedMaxSummoned - k.SpeedMinSummoned) * speedShare;
+            double length = arc + speed * (k.HoldMax > 0 ? after + k.LongDissipation : after);
             var directions = new Rng(plan.Seed ^ DirectionNoise);
             return Best(SummonTries, () =>
             {
                 double a = (yaw + directions.Range(-k.SummonYaw, k.SummonYaw)) * Math.PI / 180;
                 // the direction from the presser to the start, as an angle from +x toward +z
-                return shape.Build(presser, arc, Math.Atan2(Math.Cos(a), Math.Sin(a)), speed, arc + speed * after);
-            }, terrain, clear);
+                return shape.Build(presser, arc, Math.Atan2(Math.Cos(a), Math.Sin(a)), speed, length);
+            }, terrain, clear, players, k.PlayerClearSummoned);
         }
 
-        /// <summary>The same start aimed at a new target, or null to keep the old path.</summary>
-        internal static TornadoPath ReAim(TornadoPlan plan, Point2 target)
+        /// <summary>The same start aimed at a new position; false to keep the old path.</summary>
+        internal static bool Retarget(TornadoPlan plan, Point2 target, out TornadoPath path)
         {
+            path = null;
+            var k = plan.Spec;
             var old = plan.Path;
             var start = old.Start;
             double distance = start.DistanceTo(target);
             // Nearer the start than the miss distance: it already starts as close as it was going to pass.
-            if (distance > plan.Kind.MaxReAim || distance <= plan.Miss) return null;
+            if (distance > k.RetargetMax || distance <= plan.Miss
+                || distance < (plan.Summoned ? k.RetargetMinSummoned : k.RetargetMin)) return false;
             double direction = Math.Atan2(start.Z - target.Z, start.X - target.X);
-            double radius = plan.Summoned ? plan.Kind.SummonApproachRadius : plan.Kind.BendRadius;
-            var shape = new Shape(plan, radius);
-            return StopAtEdge(shape.Build(target, shape.ArcAt(distance, 0), direction, old.Speed, old.Speed * plan.Life));
+            var shape = new Shape(plan, plan.Summoned ? k.SummonApproachRadius : k.BendRadius);
+            double arc = shape.ArcAt(distance, 0);
+            // Long enough for the whole life, which for a kind with a hold grows with the new arrival.
+            double length = k.HoldMax > 0 ? arc + old.Speed * (k.HoldMax + k.LongDissipation) : old.Speed * plan.Life;
+            path = StopAtEdge(shape.Build(target, arc, direction, old.Speed, length));
+            return true;
         }
 
         // A path that would leave the world after passing its target stops at the edge instead.
@@ -131,17 +152,26 @@ namespace Disasters
             return true;
         }
 
-        private static TornadoPath Best(int tries, Func<TornadoPath> next, TerrainProbe terrain, Func<TornadoPath, bool> clear)
+        private static TornadoPath Best(int tries, Func<TornadoPath> next, TerrainProbe terrain, Func<TornadoPath, bool> clear,
+                                        IReadOnlyList<Point2> players, double playerClear)
         {
             TornadoPath best = null;
             for (int i = 0; i < tries; i++)
             {
                 var path = next();
                 path.Faults = Faults(path, terrain, clear);
+                if (players != null && NearAny(path.Start, players, playerClear)) path.Faults += TooCloseFault;
                 if (best == null || path.Faults < best.Faults) best = path;
                 if (best.Faults == 0) break;
             }
             return StopAtEdge(best);
+        }
+
+        private static bool NearAny(Point2 p, IReadOnlyList<Point2> players, double distance)
+        {
+            for (int i = 0; i < players.Count; i++)
+                if (p.DistanceTo(players[i]) < distance) return true;
+            return false;
         }
 
         // Leaving the world outweighs everything else.
@@ -173,7 +203,7 @@ namespace Disasters
                 _side = plan.Side;
                 _seed = plan.Seed;
                 _approach = 1 / approachRadius;
-                _departure = 1 / plan.Kind.BendRadius;
+                _departure = 1 / plan.Spec.BendRadius;
             }
 
             // Steps of Step metres away from the closest point; sign -1 walks back up the path.

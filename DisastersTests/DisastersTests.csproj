@@ -6,6 +6,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Disasters/Rng.cs;../Disasters/TornadoKind.cs;../Disasters/TornadoPlan.cs;../Disasters/PathBuilder.cs;../Disasters/LifeCurve.cs" />
+    <Compile Include="../Disasters/Rng.cs;../Disasters/KindSpec.cs;../Disasters/TornadoPlan.cs;../Disasters/PathBuilder.cs;../Disasters/LifeCurve.cs" />
   </ItemGroup>
 </Project>

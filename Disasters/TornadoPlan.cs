@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Disasters
 {
@@ -8,6 +9,7 @@ namespace Disasters
     {
         internal uint Seed { get; private set; }
         internal TornadoKind Kind { get; private set; }
+        internal KindSpec Spec => KindSpec.Of(Kind);
         internal bool Summoned { get; private set; }
         internal double Height { get; private set; }
         /// <summary>How far the path passes from the target.</summary>
@@ -18,6 +20,8 @@ namespace Disasters
         internal double Life { get; private set; }
         internal double Growth { get; private set; }
         internal double Dissipation { get; private set; }
+        /// <summary>Seconds from the arrival to the dissipation, for a kind that has one.</summary>
+        private double Hold { get; set; }
         internal double BreathePeriod { get; private set; }
         /// <summary>The arrival age at planning time; Path.ArrivalAge changes if it re-aims.</summary>
         internal double PlannedArrival { get; private set; }
@@ -30,36 +34,52 @@ namespace Disasters
         }
 
         /// <summary>One that comes by itself, heading for <paramref name="target"/>.</summary>
+        /// <param name="players">Every living local player, for the kinds that must not start near any of them.</param>
         internal static TornadoPlan Natural(uint seed, TornadoKind kind, Point2 target, TerrainProbe terrain = null,
-                                            double? height = null)
+                                            double? height = null, IReadOnlyList<Point2> players = null)
         {
             var plan = Start(seed, kind, false, height, out var d);
+            var spec = plan.Spec;
             plan.Miss = d.MissShare * plan.Height;
-            plan.Buildup = kind.Buildup;
+            plan.Buildup = spec.BuildupRandom;
+            // The path's length depends on the life, so the drawn parts of it are set first.
+            plan.Hold = d.After;
             plan.Life = d.Life;
-            plan.Path = PathBuilder.Natural(plan, target, d.StartDistance, d.Speed, terrain);
+            plan.Path = PathBuilder.Natural(plan, target, d.StartDistance, d.Speed, terrain, players);
             plan.PlannedArrival = plan.Path.ArrivalAge;
-            plan.Growth = Math.Min(kind.GrowthFraction * plan.Life, kind.GrowthOfArrival * plan.PlannedArrival);
-            plan.Dissipation = kind.DissipationFraction * plan.Life;
+            if (plan.HasHold) plan.TimeFromArrival(plan.PlannedArrival);
+            else
+            {
+                plan.Growth = Math.Min(spec.GrowthFraction * plan.Life, spec.GrowthOfArrival * plan.PlannedArrival);
+                plan.Dissipation = spec.DissipationFraction * plan.Life;
+            }
             return plan;
         }
 
         /// <summary>One a player asked for: it starts where their camera looks and comes toward them.</summary>
         /// <param name="yaw">The camera's yaw in degrees, Unity's way: 0 is +z, 90 is +x.</param>
         /// <param name="clear">Whether the player can see the path's start; null for no test.</param>
+        /// <param name="players">Every living local player, the presser included.</param>
         internal static TornadoPlan Summon(uint seed, TornadoKind kind, Point2 presser, double yaw, TerrainProbe terrain = null,
-                                           Func<TornadoPath, bool> clear = null, double? height = null)
+                                           Func<TornadoPath, bool> clear = null, double? height = null,
+                                           IReadOnlyList<Point2> players = null)
         {
             var plan = Start(seed, kind, true, height, out var d);
+            var spec = plan.Spec;
             double start = d.StartDistance;
             plan.Miss = Math.Min(d.MissShare * plan.Height,
-                                 Math.Min(kind.SummonMissMaxOfHeight * plan.Height, kind.SummonMissMaxOfStart * start));
-            plan.Buildup = kind.SummonBuildup;
-            plan.Path = PathBuilder.Summon(plan, presser, yaw, start, d.Speed, d.After, terrain, clear);
+                                 Math.Min(spec.SummonMissMaxOfHeight * plan.Height, spec.SummonMissMaxOfStart * start));
+            plan.Buildup = spec.BuildupSummoned;
+            plan.Hold = d.After;
+            plan.Path = PathBuilder.Summon(plan, presser, yaw, start, d.Speed, d.After, terrain, clear, players);
             plan.PlannedArrival = plan.Path.ArrivalAge;
-            plan.Life = plan.PlannedArrival + d.After;
-            plan.Growth = kind.GrowthOfArrival * plan.PlannedArrival;
-            plan.Dissipation = kind.SummonDissipation;
+            if (plan.HasHold) plan.TimeFromArrival(plan.PlannedArrival);
+            else
+            {
+                plan.Life = plan.PlannedArrival + d.After;
+                plan.Growth = spec.GrowthOfArrival * plan.PlannedArrival;
+                plan.Dissipation = spec.SummonDissipation;
+            }
             return plan;
         }
 
@@ -69,28 +89,39 @@ namespace Disasters
         {
             if (ReAimed) return false;
             ReAimed = true;
-            if (!targetValid) return false;
-            var path = PathBuilder.ReAim(this, target);
-            if (path == null) return false;
+            if (!targetValid || !PathBuilder.Retarget(this, target, out var path)) return false;
             Path = path;
+            // A kind with a hold keeps it, so the whole life follows the new arrival. Nothing shows at touchdown.
+            if (HasHold) TimeFromArrival(path.ArrivalAge);
             return true;
+        }
+
+        private bool HasHold => Spec.HoldMax > 0;
+
+        private void TimeFromArrival(double arrival)
+        {
+            Growth = Spec.GrowthOfArrival * arrival;
+            Dissipation = Spec.LongDissipation;
+            Life = arrival + Hold + Dissipation;
         }
 
         private static TornadoPlan Start(uint seed, TornadoKind kind, bool summoned, double? height, out Draws d)
         {
             // Drawn in one fixed order, whether used or not: changing it changes every seed's tornado.
+            var spec = KindSpec.Of(kind);
             var rng = new Rng(seed);
             d = new Draws { Height = rng.Next01() };
             double band = rng.Next01(), within = rng.Next01();
             int side = rng.Sign();
-            d.MissShare = band < kind.DirectShare ? within * kind.DirectMissMax
-                        : band < kind.DirectShare + kind.NearShare ? kind.NearMissMin + within * (kind.NearMissMax - kind.NearMissMin)
-                        : kind.NearMissMax + within * (kind.CloseMissMax - kind.NearMissMax);
+            d.MissShare = band < spec.DirectShare ? within * spec.DirectMissMax
+                        : band < spec.DirectShare + spec.NearShare ? spec.NearMissMin + within * (spec.NearMissMax - spec.NearMissMin)
+                        : spec.CloseMissMin + within * (spec.CloseMissMax - spec.CloseMissMin);
             d.BreathePeriod = rng.Range(7, 11);
-            d.StartDistance = summoned ? rng.Range(kind.SummonStartMin, kind.SummonStartMax) : rng.Range(kind.StartMin, kind.StartMax);
+            d.StartDistance = summoned ? rng.Range(spec.StartMinSummoned, spec.StartMaxSummoned)
+                                       : rng.Range(spec.StartMinRandom, spec.StartMaxRandom);
             d.Speed = rng.Next01();
-            d.Life = rng.Range(kind.LifeMin, kind.LifeMax);
-            d.After = rng.Range(kind.SummonAfterMin, kind.SummonAfterMax);
+            d.Life = rng.Range(spec.LifeMin, spec.LifeMax);
+            d.After = spec.HoldMax > 0 ? rng.Range(spec.HoldMin, spec.HoldMax) : rng.Range(spec.SummonAfterMin, spec.SummonAfterMax);
             return new TornadoPlan
             {
                 Seed = seed,
@@ -98,7 +129,7 @@ namespace Disasters
                 Summoned = summoned,
                 Side = side,
                 BreathePeriod = d.BreathePeriod,
-                Height = height ?? kind.MinHeight + kind.HeightRange * Math.Pow(d.Height, kind.HeightExponent),
+                Height = height ?? spec.HeightMin + spec.HeightRange * Math.Pow(d.Height, spec.HeightPower),
             };
         }
     }

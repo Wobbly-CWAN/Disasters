@@ -24,6 +24,8 @@ namespace Disasters
         /// <summary>The funnel's colour, 0 its own to 1 the cloud's.</summary>
         internal double Tint;
         internal double Cow;
+        /// <summary>This kind's width at full size.</summary>
+        internal double FullWidth;
         // How far each ring has joined, 0 to 1: tight to wide is Rings2, Rings, RingsTop, Rings3.
         internal double Rings2, Rings, RingsTop, Rings3;
 
@@ -36,7 +38,7 @@ namespace Disasters
 
         // For a ring's value r: renderer on above 0, x and z scale, y scale (lifted as the funnel is), _Cutoff.
         internal static bool RingVisible(double r) => r > 0;
-        internal double RingWidth(double r) => LifeCurve.Lerp(0.3, 1, r) * Width;
+        internal double RingWidth(double r) => LifeCurve.Lerp(0.3, 1, r) * (Width / FullWidth);
         internal static double RingLength(double r) => LifeCurve.Lerp(0.3, 1, r);
         internal static double RingCutoff(double r) => LifeCurve.Lerp(0.95, 0.5, r);
     }
@@ -44,8 +46,18 @@ namespace Disasters
     /// <summary>The shape of a tornado's life. A pure function of the plan and the age.</summary>
     internal static class LifeCurve
     {
+        private const double EndBase = 5;
+
         /// <summary>How long Stop all, or losing the storm, takes to end it.</summary>
-        internal const double EndSeconds = 5;
+        internal static double EndSeconds(TornadoPlan plan) => EndBase * plan.Spec.EndScale;
+
+        internal static double PullRadius(TornadoPlan plan, LifeState s) => plan.Spec.PullFactor * s.Height * s.Power;
+
+        internal static double InnerRadius(TornadoPlan plan, LifeState s) =>
+            Math.Max(3, plan.Spec.InnerFactor * s.Height * s.Power);
+
+        /// <summary>The force model's s.</summary>
+        internal static double Strength(LifeState s) => Math.Sqrt(s.Height / 70) * s.Power;
 
         private const double BreakAt = 0.60, BreakRamp = 0.57, RopeWidth = 0.14, RopePower = 0.15;
 
@@ -60,19 +72,20 @@ namespace Disasters
 
         internal static LifeState At(TornadoPlan plan, double age)
         {
-            var state = new LifeState { Height = 0.6 * plan.Height, Width = 0.08, Wobble = 1 };
+            var spec = plan.Spec;
+            var state = new LifeState { Height = 0.6 * plan.Height, Width = 0.08, Wobble = 1, FullWidth = spec.FullWidth };
             if (age < -plan.Buildup) return state;
 
             if (age < 0)
             {
                 double x = (age + plan.Buildup) / plan.Buildup;
-                double y = Math.Max(0, (x - 0.35) / 0.65);
+                double y = Math.Max(0, (x - spec.FunnelStartX) / (1 - spec.FunnelStartX));
                 state.Phase = TornadoPhase.Buildup;
-                state.Cloud = S(0, 0.5, x);
-                state.Length = x < 0.35 ? 0 : 0.02 + 0.98 * y * y;
+                state.Cloud = S(0, spec.CloudUntilX, x);
+                state.Length = x < spec.FunnelStartX ? 0 : 0.02 + 0.98 * y * y;
                 state.Width = Lerp(0.08, 0.18, y);
                 state.Power = RopePower * S(0.85, 1, x);
-                state.Wind = Lerp(0.25, 1, state.Power) * S(0, 0.5, x);
+                state.Wind = Lerp(spec.BuildupWind, 1, state.Power) * S(0, spec.CloudUntilX, x);
                 return Finish(state);
             }
 
@@ -81,7 +94,7 @@ namespace Disasters
             double grown = S(0, 1, q);
             state.Height = plan.Height * Lerp(0.6, 1, grown);
             state.Length = 1;
-            state.Width = Lerp(0.18, 1, grown);
+            state.Width = Lerp(0.18, spec.FullWidth, S(spec.GrowWidthFrom, 1, q));
             state.Power = Lerp(RopePower, 1, grown);
             state.Cloud = 1;
             state.Phase = q < 1 ? TornadoPhase.Growth : TornadoPhase.Hold;
@@ -89,7 +102,7 @@ namespace Disasters
             {
                 // Breathing, eased in and out so the width has no step at either end of the hold.
                 double envelope = S(0, 2, age - plan.Growth) * S(0, 2, gone - age);
-                state.Width = 1 + 0.06 * envelope * Math.Sin(2 * Math.PI * (age - plan.Growth) / plan.BreathePeriod);
+                state.Width = spec.FullWidth * (1 + 0.06 * envelope * Math.Sin(2 * Math.PI * (age - plan.Growth) / plan.BreathePeriod));
             }
             state.Rings2 = S(0.10, 0.35, q);
             state.Rings = S(0.25, 0.55, q);
@@ -116,22 +129,24 @@ namespace Disasters
                 state.RingsTop *= 1 - S(0.10, 0.35, z);
                 state.Rings *= 1 - S(0.30, 0.55, z);
                 state.Rings2 *= 1 - S(0.40, 0.60, z);
-                state.Wind = Lerp(0.25, 1, state.Power) * (1 - S(BreakAt, 1, z));
+                state.Wind = Lerp(spec.BuildupWind, 1, state.Power) * (1 - S(BreakAt, 1, z));
                 return Finish(state);
             }
 
-            state.Wind = Lerp(0.25, 1, state.Power);
+            state.Wind = Lerp(spec.BuildupWind, 1, state.Power);
             return Finish(state);
         }
 
         /// <summary>The ending when it is stopped early, <paramref name="t"/> seconds after the stop, from the state it had
-        /// then. It is over at <see cref="EndSeconds"/>. Caught bodies are the engine's to release at once.</summary>
-        internal static LifeState EndEarly(LifeState from, double t)
+        /// then. It is over at <see cref="EndSeconds"/>; a bigger kind takes its steps more slowly. Caught bodies are the engine's to release at once.</summary>
+        internal static LifeState EndEarly(TornadoPlan plan, LifeState from, double t)
         {
             var state = from;
             if (from.Phase == TornadoPhase.Gone) return state;
+            double seconds = EndSeconds(plan);
+            t /= plan.Spec.EndScale;
             double thin = S(0, 2, t), lift = S(2, 4, t), fade = S(3, 5, t);
-            state.Phase = t < EndSeconds ? TornadoPhase.Ending : TornadoPhase.Gone;
+            state.Phase = t * plan.Spec.EndScale < seconds ? TornadoPhase.Ending : TornadoPhase.Gone;
             state.Width = Lerp(from.Width, Math.Min(from.Width, RopeWidth), thin);
             state.Power = from.Power * (1 - thin);
             state.Cow = from.Cow * (1 - thin);
@@ -148,7 +163,7 @@ namespace Disasters
         // The cow comes and goes with the width instead of popping.
         private static LifeState Finish(LifeState state)
         {
-            state.Cow = S(0.7, 0.9, state.Width);
+            state.Cow = S(0.7, 0.9, state.Width / state.FullWidth);
             return state;
         }
     }
