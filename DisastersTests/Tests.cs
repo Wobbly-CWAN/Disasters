@@ -16,6 +16,7 @@ internal static class Tests
         Rolls();
         B4();
         B43();
+        Loudness();
         Unchanged();
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {
@@ -58,6 +59,23 @@ internal static class Tests
                 }
         Check("B43 never rises from 0 to 600 m", never, "both kinds, 15 to 160 m");
         Check("B43 falls everywhere beyond half the height", falls, "both kinds, 15 to 160 m");
+    }
+
+    // Offline loudness (the game's banks through FMOD, median of three reruns): the design value minus 1 LU is the limit.
+    // FMOD isn't here, so each worst measured reading is moved by how far Gain is now from the level it was measured at.
+    private static void Loudness()
+    {
+        var scenes = new[]
+        {
+            (name: "forming 240 m", d: 240.0, h: 27.0, wind: 0.61, gain: 0.13445, measured: -31.9, limit: -34.0),
+            (name: "touchdown 180 m", d: 180.0, h: 27.0, wind: 0.66, gain: 0.1825, measured: -30.3, limit: -31.0),
+            (name: "full size 100 m", d: 100.0, h: 45.0, wind: 1.0, gain: 0.4811, measured: -21.9, limit: -22.5),
+        };
+        foreach (var s in scenes)
+        {
+            double lufs = s.measured + 20 * Math.Log10(TornadoSound.Gain(s.d, s.h, s.wind, false) / s.gain);
+            Check($"offline loudness {s.name}", lufs >= s.limit, $"{lufs:F1} LUFS, limit {s.limit}");
+        }
     }
 
     private static void B4()
