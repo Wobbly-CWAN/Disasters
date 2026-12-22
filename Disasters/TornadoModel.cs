@@ -16,6 +16,7 @@ namespace Disasters
     {
         internal const string Guid = "09b402a188f0b634caf8d317e7181e03";
         internal const string HolderName = "Disasters tornado holder";
+        internal const float FullHeight = 262f; // metres at scale 1: the funnel mesh measured 65.5 at 0.25
 
         /// <summary>The loaded prefab, or null. Kept for the process: the copies share its meshes and materials.</summary>
         internal static GameObject Prefab { get; private set; }
@@ -54,17 +55,25 @@ namespace Disasters
             catch (Exception e) { failed(e.ToString()); }
         }
 
-        internal static TornadoModel Create(Vector3 ground, float scale)
+        internal static TornadoModel Create(Vector3 ground, float height)
         {
             var model = new TornadoModel { _holder = new GameObject(HolderName) };
             model._holder.SetActive(false);   // nothing in the copy wakes while the holder is inactive
             var root = Object.Instantiate(Prefab, model._holder.transform);
             model.Root = root;
             model.Report = Strip(root);
-            root.transform.localScale = Prefab.transform.localScale * scale;
+            root.transform.localScale = Prefab.transform.localScale * (height / FullHeight);
             root.transform.position = ground;
+            // sea-level rings, mostly underground on land
+            var rings = root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Storm Water Rings");
+            if (rings) rings.gameObject.SetActive(false);
             model._holder.SetActive(true);
             return model;
+        }
+
+        internal void SetVisible(bool on)
+        {
+            if (_holder) _holder.SetActive(on);
         }
 
         internal void Destroy()

@@ -10,7 +10,7 @@ namespace Disasters
     // The attributes go on the concrete class (BepInEx does not read them from a base class).
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
     [BepInDependency(ModdingToolkitPlugin.PluginGuid, MyPluginInfo.TOOLKIT_MIN)]
-    [TestedGameVersions("1.2.0.0")] // widen only after a build's run passes
+    // [TestedGameVersions] comes back with the first build whose self-test passes.
     [ModNetwork(NetworkSide.Host)]
     public class Plugin : ToolkitMod
     {

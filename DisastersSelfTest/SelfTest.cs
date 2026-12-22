@@ -35,6 +35,10 @@ namespace DisastersSelfTest
         private bool _haveSpot;
         private Vector3 _spot, _toPlayer;
         private float _height = 30f;
+        private ConfigEntry<float> _tall;
+
+        // The clock before A11 changed it.
+        private float? _speed0, _time0;
 
         private readonly GameObject[] _focus = new GameObject[4];
         private ModCameraHook _fogBefore, _fogAfter;
@@ -45,7 +49,9 @@ namespace DisastersSelfTest
         protected override IEnumerator WorldChecks()
         {
             _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which spike run: tornado.");
-            _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A10); empty = all.");
+            _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
+            _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
+            _height = _tall.Value;
             bool loaded = PluginLoaded("cwan.disasters");
             Check("Disasters is loaded", loaded);
             if (!loaded) yield break;
@@ -64,6 +70,7 @@ namespace DisastersSelfTest
                 yield return Guard("A4 renders", Renders());
                 yield return Guard("A5 animates", Animates());
                 yield return Guard("A6 moos", Moos(), 400f);
+                yield return Guard("A11 sizes", Sizes(), 120f);
             }
             yield return Guard("A7 storm", Storm(), 90f);
             yield return Guard("A8 fog", Fog(), 180f);
@@ -78,7 +85,7 @@ namespace DisastersSelfTest
             if (only.Count == 0) return null;
             var id = what.Split(' ')[0];
             if (only.Contains(id)) return null;
-            if ((id == "A1" || id == "A2") && only.Any(o => o == "A3" || o == "A4" || o == "A5" || o == "A6" || o == "A10")) return null;
+            if ((id == "A1" || id == "A2") && only.Any(o => o == "A3" || o == "A4" || o == "A5" || o == "A6" || o == "A10" || o == "A11")) return null;
             return "Only = " + _only.Value;
         }
 
@@ -90,6 +97,7 @@ namespace DisastersSelfTest
             _moo = null;
             UnhookLog();
             Unpin();
+            RestoreClock();
             _tornado?.Destroy();
             _weatherRestore?.Invoke();
         }
@@ -196,7 +204,7 @@ namespace DisastersSelfTest
         private IEnumerator CreateAndCount(string id)
         {
             HookLog(null);
-            _tornado = TornadoModel.Create(_spot, 0.25f);
+            _tornado = TornadoModel.Create(_spot, _tall.Value);
             string report = _tornado.Report;
             UnhookLog();
             var early = _exceptions.ToList();
@@ -248,15 +256,24 @@ namespace DisastersSelfTest
             var size = bounds.Value.size;
             _height = size.y;
             float baseY = bounds.Value.min.y - _spot.y;
-            Info($"DATA A3 width={Mathf.Max(size.x, size.z):F2} height={size.y:F2} baseAboveSpot={baseY:F2} v1scale={0.25f * 30f / size.y:F3}");
-            Check("A3 the funnel is 20 to 45 m high at scale 0.25", size.y >= 20f && size.y <= 45f, $"{size.y:F1} m, base {baseY:F2} m above the spot");
+            float tall = _tall.Value;
+            Info($"DATA A3 width={Mathf.Max(size.x, size.z):F2} height={size.y:F2} baseAboveSpot={baseY:F2}");
+            Check("A3 the funnel is within 3% of the set height", Mathf.Abs(size.y - tall) <= 0.03f * tall, $"{size.y:F2} m, set {tall:F0} m");
+            Check("A3 the base is 0 to 5% of the height below the spot", baseY >= -0.05f * size.y && baseY <= 0f, $"base {baseY:F2} m above the spot, height {size.y:F2} m");
+            var rings = _tornado.Root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Storm Water Rings");
+            if (!rings)
+            {
+                Info("DATA A3 stormWaterRings=missing");
+                Skip("A3 'Storm Water Rings' is hidden", "the copy has no child of that name");
+            }
+            else Check("A3 'Storm Water Rings' is hidden", !rings.gameObject.activeInHierarchy);
         }
 
         // ------------------------------------------------------------------ A4
 
         private static string ShotDir => Path.Combine(Paths.GameRootPath, "DisastersSelfTest-shots");
 
-        private static Color32[] EyeShot(string name, Vector3 eye, Vector3 look)
+        private static Color32[] EyeShot(string name, Vector3 eye, Vector3 look, float fov = 0f)
         {
             var source = ModCameras.All.First(c => c.LocalPlayerId == 0).Camera;
             var go = new GameObject("DisastersSelfTest eye");
@@ -267,6 +284,7 @@ namespace DisastersSelfTest
             try
             {
                 cam.CopyFrom(source);
+                if (fov > 0f) cam.fieldOfView = fov;
                 cam.enabled = false;
                 cam.rect = new Rect(0f, 0f, 1f, 1f);
                 cam.targetTexture = rt;
@@ -325,7 +343,6 @@ namespace DisastersSelfTest
                 yield return Wait(1f);
                 EyeShot($"eye-55-t{i}", Eye(55f), LookPoint);
             }
-            EyeShot("eye-120", Eye(120f), LookPoint);
             yield return Pin(Eye(55f), LookPoint);
             yield return Wait(1f);
             yield return Shot("tornado-55");
@@ -361,6 +378,132 @@ namespace DisastersSelfTest
                 Object.Destroy(_focus[i]);
                 _focus[i] = null;
             }
+        }
+
+        // ------------------------------------------------------------------ A11
+
+        private void FreezeClock()
+        {
+            var cycle = DayNightCycle.InstanceExists ? DayNightCycle.Instance : null;
+            if (!cycle || _speed0 != null) return;
+            _speed0 = cycle.GetSpeed();
+            _time0 = ModTime.TimeOfDay;
+            cycle.SetSpeed(0f);
+        }
+
+        private void RestoreClock()
+        {
+            var cycle = DayNightCycle.InstanceExists ? DayNightCycle.Instance : null;
+            if (cycle && _speed0 != null)
+            {
+                cycle.SetTimeOfDay(_time0.Value);
+                cycle.SetSpeed(_speed0.Value);
+            }
+            _speed0 = null;
+            _time0 = null;
+        }
+
+        private IEnumerator SetTimeAndWait(float t)
+        {
+            if (!ModTime.HasCycle) { Info("DATA A11 time=unchanged (no day-night cycle)"); yield break; }
+            FreezeClock();
+            DayNightCycle.Instance.SetTimeOfDay(t);
+            yield return WaitFor(() => Mathf.Abs(Mathf.DeltaAngle(ModTime.TimeOfDay, t)) < 2f, 10f);
+            Info($"time set to {t}: reads {ModTime.TimeOfDay:0.0}, day {ModTime.IsDay}");
+            yield return Wait(1.2f);   // the game's ambient and light follow on a 0.5 s tick
+        }
+
+        // Scale from a person: just behind and beside the player, looking up at the tornado.
+        private void PlayerView(out Vector3 eye, out Vector3 look, out Vector3 feet)
+        {
+            var character = Character();
+            feet = character.GetCenterFeetPosition();
+            var right = Vector3.Cross(Vector3.up, -_toPlayer);
+            eye = feet + _toPlayer * 6f + Vector3.up * 2f + right * 1.5f;
+            var from = feet + Vector3.up * 1.5f;
+            var to = eye - from;
+            var own = character.transform;
+            float nearest = to.magnitude;
+            Vector3? blocked = null;
+            foreach (var hit in Physics.RaycastAll(from, to.normalized, to.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider.transform.IsChildOf(own) || hit.distance >= nearest) continue;
+                nearest = hit.distance;
+                blocked = hit.point;
+            }
+            if (blocked != null) eye = blocked.Value - to.normalized * 0.4f;
+            Info($"DATA A11 playerEyeBlocked={blocked != null}");
+            look = eye + Quaternion.LookRotation(-_toPlayer) * Quaternion.Euler(-20f, 0f, 0f) * Vector3.forward * 50f;
+        }
+
+        // Scale from houses: a raised eye 80 to 110 m out with a clear line to the funnel.
+        private bool FarView(out Vector3 eye)
+        {
+            eye = Vector3.zero;
+            int most = -1;
+            foreach (float distance in new[] { 110f, 100f, 90f, 80f })
+                for (int i = 0; i < 24; i++)
+                {
+                    var at = _spot + Quaternion.Euler(0f, i * 15f, 0f) * Vector3.forward * distance;
+                    if (!Physics.Raycast(at + Vector3.up * 100f, Vector3.down, out var down, 300f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+                    var candidate = down.point + Vector3.up * 20f;
+                    int clear = 0;
+                    foreach (float up in new[] { 5f, 15f, 35f })
+                        if (!Physics.Linecast(candidate, _spot + Vector3.up * up, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) clear++;
+                    if (clear == 3 && Mathf.Abs(down.point.y - _spot.y) <= 15f &&
+                        !Physics.CheckSphere(candidate, 2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    {
+                        eye = candidate;
+                        Info($"DATA A11 far=clear distance={distance:F0} heading={i * 15} pos={eye}");
+                        return true;
+                    }
+                    if (clear > most) { most = clear; eye = candidate; }
+                }
+            Info($"DATA A11 far=fallback clearLines={most} pos={eye}");
+            return false;
+        }
+
+        private void SizeShots(string name, float height, Vector3 farEye)
+        {
+            PlayerView(out var eye, out var look, out var feet);
+            EyeShot(name + "-player", eye, look, 80f);
+            EyeShot(name + "-far", farEye, _spot + Vector3.up * 35f, 60f);
+            Info($"DATA A11 shot={name} height={height:F0} playerEye={eye} playerFeet={feet} farEye={farEye} farDistance={(farEye - _spot).magnitude:F1}");
+        }
+
+        private IEnumerator Sizes()
+        {
+            if (!_haveSpot || TornadoModel.Prefab == null) { Check("A11 there is a spot and a prefab", false); yield break; }
+            var names = new List<string>();
+            bool far;
+            _tornado?.Destroy();
+            try
+            {
+                yield return SetTimeAndWait(90f);
+                far = FarView(out var farEye);
+                foreach (float height in new[] { 30f, 45f, 65f })
+                {
+                    _tornado = TornadoModel.Create(_spot, height);
+                    yield return Wait(1f);
+                    SizeShots($"size-{height:F0}", height, farEye);
+                    names.Add($"size-{height:F0}");
+                    _tornado.Destroy();
+                }
+                yield return SetTimeAndWait(250f);
+                _tornado = TornadoModel.Create(_spot, 45f);
+                yield return Wait(1f);
+                SizeShots("size-45-night", 45f, farEye);
+                names.Add("size-45-night");
+                _tornado.Destroy();
+            }
+            finally
+            {
+                RestoreClock();
+                _tornado?.Destroy();
+                _tornado = TornadoModel.Create(_spot, _tall.Value);   // A7 and A10 use it
+            }
+            int files = names.SelectMany(n => new[] { n + "-player.png", n + "-far.png" }).Count(f => File.Exists(Path.Combine(ShotDir, f)));
+            Check("A11 the far eye has clear lines and all 8 size pictures exist", far && files == 8, $"far={(far ? "clear" : "fallback")}, {files} of 8 files");
         }
 
         // ------------------------------------------------------------------ A5, A6
@@ -467,6 +610,12 @@ namespace DisastersSelfTest
                 Info($"DATA A7 movedAfter={seconds:F1} fogEndAfter={RenderSettings.fogEndDistance:F0} rainAfter={ws.GetRainState()} defaultRaining={ws.GetDefaultRainingType()}");
                 Check("A7 the storm moves in within 20 s, not before 8 s", waited.Ok && seconds >= 8f && seconds <= 20.5f, $"moved={waited.Ok}, {seconds:F1} s");
                 yield return Shot("storm");
+                bool pinned = _focus[0];
+                Unpin();
+                yield return Wait(3f);
+                LogParticles();
+                yield return Shot("storm-player");
+                if (pinned) yield return Pin(Eye(55f), LookPoint);
             }
             finally
             {
@@ -475,6 +624,17 @@ namespace DisastersSelfTest
             yield return Frames(2);
             Check("A7 the previous weather is back", ws.GetCurrentWeatherData().data == all[previous].data, $"index {previous}");
             yield return Wait(3f);
+        }
+
+        // What rains or snows around the player (data only).
+        private void LogParticles()
+        {
+            var camera = CameraOf(0);
+            if (camera == null) return;
+            var at = camera.Camera.transform.position;
+            var near = Object.FindObjectsOfType<ParticleSystem>().Where(p => p.isPlaying && (p.transform.position - at).magnitude <= 40f).ToList();
+            Info($"DATA A7 playingParticleSystems={near.Count}");
+            foreach (var p in near.Take(15)) Info($"DATA A7 particles='{p.name}' count={p.particleCount}");
         }
 
         // ------------------------------------------------------------------ A8
@@ -536,26 +696,24 @@ namespace DisastersSelfTest
             int width = Screen.width;
             int x0 = Mathf.Max(0, (int)rect.xMin), x1 = Mathf.Min(width, (int)rect.xMax);
             int y0 = Mathf.Max(0, (int)rect.yMin), y1 = Mathf.Min(Screen.height, (int)rect.yMax);
-            double r = 0, g = 0, bl = 0;
+            double sum = 0;
             long n = 0;
             for (int y = y0; y < y1; y++)
                 for (int x = x0; x < x1; x++)
                 {
                     int i = y * width + x;
-                    r += Math.Abs(a[i].r - b[i].r); g += Math.Abs(a[i].g - b[i].g); bl += Math.Abs(a[i].b - b[i].b);
+                    sum += Math.Abs(a[i].r - b[i].r) + Math.Abs(a[i].g - b[i].g) + Math.Abs(a[i].b - b[i].b);
                     n++;
                 }
-            if (n == 0) return -1f;
-            Info($"DATA A8 camera={id} viewport={rect} meanDiff r={r / n:F1} g={g / n:F1} b={bl / n:F1}");
-            return (float)((r + g + bl) / (3 * n));
+            return n == 0 ? -1f : (float)(sum / (3 * n));
         }
 
-        // Pictures with the hook off and after 3 s on; frames are counted while it is on.
-        private IEnumerator OffOn(int target, string off, string on, List<Color32[]> pictures)
+        // Pictures off, on and off again (pictures[0..2]); frames are counted while the hook is on.
+        private IEnumerator OffOnOff(int target, string name, List<Color32[]> pictures)
         {
             _fogTarget = -1;
-            yield return Wait(1f);
-            if (off != null) yield return Shot(off);
+            yield return Wait(3f);
+            yield return Shot(name + "-off1");
             yield return Screen32(pictures);
             _fogFrames.Clear();
             _fogOurs.Clear();
@@ -563,15 +721,50 @@ namespace DisastersSelfTest
             _fogRecord = true;
             yield return Wait(3f);
             _fogRecord = false;
-            yield return Shot(on);
+            yield return Shot(name + "-on");
             yield return Screen32(pictures);
             _fogTarget = -1;
+            yield return Wait(3f);
+            yield return Shot(name + "-off2");
+            yield return Screen32(pictures);
+        }
+
+        // Noise is off against off, signal is on against either off. The target must react; another camera must not.
+        private void CheckPixels(string run, List<Color32[]> p, int id, bool targeted, bool valuesOk)
+        {
+            float noise = Difference(p[0], p[2], id);
+            float signal = (Difference(p[0], p[1], id) + Difference(p[2], p[1], id)) / 2f;
+            Info($"DATA A8 run={run} camera={id} targeted={targeted} viewport={CameraOf(id).Camera.pixelRect} N={noise:F2} S={signal:F2}");
+            string what = targeted ? $"A8 {run}: camera {id}'s picture changes with the fog" : $"A8 {run}: camera {id}'s picture stays as it was";
+            if (noise < 0f || noise > 4f) { Skip(what, $"scene too busy, N={noise:F2}"); return; }
+            bool ok = targeted ? signal >= noise + 8f : signal <= noise + 2f;
+            Check(what, ok, $"N {noise:F2}, S {signal:F2}" +
+                (!ok && targeted && valuesOk ? "; values pass and pixels fail: the fog pass reads its values before the hook" : ""));
+        }
+
+        private IEnumerator SplitRun(string run, int target)
+        {
+            int other = 1 - target;
+            var pictures = new List<Color32[]>();
+            yield return OffOnOff(target, "fog-" + run, pictures);
+            int ft = Count(_fogFrames, target), fo = Count(_fogFrames, other), ot = Count(_fogOurs, target), oo = Count(_fogOurs, other);
+            Info($"DATA A8 {run} target={target} framesTarget={ft} oursTarget={ot} framesOther={fo} oursOther={oo}");
+            bool valuesOk = false;
+            if (ft < 60 || fo < 60) Skip($"A8 {run}: values", $"only {ft}/{fo} outdoor frames");
+            else
+            {
+                valuesOk = ot == ft && oo == 0;
+                Check($"A8 {run}: camera {target} has our values every frame, camera {other} never", valuesOk, $"camera {target} {ot}/{ft}, camera {other} {oo}/{fo}");
+            }
+            CheckPixels(run, pictures, target, true, valuesOk);
+            CheckPixels(run, pictures, other, false, valuesOk);
         }
 
         private IEnumerator Fog()
         {
             if (ModCameras.All.Count == 0 || CameraOf(0) == null) { Check("A8 there is a camera", false); yield break; }
             PickSpot();
+            _tornado?.SetVisible(false);   // its animation is noise in the pixel checks
             yield return Pin(Eye(55f), LookPoint);
             yield return Wait(2f);   // the game decides what is indoors about twice a second
             if (CameraOf(0).InAmbientTrigger) { Skip("A8 fog per camera", "the camera is in an ambient area"); yield break; }
@@ -580,17 +773,12 @@ namespace DisastersSelfTest
             Check("A8 the camera hooks are on", _fogBefore.Active && _fogAfter.Active, _fogBefore.Error ?? _fogAfter.Error ?? "");
 
             var one = new List<Color32[]>();
-            yield return OffOn(0, "fog-off", "fog-on", one);
+            yield return OffOnOff(0, "fog-single", one);
             int frames = Count(_fogFrames, 0), ours = Count(_fogOurs, 0);
             Info($"DATA A8 single frames={frames} ours={ours}");
             if (frames < 60) Skip("A8 single: values hold", $"only {frames} outdoor frames");
-            else
-            {
-                Check("A8 single: every frame ends with our fog values", ours == frames, $"{ours} of {frames}");
-                float diff = Difference(one[0], one[1], 0);
-                Check("A8 single: the picture changes by more than 12/255", diff > 12f,
-                    $"mean {diff:F1}" + (diff <= 12f && ours == frames ? "; values pass and pixels fail: the fog pass reads its values before the hook" : ""));
-            }
+            else Check("A8 single: every frame ends with our fog values", ours == frames, $"{ours} of {frames}");
+            CheckPixels("single", one, 0, true, frames >= 60 && ours == frames);
 
             Unpin();
             var join = new Outcome();
@@ -603,15 +791,8 @@ namespace DisastersSelfTest
             }
             yield return Pin(Eye(55f), LookPoint);
             yield return Wait(2f);
-            var two = new List<Color32[]>();
-            yield return OffOn(1, null, "fog-split", two);
-            int f0 = Count(_fogFrames, 0), f1 = Count(_fogFrames, 1), o0 = Count(_fogOurs, 0), o1 = Count(_fogOurs, 1);
-            Info($"DATA A8 split frames0={f0} ours0={o0} frames1={f1} ours1={o1}");
-            if (f0 < 60 || f1 < 60) { Skip("A8 split: values", $"only {f0}/{f1} outdoor frames"); yield break; }
-            Check("A8 split: camera 1 has our values every frame, camera 0 never", o1 == f1 && o0 == 0, $"camera 1 {o1}/{f1}, camera 0 {o0}/{f0}");
-            float d0 = Difference(two[0], two[1], 0), d1 = Difference(two[0], two[1], 1);
-            Check("A8 split: only camera 1's picture changes", d1 > 12f && d0 < d1 / 3f,
-                $"camera 1 {d1:F1}, camera 0 {d0:F1}" + (d1 <= 12f && o1 == f1 ? "; values pass and pixels fail: the fog pass reads its values before the hook" : ""));
+            yield return SplitRun("split-a", 1);
+            yield return SplitRun("split-b", 0);
         }
 
         private IEnumerator Cleanup()
@@ -619,6 +800,7 @@ namespace DisastersSelfTest
             _fogTarget = -1;
             _fogBefore?.Dispose();
             _fogAfter?.Dispose();
+            _tornado?.SetVisible(true);
             Unpin();
             yield return DropJoinedPlayers();
         }
@@ -650,6 +832,10 @@ namespace DisastersSelfTest
             var centre = start + forward.normalized * 8f;
             var rest = parts.Select(p => p.transform.localPosition).ToArray();
 
+            Check("A9 exactly one part is the parent", parts.Count(p => p.bParent) == 1, $"{parts.Count(p => p.bParent)} of {parts.Count}");
+            var headBody = head.GetRigidbody();
+            float headHip0 = (headBody.position - hipBody.position).magnitude;
+
             var rc = character.GetRagdollController();
             try
             {
@@ -665,7 +851,7 @@ namespace DisastersSelfTest
                 Check("A9 the player is knocked out", knocked.Ok);
                 if (!knocked.Ok) yield break;
 
-                float hip0 = hipBody.position.y, rose = 0f, farthest = 0f, headHip = 0f;
+                float hip0 = hipBody.position.y, rose = 0f, farthest = 0f, headHip = 0f, bodyHeadHipChange = 0f;
                 int samples = 0, snaps = 0, parentFar = 0;
                 float t0 = Time.time, next = 0f;
                 while (Time.time - t0 < 3f && hipBody.position.y - hip0 < 25f)
@@ -688,6 +874,7 @@ namespace DisastersSelfTest
                     rose = Mathf.Max(rose, hipBody.position.y - hip0);
                     float apart = (head.transform.position - hipBody.transform.position).magnitude;
                     headHip = Mathf.Max(headHip, apart);
+                    bodyHeadHipChange = Mathf.Max(bodyHeadHipChange, Mathf.Abs((headBody.position - hipBody.position).magnitude - headHip0));
                     if (Time.time - t0 >= next)
                     {
                         next += 0.25f;
@@ -696,9 +883,10 @@ namespace DisastersSelfTest
                 }
                 bool still = rc.IsKnockedout();
                 float share = samples > 0 ? 100f * snaps / samples : 100f;
-                Info($"DATA A9 rose={rose:F2} seconds={Time.time - t0:F2} largestLocal={farthest:F2} snaps={snaps} samples={samples} snapPercent={share:F2} parentFar={parentFar} maxHeadHip={headHip:F2}");
+                Info($"DATA A9 rose={rose:F2} seconds={Time.time - t0:F2} largestLocal={farthest:F4} snaps={snaps} samples={samples} snapPercent={share:F2} parentFar={parentFar} maxHeadHip={headHip:F2} bodyHeadHip0={headHip0:F2} bodyHeadHipChange={bodyHeadHipChange:F4}");
                 Check("A9 the player rises at least 5 m", rose >= 5f, $"{rose:F1} m");
                 Check("A9 the body holds together (snaps under 5% of part samples)", samples > 0 && share < 5f, $"{snaps} of {samples} ({share:F2}%), largest {farthest:F2} m");
+                Check("A9 the head's and hip's bodies stay within 0.3 m of their start distance", bodyHeadHipChange < 0.3f, $"changed {bodyHeadHipChange:F3} m from {headHip0:F2}");
                 Check("A9 still knocked out at the end", still);
                 yield return Wait(6f);
             }
