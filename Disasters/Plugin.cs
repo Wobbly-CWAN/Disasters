@@ -30,6 +30,10 @@ namespace Disasters
 
         private void Update() => Engine.Tick(Time.deltaTime);
 
-        private void OnDestroy() => Engine.End();
+        private void OnDestroy()
+        {
+            Engine.End();
+            NearView.End();
+        }
     }
 }

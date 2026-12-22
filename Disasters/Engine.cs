@@ -56,6 +56,7 @@ namespace Disasters
                 if (Vortexes.Count > 0) Run(seconds);
                 Storm.Tick();
                 RandomEvents.Tick(seconds);
+                NearView.Tick(seconds);
                 RefreshMenu();
             }
             catch (Exception e)

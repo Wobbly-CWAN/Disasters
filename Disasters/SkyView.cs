@@ -185,13 +185,16 @@ namespace Disasters
         }
     }
 
-    /// <summary>Lightning inside a supertornado's cloud: a light, no damage.</summary>
+    /// <summary>Lightning inside a tornado: a light, no damage.</summary>
     internal sealed class CloudFlash
     {
         private readonly Light _light;
 
-        internal CloudFlash(Transform holder)
+        private readonly bool _nightOnly;
+
+        internal CloudFlash(Transform holder, bool nightOnly)
         {
+            _nightOnly = nightOnly;
             var o = new GameObject("Disasters flash");
             o.transform.SetParent(holder, false);
             _light = o.AddComponent<Light>();
@@ -204,7 +207,7 @@ namespace Disasters
 
         internal void Apply(SkyPlan plan, Vortex vortex, double? stopAge)
         {
-            bool on = plan.Flash(vortex.Age, out var at, stopAge);
+            bool on = plan.Flash(vortex.Age, out var at, stopAge) && !(_nightOnly && ModTime.IsDay);
             _light.enabled = on;
             if (!on) return;
             _light.range = (float)at.Size;

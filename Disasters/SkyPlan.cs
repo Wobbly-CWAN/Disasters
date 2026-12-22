@@ -38,18 +38,19 @@ namespace Disasters
             _debris = Draw(new Rng(plan.Seed ^ 0x39d1f0b7), _super ? 90 : 60);
 
             var rng = new Rng(plan.Seed ^ 0x51f15eed);
-            // Only a supertornado flashes by day; a normal one's night flashes aren't built yet.
-            int most = _super ? 200 : 0;
+            // A supertornado flashes in its cloud; a normal one inside its funnel, shown at night only.
+            int most = 200;
             _flashes = new double[most];
             _flashU = new double[most];
             _flashA = new double[most];
             double at = -0.9 * plan.Buildup;
+            double min = _super ? 1.5 : 3, max = _super ? 4 : 8;
             for (int i = 0; i < most; i++)
             {
                 _flashes[i] = at;
                 _flashU[i] = rng.Next01();
                 _flashA[i] = rng.Range(0, 2 * Math.PI);
-                at += rng.Range(1.5, 4);
+                at += rng.Range(min, max);
             }
         }
 
@@ -186,7 +187,7 @@ namespace Disasters
             };
         }
 
-        /// <summary>A flash in the clouds now: where, above the ground under the funnel.</summary>
+        /// <summary>A flash now: where, above the ground under the funnel.</summary>
         internal bool Flash(double age, out Speck at, double? stopAge = null)
         {
             at = default;
@@ -197,13 +198,15 @@ namespace Disasters
             if (i < 0 || age - _flashes[i] > 0.15) return false;
             var life = LifeCurve.At(_plan, age);
             if (life.Cloud < 0.5) return false;
-            double r = 0.5 * _flashU[i] * CloudRadius(age, stopAge) * life.Height;
+            // A normal one's is inside the funnel once there is one.
+            bool inFunnel = !_super && age >= 0;
+            double r = inFunnel ? 0 : 0.5 * _flashU[i] * CloudRadius(age, stopAge) * life.Height;
             var centre = _plan.Path.At(age);
             at = new Speck
             {
                 X = centre.X + r * Math.Cos(_flashA[i]),
                 Z = centre.Z + r * Math.Sin(_flashA[i]),
-                Y = 0.97 * life.Height,
+                Y = (inFunnel ? 0.4 : 0.97) * life.Height,
                 Size = 1.5 * life.Height,
                 Alpha = 1,
             };

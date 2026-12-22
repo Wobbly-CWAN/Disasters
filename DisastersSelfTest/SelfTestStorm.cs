@@ -21,7 +21,7 @@ namespace DisastersSelfTest
         private PatchGroup _weatherLock;
         private Action _skyBack;
 
-        // What slice 5 changed. Outside its sections the storm and the random events stay off, so they
+        // Everything slices 5 and 6 changed. Outside their sections the storm and the random events stay off, so they
         // don't disturb the other runs.
         private void RestoreSky()
         {
@@ -29,6 +29,7 @@ namespace DisastersSelfTest
             _weatherLock?.Harmony.UnpatchSelf();
             _weatherLock = null;
             Engine.End();
+            NearView.End();
             Sky.Off = true;
             RandomEvents.Off = true;
             RandomEvents.Speed = 1;

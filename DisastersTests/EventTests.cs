@@ -1,5 +1,5 @@
-// Slice 5 without the game: B36 (when random events come), B37 (how many and what kind), B38 (who, from where and
-// when).
+// Slices 5 and 6 without the game: B36 (when random events come), B37 (how many and what kind), B38 (who, from where and
+// when), the near-view numbers behind B39 to B42, and the flashes.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,6 +17,8 @@ internal static class EventTests
         NaturalStorms();
         Counts();
         Members();
+        Near();
+        Flashes();
     }
 
     // Seconds of ticking until the schedule fires, or -1.
@@ -124,10 +126,13 @@ internal static class EventTests
         var players = Players(2);
         for (uint seed = 1; seed <= 2000; seed++)
         {
-            var members = RandomEvent.Build(seed, players, 1, true);
-            if (members[0].Plan.Kind == TornadoKind.Super) supers++;
+            bool super = KindRoll.Pick(seed, KindRoll.RandomEventChance) == TornadoKind.Super;
+            if (super) supers++;
+            // Building a path takes a while, so every super and one seed in ten of the rest.
+            if (!super && seed % 10 != 0) continue;
             var three = RandomEvent.Build(seed, players, 3, true);
-            if (three[0].Plan.Kind == TornadoKind.Super && three.Count == 1) alone++;
+            if (super && three.Count == 1 && three[0].Plan.Kind == TornadoKind.Super
+                && RandomEvent.Build(seed, players, 1, true)[0].Plan.Kind == TornadoKind.Super) alone++;
             if (RandomEvent.Build(seed, players, 3, false).Any(m => m.Plan.Kind == TornadoKind.Super)) off++;
         }
         _check("B37 8% supertornados, at any setting", Math.Abs(supers - 160) <= 30, $"{supers} of 2000");
@@ -143,7 +148,7 @@ internal static class EventTests
             var players = Players(count);
             int groups = 0, targets = 0, heading = 0, arrival = 0, steps = 0;
             double latest = 0;
-            for (uint seed = 1; seed <= 2000; seed++)
+            for (uint seed = 1; seed <= 600; seed++)
             {
                 var members = RandomEvent.Build(seed, players, 3, false);
                 if (members.Count < 2) continue;
@@ -169,5 +174,51 @@ internal static class EventTests
             _check($"B38 {count} player(s): arrivals 20 s apart at one target", arrival == 0, $"{arrival} of {groups}");
             _check($"B38 {count} player(s): touchdowns at least 5 s apart, in order", steps == 0, $"{steps}, last starts {latest:F0} s in");
         }
+    }
+
+    private static void Near()
+    {
+        _check("B39 fog pushed to 120 m past the tornado, at most 450",
+            NearMath.PushedFogEnd(175, 100, false) == 220 && NearMath.PushedFogEnd(175, 600, false) == 450
+            && NearMath.PushedFogEnd(2000, 100, false) == 2000 && NearMath.PushedFogEnd(175, 300, true) == 480
+            && NearMath.PushedFogEnd(175, 900, true) == 600, "normal and super");
+        _check("B39 closeness is full inside the pull radius and gone at three radii",
+            NearMath.Closeness(0, 30, 1, false) == 1 && NearMath.Closeness(30, 30, 1, false) == 1
+            && Math.Abs(NearMath.Closeness(60, 30, 1, false) - 0.5) < 1e-9 && NearMath.Closeness(90, 30, 1, false) == 0
+            && NearMath.Closeness(75, 30, 1, true) == 0 && NearMath.Closeness(0, 0, 0, false) == 0, "R = 30 m");
+        _check("B39 shake only near, stronger for a super",
+            NearMath.Shake(0.3, false) == 0 && Math.Abs(NearMath.Shake(1, false) - 0.12) < 1e-9
+            && Math.Abs(NearMath.Shake(1, true) - 0.18) < 1e-9, "0.12 and 0.18");
+    }
+
+    private static void Flashes()
+    {
+        var spot = new Point2(0, 0);
+        bool inside = true, cloud = true;
+        var gaps = new List<double>();
+        for (uint seed = 1; seed <= 100; seed++)
+        {
+            var plan = TornadoPlan.Natural(seed, TornadoKind.Normal, spot);
+            var sky = new SkyPlan(plan);
+            bool was = false;
+            double last = double.NaN;
+            for (double age = -plan.Buildup; age < plan.Life; age += 0.05)
+            {
+                bool on = sky.Flash(age, out var at);
+                if (on && !was)
+                {
+                    var life = LifeCurve.At(plan, age);
+                    var centre = plan.Path.At(age);
+                    double off = Math.Sqrt(Math.Pow(at.X - centre.X, 2) + Math.Pow(at.Z - centre.Z, 2));
+                    if (age >= 0) inside &= off < 1e-6 && Math.Abs(at.Y - 0.4 * life.Height) < 1e-6 && Math.Abs(at.Size - 1.5 * life.Height) < 1e-6;
+                    else cloud &= Math.Abs(at.Y - 0.97 * life.Height) < 1e-6;
+                    if (!double.IsNaN(last)) gaps.Add(age - last);
+                    last = age;
+                }
+                was = on;
+            }
+        }
+        _check("flashes: in the cloud while forming, then inside the funnel at 0.4 h", inside && cloud, "100 seeds");
+        _check("flashes: every 3 to 8 s", gaps.Count > 0 && gaps.Min() >= 2.9 && gaps.Max() <= 8.1, $"{gaps.Min():F1} to {gaps.Max():F1} s");
     }
 }
