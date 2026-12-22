@@ -261,6 +261,16 @@ namespace DisastersSelfTest
             yield return Frames(2);
             var right = Vector3.Cross(Vector3.up, _view);
             var home = _stage;
+            // For the record: the same view with no tornado and with one.
+            var zero = new List<float>();
+            var one = new List<float>();
+            yield return Median(zero, new List<float>());
+            var single = Standing(TornadoKind.Normal, 70, LookSeed);
+            Engine.Start(single, single.PlannedArrival + 5);
+            yield return Median(one, new List<float>());
+            Info($"DATA B54 frameNone={zero[0]:F2} frameOne={one[0]:F2} ms (two cameras, {Screen.width}x{Screen.height}, vsync={QualitySettings.vSyncCount}, cap={Application.targetFrameRate})");
+            Engine.End();
+            yield return Frames(2);
             for (int i = -1; i <= 1; i++)
             {
                 _stage = home + right * (40f * i);
