@@ -1,20 +1,728 @@
+// Disasters spike, run A (Mode = tornado): can a stripped copy of the game's tornado render, animate and moo, can a storm be
+// forced and restored, does fog hold for one split-screen camera, and can a knocked-out player be lifted. Never released.
+// The toolkit's runner starts the game, loads a save slot, runs WorldChecks and quits. "DATA" lines carry the measurements.
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using BepInEx;
+using BepInEx.Configuration;
+using Disasters;
+using HarmonyLib;
+using HawkNetworking;
+using ModdingToolkit;
 using ModdingToolkit.Testing;
+using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace DisastersSelfTest
 {
-    // Never released. The toolkit's runner starts the game, loads a save slot, runs WorldChecks and quits.
     [BepInPlugin("cwan.disastersselftest", "DisastersSelfTest", "0.0.1")]
     [BepInDependency("cwan.moddingtoolkit")]
     // Soft, so a mod that failed to load is a FAIL line below instead of a silent skip of the whole test.
     [BepInDependency("cwan.disasters", BepInDependency.DependencyFlags.SoftDependency)]
     public class SelfTest : SelfTestPlugin
     {
+        private const float FogEnd = 120f;
+        private static readonly Color FogColor = new Color(0.45f, 0.36f, 0.24f);
+
+        private ConfigEntry<string> _mode, _only;
+        private TornadoModel _tornado;
+        private bool _loaded;
+
+        // The spot the tornado stands on, and what A4 to A8 look at.
+        private bool _haveSpot;
+        private Vector3 _spot, _toPlayer;
+        private float _height = 30f;
+
+        private readonly GameObject[] _focus = new GameObject[4];
+        private ModCameraHook _fogBefore, _fogAfter;
+        private PatchGroup _moo;
+        private object _logHook;
+        private Action _weatherRestore;
+
         protected override IEnumerator WorldChecks()
         {
-            Check("Disasters is loaded", PluginLoaded("cwan.disasters"));
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which spike run: tornado.");
+            _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A10); empty = all.");
+            bool loaded = PluginLoaded("cwan.disasters");
+            Check("Disasters is loaded", loaded);
+            if (!loaded) yield break;
+            if (_mode.Value != "tornado")
+            {
+                Check("a known Mode", false, $"'{_mode.Value}' is unknown or not built yet (run A is 'tornado')");
+                yield break;
+            }
+
+            yield return Guard("A0 facts", Facts());
+            yield return Guard("A1 load", LoadPrefab(), 60f);
+            if (_loaded)
+            {
+                yield return Guard("A2 strip", Strip());
+                yield return Guard("A3 size", Size());
+                yield return Guard("A4 renders", Renders());
+                yield return Guard("A5 animates", Animates());
+                yield return Guard("A6 moos", Moos(), 400f);
+            }
+            yield return Guard("A7 storm", Storm(), 90f);
+            yield return Guard("A8 fog", Fog(), 180f);
+            yield return Guard("A8 cleanup", Cleanup(), 90f);
+            yield return Guard("A9 lift", Lift(), 60f);
+            if (_loaded) yield return Guard("A10 clean", Clean());
+        }
+
+        protected override string SkipSection(string what)
+        {
+            var only = (_only?.Value ?? "").Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+            if (only.Count == 0) return null;
+            var id = what.Split(' ')[0];
+            if (only.Contains(id)) return null;
+            if ((id == "A1" || id == "A2") && only.Any(o => o == "A3" || o == "A4" || o == "A5" || o == "A6" || o == "A10")) return null;
+            return "Only = " + _only.Value;
+        }
+
+        protected override void Restore()
+        {
+            _fogBefore?.Dispose();
+            _fogAfter?.Dispose();
+            _moo?.Harmony.UnpatchSelf();
+            _moo = null;
+            UnhookLog();
+            Unpin();
+            _tornado?.Destroy();
+            _weatherRestore?.Invoke();
+        }
+
+        // ------------------------------------------------------------------ A0, A1
+
+        private IEnumerator Facts()
+        {
+            Info($"DATA A0 version={GameInfo.Version} flavour={GameInfo.Flavour} holiday={WobblyHolidayScriptableObject.GetCurrentHoliday()}");
+            var ws = Object.FindObjectOfType<WeatherSystem>();
+            Check("A0 a WeatherSystem exists", ws);
+            if (ws)
+            {
+                Info($"DATA A0 weatherSystem='{ws.gameObject.name}' defaultRaining={ws.GetDefaultRainingType()}");
+                var all = ModInterop.Items<WeatherData>(ws.GetAllWeatherData());
+                for (int i = 0; i < all.Count; i++)
+                    Info($"DATA A0 weather={i} name='{all[i].data.name}' storm={all[i].data.bIsStorm}");
+                int storms = all.Count(w => w.data.bIsStorm);
+                Check("A0 exactly one weather is a storm", storms == 1, $"{storms} of {all.Count}");
+            }
+            Check("A0 the world is free roam", ModWorld.IsFreeRoam, $"kind={ModWorld.Kind}");
+            Info($"DATA A0 modCameras={ModCameras.Available} modPostFx={ModPostFx.Available} gravity={Physics.gravity.y} fixedStep={Time.fixedDeltaTime}");
+            var graphics = SaveGameManager.Instance.GetGraphicsData();
+            Info($"DATA A0 brightness={graphics.brightness} contrast={graphics.contrast}");
             yield break;
+        }
+
+        private IEnumerator LoadPrefab()
+        {
+            float t0 = Time.realtimeSinceStartup;
+            string error = null;
+            yield return TornadoModel.Load(e => error = e);
+            _loaded = TornadoModel.Prefab;
+            float seconds = Time.realtimeSinceStartup - t0;
+            Info($"DATA A1 seconds={seconds:F2}");
+            Check("A1 the tornado prefab loads within 30 s", _loaded && seconds <= 30f, error ?? $"{seconds:F2} s");
+        }
+
+        // ------------------------------------------------------------------ A2, A3
+
+        private static PlayerCharacter Character(int i = 0)
+        {
+            var pc = LocalPc(i);
+            return pc ? pc.GetPlayerCharacter() : null;
+        }
+
+        private void PickSpot()
+        {
+            if (_haveSpot) return;
+            var player = Character().GetPlayerPosition();
+            var from = player + Vector3.up * 3f;
+            bool found = false;
+            float longest = -1f;
+            Vector3 best = player;
+            int heading = -1, bestHeading = -1;
+            for (int i = 0; i < 12 && !found; i++)
+            {
+                var at = player + Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward * 60f;
+                bool ground = Physics.Raycast(at + Vector3.up * 100f, Vector3.down, out var down, 300f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                if (ground) at.y = down.point.y;
+                var to = at + Vector3.up * 15f - from;
+                bool blocked = Physics.Raycast(from, to.normalized, out var hit, to.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                if (ground && Mathf.Abs(at.y - player.y) <= 10f && !blocked) { found = true; best = at; heading = i; break; }
+                float clear = blocked ? hit.distance : to.magnitude;
+                if (clear > longest) { longest = clear; best = at; bestHeading = i; }
+            }
+            _spot = best;
+            var back = player - _spot;
+            back.y = 0f;
+            _toPlayer = back.normalized;
+            _haveSpot = true;
+            Info($"DATA A2 spot={(found ? "clear" : "fallback")} heading={(found ? heading : bestHeading) * 30} pos={_spot} player={player}");
+        }
+
+        private Vector3 Eye(float distance) => _spot + _toPlayer * distance + Vector3.up * 6f;
+        private Vector3 LookPoint => _spot + Vector3.up * (_height * 0.5f);
+
+        private readonly List<string> _exceptions = new List<string>();
+        private int _allExceptions;
+
+        private void HookLog(string report)
+        {
+            _exceptions.Clear();
+            _allExceptions = 0;
+            var names = new List<string> { "DisastersSelfTest", "Disasters", "TornadoModel" };
+            // The type names in the strip report ("removed=[AxB,...]").
+            if (report != null)
+                names.AddRange(report.Split('[', ']', ',', ' ').Where(s => s.LastIndexOf('x') > 0 && char.IsDigit(s[s.Length - 1]))
+                    .Select(s => s.Substring(0, s.LastIndexOf('x'))));
+            _logHook = Edition.HookUnityLog((msg, stack, type) =>
+            {
+                if (type != LogType.Exception) return;
+                _allExceptions++;
+                if (names.Any(n => (msg + "\n" + stack).Contains(n))) _exceptions.Add(msg);
+            });
+        }
+
+        private void UnhookLog()
+        {
+            if (_logHook != null) Edition.UnhookUnityLog(_logHook);
+            _logHook = null;
+        }
+
+        private IEnumerator CreateAndCount(string id)
+        {
+            HookLog(null);
+            _tornado = TornadoModel.Create(_spot, 0.25f);
+            string report = _tornado.Report;
+            UnhookLog();
+            var early = _exceptions.ToList();
+            int earlyAll = _allExceptions;
+            HookLog(report);
+            yield return Frames(2);
+            UnhookLog();
+            var found = early.Concat(_exceptions).ToList();
+
+            int colliders = _tornado.Root.GetComponentsInChildren<Collider>(true).Length;
+            int bodies = _tornado.Root.GetComponentsInChildren<Rigidbody>(true).Length;
+            int network = _tornado.Root.GetComponentsInChildren<HawkNetworkBehaviour>(true).Length;
+            int prefabColliders = TornadoModel.Prefab.GetComponentsInChildren<Collider>(true).Length;
+            Info($"DATA {id} {report}");
+            Info($"DATA {id} colliders={colliders} rigidbodies={bodies} network={network} prefabColliders={prefabColliders} exceptions={found.Count} allExceptions={earlyAll + _allExceptions}");
+            Check($"{id} the copy has no colliders, rigidbodies or network behaviours", colliders == 0 && bodies == 0 && network == 0, $"{colliders}/{bodies}/{network}");
+            Check($"{id} the prefab keeps its colliders", prefabColliders > 0, $"{prefabColliders}");
+            Check($"{id} no exception from the copy", found.Count == 0, found.FirstOrDefault() ?? "");
+        }
+
+        private IEnumerator Strip()
+        {
+            PickSpot();
+            yield return CreateAndCount("A2");
+        }
+
+        private static Bounds? Union(IEnumerable<Renderer> renderers)
+        {
+            Bounds? all = null;
+            foreach (var r in renderers)
+            {
+                if (ModInterop.As<MeshRenderer>(r) == null && ModInterop.As<SkinnedMeshRenderer>(r) == null) continue;
+                if (all == null) { all = r.bounds; continue; }
+                var b = all.Value;
+                b.Encapsulate(r.bounds);
+                all = b;
+            }
+            return all;
+        }
+
+        private IEnumerator Size()
+        {
+            if (_tornado?.Root == null) { Check("A3 there is a copy to measure", false); yield break; }
+            foreach (var r in _tornado.Root.GetComponentsInChildren<Renderer>(true))
+                Info($"DATA A3 renderer='{r.name}' type={r.GetType().Name} size={r.bounds.size} baseAboveSpot={r.bounds.min.y - _spot.y:F2} active={r.gameObject.activeInHierarchy}");
+            var funnel = _tornado.Root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Tornado" && t != _tornado.Root.transform);
+            var bounds = funnel ? Union(funnel.GetComponentsInChildren<Renderer>(true)) : null;
+            if (bounds == null) { Check("A3 the 'Tornado' child has mesh renderers", false, funnel ? "none" : "no child of that name"); yield break; }
+            var size = bounds.Value.size;
+            _height = size.y;
+            float baseY = bounds.Value.min.y - _spot.y;
+            Info($"DATA A3 width={Mathf.Max(size.x, size.z):F2} height={size.y:F2} baseAboveSpot={baseY:F2} v1scale={0.25f * 30f / size.y:F3}");
+            Check("A3 the funnel is 20 to 45 m high at scale 0.25", size.y >= 20f && size.y <= 45f, $"{size.y:F1} m, base {baseY:F2} m above the spot");
+        }
+
+        // ------------------------------------------------------------------ A4
+
+        private static string ShotDir => Path.Combine(Paths.GameRootPath, "DisastersSelfTest-shots");
+
+        private static Color32[] EyeShot(string name, Vector3 eye, Vector3 look)
+        {
+            var source = ModCameras.All.First(c => c.LocalPlayerId == 0).Camera;
+            var go = new GameObject("DisastersSelfTest eye");
+            var cam = go.AddComponent<Camera>();
+            var rt = new RenderTexture(1280, 720, 24);
+            var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+            var active = RenderTexture.active;
+            try
+            {
+                cam.CopyFrom(source);
+                cam.enabled = false;
+                cam.rect = new Rect(0f, 0f, 1f, 1f);
+                cam.targetTexture = rt;
+                cam.ResetAspect();
+                cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye, Vector3.up));
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0);
+                Directory.CreateDirectory(ShotDir);
+                byte[] png = ImageConversion.EncodeToPNG(tex);
+                var file = Path.Combine(ShotDir, name + ".png");
+                File.WriteAllBytes(file, png);
+                Info("screenshot " + file);
+                Color32[] pixels = tex.GetPixels32();
+                return pixels;
+            }
+            finally
+            {
+                RenderTexture.active = active;
+                cam.targetTexture = null;
+                Object.DestroyImmediate(go);
+                Object.DestroyImmediate(rt);
+                Object.DestroyImmediate(tex);
+            }
+        }
+
+        private IEnumerator Renders()
+        {
+            if (_tornado?.Root == null) { Check("A4 there is a copy to render", false); yield break; }
+            var renderers = _tornado.Root.GetComponentsInChildren<Renderer>(true);
+            var was = renderers.Select(r => r.enabled).ToArray();
+            var with = EyeShot("eye-55-a", Eye(55f), LookPoint);
+            Color32[] without;
+            try
+            {
+                foreach (var r in renderers) r.enabled = false;
+                without = EyeShot("eye-55-hidden", Eye(55f), LookPoint);
+            }
+            finally
+            {
+                for (int i = 0; i < renderers.Length; i++) renderers[i].enabled = was[i];
+            }
+            bool black = with.Concat(without).All(p => p.r < 8 && p.g < 8 && p.b < 8);
+            if (black) Skip("A4 the copy changes the picture", "harness fault: both pictures are black; the screenshot decides");
+            else
+            {
+                int changed = 0;
+                for (int i = 0; i < with.Length; i++)
+                    if (Math.Abs(with[i].r - without[i].r) > 12 || Math.Abs(with[i].g - without[i].g) > 12 || Math.Abs(with[i].b - without[i].b) > 12) changed++;
+                float percent = 100f * changed / with.Length;
+                Info($"DATA A4 changedPercent={percent:F2}");
+                Check("A4 the copy changes at least 1% of the pixels", percent >= 1f, $"{percent:F2}%");
+            }
+            for (int i = 1; i <= 3; i++)
+            {
+                yield return Wait(1f);
+                EyeShot($"eye-55-t{i}", Eye(55f), LookPoint);
+            }
+            EyeShot("eye-120", Eye(120f), LookPoint);
+            yield return Pin(Eye(55f), LookPoint);
+            yield return Wait(1f);
+            yield return Shot("tornado-55");
+        }
+
+        // Player pictures: the camera is pinned with a bare CameraFocusLookAt, as GraphicsOverhaul's test does it.
+        private IEnumerator Pin(Vector3 eye, Vector3 look)
+        {
+            var pcs = LocalPcs();
+            for (int i = 0; i < pcs.Count && i < _focus.Length; i++)
+            {
+                if (!_focus[i])
+                {
+                    _focus[i] = new GameObject("DisastersSelfTest camera focus " + i);
+                    _focus[i].AddComponent<CameraFocusLookAt>();
+                }
+                _focus[i].transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye, Vector3.up));
+                pcs[i].SetOwnerCameraFocus(_focus[i].GetComponent<CameraFocusLookAt>());
+                pcs[i].SetAllUIVisible(false);
+            }
+            yield return Frames(3);
+            foreach (var c in ModCameras.All)
+                Info($"DATA pin camera={c.LocalPlayerId} offEye={(c.Camera.transform.position - eye).magnitude:F2} ambient={c.InAmbientTrigger}");
+        }
+
+        private void Unpin()
+        {
+            var pcs = LocalPcs();
+            for (int i = 0; i < _focus.Length; i++)
+            {
+                if (!_focus[i]) continue;
+                if (i < pcs.Count && pcs[i]) { pcs[i].SetOwnerCameraFocusPlayer(); pcs[i].SetAllUIVisible(true); }
+                Object.Destroy(_focus[i]);
+                _focus[i] = null;
+            }
+        }
+
+        // ------------------------------------------------------------------ A5, A6
+
+        private Animator Animator() =>
+            _tornado?.Root == null ? null : _tornado.Root.GetComponentsInChildren<Animator>(true).FirstOrDefault(a => a.runtimeAnimatorController);
+
+        private IEnumerator Animates()
+        {
+            var animator = Animator();
+            if (!animator) { Check("A5 the copy has an animator with a controller", false); yield break; }
+            var controller = animator.runtimeAnimatorController;
+            Info($"DATA A5 controller='{controller.name}' culling={animator.cullingMode}");
+            foreach (var clip in controller.animationClips)
+            {
+                Info($"DATA A5 clip='{clip.name}' length={clip.length:F2}");
+                foreach (var e in clip.events)
+                    Info($"DATA A5 event clip='{clip.name}' function={e.functionName} string='{e.stringParameter}' time={e.time:F2}");
+            }
+            var children = _tornado.Root.GetComponentsInChildren<Transform>(true).Where(t => t != _tornado.Root.transform).ToArray();
+            var positions = children.Select(t => t.localPosition).ToArray();
+            var rotations = children.Select(t => t.localRotation).ToArray();
+            float time0 = animator.GetCurrentAnimatorStateInfo(0).normalizedTime;
+            yield return Wait(2f);
+            float time1 = animator.GetCurrentAnimatorStateInfo(0).normalizedTime;
+            int moved = 0;
+            for (int i = 0; i < children.Length; i++)
+                if ((children[i].localPosition - positions[i]).magnitude > 0.001f || Quaternion.Angle(children[i].localRotation, rotations[i]) > 0.5f) moved++;
+            Info($"DATA A5 normalizedTime0={time0:F3} normalizedTime2={time1:F3} moved={moved} children={children.Length}");
+            Check("A5 the animation runs and moves the copy", time1 > time0 && moved > 0, $"time {time0:F3} to {time1:F3}, {moved} of {children.Length} children moved");
+        }
+
+        private static Transform _mooRoot;
+        private static int _moos;
+        private static bool _mooEnabled;
+
+        private static void AfterPlaySound(AnimationSound __instance, string soundName)
+        {
+            if (!_mooRoot || !__instance || !__instance.transform.IsChildOf(_mooRoot)) return;
+            _moos++;
+            _mooEnabled |= __instance.enabled;
+            var listener = ModCameras.All.Count > 0 ? ModCameras.All[0].Camera : null;
+            float distance = listener ? (listener.transform.position - __instance.transform.position).magnitude : -1f;
+            Info($"DATA A6 sound='{soundName}' time={Time.realtimeSinceStartup:F1} enabled={__instance.enabled} distance={distance:F1}");
+        }
+
+        private IEnumerator Moos()
+        {
+            var animator = Animator();
+            if (!animator) { Check("A6 the copy has an animator with a controller", false); yield break; }
+            _mooRoot = _tornado.Root.transform;
+            _moos = 0;
+            _mooEnabled = false;
+            _moo = ModPatches.Group(this, "spike moo", g => g.Patch(g.Method(typeof(AnimationSound), "PlaySound", typeof(string)),
+                postfix: new HarmonyMethod(typeof(SelfTest), nameof(AfterPlaySound))));
+            if (!_moo.Active) { Check("A6 the PlaySound patch applies", false, _moo.Error); yield break; }
+            float longest = animator.runtimeAnimatorController.animationClips.Max(c => c.length);
+            float limit = Mathf.Max(60f, 2f * longest);
+            var sounds = _tornado.Root.GetComponentsInChildren<MonoBehaviour>(true).Count(c => ModInterop.As<AnimationSound>(c) != null);
+            Info($"DATA A6 animationSounds={sounds} waitLimit={limit:F0} start={Time.realtimeSinceStartup:F1}");
+            var waited = new Outcome();
+            yield return Until(() => _moos > 0, limit, waited);
+            if (waited.Ok) yield return Wait(5f);
+            _moo.Harmony.UnpatchSelf();
+            _moo = null;
+            Info($"DATA A6 calls={_moos} firstAfter={waited.Seconds:F1}");
+            Check("A6 the copy asks for its sound (not proof it is audible)", _moos > 0 && _mooEnabled, $"{_moos} calls, first after {waited.Seconds:F1} s");
+        }
+
+        // ------------------------------------------------------------------ A7
+
+        private IEnumerator Storm()
+        {
+            var ws = Object.FindObjectOfType<WeatherSystem>();
+            var set = ModInterop.Method(typeof(WeatherSystem), "ServerSetWeatherByIndex", typeof(int), typeof(bool), typeof(float?));
+            if (!ws || set == null) { Check("A7 the weather can be set", false, ws ? "no such method" : "no WeatherSystem"); yield break; }
+            var all = ModInterop.Items<WeatherData>(ws.GetAllWeatherData());
+            var storms = Enumerable.Range(0, all.Count).Where(i => all[i].data.bIsStorm).ToList();
+            var others = Enumerable.Range(0, all.Count).Where(i => !all[i].data.bIsStorm).ToList();
+            if (storms.Count == 0 || others.Count == 0) { Check("A7 there is a storm and another weather", false, $"{storms.Count}/{others.Count}"); yield break; }
+            int storm = storms[0];
+            var current = ws.GetCurrentWeatherData();
+            int previous = Enumerable.Range(0, all.Count).Where(i => all[i].data == current.data).DefaultIfEmpty(others[0]).First();
+            if (all[previous].data.bIsStorm)
+            {
+                previous = others[0];
+                ModInterop.Call(set, ws, previous, true, null);
+                yield return Frames(2);
+            }
+            Info($"DATA A7 previous={previous} storm={storm} fogEndBefore={RenderSettings.fogEndDistance:F0} rainBefore={ws.GetRainState()}");
+
+            _weatherRestore = () => { _weatherRestore = null; if (ws) ModInterop.Call(set, ws, previous, true, null); };
+            try
+            {
+                float t0 = Time.realtimeSinceStartup;
+                ModInterop.Call(set, ws, storm, false, 600f);
+                yield return Frames(2);
+                Check("A7 IsStorm() within 2 frames", ws.IsStorm());
+                bool early = ws.HasMovedToWeather();
+                Check("A7 HasMovedToWeather() is false right after the call", !early);
+                var waited = new Outcome();
+                yield return Until(() => ws.HasMovedToWeather(), 20f, waited);
+                float seconds = Time.realtimeSinceStartup - t0;
+                Info($"DATA A7 movedAfter={seconds:F1} fogEndAfter={RenderSettings.fogEndDistance:F0} rainAfter={ws.GetRainState()} defaultRaining={ws.GetDefaultRainingType()}");
+                Check("A7 the storm moves in within 20 s, not before 8 s", waited.Ok && seconds >= 8f && seconds <= 20.5f, $"moved={waited.Ok}, {seconds:F1} s");
+                yield return Shot("storm");
+            }
+            finally
+            {
+                _weatherRestore?.Invoke();
+            }
+            yield return Frames(2);
+            Check("A7 the previous weather is back", ws.GetCurrentWeatherData().data == all[previous].data, $"index {previous}");
+            yield return Wait(3f);
+        }
+
+        // ------------------------------------------------------------------ A8
+
+        private int _fogTarget = -1;
+        private bool _fogSaved, _fogRecord;
+        private float _fogSavedEnd;
+        private readonly Dictionary<int, int> _fogFrames = new Dictionary<int, int>(), _fogOurs = new Dictionary<int, int>();
+
+        private static ModCamera CameraOf(int id) => ModCameras.All.FirstOrDefault(c => c.LocalPlayerId == id);
+
+        private bool TargetOutdoors()
+        {
+            var target = CameraOf(_fogTarget);
+            return target != null && !target.InAmbientTrigger;
+        }
+
+        private void FogBefore(ModCamera cam)
+        {
+            if (cam.LocalPlayerId != _fogTarget || cam.InAmbientTrigger) return;
+            _fogSavedEnd = RenderSettings.fogEndDistance;
+            _fogSaved = true;
+            RenderSettings.fogEndDistance = FogEnd;
+            RenderSettings.fogColor = FogColor;
+        }
+
+        private void FogAfter(ModCamera cam)
+        {
+            if (_fogRecord && TargetOutdoors())
+            {
+                int id = cam.LocalPlayerId;
+                var c = RenderSettings.fogColor;
+                bool ours = Mathf.Abs(RenderSettings.fogEndDistance - FogEnd) < 0.01f &&
+                            Mathf.Abs(c.r - FogColor.r) < 0.005f && Mathf.Abs(c.g - FogColor.g) < 0.005f && Mathf.Abs(c.b - FogColor.b) < 0.005f;
+                _fogFrames[id] = Count(_fogFrames, id) + 1;
+                if (ours) _fogOurs[id] = Count(_fogOurs, id) + 1;
+            }
+            if (!_fogSaved) return;
+            RenderSettings.fogEndDistance = _fogSavedEnd;   // the game restores only the colour
+            _fogSaved = false;
+        }
+
+        private static int Count(Dictionary<int, int> d, int id) => d.TryGetValue(id, out var n) ? n : 0;
+
+        private IEnumerator Screen32(List<Color32[]> into)
+        {
+            yield return new WaitForEndOfFrame();
+            var tex = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, Screen.width, Screen.height), 0, 0);
+            Color32[] pixels = tex.GetPixels32();
+            Object.Destroy(tex);
+            into.Add(pixels);
+        }
+
+        // Mean absolute difference per channel over one camera's viewport; returns the mean of the three.
+        private static float Difference(Color32[] a, Color32[] b, int id)
+        {
+            var rect = CameraOf(id).Camera.pixelRect;
+            int width = Screen.width;
+            int x0 = Mathf.Max(0, (int)rect.xMin), x1 = Mathf.Min(width, (int)rect.xMax);
+            int y0 = Mathf.Max(0, (int)rect.yMin), y1 = Mathf.Min(Screen.height, (int)rect.yMax);
+            double r = 0, g = 0, bl = 0;
+            long n = 0;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    int i = y * width + x;
+                    r += Math.Abs(a[i].r - b[i].r); g += Math.Abs(a[i].g - b[i].g); bl += Math.Abs(a[i].b - b[i].b);
+                    n++;
+                }
+            if (n == 0) return -1f;
+            Info($"DATA A8 camera={id} viewport={rect} meanDiff r={r / n:F1} g={g / n:F1} b={bl / n:F1}");
+            return (float)((r + g + bl) / (3 * n));
+        }
+
+        // Pictures with the hook off and after 3 s on; frames are counted while it is on.
+        private IEnumerator OffOn(int target, string off, string on, List<Color32[]> pictures)
+        {
+            _fogTarget = -1;
+            yield return Wait(1f);
+            if (off != null) yield return Shot(off);
+            yield return Screen32(pictures);
+            _fogFrames.Clear();
+            _fogOurs.Clear();
+            _fogTarget = target;
+            _fogRecord = true;
+            yield return Wait(3f);
+            _fogRecord = false;
+            yield return Shot(on);
+            yield return Screen32(pictures);
+            _fogTarget = -1;
+        }
+
+        private IEnumerator Fog()
+        {
+            if (ModCameras.All.Count == 0 || CameraOf(0) == null) { Check("A8 there is a camera", false); yield break; }
+            PickSpot();
+            yield return Pin(Eye(55f), LookPoint);
+            yield return Wait(2f);   // the game decides what is indoors about twice a second
+            if (CameraOf(0).InAmbientTrigger) { Skip("A8 fog per camera", "the camera is in an ambient area"); yield break; }
+            _fogBefore = ModCameras.OnBeforeRender(this, "spike fog", FogBefore, 20);
+            _fogAfter = ModCameras.OnAfterRender(this, "spike fog", FogAfter, 20);
+            Check("A8 the camera hooks are on", _fogBefore.Active && _fogAfter.Active, _fogBefore.Error ?? _fogAfter.Error ?? "");
+
+            var one = new List<Color32[]>();
+            yield return OffOn(0, "fog-off", "fog-on", one);
+            int frames = Count(_fogFrames, 0), ours = Count(_fogOurs, 0);
+            Info($"DATA A8 single frames={frames} ours={ours}");
+            if (frames < 60) Skip("A8 single: values hold", $"only {frames} outdoor frames");
+            else
+            {
+                Check("A8 single: every frame ends with our fog values", ours == frames, $"{ours} of {frames}");
+                float diff = Difference(one[0], one[1], 0);
+                Check("A8 single: the picture changes by more than 12/255", diff > 12f,
+                    $"mean {diff:F1}" + (diff <= 12f && ours == frames ? "; values pass and pixels fail: the fog pass reads its values before the hook" : ""));
+            }
+
+            Unpin();
+            var join = new Outcome();
+            yield return JoinLocalPlayer(join);
+            if (join.Ok) yield return WaitFor(() => ModCameras.All.Count == 2, 10f);
+            if (!join.Ok || ModCameras.All.Count != 2)
+            {
+                Skip("A8 split-screen", join.Detail ?? $"join failed, {ModCameras.All.Count} cameras");
+                yield break;
+            }
+            yield return Pin(Eye(55f), LookPoint);
+            yield return Wait(2f);
+            var two = new List<Color32[]>();
+            yield return OffOn(1, null, "fog-split", two);
+            int f0 = Count(_fogFrames, 0), f1 = Count(_fogFrames, 1), o0 = Count(_fogOurs, 0), o1 = Count(_fogOurs, 1);
+            Info($"DATA A8 split frames0={f0} ours0={o0} frames1={f1} ours1={o1}");
+            if (f0 < 60 || f1 < 60) { Skip("A8 split: values", $"only {f0}/{f1} outdoor frames"); yield break; }
+            Check("A8 split: camera 1 has our values every frame, camera 0 never", o1 == f1 && o0 == 0, $"camera 1 {o1}/{f1}, camera 0 {o0}/{f0}");
+            float d0 = Difference(two[0], two[1], 0), d1 = Difference(two[0], two[1], 1);
+            Check("A8 split: only camera 1's picture changes", d1 > 12f && d0 < d1 / 3f,
+                $"camera 1 {d1:F1}, camera 0 {d0:F1}" + (d1 <= 12f && o1 == f1 ? "; values pass and pixels fail: the fog pass reads its values before the hook" : ""));
+        }
+
+        private IEnumerator Cleanup()
+        {
+            _fogTarget = -1;
+            _fogBefore?.Dispose();
+            _fogAfter?.Dispose();
+            Unpin();
+            yield return DropJoinedPlayers();
+        }
+
+        // ------------------------------------------------------------------ A9
+
+        private IEnumerator Lift()
+        {
+            var character = Character();
+            if (!character) { Check("A9 player 1 has a character", false); yield break; }
+            var seated = ModCameras.All.Count > 0 ? CameraOf(0)?.Player?.IsSeated : null;
+            if (seated == true) { Skip("A9 lift", "the player is seated"); yield break; }
+            var body = character.GetPlayerBody();
+            var head = body.GetHead();
+            if (Physics.Raycast(head.transform.position + Vector3.up * 0.6f, Vector3.up, out var roof, 30f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                Skip("A9 lift", $"not outdoors: '{roof.collider.name}' {roof.distance:F1} m above");
+                yield break;
+            }
+            var parts = ModInterop.Items<RagdollPart>(body.GetRagdollParts()).ToList();
+            var hip = parts.FirstOrDefault(p => p.name.IndexOf("hip", StringComparison.OrdinalIgnoreCase) >= 0 || p.name.IndexOf("pelvis", StringComparison.OrdinalIgnoreCase) >= 0);
+            var hipBody = hip ? hip.GetRigidbody() : body.GetRigidbody();
+            Info($"DATA A9 parts={parts.Count} hip='{hipBody.name}' head='{head.name}' " +
+                 "names=" + string.Join(",", parts.Select(p => p.name + (p.bParent ? "(parent)" : ""))));
+            var start = character.GetCenterFeetPosition();
+            var rotation = character.GetPlayerRotation();
+            var forward = character.GetPlayerForward();
+            forward.y = 0f;
+            var centre = start + forward.normalized * 8f;
+            var rest = parts.Select(p => p.transform.localPosition).ToArray();
+
+            var rc = character.GetRagdollController();
+            try
+            {
+                var knocked = new Outcome();
+                rc.Knockout();
+                yield return Until(() => rc.IsKnockedout(), 0.5f, knocked);
+                if (!knocked.Ok)
+                {
+                    yield return Wait(1f);
+                    rc.Knockout();
+                    yield return Until(() => rc.IsKnockedout(), 0.5f, knocked);
+                }
+                Check("A9 the player is knocked out", knocked.Ok);
+                if (!knocked.Ok) yield break;
+
+                float hip0 = hipBody.position.y, rose = 0f, farthest = 0f, headHip = 0f;
+                int samples = 0, snaps = 0, parentFar = 0;
+                float t0 = Time.time, next = 0f;
+                while (Time.time - t0 < 3f && hipBody.position.y - hip0 < 25f)
+                {
+                    var inward = centre - hipBody.position;
+                    inward.y = 0f;
+                    inward.Normalize();
+                    var accel = -Physics.gravity + Vector3.up * 6f + Vector3.Cross(Vector3.up, inward) * 8f + inward * 6f;
+                    foreach (var p in parts) p.GetRigidbody().AddForce(accel, ForceMode.Acceleration);
+                    yield return new WaitForFixedUpdate();
+                    for (int i = 0; i < parts.Count; i++)
+                    {
+                        float d = (parts[i].transform.localPosition - rest[i]).magnitude;
+                        // The game snaps back every part but the parent, which carries the body and moves freely.
+                        if (parts[i].bParent) { if (d >= 0.3f) parentFar++; continue; }
+                        samples++;
+                        farthest = Mathf.Max(farthest, d);
+                        if (d >= 0.3f) snaps++;
+                    }
+                    rose = Mathf.Max(rose, hipBody.position.y - hip0);
+                    float apart = (head.transform.position - hipBody.transform.position).magnitude;
+                    headHip = Mathf.Max(headHip, apart);
+                    if (Time.time - t0 >= next)
+                    {
+                        next += 0.25f;
+                        Info($"DATA A9 t={Time.time - t0:F2} hipHeight={hipBody.position.y - hip0:F2} hipSpeed={hipBody.velocity.magnitude:F1} knockedOut={rc.IsKnockedout()} headHip={apart:F2}");
+                    }
+                }
+                bool still = rc.IsKnockedout();
+                float share = samples > 0 ? 100f * snaps / samples : 100f;
+                Info($"DATA A9 rose={rose:F2} seconds={Time.time - t0:F2} largestLocal={farthest:F2} snaps={snaps} samples={samples} snapPercent={share:F2} parentFar={parentFar} maxHeadHip={headHip:F2}");
+                Check("A9 the player rises at least 5 m", rose >= 5f, $"{rose:F1} m");
+                Check("A9 the body holds together (snaps under 5% of part samples)", samples > 0 && share < 5f, $"{snaps} of {samples} ({share:F2}%), largest {farthest:F2} m");
+                Check("A9 still knocked out at the end", still);
+                yield return Wait(6f);
+            }
+            finally
+            {
+                character.SetPlayerPositionAndRotation(start, rotation, true);
+                rc.Wakeup(true);
+            }
+            yield return Wait(2f);
+        }
+
+        // ------------------------------------------------------------------ A10
+
+        private IEnumerator Clean()
+        {
+            PickSpot();
+            _tornado?.Destroy();
+            yield return Wait(2f);
+            Check("A10 no holder is left after Destroy", !GameObject.Find(TornadoModel.HolderName));
+            yield return CreateAndCount("A10");
+            Check("A10 the second copy has renderers", _tornado.Root.GetComponentsInChildren<Renderer>(true).Length > 0);
+            _tornado.Destroy();
+            yield return Frames(2);
+            Check("A10 no holder is left at the end", !GameObject.Find(TornadoModel.HolderName) && TornadoModel.Prefab);
         }
     }
 }
