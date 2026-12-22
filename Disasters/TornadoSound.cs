@@ -96,7 +96,7 @@ namespace Disasters
             }
         }
 
-        internal void Update(Vector3 foot, LifeState life, int order)
+        internal void Update(Vector3 foot, LifeState life, int place)
         {
             float h = (float)life.Height;
             var position = foot + Vector3.up * (0.3f * h);
@@ -113,7 +113,7 @@ namespace Disasters
                 if (!camera.IsValid || !camera.Camera.isActiveAndEnabled) continue;
                 var eye = camera.Camera.transform.position;
                 float d = new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude;
-                double g = Gain(d, h, life.Wind, _super) * (order > 0 ? OtherTornado : 1f) * (camera.InAmbientTrigger ? Indoors : 1f);
+                double g = Gain(d, h, life.Wind, _super) * (place > 0 ? OtherTornado : 1f) * (camera.InAmbientTrigger ? Indoors : 1f);
                 if (listeners++ == 0 || g > loudest)
                 {
                     loudest = g;

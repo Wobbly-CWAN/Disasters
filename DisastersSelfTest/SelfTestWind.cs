@@ -141,10 +141,36 @@ namespace DisastersSelfTest
             yield return Guard("B44 B46 distance", Distances(), 120f);
             yield return Guard("B47 split-screen", Split(), 150f);
             yield return Guard("M19 engine and music", EngineAndMusic(), 120f);
+            yield return Guard("B48 lone", Lone(), 60f);
             yield return Guard("B48 stop", Stops(false), 150f);
             yield return Guard("B48 leave", Leaves(), 120f);
             UnhookLog();
             Check("B10 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        // The one left after the first has gone is at full level.
+        private IEnumerator Lone()
+        {
+            yield return Clear();
+            var camera = ModCameras.All.First(c => c.LocalPlayerId == Presser.LocalPlayerId);
+            var at = camera.Camera.transform.position + Vector3.forward * 100f;
+            var first = Standing(at);
+            var second = Standing(at);
+            if (first == null || second == null) { Check("B48 two standing tornados start", false); yield break; }
+            yield return Wait(1f);
+            var entry = first.Vortex.Entry;
+            entry.EndFrom = first.Vortex.Life;
+            entry.EndedAt = Engine.Clock.Now;
+            yield return Until(() => Engine.Vortexes.Count == 1, 10f);
+            yield return Wait(1f);
+            var eye = camera.Camera.transform.position;
+            var foot = second.Vortex.Foot;
+            var life = second.Vortex.Life;
+            double gain = TornadoSound.Gain(new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude, life.Height, life.Wind, false);
+            double want = gain * (camera.InAmbientTrigger ? 0.6 : 1);
+            Check("B48 a lone tornado is at full level", Engine.Vortexes.Count == 1 && Math.Abs(second.View.Sound.Own - want) <= 0.01,
+                $"own {second.View.Sound.Own:F3}, expected {want:F3}");
+            yield return Clear();
         }
 
         private IEnumerator Clear()
