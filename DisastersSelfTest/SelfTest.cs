@@ -9,6 +9,7 @@ using System.Linq;
 using BepInEx;
 using BepInEx.Configuration;
 using Disasters;
+using Sky = Disasters.Storm;
 using HarmonyLib;
 using HawkNetworking;
 using ModdingToolkit;
@@ -48,13 +49,21 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), look (slices 1c-2 and 2) or cost (B54).");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind or census (slice 1c), look (slices 1c-2 and 2) cost (B54), storm or events (slice 5).");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
             bool loaded = PluginLoaded("cwan.disasters");
             Check("Disasters is loaded", loaded);
             if (!loaded) yield break;
+            // Slice 5 turns these on in their own sections; anywhere else they would change what is measured.
+            Sky.Off = true;
+            RandomEvents.Off = true;
+            if (_mode.Value == "storm" || _mode.Value == "events")
+            {
+                yield return _mode.Value == "storm" ? StormSection() : EventsSection();
+                yield break;
+            }
             if (_mode.Value == "live" || _mode.Value == "super")
             {
                 yield return Live(_mode.Value == "super");
@@ -113,6 +122,7 @@ namespace DisastersSelfTest
         {
             RestoreLive();
             RestoreLook();
+            RestoreSky();
             _fogBefore?.Dispose();
             _fogAfter?.Dispose();
             _moo?.Harmony.UnpatchSelf();

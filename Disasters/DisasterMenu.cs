@@ -8,7 +8,8 @@ namespace Disasters
     /// <summary>The page in the in-game mods menu, and the console command.</summary>
     internal static class DisasterMenu
     {
-        private const string SummonHelp = "It starts where you look and comes toward you. Once in a while, a supertornado.";
+        private const string SummonHelp = "It starts where you look and comes toward you.";
+        private const string SuperHelp = " Once in a while, a supertornado.";
 
         internal static void Bind(ToolkitMod mod)
         {
@@ -26,13 +27,18 @@ namespace Disasters
                 if (Summon(page.Player) != null) ModMenu.Close(page.Player);
             });
             summon.Enabled = refusal == null;
-            summon.Help = refusal ?? SummonHelp;
+            summon.Help = refusal ?? SummonHelp + (Settings.Supertornados.Value ? SuperHelp : "");
             var stop = page.AddButton("Stop all", () =>
             {
                 Engine.StopAll();
                 ModMenu.Refresh();
             });
             stop.Enabled = Engine.Phase == EnginePhase.Running;
+            var often = page.AddChoice("How often by themselves", Settings.Frequencies.Select(f => f.ToString()).ToList(),
+                () => Array.IndexOf(Settings.Frequencies, Settings.Frequency.Value),
+                i => Settings.Frequency.Value = Settings.Frequencies[i],
+                readOnly: page.Player == null || !page.Player.CanChangeHostRules || !Settings.File.CanEdit);
+            often.Help = "Tornados that come in free roam, never during a job.";
         }
 
         internal static TornadoPlan Summon(ModPlayer player, uint? seed = null, TornadoKind? kind = null, double? height = null)

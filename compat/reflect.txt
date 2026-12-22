@@ -1,1 +1,2 @@
 # Assembly|Type|kind|name|params (FullName, comma-separated; empty = none; * = any)|source file:line (ignored by RefCheck)
+Game|WeatherSystem|method|ServerSetWeatherByIndex|*|Storm.cs: ModInterop.Method by name
