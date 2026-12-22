@@ -126,6 +126,7 @@ internal static class Tests
     {
         private readonly List<double> _v = new List<double>();
         internal void Add(double v) => _v.Add(v);
+        internal int Count => _v.Count;
         internal double Min => _v.Min();
         internal double Max => _v.Max();
         internal double Median => _v.OrderBy(x => x).ElementAt(_v.Count / 2);
@@ -223,8 +224,11 @@ internal static class Tests
 
     private static void ReAim()
     {
+        // Walking, running, driving and faster, for the whole buildup.
+        foreach (double pace in new[] { 3.0, RunSpeed, 12, 16 })
         foreach (bool summoned in new[] { false, true })
         {
+            Range power = new Range(), soon = new Range();
             Range over = new Range(), live = new Range(), shift = new Range(), arrival = new Range();
             int kept = 0, outside = 0, late = 0, unwanted = 0;
             for (uint seed = 0; seed < Seeds; seed++)
@@ -232,11 +236,11 @@ internal static class Tests
                 var plan = summoned ? Summon(seed, out _) : Natural(seed);
                 var p = Target(seed);
                 double way = new Rng(seed + 300000).Range(0, 2 * Math.PI);
-                double walked = 3 * plan.Buildup;
+                double walked = pace * plan.Buildup;
                 var at = new Point2(p.X + walked * Math.Cos(way), p.Z + walked * Math.Sin(way));
                 var start = plan.Path.Start;
                 double distance = start.DistanceTo(at);
-                bool wanted = distance <= Spec.RetargetMax
+                bool wanted = distance <= Spec.RetargetMax && distance > plan.Miss
                               && distance >= (summoned ? Spec.RetargetMinSummoned : Spec.RetargetMin);
                 bool aimed = plan.ReAim(at, true);
                 if (!aimed) kept++;
@@ -246,20 +250,25 @@ internal static class Tests
                 if (aimed) over.Add(c.distance - plan.Miss);
                 arrival.Add(plan.Path.ArrivalAge);
                 if (plan.Path.ArrivalAge > plan.Life - plan.Dissipation) late++;
+                // under 10 s after touchdown there is no time to grow
+                (plan.Path.ArrivalAge >= 10 ? power : soon).Add(LifeCurve.At(plan, plan.Path.ArrivalAge).Power);
                 if (!PathBuilder.InBounds(plan.Path)) outside++;
                 // and to a player who never stops walking
                 double best = double.MaxValue;
                 for (double t = 0; t <= plan.Life; t += 0.1)
                 {
-                    double w = 3 * (plan.Buildup + t);
+                    double w = pace * (plan.Buildup + t);
                     best = Math.Min(best, plan.Path.At(t).DistanceTo(new Point2(p.X + w * Math.Cos(way), p.Z + w * Math.Sin(way))));
                 }
                 live.Add(best);
             }
-            string name = summoned ? "summoned" : "natural";
+            string name = $"{(summoned ? "summoned" : "natural")} {pace} m/s";
+            Check($"M1 {name} never arrives while dissipating", late == 0, $"{late} of {Seeds}, re-aimed {Seeds - kept}");
+            Check($"M1 {name} full power on arrival", power.Min >= 0.94,
+                  $"{power}; {soon.Count} arrive within 10 s" + (soon.Count > 0 ? $", power {soon}" : ""));
             Check($"M1 {name} closest minus miss, to the place at touchdown", over.Max <= 15 && unwanted == 0, over + " m");
             Check($"M1 {name} start unchanged", shift.Max < 1e-6, $"moved at most {shift.Max:0.######} m; old path kept {kept}");
-            Console.WriteLine($"info {name} re-aimed arrival {arrival} s, {late} arrive while dissipating, {outside} leave the world; " +
+            Console.WriteLine($"info {name} re-aimed arrival {arrival} s, {outside} leave the world; " +
                               $"closest to a player still walking {live} m");
         }
         var one = Natural(1);
@@ -474,9 +483,14 @@ internal static class Tests
         int left = 0;
         for (uint seed = 0; seed < 400; seed++)
         {
-            foreach (bool summoned in new[] { false, true })
+            foreach (var (summoned, pace) in new[] { (false, 0.0), (true, 0.0), (false, 3), (true, 3), (false, 8), (true, 8), (false, 12), (true, 12) })
             {
                 var plan = summoned ? Summon(seed, out _) : Natural(seed);
+                if (pace > 0)
+                {
+                    double way = new Rng(seed + 300000).Range(0, 2 * Math.PI), walked = pace * plan.Buildup;
+                    plan.ReAim(new Point2(Target(seed).X + walked * Math.Cos(way), Target(seed).Z + walked * Math.Sin(way)), true);
+                }
                 var previous = LifeCurve.At(plan, -plan.Buildup - Frame);
                 for (double age = -plan.Buildup; age <= plan.Life + 1; age += Frame)
                 {
