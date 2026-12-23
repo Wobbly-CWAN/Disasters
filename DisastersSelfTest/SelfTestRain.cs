@@ -66,6 +66,10 @@ namespace DisastersSelfTest
 
         private IEnumerator Rainy(Weathers w, string id, float time, float seconds, bool borrowed)
         {
+            // Out of doors, so the rain and the bolt can be pictured.
+            var outdoors = Vector3.zero;
+            yield return OpenSpot(at => outdoors = at);
+            yield return Stand(outdoors);
             yield return SetTimeAndWait(time);
             w.Set(borrowed ? w.Storm : w.Calm);
             yield return Wait(3f);
@@ -131,13 +135,20 @@ namespace DisastersSelfTest
                         var line = GameObject.Find("disasters bolt")?.GetComponent<LineRenderer>();
                         if (line)
                         {
-                            var foot = line.GetPosition(line.positionCount - 1);
+                            // A copy: the mod switches its own line off again on the next step.
+                            var points = new Vector3[line.positionCount];
+                            line.GetPositions(points);
+                            var copy = new GameObject("DisastersSelfTest bolt").AddComponent<LineRenderer>();
+                            copy.sharedMaterial = line.sharedMaterial;
+                            copy.widthMultiplier = line.widthMultiplier;
+                            copy.startColor = line.startColor;
+                            copy.endColor = line.endColor;
+                            copy.positionCount = points.Length;
+                            copy.SetPositions(points);
                             var here = character.GetPlayerPosition();
-                            yield return Pin(Lifted(here + Vector3.up * 14f), foot + Vector3.up * 30f);
-                            yield return new WaitForEndOfFrame();
-                            line.enabled = true;
+                            yield return Pin(Lifted(here + Vector3.up * 14f), points[points.Length - 1] + Vector3.up * 30f);
                             yield return Shot("rain-bolt-" + (borrowed ? "night" : "day"));
-                            line.enabled = false;
+                            Object.Destroy(copy.gameObject);
                             Unpin();
                         }
                     }
