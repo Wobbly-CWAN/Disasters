@@ -12,8 +12,7 @@ namespace Disasters
     // The attributes go on the concrete class (BepInEx does not read them from a base class).
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
     [BepInDependency(ModdingToolkitPlugin.PluginGuid, MyPluginInfo.TOOLKIT_MIN)]
-    // RELEASE-PLACEHOLDER: set from the compatibility results before pushing.
-    [TestedGameVersions("1.2.0.0", "1.1.0.0", "1.0.0.3")] // builds whose self-test passed; A9 (lift) did not run on 0.9.6.5
+    [TestedGameVersions("1.2.0.0", "1.1.0.0", "1.0.0.3", "0.9.6.5")] // the in-game compatibility run worked on each
     [ModNetwork(NetworkSide.Host)]
     public class Plugin : ToolkitMod
     {

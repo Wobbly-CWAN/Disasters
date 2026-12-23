@@ -3,7 +3,6 @@ name: Disasters
 abstract: 'Tornados for Wobbly Life: they pull in cars, props and anyone without a roof. Single player and split screen for now. More disasters to come.'
 author: Wobbly-CWAN
 license: LGPL-3.0
-# RELEASE-PLACEHOLDER: set both game versions from the compatibility results before pushing.
 game_version_min: '0.9'
 game_version_max: '1.2'
 tags:

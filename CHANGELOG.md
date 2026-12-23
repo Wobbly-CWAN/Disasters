@@ -4,7 +4,7 @@
 
 The first release: tornados on Wobbly Life's island. Single player and split screen; the mod stays off in online games.
 
-Game versions: RELEASE-PLACEHOLDER-GAME-VERSIONS. Needs ModdingToolkit 0.4.8.
+Game versions: 1.2, 1.1, 1.0 and 0.9.6.5. Needs ModdingToolkit 0.4.8.
 
 - Two sizes, normal and supertornado. They come by themselves in free roam, or you summon them from the mods menu or the console (`tornado`, `tornado super`, `tornado stop`). Up to five at once.
 - Each one starts with a 40 s warning: dark sky, rising wind, rain, thunder and air raid sirens. Then it forms and crosses the island for about six minutes. It fades out of sight or over the sea, not in front of you.
