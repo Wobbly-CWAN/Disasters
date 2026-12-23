@@ -108,7 +108,7 @@ namespace Disasters
         private bool _super;
         private float _tint;
         private Color _cloudColour;
-        private const float SuperColour = 0.6f, SuperSpin = 0.6f, CowHeight = 70f, NightColour = 2.2f;
+        private const float SuperColour = 0.6f, SuperSpin = 0.6f, CowHeight = 70f, NightColour = 1.5f;
 
         /// <summary>Finds the parts and gives a supertornado its own look. Call once before <see cref="Apply"/>.</summary>
         internal void SetKind(TornadoPlan plan)
