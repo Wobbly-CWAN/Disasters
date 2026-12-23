@@ -27,6 +27,9 @@ namespace Disasters
             internal float Dark;
             internal bool Sheltered;
             internal float NextShelter;
+            /// <summary>The place the camera is in has its own fog, so the fog is not pushed there.</summary>
+            internal bool Held;
+            internal float NextHeld;
             internal readonly ShakeGate Shakes = new ShakeGate();
             /// <summary>The last gust and life seen of each tornado, by its number.</summary>
             internal readonly Dictionary<int, int> LastGust = new Dictionary<int, int>();
@@ -88,14 +91,31 @@ namespace Disasters
                 float dark = warning ? (float)level : storm ? 1f : 0f;
                 view.Dark = Mathf.MoveTowards(view.Dark, dark, seconds / (float)(warning ? BoltPlan.DarkenSeconds / 3 : BoltPlan.DarkenSeconds));
                 StormVolume?.SetWeight(camera, camera.InAmbientTrigger ? 0f
-                    : BoltPlan.StormWeight(view.Dark, SkyColours.NightShare(), StormBolts.Flashing));
+                    : BoltPlan.StormWeight(view.Dark, SkyColours.NightShare(), StormBolts.Flashing) * (1 - Rooms.Indoors(camera.LocalPlayerId)));
                 anything |= view.Push > 0 || view.Dark > 0;
             }
             if (!anything) End();
         }
 
+        // Many of the game's shops and halls have an ambient box for their light alone. Only one that sets the fog keeps it
+        // from being pushed, so a tornado shows from the windows of the others.
+        private static bool Held(ModCamera camera, View view)
+        {
+            if (!camera.InAmbientTrigger) return false;
+            if (!Rooms.On) return true;
+            if (Time.unscaledTime < view.NextHeld) return view.Held;
+            view.NextHeld = Time.unscaledTime + ShelterEvery;
+            foreach (var c in Physics.OverlapSphere(camera.Camera.transform.position, 0.2f, ~0, QueryTriggerInteraction.Collide))
+            {
+                var trigger = c ? c.GetComponentInParent<AmbientTrigger>() : null;
+                if (trigger && (trigger.IsOverrideFogDistance() || trigger.IsOverrideFogColor())) return true;
+            }
+            return false;
+        }
+
         private static void Follow(ModCamera camera, View view, float seconds)
         {
+            view.Held = Held(camera, view);
             var player = camera.Player;
             var position = player?.Position;
             var at = position ?? camera.Camera.transform.position;
@@ -259,10 +279,10 @@ namespace Disasters
 
         private static void Unweighted(ModCamera camera) => StormVolume?.SetWeight(camera, 0f);
 
-        // Indoors and in caves the game's view is left as it is.
+        // Where a place sets its own fog, as caves do, the game's view is left as it is.
         private static void FarPlane(ModCamera camera)
         {
-            if (!Views.TryGetValue(camera.LocalPlayerId, out var view) || camera.InAmbientTrigger) return;
+            if (!Views.TryGetValue(camera.LocalPlayerId, out var view) || view.Held) return;
             if (view.Push <= 0) return;
             // The game sets the far plane again every frame, so there is nothing to put back.
             camera.Camera.farClipPlane = Mathf.Max(camera.Camera.farClipPlane, (float)view.Far);
@@ -270,14 +290,14 @@ namespace Disasters
 
         private static void Before(ModCamera camera)
         {
-            // Indoors and in caves the game has its own fog.
+            // Caves and some buildings have their own fog.
             if (!Views.TryGetValue(camera.LocalPlayerId, out var view))
             {
                 // A player who just joined: no tint until their camera has been looked at.
                 Unweighted(camera);
                 return;
             }
-            if (camera.InAmbientTrigger) return;
+            if (view.Held) return;
             if (view.Push <= 0) return;
             _savedEnd = RenderSettings.fogEndDistance;
             _saved = true;
