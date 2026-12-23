@@ -12,6 +12,7 @@ using FMOD.Studio;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace DisastersSelfTest
 {
@@ -45,6 +46,8 @@ namespace DisastersSelfTest
             yield return Guard("B131 five presses", FivePresses(), 120f);
             yield return BigDone();
             yield return Guard("B132 the buttons", Buttons(), 100f);
+            yield return BigDone();
+            yield return Guard("B138 the two menus", TwoMenus(), 60f);
             yield return BigDone();
             if (!_costDone)
             {
@@ -230,6 +233,48 @@ namespace DisastersSelfTest
             var off = Engine.Refusal(Presser, TornadoKind.Super);
             Settings.Supertornados.Value = was;
             Check("B132 supertornados off", off == "Supertornados are off in this world", off ?? "none");
+        }
+
+        // ------------------------------------------------------------------ B138
+
+        // Actions only in the mods menu; every setting on the world's page, under the pause menu's Mods button.
+        private IEnumerator TwoMenus()
+        {
+            ShowUi(true);
+            ModMenu.Open(Presser);
+            yield return Wait(0.7f);
+            KitProbe.OpenEntry(Presser, "Disasters");
+            yield return Wait(0.3f);
+            var rows = KitProbe.Rows(Presser).Where(r => r.Kind != "back").ToList();
+            string shown = string.Join(" | ", rows.Select(r => $"{r.Kind}:{r.Label}"));
+            yield return Shot("bigger-menu");
+            ModMenu.Close(Presser);
+            Check("B138 the mods menu has the three actions and nothing else",
+                string.Join("|", rows.Select(r => r.Label)) == "Summon a tornado|Summon a supertornado|Stop all", shown);
+
+            var pause = UnitySingleton<UIPauseMenuCanvas>.Instance;
+            var pc = LocalPcs().First();
+            pause.TogglePauseMenu(pc);
+            yield return Wait(1f);
+            var mods = pause.GetComponentsInChildren<Button>(true).FirstOrDefault(b => b.name.EndsWith("(ModdingToolkit)"));
+            Check("B138 the pause menu has the Mods button", mods != null);
+            if (mods == null) { pause.TogglePauseMenu(pc); yield break; }
+            mods.onClick.Invoke();
+            yield return Wait(1f);
+            var page = UnityEngine.Object.FindObjectsOfType<Button>().FirstOrDefault(b => b.name == "Mod: Disasters");
+            if (page != null) page.onClick.Invoke();
+            yield return Wait(1f);
+            var settings = UnityEngine.Object.FindObjectsOfType<UIOptionsMenuSettingBase>().Select(r => r.name).ToList();
+            string[] wanted =
+            {
+                "Disasters on in this world", "Tornados", "How often by themselves", "Most tornados at once", "Supertornados",
+            };
+            Check("B138 the world's page has every setting", wanted.All(n => settings.Contains("Row: " + n)), string.Join(" | ", settings));
+            yield return Shot("bigger-settings");
+            var cancel = UnityEngine.Object.FindObjectsOfType<Button>().FirstOrDefault(b => b.name == "Cancel Button");
+            if (cancel != null) cancel.onClick.Invoke();
+            else pause.TogglePauseMenu(pc);
+            yield return Wait(1f);
         }
 
         // ------------------------------------------------------------------ B133
