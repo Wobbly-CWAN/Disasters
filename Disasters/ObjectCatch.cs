@@ -237,9 +237,9 @@ namespace Disasters
             Found.Clear();
             _judged = 0;
             var t = Twister(live);
-            // A supertornado's wide drag is left out: it takes what is close to the lift.
-            float reach = dry ? DryReach
-                        : (float)(t.Super ? Catch.LiftRadius(CatchKind.Prop, t) : Catch.PullRadius(CatchKind.Prop, t)) + Beyond;
+            // A supertornado's wide drag is left out for what nobody sits in: it takes that close to the lift.
+            float reach = dry ? DryReach : (float)Catch.FindReach(CatchKind.Prop, t) + Beyond;
+            float drivenReach = dry ? DryReach : (float)Catch.FindReach(CatchKind.Occupied, t) + Beyond;
             // What stands loose is near the ground, however tall the tornado.
             float height = dry ? DryHeight : Math.Min(Highest, (float)t.Height);
             var foot = live.Vortex.Foot;
@@ -251,7 +251,7 @@ namespace Disasters
                 if (!v || !v.gameObject.activeInHierarchy) continue;
                 var p = v.transform.position;
                 double d = Catch.Distance(t, Plain(p));
-                if (d > reach || p.y < foot.y - Under || p.y > foot.y + height) continue;
+                if ((d > reach && (d > drivenReach || !Candidates.Occupied(v))) || p.y < foot.y - Under || p.y > foot.y + height) continue;
                 var owner = v.GetWorldDynamicObject();
                 var body = v.GetComponent<Rigidbody>();
                 if (owner && body && seen.Add(owner.GetInstanceID())) Found.Add((d, owner, body, v));
@@ -307,7 +307,8 @@ namespace Disasters
                     if (CatchRules.Lasting(verdict)) Ignored.Add(id);
                     if (!CatchRules.Takes(verdict)) continue;
                     var kind = verdict == Verdict.Driven ? CatchKind.Occupied : CatchKind.Prop;
-                    if (!Catch.Takes(holding, share, item.Distance <= Catch.LiftRadius(kind, t))) continue;
+                    // A driver may use the whole share: a super's drag reaches them past many loose things nearer by.
+                    if (!Catch.Takes(holding, share, verdict == Verdict.Driven || item.Distance <= Catch.LiftRadius(kind, t))) continue;
                     if (verdict == Verdict.Driven)
                     {
                         var why = Candidates.Shelter(item.Owner, item.Main, now);

@@ -163,6 +163,11 @@ namespace Disasters
             return (t.Super ? row.SuperPull : row.Pull) * t.Height * t.Power * Tuning.Drag;
         }
 
+        /// <summary>How far out a look round takes one, before the margin. A super takes loose things and parked cars only
+        /// near its lift ring, but a car with someone in it from where its drag starts.</summary>
+        internal static double FindReach(CatchKind kind, Twister t) =>
+            t.Super && kind != CatchKind.Occupied ? LiftRadius(kind, t) : PullRadius(kind, t);
+
         /// <summary>The wide wind zone: it lifts nobody, but its gusts shove what stands loose.</summary>
         internal static double WindRadius(Twister t) => Math.Max(0, (t.Super ? 1.2 : 2.5) * t.Height * t.Power * Tuning.Wind);
 

@@ -163,8 +163,7 @@ namespace DisastersSelfTest
             }, () => lifted && HeldCar() == null);
             Check("B80 the car is taken with its driver", driven && lifted, $"as occupied {driven}, lifted {lifted}");
             Info($"DATA B80 {height:F0} m: first dragged {draggedAt:F0} m from the axis (table {dragWant:F0}), lifted {liftedAt:F0} m (table {liftWant:F0})");
-            // A super takes cars only near its lift ring, so its drag on one begins well inside the table's.
-            if (height <= 120) Check("B80 first dragged within 15% of the table", Near(draggedAt, dragWant), $"{draggedAt:F0} m, table {dragWant:F0}");
+            Check("B80 first dragged within 15% of the table", Near(draggedAt, dragWant), $"{draggedAt:F0} m, table {dragWant:F0}");
             Check("B80 lifted within 15% of the table", Near(liftedAt, liftWant), $"{liftedAt:F0} m, table {liftWant:F0}");
             Check("B80 up 8 m or more", up >= 8f, $"{up:F1} m");
             Info($"DATA B80 left the seat in the air: {out_}");
@@ -176,6 +175,15 @@ namespace DisastersSelfTest
             Check("B80 the driver is alive 10 s after landing", !Character().IsDead(), $"came to rest {landed.Ok}");
         }
 
+        // Where the car was when the drag first acted on it, and where the table has that: 0.6 heights for a super.
+        private static void FirstDrag(ObjectCatch.Held held, Vector3 at, ref double draggedAt, ref double want)
+        {
+            if (held == null || !held.Pushed || held.Pull == null || !ObjectCatch.Active(held.Pull)) return;
+            var twister = ObjectCatch.Twister(held.Pull);
+            draggedAt = Catch.Distance(twister, new V3(at.x, at.y, at.z));
+            want = (twister.Super ? 0.60 : 1.2) * twister.Height * twister.Power;
+        }
+
         private IEnumerator SuperThrownDriver()
         {
             TornadoPlan plan = null;
@@ -183,6 +191,7 @@ namespace DisastersSelfTest
             if (!_driven) yield break;
             float top = 0f, fastest = 0f;
             bool lifted = false;
+            double draggedAt = -1, dragWant = 0;
             var body = _driven.GetComponent<Rigidbody>();
             Engine.Start(plan, _lead);
             yield return Watching(100f, () =>
@@ -191,10 +200,12 @@ namespace DisastersSelfTest
                 var held = HeldCar();
                 lifted |= held != null && held.Lifted;
                 var at = body.worldCenterOfMass;
+                if (draggedAt < 0) FirstDrag(held, at, ref draggedAt, ref dragWant);
                 top = Mathf.Max(top, at.y - Floor(at).y);
                 fastest = Mathf.Max(fastest, -body.velocity.y);
             }, () => lifted && HeldCar() == null && body && !ObjectCatch.FallingAt(body.worldCenterOfMass) && body.velocity.magnitude < 2f);
             Info($"DATA B152 highest {top:F0} m over the ground, fastest fall {fastest:F1} m/s, seated {Presser.IsSeated}, health {Health(_driven)}");
+            Check("B152 first dragged within 15% of the table", Near(draggedAt, dragWant), $"{draggedAt:F0} m, table {dragWant:F0}");
             Check("B152 a 440 m super lifts the car 70 m up or higher", lifted && top >= 70f, $"lifted {lifted}, {top:F0} m");
             Check("B152 and it never falls faster than 37 m/s", fastest <= 37f, $"{fastest:F1} m/s");
             Check("B152 the driver is alive", !Character().IsDead());
@@ -295,6 +306,7 @@ namespace DisastersSelfTest
             var from = _driven.transform.position;
             bool dragged = false, lifted = false, away = false;
             float fastest = 0f, driving = 0f, farthest = 0f, logged = 0f;
+            double draggedAt = -1, dragWant = 0;
             Engine.Start(plan, _lead);
             yield return Watching(60f, () =>
             {
@@ -304,6 +316,7 @@ namespace DisastersSelfTest
                 lifted |= held != null && held.Lifted;
                 var twister = ObjectCatch.Twister(Engine.Vortexes[0]);
                 var at = _driven.transform.position;
+                if (draggedAt < 0 && body) FirstDrag(held, body.worldCenterOfMass, ref draggedAt, ref dragWant);
                 if (!_floor && driving == 0f && ObjectCatch.Active(Engine.Vortexes[0])
                     && Catch.Distance(twister, new V3(at.x, at.y, at.z)) <= Catch.PullRadius(CatchKind.Occupied, twister)) _floor = true;
                 if (_floor)
@@ -320,6 +333,11 @@ namespace DisastersSelfTest
             float went = _driven ? Vector3.Distance(_driven.transform.position, from) : -1f;
             Info($"DATA B80 driving away: got away {away}, lifted {lifted}, went {went:F0} m, farthest {farthest:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");
             string id = height > 120 ? "B135" : "B80";
+            if (height > 120)
+            {
+                Info($"DATA {id} driver first dragged {draggedAt:F0} m from the axis (table {dragWant:F0})");
+                Check($"{id} a super drags a driven car from where the table says", Near(draggedAt, dragWant), $"{draggedAt:F0} m, table {dragWant:F0}");
+            }
             if (away && !lifted) Info($"DATA {id} the car's engine got it away");
             else Check($"{id} a driver who drives off is dragged and then lifted", dragged && lifted, $"dragged {dragged}, lifted {lifted}, drove {driving:F1} s");
         }

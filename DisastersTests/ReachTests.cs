@@ -22,6 +22,7 @@ internal static class ReachTests
     {
         _check = check;
         Radii();
+        Finding();
         OnFoot();
         Driving();
         Search();
@@ -56,6 +57,21 @@ internal static class ReachTests
         }
         _check("B140 lift, win, drag and wind follow each other at every size", order, "7 sizes");
         _check("B140 a bigger one reaches farther", grows, "50 to 520 m");
+    }
+
+    // What a look round takes: a super looks for drivers as far as it drags them, for the rest near its lift ring.
+    private static void Finding()
+    {
+        bool drivers = true, rest = true;
+        foreach (var (kind, height) in Sizes)
+        {
+            var t = Still(kind, height);
+            double driven = Catch.FindReach(CatchKind.Occupied, t), loose = Catch.FindReach(CatchKind.Prop, t);
+            drivers &= Math.Abs(driven - (t.Super ? 0.60 : 1.2) * height) < 1e-6;
+            rest &= loose == (t.Super ? Catch.LiftRadius(CatchKind.Prop, t) : Catch.PullRadius(CatchKind.Prop, t));
+        }
+        _check("B157 a car with a driver is looked for from where its drag starts", drivers, "0.6 heights for a super, 1.2 otherwise");
+        _check("B157 a super looks for the rest only near its lift ring", rest, "7 sizes");
     }
 
     private static Twister At(TornadoPlan plan, double age)
