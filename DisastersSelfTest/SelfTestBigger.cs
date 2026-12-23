@@ -59,6 +59,7 @@ namespace DisastersSelfTest
             yield return BigDone();
             yield return Guard("B195 sirens", SirensSection(), 200f);
             yield return BigDone();
+            yield return Guard("longer", LongerSection(), 330f);
             yield return Guard("B138 the menus", TwoMenus(), 90f);
             Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             UnhookLog();
