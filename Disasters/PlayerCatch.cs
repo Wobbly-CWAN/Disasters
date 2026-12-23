@@ -35,6 +35,8 @@ namespace Disasters
         private static readonly List<Pulling> Running = new List<Pulling>();
         private static readonly HashSet<uint> Here = new HashSet<uint>();
         private static readonly List<uint> Gone = new List<uint>();
+        // Players an error was about: left alone until everyone is let go.
+        private static readonly HashSet<uint> Bad = new HashSet<uint>();
 
         /// <summary>Someone is in the air.</summary>
         internal static bool Busy
@@ -58,6 +60,7 @@ namespace Disasters
             foreach (var player in Net.LocalPlayers)
             {
                 uint id = player.NetworkId;
+                if (Bad.Contains(id)) continue;
                 try
                 {
                     var controller = ModInterop.As<PlayerController>(player.GameController);
@@ -71,6 +74,7 @@ namespace Disasters
                     // One bad player is let go, not the whole event.
                     Plugin.Write.LogError($"Left a player alone after an error: {e}");
                     Entries.Remove(id);
+                    Bad.Add(id);
                 }
             }
             Gone.Clear();
@@ -198,6 +202,10 @@ namespace Disasters
             if (grabbed && grabbed.transform.IsChildOf(held.transform)) hand.ForceUngrab();
         }
 
-        internal static void ReleaseAll() => Entries.Clear();
+        internal static void ReleaseAll()
+        {
+            Entries.Clear();
+            Bad.Clear();
+        }
     }
 }
