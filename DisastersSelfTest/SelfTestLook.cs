@@ -26,6 +26,7 @@ namespace DisastersSelfTest
             Scenery.Fault = null;
             LookAssets.Refused.Clear();
             TornadoModel.Missing.Clear();
+            RestoreFrameRate();
             // The storm strips' weather, if they stopped half way.
             _skyBack?.Invoke();
             _skyBack = null;
@@ -127,6 +128,7 @@ namespace DisastersSelfTest
                 yield return Guard("strip night", Strips("night", TornadoKind.Normal, 45, 100f, false), 200f);
                 yield return SetTimeAndWait(DayTime);
                 yield return Guard("strip props", PropPictures(), 200f);
+                yield return Guard("dust close up", DustClose(), 150f);
                 yield return Guard("B12 the end", AfterStop(), 60f);
                 yield return Guard("strips in a storm", StormStrips(), 500f);
             }
@@ -241,6 +243,52 @@ namespace DisastersSelfTest
             yield return Eye(150f, 160f);
             var super = Standing(TornadoKind.Super, 160);
             yield return Frame("props-super-150", super, super.PlannedArrival + 8);
+        }
+
+        private int? _vsync;
+        private int _cap;
+
+        private void RestoreFrameRate()
+        {
+            if (!_vsync.HasValue) return;
+            QualitySettings.vSyncCount = _vsync.Value;
+            Application.targetFrameRate = _cap;
+            _vsync = null;
+        }
+
+        // The dust beside the camera: a picture, and frame time with it drawn and not, with vsync off. Logged, not judged.
+        private IEnumerator DustClose()
+        {
+            var at = Lifted(_stage - _view * 18f + Vector3.up * 4f);
+            yield return Pin(at, _stage + Vector3.up * 4f);
+            var plan = Standing(TornadoKind.Normal, 45);
+            Engine.End();
+            yield return Frames(2);
+            Engine.Start(plan, plan.PlannedArrival + 5);
+            yield return Wait(1.5f);
+            var ring = Engine.Vortexes.FirstOrDefault()?.View?.Scenery.Ring;
+            if (ring == null) { Check("B54 there is dust to measure", false); yield break; }
+            yield return Shot("dust-close");
+            var renderer = ring.Dust.System.GetComponent<ParticleSystemRenderer>();
+            _vsync = QualitySettings.vSyncCount;
+            _cap = Application.targetFrameRate;
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = -1;
+            var on = new List<float>();
+            var off = new List<float>();
+            // Twice each, alternating, so a drift of the machine shows up.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                renderer.enabled = true;
+                yield return Median(on, new List<float>());
+                renderer.enabled = false;
+                yield return Median(off, new List<float>());
+            }
+            renderer.enabled = true;
+            Info($"DATA dust frameOn={string.Join(";", on.Select(v => v.ToString("F2")))} frameOff={string.Join(";", off.Select(v => v.ToString("F2")))} " +
+                 $"cost={on.Average() - off.Average():F2} ms puffs={ring.Dust.System.particleCount} eye={at} " +
+                 $"({Screen.width}x{Screen.height}, vsync={QualitySettings.vSyncCount}, cap={Application.targetFrameRate})");
+            RestoreFrameRate();
         }
 
         private IEnumerator AfterStop()

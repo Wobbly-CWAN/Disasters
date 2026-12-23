@@ -35,6 +35,7 @@ namespace DisastersSelfTest
                 ("wind", "free", 6f, Wind, 1200f),
                 ("look", "free", 4f, () => Look(false), 700f),
                 ("storm", "free", 4f, StormSection, 500f),
+                ("stormwind", "free", 2f, StormWind, 300f),
                 ("events", "free", 4f, EventsSection, 500f),
                 ("night", "free", 5f, NightSection, 700f),
                 ("cost", "free", 3f, () => Look(true), 400f),
@@ -43,6 +44,8 @@ namespace DisastersSelfTest
             var chosen = runs.Where(r => !skip.Contains(r.Name) && !skip.Contains(r.Tag)).ToList();
             // The wind run has the engine reading in it.
             if (chosen.Any(r => r.Name == "wind")) chosen.RemoveAll(r => r.Name == "engine");
+            // The storm section has B44 in a storm in it.
+            if (chosen.Any(r => r.Name == "storm")) chosen.RemoveAll(r => r.Name == "stormwind");
             Info($"DATA all: {string.Join(", ", chosen.Select(r => r.Name))}; about {chosen.Sum(r => r.Minutes):F0} minutes");
             foreach (var run in chosen)
             {

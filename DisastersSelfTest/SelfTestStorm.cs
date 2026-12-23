@@ -214,6 +214,26 @@ namespace DisastersSelfTest
             Unpin();
         }
 
+        // B44 in a storm alone, for a run of Everything without the storm section.
+        private IEnumerator StormWind()
+        {
+            var ready = new Outcome();
+            yield return SkyReady(ready);
+            var w = ready.Ok ? ReadWeathers() : null;
+            Check("B32 the weathers can be read", w != null);
+            if (w == null) yield break;
+            HookLog(null);
+            Sky.Off = false;
+            try { yield return Guard("B44 in a storm", LoudInStorm(w), 180f); }
+            finally
+            {
+                UnhookLog();
+                Unpin();
+                TornadoSound.Muted = false;
+                RestoreSky();
+            }
+        }
+
         private IEnumerator EventsSection()
         {
             var ready = new Outcome();
