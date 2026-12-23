@@ -54,6 +54,16 @@ namespace Disasters
         private static int _swapFrame, _swaps, _nextVortex, _backedUpWorld;
         private static double _nextScan, _nextShelter;
 
+        // A look round is spread over physics steps: one stage a step, and judging stops after JudgeMs.
+        private enum Look { Idle, Joints, Revalidate, Find, Judge }
+        private const float JudgeMs = 1f, LogScanOverMs = 5f, DryReach = 40f, DryHeight = 45f;
+        private static readonly List<(double Distance, WorldDynamicObject Owner, Rigidbody Main, PlayerVehicle Vehicle)> Found =
+            new List<(double, WorldDynamicObject, Rigidbody, PlayerVehicle)>();
+        private static Look _look;
+        private static Engine.Live _lookingRound;
+        private static int _judged, _takenNow, _rounds;
+        private static bool _anyJob, _warmed;
+
         /// <summary>For the self-test and the log, since the last release of everything.</summary>
         internal static int Lifts { get; private set; }
         internal static int Swapped { get; private set; }
@@ -86,14 +96,8 @@ namespace Disasters
             if (Time.frameCount != _swapFrame) { _swapFrame = Time.frameCount; _swaps = 0; }
             bool any = false;
             foreach (var live in Engine.Vortexes) any |= Active(live);
-            if (any && now >= _nextScan)
-            {
-                // One tornado a turn, so each is looked round every fifth of a second, or every half second with five.
-                _nextScan = now + Math.Max(MostScans, ScanEvery / Engine.Vortexes.Count);
-                float began = Time.realtimeSinceStartup;
-                Scan(Engine.Vortexes[_nextVortex++ % Engine.Vortexes.Count], now);
-                LongestScan = Math.Max(LongestScan, (Time.realtimeSinceStartup - began) * 1000f);
-            }
+            if (!any) Forget();
+            else LookStep(now);
             if (Entries.Count > 0 && now >= _nextShelter) FindSheltered(now);
             Work.Clear();
             Work.AddRange(Entries.Values);
@@ -147,17 +151,91 @@ namespace Disasters
             };
         }
 
-        private static void Scan(Engine.Live live, double now)
+        // One stage of the look round, and the next one in the next step. A new round starts when the last one is through.
+        private static void LookStep(double now)
         {
-            bool anyJob = Candidates.AnyJob();
-            Revalidate(anyJob, now);
-            if (!Active(live)) return;
+            if (_look == Look.Idle)
+            {
+                if (now < _nextScan) return;
+                // One tornado a turn, so each is looked round every fifth of a second, or every half second with five.
+                _nextScan = now + Math.Max(MostScans, ScanEvery / Engine.Vortexes.Count);
+                _lookingRound = Engine.Vortexes[_nextVortex++ % Engine.Vortexes.Count];
+                _rounds++;
+                _look = Candidates.JointsDue(now) ? Look.Joints : Look.Revalidate;
+            }
+            var stage = _look;
+            int collections = GC.CollectionCount(0);
+            float began = Time.realtimeSinceStartup;
+            _takenNow = 0;
+            switch (stage)
+            {
+                case Look.Joints:
+                    Candidates.Joints(now);
+                    _look = Look.Revalidate;
+                    break;
+                case Look.Revalidate:
+                    _anyJob = Candidates.AnyJob();
+                    Revalidate(_anyJob, now);
+                    _look = Look.Find;
+                    break;
+                case Look.Find:
+                    if (Active(_lookingRound)) Find(_lookingRound, false);
+                    _look = Found.Count > 0 ? Look.Judge : Look.Idle;
+                    break;
+                case Look.Judge:
+                    if (Active(_lookingRound)) Judge(_lookingRound, now, false);
+                    else Found.Clear();
+                    if (_judged >= Found.Count) Forget();
+                    break;
+            }
+            float ms = (Time.realtimeSinceStartup - began) * 1000f;
+            LongestScan = Math.Max(LongestScan, ms);
+            if (ms > LogScanOverMs)
+                Plugin.Write.LogInfo($"look round {_rounds} took {ms:F1} ms at {stage}: {Found.Count} found, {_takenNow} taken, " +
+                    (GC.CollectionCount(0) > collections ? "memory was collected" : "no memory collected"));
+        }
+
+        // Drops the round under way.
+        private static void Forget()
+        {
+            _look = Look.Idle;
+            _lookingRound = null;
+            Found.Clear();
+            _judged = 0;
+        }
+
+        /// <summary>Once a launch, a look round that takes nothing: the first use of this code is slow, and so it is over
+        /// before anything moves.</summary>
+        internal static void Warm(Engine.Live live)
+        {
+            if (_warmed) return;
+            _warmed = true;
+            try
+            {
+                Forget();
+                Candidates.Joints(Engine.Clock.Now);
+                _anyJob = Candidates.AnyJob();
+                Find(live, true);
+                Judge(live, Engine.Clock.Now, true);
+            }
+            catch (Exception e) { Plugin.Write.LogWarning("the first look round wasn't prepared: " + e.Message); }
+            Forget();
+            Candidates.Forget();
+            Owners.Clear();
+        }
+
+        // Everything loose or on wheels within reach, nearest first. A dry look is taken before the tornado has any size.
+        private static void Find(Engine.Live live, bool dry)
+        {
+            Found.Clear();
+            _judged = 0;
             var t = Twister(live);
             // A supertornado's wide pull is left for later: it takes what is close to the lift.
-            float reach = t.Super ? (float)Catch.LiftRadius(CatchKind.Prop, t) + Beyond
-                                  : Math.Min(NormalReach, (float)Catch.PullRadius(CatchKind.Prop, t) + Beyond);
+            float reach = dry ? DryReach
+                        : t.Super ? (float)Catch.LiftRadius(CatchKind.Prop, t) + Beyond
+                        : Math.Min(NormalReach, (float)Catch.PullRadius(CatchKind.Prop, t) + Beyond);
+            float height = dry ? DryHeight : (float)t.Height;
             var foot = live.Vortex.Foot;
-            var found = new List<(double Distance, WorldDynamicObject Owner, Rigidbody Main, PlayerVehicle Vehicle)>();
             var seen = new HashSet<int>();
 
             // Parked vehicles' colliders can be off, so vehicles are found by distance from the game's own list.
@@ -166,12 +244,12 @@ namespace Disasters
                 if (!v || !v.gameObject.activeInHierarchy) continue;
                 var p = v.transform.position;
                 double d = Catch.Distance(t, Plain(p));
-                if (d > reach || p.y < foot.y - Under || p.y > foot.y + t.Height) continue;
+                if (d > reach || p.y < foot.y - Under || p.y > foot.y + height) continue;
                 var owner = v.GetWorldDynamicObject();
                 var body = v.GetComponent<Rigidbody>();
-                if (owner && body && seen.Add(owner.GetInstanceID())) found.Add((d, owner, body, v));
+                if (owner && body && seen.Add(owner.GetInstanceID())) Found.Add((d, owner, body, v));
             }
-            foreach (var c in Physics.OverlapCapsule(foot + Vector3.down * Under, foot + Vector3.up * (float)t.Height, reach,
+            foreach (var c in Physics.OverlapCapsule(foot + Vector3.down * Under, foot + Vector3.up * height, reach,
                                                      ~0, QueryTriggerInteraction.Ignore))
             {
                 var body = c ? c.attachedRigidbody : null;
@@ -179,23 +257,35 @@ namespace Disasters
                 int id = body.GetInstanceID();
                 if (!Owners.TryGetValue(id, out var owner)) Owners[id] = owner = body.GetComponentInParent<WorldDynamicObject>();
                 if (!owner || !seen.Add(owner.GetInstanceID()) || owner.GetComponentInParent<PlayerVehicle>()) continue;
-                found.Add((Catch.Distance(t, Plain(body.position)), owner, body, null));
+                Found.Add((Catch.Distance(t, Plain(body.position)), owner, body, null));
             }
+            Found.Sort((x, y) => x.Distance.CompareTo(y.Distance));
+        }
 
+        // Takes from the list until this step's time is up. A dry look only judges, and remembers and takes nothing.
+        private static void Judge(Engine.Live live, double now, bool dry)
+        {
+            float began = Time.realtimeSinceStartup;
+            var t = Twister(live);
             int running = 0, holding = 0;
             foreach (var other in Engine.Vortexes) if (Active(other)) running++;
             foreach (var held in Entries.Values) if (held.Pull == live) holding++;
             int share = Catch.Share(running);
-            foreach (var item in found.OrderBy(f => f.Distance))
+            while (_judged < Found.Count)
             {
-                if (Entries.Full || holding >= share) break;
+                if (!dry && (Time.realtimeSinceStartup - began) * 1000f >= JudgeMs) return;
+                if (Entries.Full || holding >= share) { _judged = Found.Count; return; }
+                var item = Found[_judged++];
+                // Found some steps ago: it may be gone or switched off by now.
+                if (!item.Owner || !item.Main || !item.Owner.gameObject.activeInHierarchy) continue;
                 int id = item.Owner.GetInstanceID();
                 if (Entries.ContainsKey(id) || Ignored.Contains(id) || (Resting.TryGetValue(id, out var until) && now < until)) continue;
                 try
                 {
                     // Its scene is still loading: its marks aren't set yet. Asked again at the next look round.
                     if (item.Owner.networkObject == null) { Candidates.Refuse("NotReady", item.Vehicle); continue; }
-                    var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, anyJob, now);
+                    var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, _anyJob, now);
+                    if (dry) { Candidates.Roofed(item.Owner, item.Main, now); continue; }
                     if (CatchRules.Lasting(verdict)) Ignored.Add(id);
                     if (!CatchRules.Takes(verdict)) continue;
                     var kind = verdict == Verdict.Driven ? CatchKind.Occupied : CatchKind.Prop;
@@ -216,6 +306,7 @@ namespace Disasters
                     }
                     Take(item.Owner, item.Vehicle, verdict, live);
                     holding++;
+                    _takenNow++;
                 }
                 catch (Exception e)
                 {
@@ -574,6 +665,8 @@ namespace Disasters
             Sheltered.Clear();
             Candidates.Forget();
             Copies.Clear();
+            Forget();
+            _rounds = 0;
             Lifts = Swapped = Steps = 0;
             LongestScan = 0;
             StepMs = 0;

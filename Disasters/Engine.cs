@@ -368,6 +368,7 @@ namespace Disasters
             next.Vortexes.Add(entry);
             Apply(next);
             Phase = EnginePhase.Running;
+            if (Vortexes.Count == 1 && Net.IsAuthority) ObjectCatch.Warm(Vortexes[0]);
             Plugin.Write.LogInfo($"tornado {entry.Id}: {plan.Kind}{(plan.Summoned ? " summoned" : "")}, seed {plan.Seed}, " +
                 $"{plan.Height:F0} m, starts at ({plan.Path.Start.X:F0}, {plan.Path.Start.Z:F0}), {plan.Path.Speed:F1} m/s, " +
                 $"arrives {plan.Path.ArrivalAge:F0} s after touchdown, lasts {plan.Life:F0} s");

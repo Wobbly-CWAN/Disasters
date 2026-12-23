@@ -86,7 +86,10 @@ namespace Disasters
             return Read[id] = scripts;
         }
 
-        private static void Joints(double now)
+        internal static bool JointsDue(double now) => now >= _nextJoints;
+
+        /// <summary>Looks at who and what holds what, every two seconds. The look round calls it in a step of its own.</summary>
+        internal static void Joints(double now)
         {
             if (now < _nextJoints) return;
             _nextJoints = now + JointsKeep;
@@ -151,7 +154,6 @@ namespace Disasters
         /// <param name="vehicle">The vehicle it is, or null.</param>
         internal static Verdict Judge(WorldDynamicObject owner, Rigidbody main, PlayerVehicle vehicle, bool anyJob, double now)
         {
-            Joints(now);
             var scripts = ScriptsOf(owner);
             int id = owner.GetInstanceID();
             bool copy = KnownAs.TryGetValue(id, out var was);

@@ -101,7 +101,9 @@ namespace Disasters
             {
                 view.NextShelter = Time.unscaledTime + ShelterEvery;
                 var read = Engine.Read(player);
-                view.Sheltered = read.UnderCover;
+                // Once in the air a roof overhead is no shelter: the lift ignores it too, and the fog would blink.
+                view.Sheltered = read.UnderCover
+                    && !(PlayerCatch.Entries.TryGetValue(player.NetworkId, out var one) && one.State.State == PlayerState.Lifted);
             }
             if (view.Sheltered || camera.InAmbientTrigger) close = 0;
             view.Closeness = Mathf.MoveTowards(view.Closeness, (float)close, seconds / (float)NearMath.CloseEaseSeconds);
