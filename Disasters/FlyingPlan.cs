@@ -88,8 +88,8 @@ namespace Disasters
         internal static int Count(TornadoPlan plan, int order)
         {
             double n = plan.Kind == TornadoKind.Super ? 40
-                     : Math.Round(LifeCurve.Lerp(14, 26, Math.Max(0, Math.Min(1, (plan.Height - 25) / 45))));
-            return (int)(order > 0 ? Math.Round(0.6 * n) : n);
+                     : Math.Round(LifeCurve.Lerp(18, 30, Math.Max(0, Math.Min(1, (plan.Height - 50) / 70))));
+            return (int)(order > 1 ? Math.Round(0.4 * n) : order > 0 ? Math.Round(0.6 * n) : n);
         }
 
         private sealed class Trip
@@ -209,9 +209,10 @@ namespace Disasters
                 var rng = new Rng(unchecked(_plan.Seed ^ 0x3c6ef372u ^ ((uint)i * 0x9e3779b1u) ^ ((uint)(k + 1) * 0x85ebca6bu)));
                 // Drawn in one fixed order, whether used or not.
                 double length = rng.Range(7, 12), gap = rng.Range(0.3, 1.5), j = rng.Next01(), phase = rng.Range(0, 2 * Math.PI);
-                double omega = super ? rng.Range(0.6, 1.0) : rng.Range(1.1, 1.9) * Math.Sqrt(45 / _plan.Height);
+                double omega = super ? rng.Range(0.6, 1.0) * Math.Min(1, 160 / _plan.Height)
+                    : rng.Range(1.1, 1.9) * Math.Sqrt(45 / _plan.Height) * Math.Min(1, Math.Sqrt(70 / _plan.Height));
                 double turn = rng.Range(60, 260), thrown = rng.Next01(), throwAt = rng.Range(0.45, 0.8);
-                if (super) length *= 1.6;
+                length *= super ? _plan.Height / 100 : Math.Max(1, _plan.Height / 70);
                 var trip = new Trip
                 {
                     Start = start, Length = length, J = j, Phase = phase, Omega = omega, TurnRate = turn,

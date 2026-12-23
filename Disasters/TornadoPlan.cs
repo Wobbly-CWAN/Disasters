@@ -43,7 +43,7 @@ namespace Disasters
 
         private sealed class Draws
         {
-            internal double Height, MissShare, BreathePeriod, StartDistance, Speed, Life, After;
+            internal double Height, MissShare, BreathePeriod, StartDistance, Speed, Life, After, Stretch;
         }
 
         /// <summary>One that comes by itself, heading for <paramref name="target"/>.</summary>
@@ -54,7 +54,7 @@ namespace Disasters
             var plan = Start(seed, kind, false, height, out var d);
             var spec = plan.Spec;
             plan.Miss = d.MissShare * plan.Height;
-            plan.Buildup = spec.BuildupRandom;
+            plan.Buildup = spec.BuildupRandom * d.Stretch;
             plan.Aim = target;
             // The path's length depends on the life, so the drawn parts of it are set first.
             plan.Hold = d.After;
@@ -76,18 +76,20 @@ namespace Disasters
         /// <param name="players">Every living local player, the presser included.</param>
         internal static TornadoPlan Summon(uint seed, TornadoKind kind, Point2 presser, double yaw, TerrainProbe terrain = null,
                                            Func<TornadoPath, bool> clear = null, double? height = null,
-                                           IReadOnlyList<Point2> players = null)
+                                           IReadOnlyList<Point2> players = null, IReadOnlyList<Point2> avoid = null,
+                                           IReadOnlyList<double> arrivals = null)
         {
             var plan = Start(seed, kind, true, height, out var d);
             var spec = plan.Spec;
-            double start = d.StartDistance;
+            double start = Math.Max(d.StartDistance, spec.StartPerHeight * plan.Height);
             plan.Miss = Math.Min(d.MissShare * plan.Height,
                                  Math.Min(spec.SummonMissMaxOfHeight * plan.Height, spec.SummonMissMaxOfStart * start));
-            plan.Buildup = spec.BuildupSummoned;
+            plan.Buildup = spec.BuildupSummoned * d.Stretch;
             plan.Aim = presser;
             plan.Hold = d.After;
-            plan.Path = PathBuilder.Summon(plan, presser, yaw, start, d.Speed, d.After, terrain, clear, players);
+            plan.Path = PathBuilder.Summon(plan, presser, yaw, start, d.Speed, d.After, terrain, clear, players, avoid);
             plan.PlannedArrival = plan.Path.ArrivalAge;
+            if (arrivals != null) plan.Buildup += Wait(plan.Buildup + plan.PlannedArrival, arrivals);
             if (plan.HasHold) plan.TimeFromArrival(plan.PlannedArrival);
             else
             {
@@ -142,6 +144,23 @@ namespace Disasters
             return plan;
         }
 
+        private const double ArrivalGap = 10, LongestWait = 20;
+
+        private static double Wait(double arrival, IReadOnlyList<double> others)
+        {
+            double best = 0, bestGap = -1;
+            for (double wait = 0; wait <= LongestWait; wait += 1)
+            {
+                double gap = double.MaxValue;
+                foreach (double other in others) gap = Math.Min(gap, Math.Abs(arrival + wait - other));
+                if (gap <= bestGap) continue;
+                best = wait;
+                bestGap = gap;
+                if (gap >= ArrivalGap) break;
+            }
+            return best;
+        }
+
         private bool HasHold => Spec.HoldMax > 0;
 
         private void TimeFromArrival(double arrival)
@@ -168,6 +187,7 @@ namespace Disasters
             d.Speed = rng.Next01();
             d.Life = rng.Range(spec.LifeMin, spec.LifeMax);
             d.After = spec.HoldMax > 0 ? rng.Range(spec.HoldMin, spec.HoldMax) : rng.Range(spec.SummonAfterMin, spec.SummonAfterMax);
+            d.Stretch = rng.Range(0.85, 1.25);
             return new TornadoPlan
             {
                 Seed = seed,

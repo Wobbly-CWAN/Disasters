@@ -6,7 +6,7 @@ namespace Disasters
     /// <summary>What all the tornados hold between them: one set, so the limit counts them together (B38).</summary>
     internal sealed class HeldSet<T> : Dictionary<int, T>
     {
-        internal const int Most = 60;
+        internal const int Most = 75;
 
         internal bool Full => Count >= Most;
 
@@ -45,7 +45,7 @@ namespace Disasters
     /// <summary>One column of the strength table. Factors are shares of the tornado's height.</summary>
     internal sealed class CatchRow
     {
-        internal double Pull = 0.85, SuperPull = 0.65, Lift = 0.35, SuperLift = 0.25, LeastLift = 5;
+        internal double Pull = 0.89, SuperPull = 0.60, Lift = 0.33, SuperLift = 0.23, LeastLift = 5;
         internal double Up = 5, UpPerStrength = 2.5;
         internal double ThrowFrom, ThrowTo, SuperThrowFrom, SuperThrowTo;
         internal double SecondsFrom = 7, SecondsTo = 11;
@@ -73,27 +73,27 @@ namespace Disasters
         internal const double HeavyMass = 1400;
         private const double Gain = 3, LiftLimit = 60;
 
-        private static readonly CatchRow Prop = new CatchRow { ThrowFrom = 0.55, ThrowTo = 0.9, SuperThrowFrom = 0.35, SuperThrowTo = 0.7 };
-        private static readonly CatchRow Car = new CatchRow { ThrowFrom = 0.45, ThrowTo = 0.75, SuperThrowFrom = 0.25, SuperThrowTo = 0.45 };
+        private static readonly CatchRow Prop = new CatchRow { ThrowFrom = 0.45, ThrowTo = 0.72, SuperThrowFrom = 0.28, SuperThrowTo = 0.55 };
+        private static readonly CatchRow Car = new CatchRow { ThrowFrom = 0.37, ThrowTo = 0.60, SuperThrowFrom = 0.20, SuperThrowTo = 0.36 };
         private static readonly CatchRow Heavy = new CatchRow
         {
-            ThrowFrom = 0.25, ThrowTo = 0.45, SuperThrowFrom = 0.18, SuperThrowTo = 0.3, Out = 7, OutPerStrength = 4, ThrowUp = 4,
+            ThrowFrom = 0.20, ThrowTo = 0.36, SuperThrowFrom = 0.14, SuperThrowTo = 0.24, Out = 7, OutPerStrength = 4, ThrowUp = 4,
         };
 
         // A player on foot: nothing of their weight is taken off outside, so a jump feels normal.
         private static readonly CatchRow Player = new CatchRow
         {
-            Pull = 0.7, SuperPull = 0.65, Lift = 0.3, SuperLift = 0.22, LeastLift = 4, Up = 6, UpPerStrength = 3,
-            ThrowFrom = 0.45, ThrowTo = 0.7, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 4, SecondsTo = 6,
+            Pull = 0.74, SuperPull = 0.60, Lift = 0.27, SuperLift = 0.20, LeastLift = 4, Up = 6, UpPerStrength = 3,
+            ThrowFrom = 0.37, ThrowTo = 0.57, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 4, SecondsTo = 6,
             Out = 9, OutPerStrength = 0, ThrowUp = 4, Rest = 8, OuterLift = 0,
         };
 
         // A vehicle with someone in it, whatever its mass: a weak outer pull, so a driver who keeps going gets away.
         private static readonly CatchRow Occupied = new CatchRow
         {
-            Pull = 0.6, SuperPull = 0.5, Lift = 0.35, SuperLift = 0.25, Up = 5, UpPerStrength = 2.5,
-            ThrowFrom = 0.35, ThrowTo = 0.55, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 6, SecondsTo = 8,
-            Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.3, OuterBase = 4, OuterPerStrength = 6,
+            Pull = 0.63, SuperPull = 0.46, Lift = 0.32, SuperLift = 0.23, Up = 5, UpPerStrength = 2.5,
+            ThrowFrom = 0.29, ThrowTo = 0.45, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 6, SecondsTo = 8,
+            Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.3, OuterBase = 4, OuterPerStrength = 4,
             SpinFrom = 0.5, SpinTo = 1,
         };
 
@@ -107,8 +107,8 @@ namespace Disasters
         {
             var row = Row(kind);
             // Someone aboard is thrown at a height in metres by a super, whose own height is far too much.
-            if (t.Super && row.ThrowMetresFrom > 0)
-                return position.Y - t.Foot.Y >= LifeCurve.Lerp(row.ThrowMetresFrom, row.ThrowMetresTo, at);
+            if (row.ThrowMetresFrom > 0 && position.Y - t.Foot.Y >= LifeCurve.Lerp(row.ThrowMetresFrom, row.ThrowMetresTo, at)) return true;
+            if (t.Super && row.ThrowMetresFrom > 0) return false;
             double from = t.Super ? row.SuperThrowFrom : row.ThrowFrom, to = t.Super ? row.SuperThrowTo : row.ThrowTo;
             return Share(t, position) >= LifeCurve.Lerp(from, to, at);
         }

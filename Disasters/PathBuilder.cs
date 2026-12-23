@@ -82,11 +82,13 @@ namespace Disasters
     {
         internal const double Edge = 1300;      // the world's walls are at 1495
         internal const double SeaLevel = 6.5;   // terrain under this is sea
-        private const double Step = 5, NoiseSpacing = 60, MaxTurn = 50 * Math.PI / 180;
-        private const int Tries = 16, SummonTries = 24;
+        private const double Step = 5, NoiseSpacing = 60, MaxTurn = 50 * Math.PI / 180, MaxTurnAway = 100 * Math.PI / 180, SweepShare = 0.65;
+        private const int Tries = 16, SummonTries = 32;
         /// <summary>A path with this many faults or more starts too near a player: the worst there is. A summoned
         /// supertornado with it becomes a normal one instead.</summary>
         internal const int TooCloseFault = 10000;
+        internal const int NearAnotherFault = 4;
+        internal const double StartApart = 80;
         private const uint ApproachNoise = 0x2545f491, DepartureNoise = 0x6a09e667, DirectionNoise = 0xbb67ae85;
 
         internal static TornadoPath Natural(TornadoPlan plan, Point2 target, double startDistance, double speedShare,
@@ -115,7 +117,7 @@ namespace Disasters
 
         internal static TornadoPath Summon(TornadoPlan plan, Point2 presser, double yaw, double startDistance, double speedShare,
                                            double after, TerrainProbe terrain, Func<TornadoPath, bool> clear,
-                                           IReadOnlyList<Point2> players)
+                                           IReadOnlyList<Point2> players, IReadOnlyList<Point2> avoid = null)
         {
             var k = plan.Spec;
             var shape = new Shape(plan, k.SummonApproachRadius);
@@ -128,7 +130,7 @@ namespace Disasters
                 double a = (yaw + directions.Range(-k.SummonYaw, k.SummonYaw)) * Math.PI / 180;
                 // the direction from the presser to the start, as an angle from +x toward +z
                 return shape.Build(presser, arc, Math.Atan2(Math.Cos(a), Math.Sin(a)), speed, length);
-            }, terrain, clear, players, k.PlayerClearSummoned);
+            }, terrain, clear, players, k.PlayerClearSummoned, avoid);
         }
 
         /// <summary>The same start aimed at a new position; false to keep the old path.</summary>
@@ -176,15 +178,19 @@ namespace Disasters
         }
 
         private static TornadoPath Best(int tries, Func<TornadoPath> next, TerrainProbe terrain, Func<TornadoPath, bool> clear,
-                                        IReadOnlyList<Point2> players, double playerClear)
+                                        IReadOnlyList<Point2> players, double playerClear, IReadOnlyList<Point2> avoid = null)
         {
             TornadoPath best = null;
+            double bestApart = 0;
             for (int i = 0; i < tries; i++)
             {
                 var path = next();
                 path.Faults = Faults(path, terrain, clear);
                 if (players != null && NearAny(path.Start, players, playerClear)) path.Faults += TooCloseFault;
-                if (best == null || path.Faults < best.Faults) best = path;
+                double apart = double.MaxValue;
+                if (avoid != null) foreach (var p in avoid) apart = Math.Min(apart, path.Start.DistanceTo(p));
+                if (apart < StartApart) path.Faults += NearAnotherFault;
+                if (best == null || path.Faults < best.Faults || path.Faults == best.Faults && apart > bestApart) { best = path; bestApart = apart; }
                 if (best.Faults == 0) break;
             }
             return StopAtEdge(best);
@@ -203,7 +209,7 @@ namespace Disasters
             int faults = InBounds(path) ? 0 : 1000;
             if (clear != null && !clear(path)) faults += 1;
             if (terrain == null) return faults;
-            if (terrain(path.Start.X, path.Start.Z, out var h0) && h0 < SeaLevel) faults++;
+            if (terrain(path.Start.X, path.Start.Z, out var h0) && h0 < SeaLevel) faults += 2;
             var heights = new List<double>();
             for (int i = 0; i < path.Points.Length && path.Arc[i] <= path.ClosestArc; i++)
                 heights.Add(terrain(path.Points[i].X, path.Points[i].Z, out var h) ? Math.Max(h, SeaLevel) : double.NaN);
@@ -230,9 +236,10 @@ namespace Disasters
             }
 
             // Steps of Step metres away from the closest point; sign -1 walks back up the path.
-            private IEnumerable<Point2> Walk(int sign, uint noise, double curvature)
+            private IEnumerable<Point2> Walk(int sign, uint noise, double curvature, double most)
             {
                 var rng = new Rng(_seed ^ noise);
+                double sweep = SweepShare * new Rng(_seed ^ noise ^ 0x5be0cd19).Range(-1, 1);
                 double a = rng.Range(-1, 1), b = rng.Range(-1, 1), knot = 0, along = 0, across = 0, heading = 0;
                 for (double s = 0; ; s += Step)
                 {
@@ -244,8 +251,8 @@ namespace Disasters
                         a = b;
                         b = rng.Range(-1, 1);
                     }
-                    double bend = (a + (b - a) * (mid - knot) / NoiseSpacing) * curvature;
-                    double next = Math.Max(-MaxTurn, Math.Min(MaxTurn, heading + bend * Step));
+                    double bend = (sweep + (1 - SweepShare) * (a + (b - a) * (mid - knot) / NoiseSpacing)) * curvature;
+                    double next = Math.Max(-most, Math.Min(most, heading + bend * Step));
                     double h = (heading + next) / 2;
                     heading = next;
                     along += sign * Step * Math.Cos(h);
@@ -266,7 +273,7 @@ namespace Disasters
             {
                 double s = 0;
                 var last = new Point2(0, 0);
-                foreach (var p in Walk(-1, ApproachNoise, _approach))
+                foreach (var p in Walk(-1, ApproachNoise, _approach, MaxTurn))
                 {
                     if (FromTarget(p) >= distance)
                     {
@@ -291,7 +298,7 @@ namespace Disasters
             internal TornadoPath Build(Point2 target, double arc, double direction, double speed, double length)
             {
                 var back = new List<Point2>();   // back[i] is i * Step before the closest point
-                foreach (var p in Walk(-1, ApproachNoise, _approach))
+                foreach (var p in Walk(-1, ApproachNoise, _approach, MaxTurn))
                 {
                     back.Add(p);
                     if ((back.Count - 1) * Step >= arc) break;
@@ -316,7 +323,7 @@ namespace Disasters
                 }
                 int skip = 1;
                 double s = arc;
-                foreach (var p in Walk(1, DepartureNoise, _departure))
+                foreach (var p in Walk(1, DepartureNoise, _departure, MaxTurnAway))
                 {
                     if (skip-- > 0) continue;
                     if (s >= length) break;

@@ -99,14 +99,15 @@ namespace Disasters
     /// <summary>What a random event is made of: how many, at whom, from where and when.</summary>
     internal static class RandomEvent
     {
-        private const double OneShare = 0.70, TwoShare = 0.22;
-        internal const double MinStep = 5, MaxStep = 25, ArrivalApart = 20, HeadingApart = 60;
+        private const double OneShare = 0.70, TwoShare = 0.18, ThreeShare = 0.07, FourShare = 0.03;
+        internal const double MinStep = 5, MaxStep = 25, ArrivalApart = 20, HeadingApart = 40;
         private const int HeadingTries = 64;
 
         internal static int Count(uint seed, int most)
         {
             double u = new Rng(seed ^ 0x8da6b343).Next01();
-            int count = u < OneShare ? 1 : u < OneShare + TwoShare ? 2 : 3;
+            int count = u < OneShare ? 1 : u < OneShare + TwoShare ? 2
+                      : u < OneShare + TwoShare + ThreeShare ? 3 : u < OneShare + TwoShare + ThreeShare + FourShare ? 4 : 5;
             return Math.Max(1, Math.Min(count, most));
         }
 
@@ -186,13 +187,17 @@ namespace Disasters
         {
             TornadoPlan best = null;
             double bestApart = -1;
-            for (int i = 0; i < HeadingTries && bestApart < HeadingApart; i++)
+            for (int i = 0; i < HeadingTries && bestApart < 1; i++)
             {
                 var plan = TornadoPlan.Natural(seed + (uint)i * 0x632be5abu, kind, target.Point, terrain, null, all);
-                double apart = 180;
+                // 1 is far enough, for the headings at one player and for all the starts.
+                double apart = 2;
                 foreach (var other in others)
+                {
+                    apart = Math.Min(apart, plan.Path.Start.DistanceTo(other.Plan.Path.Start) / PathBuilder.StartApart);
                     if (other.Target == target.Key)
-                        apart = Math.Min(apart, Between(Heading(plan, target.Point), Heading(other.Plan, target.Point)));
+                        apart = Math.Min(apart, Between(Heading(plan, target.Point), Heading(other.Plan, target.Point)) / HeadingApart);
+                }
                 if (apart <= bestApart) continue;
                 best = plan;
                 bestApart = apart;

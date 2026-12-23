@@ -25,7 +25,7 @@ namespace Disasters
         internal double Tint;
         internal double Cow;
         /// <summary>This kind's width at full size.</summary>
-        internal double FullWidth;
+        internal double FullWidth, Slim;
         // How far each ring has joined, 0 to 1: tight to wide is Rings2, Rings, RingsTop, Rings3.
         internal double Rings2, Rings, RingsTop, Rings3;
 
@@ -44,7 +44,7 @@ namespace Disasters
 
         // For a ring's value r: renderer on above 0, x and z scale, y scale (lifted as the funnel is), _Cutoff.
         internal static bool RingVisible(double r) => r > 0;
-        internal double RingWidth(double r) => LifeCurve.Lerp(0.3, 1, r) * (Width / FullWidth);
+        internal double RingWidth(double r) => LifeCurve.Lerp(0.3, 1, r) * (Width / FullWidth) * Slim;
         internal static double RingLength(double r) => LifeCurve.Lerp(0.3, 1, r);
         internal static double RingCutoff(double r) => LifeCurve.Lerp(0.95, 0.5, r);
     }
@@ -63,9 +63,9 @@ namespace Disasters
             Math.Max(3, plan.Spec.InnerFactor * s.Height * s.Power);
 
         /// <summary>The force model's s.</summary>
-        internal static double Strength(LifeState s) => Math.Sqrt(s.Height / 70) * s.Power;
+        internal static double Strength(LifeState s) => Math.Sqrt(s.Slim * s.Height / 70) * s.Power;
 
-        private const double BreakAt = 0.60, BreakRamp = 0.57, RopeWidth = 0.14, RopePower = 0.15;
+        private const double BreakAt = 0.60, BreakRamp = 0.57, RopeWidth = 0.14, RopePower = 0.15, FeintFrom = 0.38, FeintTo = 0.58;
 
         internal static double Lerp(double a, double b, double t) => a + (b - a) * t;
 
@@ -79,7 +79,7 @@ namespace Disasters
         internal static LifeState At(TornadoPlan plan, double age)
         {
             var spec = plan.Spec;
-            var state = new LifeState { Height = 0.6 * plan.Height, Width = 0.08, Wobble = 1, FullWidth = spec.FullWidth };
+            var state = new LifeState { Height = 0.6 * plan.Height, Width = 0.08, Wobble = 1, FullWidth = spec.FullWidth, Slim = spec.Slim };
             if (age < -plan.Buildup) return state;
 
             if (age < 0)
@@ -88,10 +88,12 @@ namespace Disasters
                 double y = Math.Max(0, (x - spec.FunnelStartX) / (1 - spec.FunnelStartX));
                 state.Phase = TornadoPhase.Buildup;
                 state.Cloud = S(0, spec.CloudUntilX, x);
-                state.Length = x < spec.FunnelStartX ? 0 : 0.02 + 0.98 * y * y;
+                double f = Math.Max(0, Math.Min(1, (x - FeintFrom) / (FeintTo - FeintFrom)));
+                double feint = Math.Sin(Math.PI * f) * Math.Sin(Math.PI * f);
+                state.Length = x < spec.FunnelStartX ? 0.25 * feint : 0.02 + 0.98 * y * y;
                 state.Width = Lerp(0.08, 0.30, y);
-                state.Power = RopePower * S(0.85, 1, x);
-                state.Wind = Lerp(spec.BuildupWind, 1, state.Power) * S(0, spec.CloudUntilX, x);
+                state.Power = RopePower * S(0.75, 1, x);
+                state.Wind = Lerp(spec.BuildupWind, 1, state.Power) * S(0, 0.8, x);
                 return Finish(state);
             }
 
@@ -121,7 +123,8 @@ namespace Disasters
                 double thin = S(0, BreakAt, z);
                 double y = Math.Max(0, Math.Min(1, (z - BreakAt) / 0.22));
                 state.Phase = z < 1 ? TornadoPhase.Dissipation : TornadoPhase.Gone;
-                state.Width = Lerp(state.Width, RopeWidth, thin);
+                state.Width = Lerp(state.Width, RopeWidth, thin)
+                              * (1 + 0.15 * S(0, 0.1, z) * (1 - S(0.5, BreakAt, z)) * Math.Sin(2 * Math.PI * (age - gone) / 7));
                 double power = Lerp(state.Power, RopePower, thin);
                 if (z >= BreakAt) power = 0;
                 else if (z > BreakRamp)

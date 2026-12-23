@@ -55,7 +55,7 @@ internal static class PlayerTests
 
     private static void B73()
     {
-        foreach (var (height, travels) in new[] { (25.0, 5.5), (45, 5.5), (70, 5.5), (160, 4.5) })
+        foreach (var (height, travels) in new[] { (25.0, 5.5), (45, 5.5), (70, 5.5), (260, 4.5), (120, 5.5) })
             foreach (var (speed, engine) in new[] { (10.0, 5.0), (10, 7), (16, 5), (16, 7) })
             {
                 var got = Drive(height, speed, engine, travels);
@@ -68,10 +68,10 @@ internal static class PlayerTests
     {
         var super = Twisting(160);
         var car = Catch.Row(CatchKind.Occupied);
-        _check("the occupied row: pull and lift", Math.Abs(Catch.PullRadius(CatchKind.Occupied, Twisting(45)) - 27) < 1e-9
-            && Math.Abs(Catch.LiftRadius(CatchKind.Occupied, Twisting(45)) - 0.35 * 45) < 1e-9
-            && Math.Abs(Catch.PullRadius(CatchKind.Occupied, super) - 80) < 1e-9 && Math.Abs(Catch.LiftRadius(CatchKind.Occupied, super) - 40) < 1e-9
-            && car.Rest == 8 && car.SpinFrom == 0.5 && car.SpinTo == 1, "0.6 and 0.35 h, super 0.5 and 0.25 h");
+        _check("the occupied row: pull and lift", Math.Abs(Catch.PullRadius(CatchKind.Occupied, Twisting(45)) - 0.63 * 45) < 1e-9
+            && Math.Abs(Catch.LiftRadius(CatchKind.Occupied, Twisting(45)) - 0.32 * 45) < 1e-9
+            && Math.Abs(Catch.PullRadius(CatchKind.Occupied, super) - 0.46 * 160) < 1e-9 && Math.Abs(Catch.LiftRadius(CatchKind.Occupied, super) - 0.23 * 160) < 1e-9
+            && car.Rest == 8 && car.SpinFrom == 0.5 && car.SpinTo == 1, "0.63 and 0.32 h, super 0.46 and 0.23 h");
         var thrown = Catch.Throw(CatchKind.Occupied, 2, new V3(1, 0, 0));
         _check("the occupied row: thrown 8 out, 2 up", Math.Abs(thrown.X - 8) < 1e-9 && Math.Abs(thrown.Y - 2) < 1e-9, $"({thrown.X}, {thrown.Y})");
         _check("a super throws a car with a driver at 35 to 45 metres",
@@ -132,7 +132,7 @@ internal static class PlayerTests
 
     private static Twister Twisting(double height, double x = 0, double z = 0) => new Twister
     {
-        Foot = new V3(x, 0, z), Height = height, Width = 1, Power = 1, Strength = Math.Sqrt(height / 70), Super = height > 70,
+        Foot = new V3(x, 0, z), Height = height, Width = 1, Power = 1, Strength = Math.Sqrt(height / 70), Super = height > 125,
     };
 
     private static List<Pulling> One(Twister t, int id = 1) => new List<Pulling> { new Pulling { Id = id, Twister = t } };
@@ -275,14 +275,14 @@ internal static class PlayerTests
 
     private static void B71()
     {
-        foreach (var (height, speed) in new[] { (25.0, 4.5), (45, 4.5), (70, 4.5), (130, 4.0), (160, 4.0) })
+        foreach (var (height, speed) in new[] { (25.0, 4.5), (45, 4.5), (70, 4.5), (120, 4.5), (205, 4.2), (260, 4.2) })
         {
             var got = Fly(height, speed);
             string detail = $"{got.caught} of 300 caught, up {got.peak:F0} m, {got.air:F1} s in the air, lands {got.land:F0} m out, " +
                             $"highest throw {got.thrownAt:F0} m";
             if (height == 45)
                 _check("B71 45 m player row", Within(got.peak, 30) && Within(got.air, 5.4) && Within(got.land, 63), detail + " (want 30, 5.4, 63)");
-            else if (height > 70)
+            else if (height > 125)
                 _check($"B71 {height} m super never throws above 45 m", got.caught > 0 && got.thrownAt <= 45.5, detail);
             else
                 _check($"B71 {height} m player row", got.caught > 0 && got.peak > 10 && !double.IsNaN(got.land), detail);
@@ -293,7 +293,7 @@ internal static class PlayerTests
     // player's sideways speed, so the pull doesn't move them.
     private static void B72()
     {
-        foreach (var (height, speed) in new[] { (25.0, 5.5), (45, 5.5), (70, 5.5), (160, 4.5) })
+        foreach (var (height, speed) in new[] { (25.0, 5.5), (45, 5.5), (70, 5.5), (260, 4.5), (120, 5.5) })
         {
             var e = new PlayerEntry(72);
             var p = new V3(0, 1, 0);

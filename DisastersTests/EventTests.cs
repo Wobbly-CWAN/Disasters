@@ -119,11 +119,11 @@ internal static class EventTests
 
     private static void Counts()
     {
-        var counts = new int[4];
-        for (uint seed = 1; seed <= 2000; seed++) counts[RandomEvent.Count(seed, 3)]++;
-        _check("B37 70/22/8 within 3 points",
-            Math.Abs(counts[1] - 1400) <= 60 && Math.Abs(counts[2] - 440) <= 60 && Math.Abs(counts[3] - 160) <= 60,
-            $"{counts[1]}/{counts[2]}/{counts[3]} of 2000");
+        var counts = new int[6];
+        for (uint seed = 1; seed <= 2000; seed++) counts[RandomEvent.Count(seed, 5)]++;
+        _check("B37 70/18/7/3/2 within 3 points",
+            Math.Abs(counts[1] - 1400) <= 60 && Math.Abs(counts[2] - 360) <= 60 && Math.Abs(counts[3] - 140) <= 60
+            && Math.Abs(counts[4] - 60) <= 40 && Math.Abs(counts[5] - 40) <= 30, string.Join("/", counts.Skip(1)) + " of 2000");
         _check("B37 capped by the setting",
             Enumerable.Range(1, 500).All(i => RandomEvent.Count((uint)i, 1) == 1 && RandomEvent.Count((uint)i, 2) <= 2), "1 and 2");
 
@@ -175,7 +175,7 @@ internal static class EventTests
                 }
             }
             _check($"B38 {count} player(s): different targets while there are some", targets == 0, $"{targets} of {groups}");
-            _check($"B38 {count} player(s): headings 60 degrees apart at one target", heading == 0, $"{heading} of {groups}");
+            _check($"B38 {count} player(s): headings 40 degrees apart at one target", heading == 0, $"{heading} of {groups}");
             _check($"B38 {count} player(s): arrivals 20 s apart at one target", arrival == 0, $"{arrival} of {groups}");
             _check($"B38 {count} player(s): touchdowns at least 5 s apart, in order", steps == 0, $"{steps}, last starts {latest:F0} s in");
         }
@@ -236,10 +236,10 @@ internal static class EventTests
             for (int i = 0; i < 25; i++) held.TryHold(next++, tornado);
             most = Math.Max(most, held.Count);
         }
-        _check("B38 60 objects between three tornados", most == 60 && held.Count == 60 && held.Full, $"{most}");
+        _check("B38 75 objects between three tornados", most == 75 && held.Count == 75 && held.Full, $"{most}");
         held.Remove(held.Keys.First());
         bool room = held.TryHold(next++, 2), no = held.TryHold(next, 0);
-        _check("B38 one let go makes room for one", room && !no && held.Count == 60, $"{held.Count}");
+        _check("B38 one let go makes room for one", room && !no && held.Count == 75, $"{held.Count}");
     }
 
     private static void Near()

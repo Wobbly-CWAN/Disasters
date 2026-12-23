@@ -8,7 +8,7 @@ namespace Disasters
     /// <summary>Whether a tornado is a supertornado. Its own random stream, so it changes nothing else about a seed.</summary>
     internal static class KindRoll
     {
-        internal const double RandomEventChance = 0.08, SummonChance = 0.05;
+        internal const double RandomEventChance = 0.08;
 
         internal static TornadoKind Pick(uint seed, double chance) =>
             new Rng(seed ^ 0x2f6e2b1).Next01() < chance ? TornadoKind.Super : TornadoKind.Normal;
@@ -22,39 +22,40 @@ namespace Disasters
 
         internal static readonly KindSpec Super = new KindSpec
         {
-            HeightMin = 110, HeightRange = 50, HeightPower = 1.5,
-            BuildupRandom = 35, BuildupSummoned = 20,
-            StartMinRandom = 280, StartMaxRandom = 380, StartMinSummoned = 230, StartMaxSummoned = 280,
-            SpeedMinRandom = 3.5, SpeedMaxRandom = 4.5, SpeedMinSummoned = 3.2, SpeedMaxSummoned = 3.8,
+            HeightMin = 180, HeightRange = 80, HeightPower = 1.5, Slim = 0.84,
+            BuildupRandom = 90, BuildupSummoned = 60,
+            StartMinRandom = 300, StartMaxRandom = 400, StartMinSummoned = 250, StartMaxSummoned = 310,
+            SpeedMinRandom = 3.5, SpeedMaxRandom = 4.5, SpeedMinSummoned = 3.5, SpeedMaxSummoned = 4.2,
             ArrivalMin = 0, ArrivalMax = 0,
-            HoldMin = 30, HoldMax = 50, LongDissipation = 40, GrowthOfArrival = 0.5,
+            HoldMin = 30, HoldMax = 50, LongDissipation = 90, GrowthOfArrival = 0.5,
             DirectShare = 0.30, NearShare = 0.50,
-            DirectMissMax = 0.1, NearMissMin = 0.2, NearMissMax = 0.5, CloseMissMin = 0.5, CloseMissMax = 0.8,
-            SummonMissMaxOfHeight = 0.8,
-            BendRadius = 250, PullFactor = 0.65, InnerFactor = 0.22, FullWidth = 1.25,
-            FunnelStartX = 0.55, GrowWidthFrom = 0.2, CloudUntilX = 0.6, BuildupWind = 0.7, EndScale = 1.6,
-            RetargetMin = 230, RetargetMinSummoned = 200, RetargetMax = 550,
-            PlayerClearRandom = 230, PlayerClearSummoned = 200,
+            DirectMissMax = 0.08, NearMissMin = 0.16, NearMissMax = 0.4, CloseMissMin = 0.4, CloseMissMax = 0.6,
+            SummonMissMaxOfHeight = 0.6,
+            BendRadius = 250, SummonApproachRadius = 250, PullFactor = 0.60, InnerFactor = 0.20, FullWidth = 1.05,
+            FunnelStartX = 0.60, GrowWidthFrom = 0.2, CloudUntilX = 0.5, BuildupWind = 0.7, EndScale = 1.6,
+            RetargetMin = 250, RetargetMinSummoned = 210, RetargetMax = 600,
+            PlayerClearRandom = 250, PlayerClearSummoned = 210,
         };
 
         internal static KindSpec Of(TornadoKind kind) => kind == TornadoKind.Super ? Super : Normal;
 
         // Peak height: HeightMin + HeightRange * u^HeightPower.
-        internal double HeightMin = 25, HeightRange = 45, HeightPower = 1.3;
-        internal double BuildupRandom = 20, BuildupSummoned = 10;
+        internal double HeightMin = 50, HeightRange = 70, HeightPower = 1.3, Slim = 0.82;
+        internal double BuildupRandom = 60, BuildupSummoned = 30;
 
         // The start's distance from the target, and the speed.
-        internal double StartMinRandom = 120, StartMaxRandom = 250, StartMinSummoned = 70, StartMaxSummoned = 110;
+        internal double StartMinRandom = 170, StartMaxRandom = 300, StartMinSummoned = 110, StartMaxSummoned = 170;
         internal double SpeedMinRandom = 3.5, SpeedMaxRandom = 5.5, SpeedMinSummoned = 3.5, SpeedMaxSummoned = 5;
-        internal double SummonYaw = 20;
+        internal double StartPerHeight = 1.1;
+        internal double SummonYaw = 180;
 
         // A random one's arrival age is kept in this range; 0 and 0: it is just the distance over the speed.
-        internal double ArrivalMin = 30, ArrivalMax = 50;
+        internal double ArrivalMin = 40, ArrivalMax = 60;
 
         // Life. HoldMax 0: a random one draws LifeMin to LifeMax and dissipates over a share of it; a summoned one lives
         // for the arrival age plus SummonAfter. Else every one lives for the arrival, the hold and the dissipation.
-        internal double LifeMin = 100, LifeMax = 150, GrowthFraction = 0.30, DissipationFraction = 0.30;
-        internal double SummonAfterMin = 50, SummonAfterMax = 80, SummonDissipation = 22;
+        internal double LifeMin = 165, LifeMax = 215, GrowthFraction = 0.30, DissipationFraction = 0.42;
+        internal double SummonAfterMin = 90, SummonAfterMax = 120, SummonDissipation = 60;
         internal double HoldMin, HoldMax, LongDissipation;
 
         // Growth is over by this share of the arrival age, so it arrives at full size.
@@ -62,20 +63,20 @@ namespace Disasters
 
         // How far it passes from its player: a share of the seeds each, in peak heights.
         internal double DirectShare = 0.30, NearShare = 0.45;
-        internal double DirectMissMax = 0.15, NearMissMin = 0.25, NearMissMax = 0.7, CloseMissMin = 0.7, CloseMissMax = 1.2;
-        internal double SummonMissMaxOfHeight = 0.7, SummonMissMaxOfStart = 0.4;
+        internal double DirectMissMax = 0.12, NearMissMin = 0.20, NearMissMax = 0.57, CloseMissMin = 0.57, CloseMissMax = 0.98;
+        internal double SummonMissMaxOfHeight = 0.57, SummonMissMaxOfStart = 0.4;
 
         // The path's tightest bends, as radii: in general, and a summoned one's before it reaches its player.
-        internal double BendRadius = 150, SummonApproachRadius = 400;
+        internal double BendRadius = 150, SummonApproachRadius = 150;
 
         // Pull and inner radius in heights.
-        internal double PullFactor = 0.7, InnerFactor = 0.25;
+        internal double PullFactor = 0.74, InnerFactor = 0.23;
 
         // The curves.
-        internal double FullWidth = 1, FunnelStartX = 0.35, GrowWidthFrom, CloudUntilX = 0.5, BuildupWind = 0.6, EndScale = 1;
+        internal double FullWidth = 0.82, FunnelStartX = 0.60, GrowWidthFrom, CloudUntilX = 0.5, BuildupWind = 0.6, EndScale = 1;
 
         // How far a player may be from the start to be aimed at again at touchdown.
-        internal double RetargetMin, RetargetMinSummoned, RetargetMax = 400;
+        internal double RetargetMin, RetargetMinSummoned, RetargetMax = 500;
 
         // How far the start must be from every living player.
         internal double PlayerClearRandom, PlayerClearSummoned;

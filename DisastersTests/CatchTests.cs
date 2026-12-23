@@ -113,8 +113,8 @@ internal static class CatchTests
         _check("no pull at power 0", Catch.PullRadius(CatchKind.Prop, still) == 0 && Catch.LiftRadius(CatchKind.Prop, still) == 0, "both radii");
         var super = t;
         super.Super = true;
-        _check("a supertornado's factors", Math.Abs(Catch.PullRadius(CatchKind.Prop, super) - 0.65 * 45) < 1e-9
-            && Math.Abs(Catch.LiftRadius(CatchKind.Prop, super) - 0.25 * 45) < 1e-9, "0.65 h and 0.25 h");
+        _check("a supertornado's factors", Math.Abs(Catch.PullRadius(CatchKind.Prop, super) - 0.60 * 45) < 1e-9
+            && Math.Abs(Catch.LiftRadius(CatchKind.Prop, super) - 0.23 * 45) < 1e-9, "0.60 h and 0.23 h");
         _check("the funnel's radius", Math.Abs(Catch.Funnel(0) - 0.104) < 1e-9 && Math.Abs(Catch.Funnel(1) - 0.4) < 1e-9
             && Math.Abs(Catch.Funnel(0.35) - 0.1725) < 1e-9, "from the plan's table");
 
