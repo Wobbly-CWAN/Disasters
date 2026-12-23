@@ -239,6 +239,7 @@ namespace DisastersSelfTest
         {
             for (float t = 0; t < seconds; t += Time.deltaTime)
             {
+                if (_intruder != null) yield break;
                 look();
                 if (enough != null && enough()) yield break;
                 yield return null;

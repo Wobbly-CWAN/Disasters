@@ -20,6 +20,6 @@
   <ItemGroup>
     <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
     <ProjectReference Include="../Disasters/Disasters.csproj" Private="false" />
-    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity;Unity.Postprocessing.Runtime;UnityEngine.UI" />
+    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity;Unity.Postprocessing.Runtime;UnityEngine.UI;Rewired_Core" />
   </ItemGroup>
 </Project>

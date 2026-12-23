@@ -44,6 +44,7 @@ namespace DisastersSelfTest
 
         private IEnumerator DrivenDone()
         {
+            _mustSit = false;
             Engine.End();
             _floor = false;
             _pedal?.Harmony.UnpatchSelf();

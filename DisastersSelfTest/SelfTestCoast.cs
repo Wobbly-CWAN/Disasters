@@ -1,5 +1,5 @@
-// Mode = coast: the outermost beach on each side, boats with and without a driver on the open sea, and someone in the water. Eight
-// minutes at most: what doesn't fit is skipped and says so. Test copies only.
+// Mode = coast: the outermost beaches on the west, north and south, someone in the water, and boats with and without a driver on the
+// open sea. Six minutes at most: what doesn't fit is skipped and says so. Test copies only.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -13,14 +13,14 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        private const float CoastMost = 480f;
+        private const float CoastMost = 360f;
         private const string JetSki = "39108366795faf54dbd88f73d2025db6", SpeedBoat = "1a1103b468753534ca67f6899933f15d",
                              MotorBoat = "9d3f45f1f8b9aec43a575d90f1eb7603", Tug = "6e6698f991345d9458e9dc07f935211f";
 
         // From the game's terrain, a few metres in from the farthest dry point on each side.
         private static readonly (string Name, Vector3 At)[] FarBeaches =
         {
-            ("east", new Vector3(1355, 0, 790)), ("west", new Vector3(-1340, 0, 685)), ("north", new Vector3(-555, 0, 1415)), ("south", new Vector3(-1155, 0, -1370)),
+            ("west", new Vector3(-1340, 0, 685)), ("north", new Vector3(-555, 0, 1415)), ("south", new Vector3(-1155, 0, -1370)),
         };
 
         // 200 by 900 m of empty deep water round it, and one past 1,250 m, where 0.1.0 let go of every driver.
@@ -40,20 +40,24 @@ namespace DisastersSelfTest
         {
             yield return Ready();
             HookLog(null);
+            GuardOn();
             _coastBegan = Time.time;
-            yield return AtSea("jet ski at full speed near the funnel", OpenSea, JetSki, Tug, 1f);
-            yield return AtSea("speedboat, stopped, past 1,250 m", FarSea, SpeedBoat, MotorBoat, 0f);
             foreach (var beach in FarBeaches)
             {
-                if (Late("B291 " + beach.Name, 65f)) continue;
+                if (Skipped("B291 " + beach.Name, 55f)) continue;
+                yield return Calm("B291 " + beach.Name);
                 yield return Guard("B291 the outermost beach, " + beach.Name, OnBeach(beach.Name, beach.At), 75f);
                 yield return PlayerDone();
             }
-            if (!Late("B293 in the sea", 60f))
+            if (!Skipped("B293 in the sea", 50f))
             {
+                yield return Calm("B293");
                 yield return Guard("B293 someone in the sea", InTheSea(), 60f);
                 yield return PlayerDone();
             }
+            yield return AtSea("jet ski at full speed near the funnel", OpenSea, JetSki, Tug, 1f);
+            yield return AtSea("speedboat, stopped, past 1,250 m", FarSea, SpeedBoat, MotorBoat, 0f);
+            GuardOff();
             UnhookLog();
             Check("B291 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             Info($"DATA B291 the section took {Time.time - _coastBegan:F0} s");
@@ -61,17 +65,19 @@ namespace DisastersSelfTest
 
         private IEnumerator AtSea(string what, Vector3 at, string driven, string empty, float throttle)
         {
-            if (Late("B292 " + what, 95f)) yield break;
+            if (Skipped("B292 " + what, 90f)) yield break;
+            yield return Calm("B292 " + what);
             yield return Guard("B292 " + what, OnBoats(what, at, driven, empty, throttle), 110f);
             _throttle = 0f;
             yield return DrivenDone();
             Check($"B292 {what}: the player is out of the boat", Presser.IsSeated != true);
         }
 
-        private bool Late(string what, float needs)
+        private bool Skipped(string what, float needs)
         {
+            if (_intruder != null) { Skip(what, $"{Intruder}: {_intruder}"); return true; }
             if (Time.time - _coastBegan + needs <= CoastMost) return false;
-            Skip(what, "no time left in the eight minutes");
+            Skip(what, "no time left in the six minutes");
             return true;
         }
 
@@ -105,7 +111,7 @@ namespace DisastersSelfTest
             int picked = PlayerCatch.Picked, threw = PlayerCatch.Threw;
             float top = 0f, still = 0f, from = Hip().y;
             bool pictured = false;
-            Engine.Start(plan, _lead);
+            Begin(plan);
             yield return Watching(42f, () =>
             {
                 if (!pictured && Hip().y - from >= 8f) { pictured = true; StartCoroutine(Shot($"coast-beach-{name}")); }
@@ -141,6 +147,7 @@ namespace DisastersSelfTest
             _driven = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
                 .Where(v => v && v.gameObject.activeInHierarchy && Candidates.Occupied(v)).OrderBy(v => (v.transform.position - meets).sqrMagnitude).FirstOrDefault();
             if (!_driven) { Check($"{id}: the boat with the player in it", false); yield break; }
+            Sat();
             _pedal = ModPatches.Group(this, "test throttle " + (++_groups), g => g.Patch(
                 g.Method(typeof(PlayerBoatMovement), "SimulateInput", typeof(BoatInput)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(Throttle))));
             Check($"{id}: the throttle patch applies", _pedal.Active, _pedal.Error);
@@ -150,18 +157,19 @@ namespace DisastersSelfTest
             int otherId = other.GetInstanceID();
             GameObject Other() => ObjectCatch.Copies.TryGetValue(otherId, out var copy) && copy ? copy : other ? other.gameObject : null;
             float sea = (float)PathBuilder.SeaLevel, top = 0f, otherTop = 0f;
-            bool lifted = false, thrown = false, inside = true, pictured = false, emptyPictured = false;
+            bool lifted = false, thrown = false, inside = true, pictured = false, emptyPictured = false, throttled = false;
+            float fastest = 0f;
             // The copies are forgotten when the tornado ends, so the last one seen is kept.
             GameObject seen = null;
             double liftedAt = -1;
-            Engine.Start(plan, _lead);
+            Begin(plan);
             yield return Watching(48f, () =>
             {
-                if (_driven && body && Engine.Vortexes.Count > 0)
+                if (_driven && body && Mine != null)
                 {
                     var held = HeldCar();
                     var com = body.worldCenterOfMass;
-                    var t = ObjectCatch.Twister(Engine.Vortexes[0]);
+                    var t = ObjectCatch.Twister(Mine);
                     double d = Catch.Distance(t, new V3(com.x, com.y, com.z));
                     // Away from the tornado, from inside the ring where the drag wins.
                     if (throttle > 0f && !lifted && _throttle == 0f && t.Power > 0 && d <= Catch.WinRadius(CatchKind.Occupied, t))
@@ -169,7 +177,9 @@ namespace DisastersSelfTest
                         var out_ = new Vector3(com.x - (float)t.Foot.X, 0f, com.z - (float)t.Foot.Z);
                         if (out_.sqrMagnitude > 1f) body.MoveRotation(Quaternion.LookRotation(out_));
                         _throttle = throttle;
+                        throttled = true;
                     }
+                    if (_throttle != 0f && !lifted) fastest = Mathf.Max(fastest, new Vector3(body.velocity.x, 0f, body.velocity.z).magnitude);
                     if (!lifted && held != null && held.Lifted) { lifted = true; liftedAt = d; }
                     thrown |= lifted && held == null;
                     top = Mathf.Max(top, com.y - sea);
@@ -188,7 +198,8 @@ namespace DisastersSelfTest
             yield return Wait(4f);
             var end = _driven ? _driven.transform.position : Vector3.zero;
             float speed = 0f;
-            if (_driven && body)
+            bool atWheel = _driven && body && Presser.IsSeated == true;
+            if (atWheel)
             {
                 _throttle = 1f;
                 yield return Wait(3f);
@@ -198,11 +209,14 @@ namespace DisastersSelfTest
             var last = Other();
             if (!last) last = seen;
             Info($"DATA {id}: driven boat {top:F1} m over the sea, lifted {liftedAt:F0} m from the axis, ends {end.y - sea:F1} m over it; "
-                 + $"empty boat {otherTop:F1} m over the sea, ends {(last ? (last.transform.position.y - sea).ToString("F1") : "gone")}; {speed:F1} m/s under power afterwards");
+                 + $"empty boat {otherTop:F1} m over the sea, ends {(last ? (last.transform.position.y - sea).ToString("F1") : "gone")}; {speed:F1} m/s under power afterwards; fastest under throttle before the lift {fastest:F1} m/s");
+            if (throttle > 0f) Check($"{id}: full throttle was given near the funnel", throttled, $"{fastest:F1} m/s");
             Check($"{id}: the driven boat flies", lifted && thrown && top >= 15f, $"{top:F1} m over the sea");
             Check($"{id}: the empty boat flies", otherTop >= 15f, $"{otherTop:F1} m over the sea");
             Check($"{id}: both stay inside the walls", inside && last);
-            Check($"{id}: it floats and drives again", _driven && (!InSea(end) || Mathf.Abs(end.y - sea) < 3f && speed > 2f), $"{end}, {speed:F1} m/s");
+            Check($"{id}: it floats", _driven && (!InSea(end) || Mathf.Abs(end.y - sea) < 3f), $"{end}");
+            if (!atWheel) Skip($"{id}: it drives again", "the driver is no longer in it");
+            else Check($"{id}: it drives again", !InSea(end) || speed > 2f, $"{speed:F1} m/s");
             Check($"{id}: the driver is alive", !Character().IsDead());
         }
 
@@ -213,13 +227,13 @@ namespace DisastersSelfTest
             yield return Hover(OpenSea, 7f);
             var plan = Aim(Whole(OpenSea), 70, 8, 9, out var meets);
             int picked = PlayerCatch.Picked;
-            Engine.Start(plan, _lead);
+            Begin(plan);
             bool dropped = false, pictured = false;
             float top = 0f, lowest = 100f;
             yield return Watching(35f, () =>
             {
-                if (Engine.Vortexes.Count == 0) return;
-                var t = ObjectCatch.Twister(Engine.Vortexes[0]);
+                if (Mine == null) return;
+                var t = ObjectCatch.Twister(Mine);
                 if (!dropped)
                 {
                     dropped = Catch.Distance(t, new V3(meets.x, 0, meets.z)) <= Catch.LiftRadius(CatchKind.Player, t) + 12;

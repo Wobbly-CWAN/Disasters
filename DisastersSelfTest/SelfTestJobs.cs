@@ -26,6 +26,7 @@ namespace DisastersSelfTest
         {
             yield return Ready();
             HookLog(null);
+            GuardOn();
             float began = Time.time;
             // An expired clock then ends nothing, as with the cheat for it: every job here has to end without.
             _jobTimer = ModPatches.Group(this, "test job timer", g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
@@ -40,15 +41,20 @@ namespace DisastersSelfTest
             };
             foreach (var job in jobs)
             {
+                if (_intruder != null) { Skip("B300 " + job.Name, $"{Intruder}: {_intruder}"); continue; }
                 if (Time.time - began + JobNeeds > JobsMost) { Skip("B300 " + job.Name, "no time left in the fourteen minutes"); continue; }
+                yield return Calm("B300 " + job.Name);
                 yield return Guard("B300 " + job.Name, OneJob("B300 " + job.Name, job.Dispenser, job.At, job.Name == "taxi"), JobNeeds);
                 if (JobNow()) JobNow().QuitJob(LocalPc(0));
                 yield return DrivenDone();
             }
-            if (Time.time - began + FireNeeds > JobsMost) Skip("B300 fire engine", "no time left in the fourteen minutes");
+            yield return Calm("B300 fire engine");
+            if (_intruder != null) Skip("B300 fire engine", $"{Intruder}: {_intruder}");
+            else if (Time.time - began + FireNeeds > JobsMost) Skip("B300 fire engine", "no time left in the fourteen minutes");
             else yield return Guard("B300 fire engine", StuckFireEngine("B300 fire engine"), FireNeeds);
             if (JobNow()) JobNow().QuitJob(LocalPc(0));
             Engine.End();
+            GuardOff();
             RestoreJobTimer();
             UnhookLog();
             Check("B300 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
@@ -109,6 +115,7 @@ namespace DisastersSelfTest
 
         private IEnumerator SunkGoods(string id, GameObject goods)
         {
+            _mustSit = false;
             // With the player, so that part of the sea is there and the goods sink.
             yield return Teleport(Whole(OpenSea));
             if (!goods) { Info($"DATA {id}: the goods went on the way"); yield break; }
@@ -148,6 +155,7 @@ namespace DisastersSelfTest
                       $"from {roof} to {_driven.transform.position}, player at {Character().GetPlayerPosition()}, {Jobs.Debug()}");
             }
             if (!JobNow() || !_driven) yield break;
+            _mustSit = false;
             _driven.DestroyGameObject();
             var over = new Outcome();
             yield return Until(() => !JobNow(), 10f, over);
@@ -171,7 +179,7 @@ namespace DisastersSelfTest
             var stood = truck.transform.position;
             // One that is still some way off: it only has to be there.
             var plan = Aim(stood, 70, 21, 14, out _);
-            Engine.Start(plan, _lead);
+            Begin(plan);
             yield return Wait(3f);
             Engine.StopAll();
             yield return Wait(0.3f);
@@ -220,6 +228,7 @@ namespace DisastersSelfTest
                 _driven = NearestCar(Character().GetPlayerPosition(), true);
             }
             if (!_driven) { Check($"{id}: the vehicle with the player in it", false); yield break; }
+            Sat();
             var home = _driven.transform.position;
             string car = _driven.name;
             _driven.transform.position = OnGround(meets, 1f);
@@ -232,14 +241,15 @@ namespace DisastersSelfTest
 
             var body = _driven.GetComponent<Rigidbody>();
             float from = body.worldCenterOfMass.y, top = 0f, goodsFrom = goods ? goods.transform.position.y : 0f, goodsTop = 0f;
-            bool lifted = false, known = false;
+            bool lifted = false, known = false, pictured = false;
             int put = Jobs.PutBack;
-            Engine.Start(plan, _lead);
+            Begin(plan);
             yield return Watching(50f, () =>
             {
                 if (body) top = Mathf.Max(top, body.worldCenterOfMass.y - from);
                 var held = HeldCar();
                 lifted |= held != null && held.Lifted;
+                if (!pictured && lifted && body && body.worldCenterOfMass.y - from >= 8f) { pictured = true; StartCoroutine(Shot($"jobs-{id.Substring(5)}")); }
                 if (!goods) return;
                 goodsTop = Mathf.Max(goodsTop, goods.transform.position.y - goodsFrom);
                 known |= Jobs.IsGoods(goods.GetComponent<WorldDynamicObject>());
@@ -262,10 +272,12 @@ namespace DisastersSelfTest
                     new V3(goods.transform.position.x, goods.transform.position.y + 1, goods.transform.position.z)), $"{goods.transform.position}");
                 if (taxi) Check($"{id}: the job runs only with its taxi", !Gone(_driven));
                 else if (!goods) Check($"{id}: without its goods the job is over", false, "still running");
+                _mustSit = false;
                 JobNow().QuitJob(LocalPc(0));
             }
             else Info($"DATA {id}: the job failed by itself");
             yield return Wait(4f);
+            _mustSit = false;
             Check($"{id}: the job is over", !JobNow());
             Engine.End();
             // The world's ambulance, wrecked as the mod blows a vehicle up (by hand if the tornado left it whole).
