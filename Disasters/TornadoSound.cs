@@ -41,12 +41,14 @@ namespace Disasters
         /// <summary>The events' distance range couldn't be set, so the source is pulled in toward the camera.</summary>
         private bool _pull;
         private bool _started;
+        /// <summary>The gusts' part of this tornado, eased between 0 and 1; below 0 before the first update.</summary>
+        private float _hiss = -1f;
+        private bool _noGusts;
 
         internal TornadoSound(TornadoPlan plan)
         {
             _super = plan.Kind == TornadoKind.Super;
             Pick();
-            if (GustsEvent != null) Gusts = Start(GustsEvent);
             if (RoarEvent != null) Roar = Start(RoarEvent);
         }
 
@@ -133,14 +135,33 @@ namespace Disasters
             _loudestFrame = Time.frameCount;
             _loudest = Mathf.Max(_loudest, Own);
 
+            TwoVoices(place);
             float gusts = Roar.isValid() ? GustsVolume : GustsAlone;
-            float roar = Gusts.isValid() ? RoarVolume : RoarAlone;
+            float roar = GustsEvent != null && !_noGusts ? RoarVolume : RoarAlone;
             float level = Muted ? 0f : Own * (float)(GustLevel(gust) * Math.Min(1.4, Tuning.Sound));
             float far = (float)(FarPitch(nearestDistance, h) * GustPitch(gust));
             // With no camera the sounds stay where they were.
             bool move = listeners > 0 || !_pull;
-            Set(Gusts, move, position, level * gusts * (float)Hiss(nearestDistance, h), (_super ? 0.6f : 0.8f) * far);
+            Set(Gusts, move, position, level * gusts * _hiss * (float)Hiss(nearestDistance, h), (_super ? 0.6f : 0.8f) * far);
             Set(Roar, move, position, level * roar, (_super ? 0.7f : Mathf.Lerp(1.15f, 0.85f, strength)) * far);
+        }
+
+        // The gusts event has only two voices in the game, so the two first places get it. One that drops to the third
+        // fades out and keeps its voice; from the fourth it is given up.
+        private void TwoVoices(int place)
+        {
+            float target = place < 2 ? 1f : 0f;
+            _hiss = _hiss < 0f ? target : Mathf.MoveTowards(_hiss, target, Ease * Time.deltaTime);
+            if (place >= 3)
+            {
+                Stop(ref Gusts);
+                _hiss = 0f;
+            }
+            else if (place < 2 && !Gusts.isValid() && !_noGusts && GustsEvent != null)
+            {
+                Gusts = Start(GustsEvent);
+                _noGusts = !Gusts.isValid();
+            }
         }
 
         private static void Set(EventInstance instance, bool move, Vector3 position, float volume, float pitch)
