@@ -290,7 +290,7 @@ namespace DisastersSelfTest
                 var state = LifeCurve.At(plan, age);
                 var on = plan.Path.At(age);
                 foot = new Vector3((float)on.X, spot.y, (float)on.Z);
-                if (state.Power > 0 && Vector3.Distance(foot, spot) <= factor * state.Height * state.Power) return true;
+                if (state.Force > 0 && Vector3.Distance(foot, spot) <= factor * state.Height * state.Reach) return true;
             }
             foot = spot;
             return false;

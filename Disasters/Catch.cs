@@ -69,6 +69,10 @@ namespace Disasters
     {
         internal V3 Foot, Velocity;
         internal double Height, Width, Power, Strength;
+        /// <summary>The share of the drag that is missing, and of the lift, while it forms or dies; 0 for a full one.</summary>
+        internal double Weak, NoLift;
+        /// <summary>For aircraft: how far over the foot the funnel's tip hangs.</summary>
+        internal double Tip;
         internal bool Super;
     }
 
@@ -216,13 +220,14 @@ namespace Disasters
         /// <summary>Which of several tornados has it: a lift before a drag, then the one it is deepest in. 0 for out of
         /// reach.</summary>
         internal static double Hold(double distance, double lift, double reach) =>
-            distance <= lift ? 2 - distance / lift : distance <= reach ? 1 - 0.999 * distance / reach : 0;
+            lift > 0 && distance <= lift ? 2 - distance / lift : distance <= reach ? 1 - 0.999 * distance / reach : 0;
 
         internal static double LiftRadius(CatchKind kind, Twister t)
         {
             if (t.Power <= 0) return 0;
             var row = Row(kind);
-            return Math.Max(row.LeastLift, (t.Super ? row.SuperLift : row.Lift) * t.Height * t.Power * Tuning.Lift);
+            // The lift is where the funnel is, so a thin one's shrinks faster than its drag.
+            return Math.Max(row.LeastLift, (t.Super ? row.SuperLift : row.Lift) * t.Height * t.Power * t.Power * Tuning.Lift) * (1 - t.NoLift);
         }
 
         private static readonly double[] FunnelAt = { 0, 0.2, 0.5, 0.6, 0.8, 1 };
@@ -276,12 +281,12 @@ namespace Disasters
                 var toward = inward * LifeCurve.Lerp(4, 14, near) + round * (4 * near);
                 var drag = ((toward - velocity.Flat) * Gain).Clamped(LifeCurve.Lerp(3, row.OuterBase + row.OuterPerStrength * s, near));
                 drag.Y = gravity * row.OuterLift * near;
-                return drag;
+                return drag * (1 - t.Weak);
             }
             var wanted = inward * (6 + 8 * s) + round * (8 * s);
             var a = ((wanted - velocity.Flat) * Gain).Clamped(row.OuterBase + row.OuterPerStrength * s);
             a.Y = gravity * row.OuterLift * Math.Min(1, Math.Max(0, 1.5 * k));
-            return a;
+            return a * (1 - t.Weak);
         }
 
         private const double EdgePace = 2.5, WinPace = 10, LiftPace = 14, WindPace = 4;
@@ -297,7 +302,7 @@ namespace Disasters
             double pace = distance <= win ? LifeCurve.Lerp(LiftPace, WinPace, Math.Max(0, distance - lift) / Math.Max(1e-6, win - lift))
                 : distance <= reach ? LifeCurve.Lerp(WinPace, EdgePace, (distance - win) / (reach - win))
                 : 0;
-            return Math.Max(pace, blown) * Tuning.Strength;
+            return Math.Max(pace * (1 - t.Weak), blown) * Tuning.Strength;
         }
 
         /// <summary>What is added to the speed of a player who walks or runs, every physics step, as the game's moving

@@ -1,4 +1,4 @@
-// Mode = air (also a section of Mode = all): planes and helicopters in a tornado (B265 to B269). A helicopter hovering at 0.8
+// Mode = air (also a section of Mode = all): planes and helicopters in a tornado (B265 to B269, B272). A helicopter hovering at 0.8
 // of the drag, a plane flying past and one flying at the funnel, parked ones thrown again and again with the wrecks counted.
 // The stick is set where the game reads it, so nobody needs to sit at the PC. Another mod's DLL in the copy (Vehicle
 // Handling) needs nothing here: AirWith says which one is there. Test copies only.
@@ -40,9 +40,11 @@ namespace DisastersSelfTest
             Check("B265 the stick patch applies", _stick.Active, _stick.Error);
             yield return Guard("B265 a helicopter hovers at 0.8 of the drag", Hovering(), 240f);
             yield return DrivenDone();
-            yield return Guard("B266 a plane flies past", FlyingPlane(0.8f), 200f);
+            yield return Guard("B266 a plane flies past", FlyingPlane(0.85f), 200f);
             yield return DrivenDone();
             yield return Guard("B267 a plane flies at the funnel", FlyingPlane(0f), 200f);
+            yield return DrivenDone();
+            yield return Guard("B272 a plane flies at one that is still forming", FlyingPlane(0f, true), 200f);
             yield return DrivenDone();
             yield return Guard("B268 parked ones, normal", ParkedThrows(AirHeight, 25, 2), 500f);
             CleanSpawned();
@@ -117,7 +119,7 @@ namespace DisastersSelfTest
         private sealed class AirLog
         {
             internal bool Pushed, Lifted, Off, Back, Seated = true;
-            internal float Top, Turned, Fastest, ThrownAt = -1f, BackAt = -1f;
+            internal float Top, Turned, Fastest, ThrownAt = -1f, BackAt = -1f, Rode, Flung;
             internal string Track = "";
             private float _logged, _thrown;
 
@@ -132,6 +134,8 @@ namespace DisastersSelfTest
                 Off |= Lifted && !craft.IsVehicleEnabled();
                 if (was && held == null && ThrownAt < 0f) { ThrownAt = over; _thrown = Time.time; }
                 if (ThrownAt >= 0f && !Back && craft.IsVehicleEnabled()) { Back = true; BackAt = Time.time - _thrown; }
+                if (held != null && held.Lifted) Rode += Time.deltaTime;
+                if (ThrownAt >= 0f && Flung == 0f) Flung = new Vector2(body.velocity.x, body.velocity.z).magnitude;
                 Top = Mathf.Max(Top, over);
                 if (Lifted && !Back) Turned += body.angularVelocity.magnitude * Mathf.Rad2Deg * Time.deltaTime;
                 Fastest = Mathf.Max(Fastest, -body.velocity.y);
@@ -139,11 +143,11 @@ namespace DisastersSelfTest
                 _logged = Time.time + 1f;
                 var flat = body.position - vortex.Foot;
                 flat.y = 0;
-                Track += $" {flat.magnitude:F0}/{over:F0}/{Vector3.Angle(body.rotation * Vector3.up, Vector3.up):F0}";
+                Track += $" {flat.magnitude:F0}/{over:F0}/{Vector3.Angle(body.rotation * Vector3.up, Vector3.up):F0}/{body.velocity.magnitude:F0}";
             }
 
-            public override string ToString() => $"pushed {Pushed}, lifted {Lifted}, controls off {Off}, thrown at {ThrownAt:F0} m, back after {BackAt:F1} s, " +
-                $"top {Top:F0} m, turned {Turned:F0} degrees, fastest fall {Fastest:F0} m/s; each second distance/height/tilt:{Track}";
+            public override string ToString() => $"pushed {Pushed}, lifted {Lifted}, controls off {Off}, thrown at {ThrownAt:F0} m, back after {BackAt:F1} s, rode {Rode:F1} s, flung at {Flung:F0} m/s, " +
+                $"top {Top:F0} m, turned {Turned:F0} degrees, fastest fall {Fastest:F0} m/s; each second distance/height/tilt/speed:{Track}";
         }
 
         private static bool Gone(PlayerVehicle craft) => !craft || !craft.gameObject.activeInHierarchy;
@@ -181,15 +185,26 @@ namespace DisastersSelfTest
             Info($"DATA B265 hover: {flight}");
             Check("B265 it was placed beside a grown tornado", put);
             Check("B265 the hovering helicopter is drawn in and lifted, controls off", flight.Pushed && flight.Lifted && flight.Off);
-            Check("B265 it spins", flight.Turned > 180f, $"{flight.Turned:F0} degrees");
+            Check("B265 it is whirled and tumbles", flight.Turned > 500f || Gone(_driven), $"{flight.Turned:F0} degrees");
             Check("B265 the controls come back, or it was wrecked first", flight.Back || Gone(_driven), $"after {flight.BackAt:F1} s");
             yield return AirDone("B265");
         }
 
-        // A plane at 50 m/s straight along, passing at a share of the drag radius; the test holds its course.
-        private IEnumerator FlyingPlane(float share)
+        // A place in the air this high over the ground with nothing in front for so many metres; higher until there is.
+        private static Vector3 Free(Vector3 at, Vector3 along, float metres, float height, float most)
         {
-            string id = share > 0f ? "B266" : "B267";
+            float ground = Floor(at).y;
+            for (float up = height; ; up += 8f)
+            {
+                at.y = ground + up;
+                if (up >= most || !Physics.SphereCast(at, 6f, along, out _, metres, Ground.Solid, QueryTriggerInteraction.Ignore)) return at;
+            }
+        }
+
+        // A plane at 50 m/s straight along, passing at a share of the drag radius; the test holds its course.
+        private IEnumerator FlyingPlane(float share, bool forming = false)
+        {
+            string id = forming ? "B272" : share > 0f ? "B266" : "B267";
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
             var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
@@ -200,18 +215,22 @@ namespace DisastersSelfTest
             int shot = 0;
             float line = 0f, shoved = 0f, tilted = 0f, nearest = 999f, reach = 0f;
             Vector3 side = default, from = default;
-            Engine.Start(plan, _lead);
+            Engine.Start(plan, forming ? -0.25 * plan.Buildup : _lead);
             yield return Watching(110f, () =>
             {
                 if (Engine.Vortexes.Count == 0 || Gone(_driven)) return;
                 var live = Engine.Vortexes[0];
-                if (!put && ObjectCatch.Active(live) && live.Vortex.Life.Power > 0.9)
+                if (!put && ObjectCatch.Active(live) && (forming ? live.Vortex.Age > -0.12 * plan.Buildup : live.Vortex.Life.Power > 0.9))
                 {
                     reach = (float)Catch.PullRadius(CatchKind.Occupied, ObjectCatch.Twister(live));
                     var along = Heading(plan);
                     side = Vector3.Cross(Vector3.up, along);
-                    // From behind: it overtakes the tornado.
-                    from = live.Vortex.Foot + side * (share * reach) - along * (reach + 80f) + Vector3.up * 45f;
+                    // From behind, near enough to be there in a few seconds and over whatever stands on the way: the first run's
+                    // planes were down before they reached it.
+                    float back = share > 0f ? 0.8f * reach : (float)Catch.LiftRadius(CatchKind.Occupied, ObjectCatch.Twister(live)) + 60f;
+                    from = Free(live.Vortex.Foot + side * (share * reach) - along * back, along, back + 40f,
+                                forming ? (float)(live.Vortex.Life.Height * (1 - 0.6 * live.Vortex.Life.Length)) : 60f, 0.8f * (float)live.Vortex.Life.Height);
+                    Info($"DATA {id} put {back:F0} m behind it, {from.y - live.Vortex.Foot.y:F0} m over its foot, {from.y - Floor(from).y:F0} m over the ground");
                     line = Vector3.Dot(from, side);
                     _planeStick = new PlaneInput { acceleration = 1f, xRotationAngle = 0f, yRotationAngle = Quaternion.LookRotation(along).eulerAngles.y };
                     Put(from, along, 50f);
@@ -233,7 +252,8 @@ namespace DisastersSelfTest
             }, () => Gone(_driven) || put && (flight.Back && _driven.GetComponent<Rigidbody>().position.y > 40f && flight.BackAt > 0f
                 || !flight.Lifted && Vector3.Distance(_driven.transform.position, from) > 2f * reach + 200f));
             Info($"DATA {id} {(share > 0f ? "passing" : "at the funnel")}: nearest {nearest:F0} m, shoved {shoved:F1} m, tilted {tilted:F0} degrees; {flight}");
-            if (share > 0f)
+            if (forming) Check("B272 the forming funnel takes hold of it: its lift there is only some 15 m wide", flight.Pushed, $"lifted {flight.Lifted}, shoved {shoved:F1} m, tilted {tilted:F0} degrees");
+            else if (share > 0f)
             {
                 Check("B266 a plane flying past is shoved toward the tornado and shaken", flight.Pushed && shoved > 3f && tilted > 4f, $"{shoved:F1} m, {tilted:F0} degrees");
                 Check("B266 and flies on", !flight.Lifted && !Gone(_driven));
@@ -241,7 +261,8 @@ namespace DisastersSelfTest
             else
             {
                 Check("B267 a plane flying at the funnel is lifted, controls off", flight.Lifted && flight.Off);
-                Check("B267 it is thrown higher than it came in", flight.ThrownAt > 45f, $"{flight.ThrownAt:F0} m");
+                Check("B267 it is whirled round for a while and tumbles", flight.Rode > 4f && flight.Turned > 500f || Gone(_driven), $"{flight.Rode:F1} s, {flight.Turned:F0} degrees");
+                Check("B267 it is flung out fast, or blew up in there", flight.Flung > 25f || Gone(_driven), $"{flight.Flung:F0} m/s at {flight.ThrownAt:F0} m");
                 Check("B267 the controls come back, or it was wrecked first", flight.Back || Gone(_driven), $"after {flight.BackAt:F1} s");
             }
             yield return AirDone(id);
@@ -312,7 +333,7 @@ namespace DisastersSelfTest
                 foreach (var one in seen) if (one) Despawn(one);
                 yield return Wait(3f);
             }
-            Info($"DATA {id} {height:F0} m: {thrown} thrown, planes {planesWrecked} of {planes} wrecked, helicopters {wrecked - planesWrecked} of {thrown - planes}; tumbled {Aircraft.Tumbled} of {Aircraft.LetGoes} since the start; highest {highest:F0} m");
+            Info($"DATA {id} {height:F0} m: {thrown} thrown, planes {planesWrecked} of {planes} wrecked, helicopters {wrecked - planesWrecked} of {thrown - planes}; blown up by us {Aircraft.Burst}, tumbled {Aircraft.Tumbled} of {Aircraft.LetGoes} since the start; highest {highest:F0} m");
             Check($"{id} parked aircraft are lifted and thrown", thrown >= rounds * 2, $"{thrown} of {rounds * 4}");
             Check($"{id} not every one is wrecked", wrecked < thrown, $"{wrecked} of {thrown}");
             Check($"{id} none is under the ground or still in the air", under == 0 && trapped == 0, $"{under} under, {trapped} moving");

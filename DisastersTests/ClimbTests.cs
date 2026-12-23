@@ -269,10 +269,6 @@ internal static class ClimbTests
     {
         var s = LifeCurve.At(plan, age);
         Point2 a = plan.Path.At(age), b = plan.Path.At(age + 0.1);
-        return new Twister
-        {
-            Foot = new V3(a.X, 0, a.Z), Velocity = new V3((b.X - a.X) * 10, 0, (b.Z - a.Z) * 10), Height = s.Height, Width = s.Width,
-            Power = s.Power, Strength = LifeCurve.Strength(s), Super = true,
-        };
+        return LifeCurve.Forces(s, new V3(a.X, 0, a.Z), new V3((b.X - a.X) * 10, 0, (b.Z - a.Z) * 10), true);
     }
 }

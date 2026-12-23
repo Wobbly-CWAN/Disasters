@@ -144,7 +144,7 @@ namespace Disasters
             }
             move.Twister = running[owner].Twister;
             move.Gust = running[owner].Gust;
-            if (distance <= lift)
+            if (lift > 0 && distance <= lift)
             {
                 if (now < e.RetryAt) return move;
                 if (!f.KnockedOut && !knockout())

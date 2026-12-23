@@ -37,7 +37,8 @@ namespace Disasters
             internal bool WasLifted;
             /// <summary>This warning has had its one soft jolt.</summary>
             internal bool Warned;
-            internal double NextFlyby;
+            internal double NextFlyby, NextJolt;
+            internal int Jolt = Aircraft.Jolts;
             internal int Thunder = StormBolts.Thunders, Bang = Bangs.Bigs;
         }
 
@@ -203,6 +204,16 @@ namespace Disasters
             {
                 view.Bang = Bangs.Bigs;
                 if (!inside) Shake(player, view, NearMath.Flyby(Vector3.Distance(Bangs.BigAt, at), BangPlan.BigReach));
+            }
+            if (view.Jolt != Aircraft.Jolts)
+            {
+                view.Jolt = Aircraft.Jolts;
+                bool own = player.IsSeated == true && Vector3.Distance(Aircraft.JoltAt, at) < 8f;
+                if (own && now >= view.NextJolt)
+                {
+                    view.NextJolt = now + NearMath.BlowEvery;
+                    Shake(player, view, NearMath.Blow(Aircraft.JoltHard), Aircraft.JoltInside);
+                }
             }
             if (lifted || inside || now < view.NextFlyby) return;
             foreach (var held in ObjectCatch.Entries.Values)
