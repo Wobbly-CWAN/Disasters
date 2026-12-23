@@ -60,6 +60,9 @@ namespace DisastersSelfTest
         private static Vector3 Lifted(Vector3 eye)
         {
             if (Ground.Terrain(eye.x, eye.z, out var h)) eye.y = Mathf.Max(eye.y, (float)h + 8f);
+            // Above a roof too, not inside the house.
+            if (Physics.Raycast(eye + Vector3.up * 150f, Vector3.down, out var hit, 500f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                eye.y = Mathf.Max(eye.y, hit.point.y + 6f);
             return eye;
         }
 
