@@ -93,7 +93,7 @@ namespace Disasters
             if (!weather) return;
             if (State == StormState.Borrowed)
             {
-                if (!weather.IsStorm()) TakenAway();
+                if (!weather.IsStorm()) TakenAway(); else Extend(weather);
                 return;
             }
             bool ours = IsOurs(weather);
