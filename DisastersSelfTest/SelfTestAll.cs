@@ -25,6 +25,7 @@ namespace DisastersSelfTest
                 ("catch", "seed", 16f, Catching, 1500f),
                 ("saves", "seed", 15f, Saves, 1300f),
                 ("players", "seed", 8f, Players, 900f),
+                ("indoors", "seed", 5f, IndoorsSection, 800f),
                 ("driven", "seed", 4f, Driven, 500f),
                 ("several", "seed", 4f, Several, 450f),
                 ("engine", "seed", 2f, EngineRun, 300f),

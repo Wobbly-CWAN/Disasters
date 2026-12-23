@@ -551,8 +551,18 @@ namespace DisastersSelfTest
             int twice = 0;
             for (int i = 0; i < plans.Count; i++) Engine.Start(plans[i], leads[i]);
             Check("B95 three are live", Engine.Vortexes.Count == 3, $"{Engine.Vortexes.Count}");
+            // A wide view, so the pictures have the tornados and both players in them.
+            yield return Pin(meets + Vector3.Cross(Vector3.up, Heading(first)) * 80f + Vector3.up * 30f, meets + Vector3.up * 14f);
+            var moments = new Queue<float>(new[] { 6f, 10f, 14f, 20f, 32f });
+            float began = Time.time;
+            int frame = 0;
             yield return Watching(75f, () =>
             {
+                if (moments.Count > 0 && Time.time - began >= moments.Peek())
+                {
+                    moments.Dequeue();
+                    StartCoroutine(Shot($"several-{++frame}"));
+                }
                 for (int i = 0; i < 2; i++)
                 {
                     var one = Caught(ids[i]);

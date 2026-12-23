@@ -124,6 +124,7 @@ namespace DisastersSelfTest
             int health = Health(_driven);
             bool driven = false, lifted = false, out_ = false;
             float up = 0f;
+            int pictures = 0;
             Engine.Start(plan, _lead);
             yield return Watching(35f, () =>
             {
@@ -133,6 +134,7 @@ namespace DisastersSelfTest
                 lifted |= held != null && held.Lifted;
                 out_ |= Presser.IsSeated != true;
                 up = Mathf.Max(up, _driven.transform.position.y - from.y);
+                if (pictures == 0 && up >= 3f || pictures == 1 && up >= 10f) StartCoroutine(Shot($"driven-{++pictures}"));
             }, () => lifted && HeldCar() == null);
             Check("B80 the car is taken with its driver", driven && lifted, $"as occupied {driven}, lifted {lifted}");
             Check("B80 up 8 m or more", up >= 8f, $"{up:F1} m");
