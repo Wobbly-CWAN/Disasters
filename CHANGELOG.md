@@ -2,13 +2,13 @@
 
 ## 0.1.0 (unreleased)
 
-- A tornado is warned of 40 s before it starts to form, whether you summon it or it comes by itself: the sky darkens, wind rises, rain and thunder begin and loose things start to move. It then takes about a minute to form, a minute and a half for a supertornado, so a summoned one reaches you after about two and a quarter minutes, a supertornado after about three and a half. `config disasters warning` changes the warning time; 0 is none, and then no sirens.
-- Every Disasters entry in the mods menu has an icon.
-- The funnel, dust and flying bits no longer show inside buildings. You still see them through windows and doors. `config disasters rooms 0` shows them everywhere again.
-- A ledge over a shop front or the very edge of a roof no longer keeps a tornado from lifting you. Go at least two metres in under a roof, or indoors.
-- A tornado no longer turns the air round you brown, which looked like a sandstorm. It whips up dust along the ground instead: low streaks that run round it and in toward it, thick at the foot, in the colour of the grass, road, sand or snow under them, and spray over the sea.
-- More and larger paper, leaves and cardboard blow past in the wind.
-- Loose things thrown by a tornado fall no faster than you do, so they don't go through the ground.
-- Air raid sirens sound all over the island during the warning and wind down as the tornado starts to form. Then they stay quiet for 5 minutes, so not every new tornado sets them off (`config disasters sirenpause`; 0 is sirens every time). Switch them off per world, or set how loud they are with `config disasters sirens`.
-- A deep rumble under the wind, heard from farther off than anything else (`config disasters rumble`).
-- Tornados lift players, loose things and vehicles. Normal ones throw you from 45 m up at most. Supertornados throw people from 100 to 140 m and cars with a driver from 70 to 100 m.
+The first release: tornados on Wobbly Life's island. Single player and split screen; the mod stays off in online games.
+
+Game versions: RELEASE-PLACEHOLDER-GAME-VERSIONS. Needs ModdingToolkit 0.4.8.
+
+- Two sizes, normal and supertornado. They come by themselves in free roam, or you summon them from the mods menu or the console (`tornado`, `tornado super`, `tornado stop`). Up to five at once.
+- Each one starts with a 40 s warning: dark sky, rising wind, rain, thunder and air raid sirens. Then it forms and travels across the island.
+- They drag, lift and throw players, loose things and vehicles. Indoors, in tunnels and well under a roof you are safe.
+- Dust, litter and spray blow round them, with their own wind sound and a deep rumble. The funnel and dust stay out of buildings.
+- Settings for each world, and fine-tuning with `config disasters`.
+- The world save is backed up before the first tornado each time you load it.

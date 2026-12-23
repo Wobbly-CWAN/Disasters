@@ -1,28 +1,112 @@
 # Disasters
 
-Tornados for Wobbly Life: they will pull in cars, props and anyone without a roof, with more disasters to come.
-Not released yet: the mod does nothing visible in game so far.
+Tornados for Wobbly Life's island. They drag you, lift you and throw you, and they take loose things and cars with them. More disasters are planned.
 
-## Build
+**Single player and split screen only for now.** In an online game the mod stays off.
+
+## What you need
+
+- Wobbly Life on Steam, game version RELEASE-PLACEHOLDER-GAME-VERSIONS
+- BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.4.8 or later. CWAN installs both for you.
+
+By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
+
+The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). Nobody has tested it in the game yet, and CWAN does not list it.
+
+## What happens
+
+1. You get a warning, 40 seconds long. The sky darkens, the wind picks up, rain and thunder start, and air raid sirens sound all over the island.
+2. The tornado forms. That takes about a minute, or a minute and a half for a supertornado.
+3. It comes across the island. A summoned one reaches you about two and a quarter minutes after you press the button. A supertornado takes about three and a half.
+4. In the open, you are dragged in, lifted and thrown. Press jump after you land to get up. Falls do not hurt.
+
+A normal tornado is 50 to 120 m tall and throws you from 45 m up at most. A supertornado is 360 to 520 m tall and throws people from 100 to 140 m.
+
+**Hiding:** go indoors, into a tunnel, or at least two metres in under a real roof. A doorway or a shop ledge is not enough.
+
+**Driving:** a car or boat with someone in it is pulled less. Keep driving and you can get away. Stop close to the tornado and it takes the car with you in it.
+
+## Summon and stop
+
+Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Disasters**.
+
+- **Summon tornado**
+- **Summon supertornado**
+- **Stop all** ends every tornado over a few seconds.
+
+If a button is greyed out, the text under it says why. You have to be outside.
+
+In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`.
+
+Tornados also come by themselves in free roam, never while someone is on a job.
+
+## Settings for each world
+
+Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Disasters on in this world | on | Off: the mod does nothing in this world |
+| Tornados | on | Off: no tornados, not even from the buttons |
+| How often by themselves | Sometimes | Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. Off: only when you summon one |
+| Most tornados at once | 5 | 1 to 5, supertornados included |
+| Supertornados | on | The supertornado button, and now and then one by itself |
+| Air raid sirens | on | Off: the warning comes without sirens |
+
+## Fine-tuning
+
+These are for all your worlds on this PC. Each one is a multiplier, and 1 is the normal game. Change them in the mods menu or with `config disasters <name> <value>` in the console.
+
+| Name | Range | What it changes |
+|---|---|---|
+| `warning` | 0 to 4 | Length of the warning. 0: no warning and no sirens |
+| `sirens` | 0 to 2 | Siren loudness. 0: silent |
+| `sirenpause` | 0 to 4 | Quiet time after the sirens. 1 is 5 minutes, 0 sounds them for every tornado |
+| `sound` | 0 to 1.4 | Wind loudness |
+| `rumble` | 0 to 2 | The deep rumble under the wind |
+| `shake` | 0 to 3 | Camera shake. 0: none |
+| `size`, `supersize` | 0.3 to 2, 0.3 to 1.5 | How tall tornados are |
+| `strength` | 0.2 to 3 | How hard they drag and lift |
+| `speed` | 0.3 to 3 | How fast they travel |
+| `props`, `debris` | 0 to 3 | Flying junk and dust. Lower them if your frame rate drops |
+| `objects` | 0.3 to 2 | How many real things they can hold. More costs frame rate |
+| `rooms` | 0 or 1 | 1 keeps dust and funnel out of buildings, 0 shows them everywhere |
+
+`config disasters` lists all of them.
+
+## Your save
+
+The mod backs up your world before the first tornado each time you load it. The backup goes to `CWAN-backups`, next to your saves.
+
+## Known limits
+
+- No online games yet.
+- Island only. Nothing happens in Space.
+- People and animals in the game are not picked up.
+- Planes, helicopters, balloons and UFOs stay on the ground.
+- Some things are left alone on purpose, such as anything a job or puzzle may need.
+- Buildings are not damaged.
+- You can still see the storm from inside, through windows and doors.
+- With the Cheats Menu's "No knockout" on, a tornado never moves you.
+
+## Building
 
 ```
 dotnet build Disasters/Disasters.csproj -c Release
 ```
 
-It builds with [WobblyCWAN.Sdk](https://github.com/Wobbly-CWAN/WobblyCWAN.Sdk) for Steam (`bin/Release/net472/`) and PC Game Pass (`bin/Release/net6.0/`).
+It uses [WobblyCWAN.Sdk](https://github.com/Wobbly-CWAN/WobblyCWAN.Sdk) and builds for Steam (`bin/Release/net472/`) and PC Game Pass (`bin/Release/net6.0/`). Tests that need no game: `dotnet run --project DisastersTests -c Release`.
 
-## Self-test
-
-Copy `local.env.example` to `local.env`, fill it in, then run `DisastersSelfTest/run.sh`. It needs a ModdingToolkit checkout with its test kit built.
+For the in-game self-test, copy `local.env.example` to `local.env`, fill it in, and run `DisastersSelfTest/run.sh`. It needs a ModdingToolkit checkout with its test kit built.
 
 ## Thanks
 
-The sirens and the deep wind are made from recordings that their authors gave away as CC0 on Freesound:
+The sirens and the deep wind come from recordings that their authors shared as CC0 on Freesound. Thank you.
 
 - [Tornado Warning Siren](https://freesound.org/people/qvantor/sounds/882920/) by Qvantor
 - [Air raid siren (Prague)](https://freesound.org/people/nooly/sounds/382611/) by nooly
 - [Alarm, Air Raid Siren, Test, Devonport](https://freesound.org/people/audiojacked/sounds/336640/) by audiojacked
-- [BoardwalkSurround](https://freesound.org/people/conradhughes/sounds/165512/) by conradhughes: Typhoon Samba, South Korea, 2012
+- [BoardwalkSurround](https://freesound.org/people/conradhughes/sounds/165512/) by conradhughes, recorded during Typhoon Samba in South Korea, 2012
 
 ## License
 
