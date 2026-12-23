@@ -105,8 +105,8 @@ internal static class SirenWarningTests
                 fits &= start >= spec.StartMinSummoned - 1e-6 && plan.Path.At(0).DistanceTo(plan.Path.Start) < 1e-6
                         && plan.Growth <= plan.Path.ArrivalAge;
             }
-            check($"B219 {kind}: summoned forms as a natural one, and buildup scales it", same, "");
-            check($"B219 {kind}: touches down at its start and has grown before it arrives", fits, $"{near:F0} m off at the least");
+            check($"B220 {kind}: summoned forms as a natural one, and buildup scales it", same, "");
+            check($"B220 {kind}: touches down at its start and has grown before it arrives", fits, $"{near:F0} m off at the least");
         }
 
         int groups = 0;
