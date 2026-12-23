@@ -30,7 +30,7 @@ internal static class WarningTests
                 foreach (double warning in new[] { 3.0, 15, 40 })
                 {
                     var entry = new VortexEntry { Plan = plan, Born = warning, Warning = warning };
-                    var gusts = new Gusts(plan.Seed, -plan.Buildup - warning);
+                    var gusts = new Gusts(plan.Seed, -plan.Buildup - warning, warning);
                     LifeState last = default;
                     double lastLevel = 0;
                     for (double now = 0; now < warning + plan.Buildup + plan.Growth + 5; now += Dt)
@@ -66,6 +66,28 @@ internal static class WarningTests
         Count(check);
         Wind(check);
         Times(check);
+        Rise(check);
+    }
+
+    // Every warning has a real gust in its last 40%, and the list stays in order without overlaps.
+    private static void Rise(Action<string, bool, string> check)
+    {
+        foreach (double warning in new[] { 3.0, 15, 40, 160 })
+        {
+            int without = 0, added = 0, broken = 0;
+            for (uint seed = 1; seed <= 5000; seed++)
+            {
+                double from = -10 - warning, after = from + 0.6 * warning, end = from + warning;
+                var gusts = new Gusts(seed, from, warning);
+                var real = gusts.All.FirstOrDefault(g => g.Start >= after - 1e-9 && g.Start < end && g.Strength >= 0.85);
+                if (real.Length <= 0 || gusts.Level(real.Start + 0.3 * real.Length) < 0.85 - 1e-9) without++;
+                if (!new Gusts(seed, from).All.Any(g => g.Start == real.Start)) added++;
+                for (int i = 1; i < gusts.All.Count; i++)
+                    if (gusts.All[i].Start < gusts.All[i - 1].Start + gusts.All[i - 1].Length) broken++;
+            }
+            check($"B210 a real gust in the last 40% of a {warning:F0} s warning", without == 0 && broken == 0,
+                  $"5000 seeds, {added} added, {without} without, {broken} overlaps");
+        }
     }
 
     private static void Cancel(Action<string, bool, string> check)

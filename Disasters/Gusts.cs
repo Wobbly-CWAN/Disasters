@@ -16,7 +16,10 @@ namespace Disasters
         private readonly List<Gust> _all = new List<Gust>();
         internal IReadOnlyList<Gust> All => _all;
 
-        internal Gusts(uint seed, double from)
+        /// <summary>A warning's last stretch, as a share of it, has at least one gust this strong: the wind picks up.</summary>
+        internal const double RiseShare = 0.4, RiseStrength = 0.85;
+
+        internal Gusts(uint seed, double from, double warning = 0)
         {
             var rng = new Rng(seed ^ 0x71d67fffu);
             for (double at = from + rng.Range(1, MinGap); at < Last;)
@@ -34,6 +37,17 @@ namespace Disasters
                 }
                 at += gap;
             }
+            if (warning > 0) Rise(from + (1 - RiseShare) * warning, from + warning);
+        }
+
+        // Added to the random ones when none of them is strong enough there; one it would overlap gives way.
+        private void Rise(double after, double end)
+        {
+            if (_all.Exists(g => g.Start >= after && g.Start < end && g.Strength >= RiseStrength)) return;
+            var rise = new Gust { Start = after, Length = MaxLength, Strength = 1 };
+            _all.RemoveAll(g => g.Start < rise.Start + rise.Length && g.Start + g.Length > rise.Start);
+            int next = _all.FindIndex(g => g.Start > after);
+            _all.Insert(next < 0 ? _all.Count : next, rise);
         }
 
         /// <summary>The gust blowing at an age, or the last one before it; -1 before the first.</summary>

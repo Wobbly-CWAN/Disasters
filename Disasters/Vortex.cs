@@ -25,7 +25,7 @@ namespace Disasters
         internal Vortex(VortexEntry entry)
         {
             Entry = entry;
-            Gusts = new Gusts(entry.Plan.Seed, -entry.Plan.Buildup - entry.Warning);
+            Gusts = new Gusts(entry.Plan.Seed, -entry.Plan.Buildup - entry.Warning, entry.Warning);
         }
 
         internal void Set(VortexEntry entry) => Entry = entry;

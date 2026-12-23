@@ -46,9 +46,12 @@ namespace DisastersSelfTest
             if (!_defaultChecked) yield return Guard("B160 on by default", OnByDefault(), 40f);
             yield return Ready();
             HookLog(null);
-            yield return Guard("B161 reach of a 78 m one", Reach(TornadoKind.Normal, 78, 4, 39, 117, 39, 94), 140f);
-            yield return BigDone();
             yield return Guard("B161 reach of a 440 m super", Reach(TornadoKind.Super, 440, 7, 132, 308, 132, 242), 230f);
+            yield return BigDone();
+            yield return Guard("B199 the warning", WarningSection(), 200f);
+            Tuning.Warning = 0;
+            yield return BigDone();
+            yield return Guard("B161 reach of a 78 m one", Reach(TornadoKind.Normal, 78, 4, 39, 117, 39, 94), 140f);
             yield return BigDone();
             yield return Guard("B162 wind zone", BigWindZone(), 90f);
             yield return BigDone();
@@ -59,9 +62,6 @@ namespace DisastersSelfTest
             yield return Guard("B164 a change while it runs", LiveChange(), 90f);
             yield return BigDone();
             yield return Guard("B195 sirens", SirensSection(), 200f);
-            yield return BigDone();
-            yield return Guard("B199 the warning", WarningSection(), 150f);
-            Tuning.Warning = 0;
             yield return BigDone();
             // First, as the newest and riskiest: a super's high throw of a player and of a car with its driver.
             _aimKind = TornadoKind.Super;
@@ -89,8 +89,6 @@ namespace DisastersSelfTest
                 yield return PlayerDone();
                 yield return Guard("B135 drives from a super", MovingDriver(440, 45), 150f);
                 yield return DrivenDone();
-                yield return Guard("B135 shelter from a super", SuperShelter(), 140f);
-                yield return PlayerDone();
             }
             finally { _aimKind = TornadoKind.Normal; }
             yield return Guard("B167 the wind far off", FarSound(), 60f);
@@ -105,6 +103,15 @@ namespace DisastersSelfTest
             yield return BigDone();
             UnhookLog();
             Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+            // Last: what still shelters, now that a roof's edge doesn't. The test's own roof (3 m in), then the game's rooms and caves.
+            _aimKind = TornadoKind.Super;
+            try
+            {
+                yield return Guard("shelter B135 from a super", SuperShelter(), 140f);
+                yield return PlayerDone();
+            }
+            finally { _aimKind = TornadoKind.Normal; }
+            yield return Guard("indoors all places", IndoorsSection(), 800f);
         }
 
         private IEnumerator BigDone()
@@ -238,6 +245,8 @@ namespace DisastersSelfTest
                     if (body) fell = Mathf.Max(fell, -body.velocity.y);
                 }
             }
+            int liftShot = 0;
+            float nextShot = 0f;
             Engine.Start(plan, 2);
             yield return Watching((float)(off / speed) + 20f, () =>
             {
@@ -247,6 +256,11 @@ namespace DisastersSelfTest
                 double d = FromAxis(Hip());
                 if (pushedAt < 0 && seen.Pushes > 0) pushedAt = d;
                 if (liftedAt < 0 && seen.Lifts > 0) liftedAt = d;
+                if (kind == TornadoKind.Super && seen.Lifts > 0 && liftShot < 5 && Time.time >= nextShot)
+                {
+                    nextShot = Time.time + 1.5f;
+                    StartCoroutine(Shot($"lift-{liftShot++}"));
+                }
                 // Outside the drag only a gust moves anyone, so there it doesn't count; inside, a gust that happens to blow
                 // must not hide the drag, which begins at 2.5 m/s.
                 double ring = Catch.PullRadius(CatchKind.Player, ObjectCatch.Twister(Engine.Vortexes[0]));
@@ -737,6 +751,23 @@ namespace DisastersSelfTest
             float began = Time.time, next = 0f;
             bool unseen = true, siren = false, taken = false;
             float rainAt = -1f, wind = 0f, litter = 0f;
+            float sirenAt = -1f, skyAt = -1f, thunderAt = -1f, gustAt = -1f, lateGust = 0f, cloudAt = -1f, downAt = -1f;
+            int thunders = StormBolts.Thunders, warnShot = 0;
+            float[] shotAt = { 1f, 7.5f, 13.5f };
+            string[] shotName = { "warn-0-start", "warn-1-middle", "warn-2-before" };
+            void Times(float t)
+            {
+                var v = vortex.Vortex;
+                double gust = v.Gusts.Level(v.Age);
+                if (sirenAt < 0f && Sirens.Heard > 0) sirenAt = t;
+                if (skyAt < 0f && Engine.WarningLevel > 0.05) skyAt = t;
+                if (rainAt < 0f && weather.IsStorm()) rainAt = t;
+                if (thunderAt < 0f && StormBolts.Thunders > thunders) thunderAt = t;
+                if (gustAt < 0f && gust > 0.2) gustAt = t;
+                if (t >= 9f && t < 16f) lateGust = Mathf.Max(lateGust, (float)gust);
+                if (cloudAt < 0f && !v.Waiting) cloudAt = t;
+                if (downAt < 0f && v.Age >= 0) downAt = t;
+            }
             yield return Watching(15f, () =>
             {
                 float t = Time.time - began;
@@ -745,7 +776,8 @@ namespace DisastersSelfTest
                 if (vortex.Vortex.Waiting) unseen &= vortex.View == null || vortex.View.Model == null;
                 taken |= ObjectCatch.Entries.Count > 0;
                 siren |= Sirens.Heard > 0;
-                if (rainAt < 0f && weather.IsStorm()) rainAt = t;
+                Times(t);
+                if (warnShot < 3 && t >= shotAt[warnShot]) StartCoroutine(Shot(shotName[warnShot++]));
                 wind = Mathf.Max(wind, TornadoSound.Level);
                 litter = Mathf.Max(litter, WindLitter.Shown);
                 if (t < next) return;
@@ -766,9 +798,15 @@ namespace DisastersSelfTest
                   $"{WindPush.Shoved} shoved, {WindPush.Rocked} rocked, {WindPush.Swung} swung, {props.Max(x => x.Moved):F1} m at most");
             Check("B199 nothing is taken or lifted", !taken && all.All(x => !x.Lifted) && seen.Lifts == 0 && !seen.Knocked, seen.ToString());
             float before = wind;
-            yield return Wait(2f);
+            yield return Watching(2f, () => Times(Time.time - began));
             Check("B199 it forms with no drop in the wind", !vortex.Vortex.Waiting && vortex.View.Model != null && TornadoSound.Level >= 0.9f * before,
                   $"wind {TornadoSound.Level:F3} after {before:F3}");
+            StartCoroutine(Shot("warn-3-forming"));
+            yield return Watching(60f, () => Times(Time.time - began), () => downAt >= 0f);
+            Info($"DATA B199 timeline, s after the press: sirens {sirenAt:F1}, sky {skyAt:F1}, rain {rainAt:F1}, thunder {thunderAt:F1}, first gust {gustAt:F1}, " +
+                 $"first cloud {cloudAt:F1}, touchdown {downAt:F1}; strongest gust from 9 to 16 s {lateGust:F2}; moved " +
+                 string.Join(", ", all.Select(x => $"{x.Name} {x.Moved:F1} m")));
+            Check("B199 a real gust late in the warning", lateGust >= 0.8f, $"{lateGust:F2}");
             Engine.StopAll();
             yield return Wait(15f);
             Check("B199 cleared", Engine.Vortexes.Count == 0 && !weather.IsStorm(), string.Join("; ", Engine.Debug()));
