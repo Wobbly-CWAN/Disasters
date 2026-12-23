@@ -44,7 +44,7 @@ internal static partial class Tests
             var landing = new PropLanding();
             bool was = false;
             double x = 0, y = 0, z = 0, scale = 0;
-            double size = PropKind.All[flying.Kind(i)].Size;
+            double size = PropKind.All[flying.Kind(i)].Size * flying.Enlarged;
             for (double age = 0; age <= end; age += dt)
             {
                 var pose = flying.At(i, age, stopAge);
@@ -136,6 +136,16 @@ internal static partial class Tests
             var fewer = new FlyingPlan(plan, 0, loaded);
             replaced &= Enumerable.Range(0, fewer.Props).All(i => loaded[fewer.Kind(i)]) && fewer.Props >= flying.Props - 2;
         }
+        var big = new FlyingPlan(LookPlan(2, true, 440), 0);
+        double most = 0, plain = 0;
+        var small = new FlyingPlan(LookPlan(2, false), 0);
+        for (double age = 0; age < 200; age += 0.5)
+        {
+            for (int i = 0; i < big.Props; i++) most = Math.Max(most, big.At(i, age).Scale);
+            for (int i = 0; i < small.Props; i++) plain = Math.Max(plain, small.At(i, age).Scale);
+        }
+        Check("B52 a supertornado's props are drawn 1.5 times as large", Math.Abs(most - 1.5) < 1e-6 && Math.Abs(plain - 1) < 1e-6,
+              $"{most:F2} and {plain:F2}");
         Check("B52 none before touchdown", before, "200 seeds");
         Check("B52 all gone 5 s after the end", after, "200 seeds");
         Check("B52 all gone by the end of Stop all", stopped, "200 seeds");

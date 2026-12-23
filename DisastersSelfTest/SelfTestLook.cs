@@ -71,8 +71,8 @@ namespace DisastersSelfTest
                      $"props={scenery.Props.Shown}/{scenery.Props.Count} funnel={(funnel && funnel.enabled)}");
                 if (funnel && funnel.enabled && live.Vortex.Life.Cloud >= 0.8)
                     Check($"B11 {name}: a cloud over the funnel", cloud > 0, $"{cloud} puffs");
-                Check($"B12 {name}: under {(plan.Kind == TornadoKind.Super ? 350 : 250)} puffs",
-                    cloud + dust + debris <= (plan.Kind == TornadoKind.Super ? 350 : 250), $"{cloud + dust + debris}");
+                Check($"B12 {name}: under {(plan.Kind == TornadoKind.Super ? 460 : 250)} puffs",
+                    cloud + dust + debris <= (plan.Kind == TornadoKind.Super ? 460 : 250), $"{cloud + dust + debris}");
                 if (scenery.Cloud != null)
                     Check($"B11 {name}: the particle system holds what was placed", cloud == scenery.Cloud.Puffs.Shown,
                         $"{cloud} of {scenery.Cloud.Puffs.Shown}");

@@ -115,6 +115,8 @@ namespace Disasters
         private readonly double _break;
 
         internal int Props => _props.Length;
+        /// <summary>Times the props' own size: beside a supertornado they would otherwise vanish.</summary>
+        internal double Enlarged => _plan.Kind == TornadoKind.Super ? 1.5 : 1;
         /// <summary>The prop's index in <see cref="PropKind.All"/>.</summary>
         internal int Kind(int i) => _props[i].Kind;
         internal void Axis(int i, out double x, out double y, out double z)
@@ -201,7 +203,7 @@ namespace Disasters
 
         private void Schedule(Prop prop, int i, int count, double delay)
         {
-            double threshold = 0.3 + 0.6 * i / count, size = PropKind.All[prop.Kind].Size;
+            double threshold = 0.3 + 0.6 * i / count, size = PropKind.All[prop.Kind].Size * Enlarged;
             double start = Passes(threshold) + delay;
             bool super = _plan.Kind == TornadoKind.Super;
             for (int k = 0; start < _break; k++)
@@ -246,7 +248,7 @@ namespace Disasters
             double u = Math.Min(1, t / trip.Length), h = life.Height, f = Rise(u);
             double radius = life.Width * h * Funnel(f) * 1.1 + size / 2 + 1 + trip.J * 0.08 * h
                             + 0.12 * h * (1 - LifeCurve.S(0, 0.12, u));
-            double scale = LifeCurve.S(0, Appear, t);
+            double scale = Enlarged * LifeCurve.S(0, Appear, t);
             if (!trip.Throws) scale *= 1 - LifeCurve.S(trip.Length - Vanish, trip.Length, t);
             return new Ring
             {
@@ -263,7 +265,7 @@ namespace Disasters
         internal PropPose At(int i, double age, double? stopAge = null)
         {
             var prop = _props[i];
-            double size = PropKind.All[prop.Kind].Size;
+            double size = PropKind.All[prop.Kind].Size * Enlarged;
             double release = stopAge.HasValue ? Math.Min(_break, stopAge.Value) : _break;
             int k = -1;
             double starts = Math.Min(age, release);
@@ -329,7 +331,7 @@ namespace Disasters
         /// <summary>The ground height the throw's Y is measured from.</summary>
         internal double Base { get; private set; }
 
-        /// <summary>False once the prop has fallen twice its size below both the foot and the ground under it.</summary>
+        /// <summary>False once the prop has fallen twice its drawn size below both the foot and the ground under it.</summary>
         /// <param name="foot">The height under the funnel now; kept from the first call of a throw.</param>
         internal bool Shows(FlyingPlan plan, int i, PropPose pose, double foot, TerrainProbe terrain)
         {
@@ -343,7 +345,7 @@ namespace Disasters
             if (_gone) return false;
             // Below the foot's level the ground may drop away, on a slope or off a cliff.
             if (pose.Y < 0 && terrain != null && terrain(pose.X, pose.Z, out var h)) _floor = Math.Min(_floor, h);
-            _gone = Base + pose.Y < _floor - 2 * PropKind.All[plan.Kind(i)].Size;
+            _gone = Base + pose.Y < _floor - 2 * PropKind.All[plan.Kind(i)].Size * plan.Enlarged;
             return !_gone;
         }
     }
