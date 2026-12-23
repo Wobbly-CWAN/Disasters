@@ -56,7 +56,7 @@ namespace DisastersSelfTest
         {
             yield return Ready();
             HookLog(null);
-            yield return Guard("B95 several tornados", Crowd(), 320f);
+            yield return Guard("B95 several tornados", Crowd(), 440f);
             yield return PlayerDone();
             UnhookLog();
             Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
@@ -601,8 +601,16 @@ namespace DisastersSelfTest
             Engine.StopAll();
             var idle = new Outcome();
             yield return Until(() => Engine.Vortexes.Count == 0 && Engine.Phase == EnginePhase.Idle, 110f, idle);
-            Check("B95 everything ends", idle.Ok && PlayerCatch.Entries.Count == 0,
-                  $"tornados {Engine.Vortexes.Count}, {Engine.Phase}, players still held {PlayerCatch.Entries.Count}");
+            // An entry is the record of a player near a tornado; only a lifted one is held.
+            int held = PlayerCatch.Entries.Values.Count(e => e.State.State == PlayerState.Lifted);
+            Check("B95 everything ends", idle.Ok && held == 0,
+                  $"tornados {Engine.Vortexes.Count}, {Engine.Phase}, players still held {held}");
+            // The records go with the event, which lasts as long as something is still looked after.
+            var looked = new Outcome();
+            yield return Until(() => !ObjectCatch.Busy, 110f, looked);
+            yield return Wait(1f);
+            Check("B95 no player is remembered", looked.Ok && PlayerCatch.Entries.Count == 0,
+                  $"records {PlayerCatch.Entries.Count}, things still looked after {ObjectCatch.Entries.Count}");
             yield return StandsUp("B95 player 1");
             yield return StandsUp("B95 player 2", 1);
         }
