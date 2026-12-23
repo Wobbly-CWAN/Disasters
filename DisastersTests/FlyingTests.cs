@@ -315,6 +315,7 @@ internal static class FlyingTests
               Catch.Fall(-60, false) == -35 && Catch.Fall(-20, false) == -20 && Catch.Fall(9, false) == 9 && Catch.Fall(-60, true) == -60, "");
         Forming(check);
         Forced(check);
+        Taller(check);
         Free(check);
         bool Island(double x, double z, out double h) { h = x < 0 ? 20 : -50; return true; }
         var landing = Flying.Landing(new V3(-5, 80, 0), default, new V3(30, 9, 0), G, Island);
@@ -431,6 +432,39 @@ internal static class FlyingTests
             var under = new V3(5, t.Tip - 15, 0);
             check($"B270 {kind}: under the tip it is blown about and drawn up, not taken", Flying.LiftRadius(t, under) == 0 && Flying.Rising(t, under) > 3 && Flying.Blows(t, under) > 0.3,
                   $"up at {Flying.Rising(t, under):F1} m/s, tip at {t.Tip:F0} m");
+        }
+    }
+
+    // How tall it stands is for the eye: what it does to a craft at some height and distance is as if it were no taller than its size (B351).
+    private static void Taller(Action<string, bool, string> check)
+    {
+        foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
+        {
+            bool super = kind == TornadoKind.Super;
+            var plan = Seeded(1, kind);
+            double gone = plan.Life - plan.Dissipation;
+            int all = 0, same = 0;
+            string first = "";
+            foreach (double age in new[] { -0.35, -0.2, -0.12, -0.06, 0 }.Select(x => x * plan.Buildup).Concat(new[] { 1.2 * plan.Growth, gone + 0.4 * plan.Dissipation }))
+                foreach (double raise in new[] { 0, 0.3, 0.6 })
+                {
+                    var s = LifeCurve.At(plan, age);
+                    s.Tall *= 1 + raise;
+                    var tall = LifeCurve.AirForces(s, default, default, super);
+                    s.Tall = s.Height;
+                    var low = LifeCurve.AirForces(s, default, default, super);
+                    foreach (double up in new[] { 15.0, 30, 45, 63 })
+                        for (double d = 2; d < 170; d += 4)
+                        {
+                            var at = new V3(d, up, 0);
+                            all++;
+                            // The funnel itself is slimmer at one height when it is taller: a few metres at most.
+                            bool takes = d <= Flying.LiftRadius(tall, at), took = d <= Flying.LiftRadius(low, at) - 7;
+                            if ((!took || takes) && Math.Abs(Flying.Blows(tall, at) - Flying.Blows(low, at)) < 0.2 && (Flying.Drift(tall, at) - Flying.Drift(low, at)).Length < 10) same++;
+                            else if (first == "") first = $"first at {age:F0} s, {d:F0} m off, {up:F0} m up";
+                        }
+                }
+            check($"B351 {kind}: standing taller changes nothing for craft up to 63 m", same == all, $"{all - same} of {all} places differ {first}");
         }
     }
 

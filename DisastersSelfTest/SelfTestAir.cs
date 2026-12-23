@@ -30,14 +30,18 @@ namespace DisastersSelfTest
             HookLog(null);
             var other = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "VehicleHandling");
             Info($"DATA AirWith {(other == null ? "the game's own flight" : "Vehicle Handling " + other.GetName().Version)}");
-            _stick = ModPatches.Group(this, "test stick " + (++_groups), g =>
-            {
-                g.Patch(g.Method(typeof(PlayerPlaneMovement), "SimulateVehicleInput", typeof(PlaneInput)),
-                    prefix: new HarmonyMethod(typeof(SelfTest), nameof(PlaneStick)) { priority = Priority.First });
-                g.Patch(g.Method(typeof(PlayerHelicopterMovement), "SimulateHelicopter", typeof(HelicopterInput)),
-                    prefix: new HarmonyMethod(typeof(SelfTest), nameof(HeliStick)) { priority = Priority.First });
-            });
-            Check("B265 the stick patch applies", _stick.Active, _stick.Error);
+            StickOn();
+            HitsOn();
+            yield return FindField();
+            if (_airField.HasValue) yield return AirCases();
+            HitsOff();
+            StickOff();
+            UnhookLog();
+            Check("B265 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        private IEnumerator AirCases()
+        {
             yield return Guard("B265 a helicopter hovers at 0.8 of the drag", Hovering(), 240f);
             yield return DrivenDone();
             yield return Guard("B266 a plane flies past", FlyingPlane(0.85f), 200f);
@@ -52,11 +56,25 @@ namespace DisastersSelfTest
             try { yield return Guard("B269 parked ones, super", ParkedThrows(440, 45, 2), 700f); }
             finally { _aimKind = TornadoKind.Normal; }
             CleanSpawned();
+        }
+
+        private void StickOn()
+        {
+            _stick = ModPatches.Group(this, "test stick " + (++_groups), g =>
+            {
+                g.Patch(g.Method(typeof(PlayerPlaneMovement), "SimulateVehicleInput", typeof(PlaneInput)),
+                    prefix: new HarmonyMethod(typeof(SelfTest), nameof(PlaneStick)) { priority = Priority.First });
+                g.Patch(g.Method(typeof(PlayerHelicopterMovement), "SimulateHelicopter", typeof(HelicopterInput)),
+                    prefix: new HarmonyMethod(typeof(SelfTest), nameof(HeliStick)) { priority = Priority.First });
+            });
+            Check("B265 the stick patch applies", _stick.Active, _stick.Error);
+        }
+
+        private void StickOff()
+        {
             _planeStick = null;
             _heliStick = null;
             _stick.Harmony.UnpatchSelf();
-            UnhookLog();
-            Check("B265 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
         }
 
         private static void PlaneStick(ref PlaneInput __0) { if (_planeStick.HasValue) __0 = _planeStick.Value; }
@@ -102,6 +120,7 @@ namespace DisastersSelfTest
         // Moved to where the test wants it, with a speed; the game's height hold is told as at boarding.
         private void Put(Vector3 at, Vector3 along, float speed)
         {
+            SameLuck();
             var body = _driven.GetComponent<Rigidbody>();
             var turned = Quaternion.LookRotation(along);
             body.position = at;
@@ -150,18 +169,20 @@ namespace DisastersSelfTest
                 $"top {Top:F0} m, turned {Turned:F0} degrees, fastest fall {Fastest:F0} m/s; each second distance/height/tilt/speed:{Track}";
         }
 
+        private static AirLog _flight;
+
         private static bool Gone(PlayerVehicle craft) => !craft || !craft.gameObject.activeInHierarchy;
 
         private IEnumerator Hovering()
         {
             var spot = Vector3.zero;
-            yield return OpenSpot(at => spot = at);
+            yield return AirSpot(at => spot = at);
             var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
             yield return BoardAircraft(Heli, meets, Heading(plan));
             if (!_driven) yield break;
             _heliStick = new HelicopterInput { yRotationAngle = _driven.transform.eulerAngles.y };
             yield return Wait(5f);
-            var flight = new AirLog();
+            var flight = _flight = new AirLog();
             bool put = false;
             int shot = 0;
             Engine.Start(plan, _lead);
@@ -181,7 +202,7 @@ namespace DisastersSelfTest
                 if (!put) return;
                 flight.Look(HeldCar(), _driven, live.Vortex);
                 if (shot == 0 && flight.Lifted || shot == 1 && flight.ThrownAt >= 0f || shot == 2 && flight.Back) StartCoroutine(Shot($"air-hover-{++shot}"));
-            }, () => Gone(_driven) || flight.Back && _driven.GetComponent<Rigidbody>().velocity.magnitude < 3f);
+            }, () => Gone(_driven) || flight.Back && _airShort || flight.Back && _driven.GetComponent<Rigidbody>().velocity.magnitude < 3f);
             Info($"DATA B265 hover: {flight}");
             Check("B265 it was placed beside a grown tornado", put);
             Check("B265 the hovering helicopter is drawn in and lifted, controls off", flight.Pushed && flight.Lifted && flight.Off);
@@ -206,11 +227,11 @@ namespace DisastersSelfTest
         {
             string id = forming ? "B272" : share > 0f ? "B266" : "B267";
             var spot = Vector3.zero;
-            yield return OpenSpot(at => spot = at);
+            yield return AirSpot(at => spot = at);
             var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
             yield return BoardAircraft(Plane, meets, Heading(plan));
             if (!_driven) yield break;
-            var flight = new AirLog();
+            var flight = _flight = new AirLog();
             bool put = false;
             int shot = 0;
             float line = 0f, shoved = 0f, tilted = 0f, nearest = 999f, reach = 0f;
@@ -249,8 +270,8 @@ namespace DisastersSelfTest
                 }
                 if (shot == 0 && flight.Pushed || shot == 1 && flight.Lifted || shot == 2 && flight.ThrownAt >= 0f || shot == 3 && flight.Back)
                     StartCoroutine(Shot($"air-plane-{id}-{++shot}"));
-            }, () => Gone(_driven) || put && (flight.Back && _driven.GetComponent<Rigidbody>().position.y > 40f && flight.BackAt > 0f
-                || !flight.Lifted && Vector3.Distance(_driven.transform.position, from) > 2f * reach + 200f));
+            }, () => Gone(_driven) || put && (flight.Back && _airShort || flight.Back && _driven.GetComponent<Rigidbody>().position.y > 40f && flight.BackAt > 0f
+                || !flight.Lifted && Vector3.Distance(_driven.transform.position, from) > 2f * reach));
             Info($"DATA {id} {(share > 0f ? "passing" : "at the funnel")}: nearest {nearest:F0} m, shoved {shoved:F1} m, tilted {tilted:F0} degrees; {flight}");
             if (forming) Check("B272 the forming funnel takes hold of it: its lift there is only some 15 m wide", flight.Pushed, $"lifted {flight.Lifted}, shoved {shoved:F1} m, tilted {tilted:F0} degrees");
             else if (share > 0f)
@@ -288,7 +309,7 @@ namespace DisastersSelfTest
             for (int round = 0; round < rounds; round++)
             {
                 var spot = Vector3.zero;
-                yield return OpenSpot(at => spot = at);
+                yield return AirSpot(at => spot = at);
                 var plan = PlanAt(spot, height, lead, 30f, (at, p) => Open(at), out var meets);
                 var made = new List<Tracked>();
                 var side = Vector3.Cross(Vector3.up, Heading(plan));
