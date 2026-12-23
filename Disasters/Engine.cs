@@ -61,6 +61,7 @@ namespace Disasters
                 Preload();
                 LookAssets.Preload();
                 OwnSounds.Preload();
+                Rooms.Tick(seconds);
                 if (Vortexes.Count > 0) Run(seconds);
                 else if (_scope != null)
                 {
@@ -482,6 +483,7 @@ namespace Disasters
             WindPush.End();
             WindLitter.End();
             GroundDust.End();
+            Rooms.End();
             _scope?.End();
             PlayerCatch.ReleaseAll();
             Phase = EnginePhase.Idle;

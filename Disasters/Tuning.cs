@@ -25,6 +25,8 @@ namespace Disasters
         internal static double Buildup = 1, Ending = 1, Speed = 1, Distance = 1;
         /// <summary>Flying junk, and the dust and bits.</summary>
         internal static double Props = 1, Debris = 1;
+        /// <summary>1 keeps the storm's look out of buildings, 0 shows it everywhere.</summary>
+        internal static double Rooms = 1;
         /// <summary>How many real things it may hold.</summary>
         internal static double Objects = 1;
     }
