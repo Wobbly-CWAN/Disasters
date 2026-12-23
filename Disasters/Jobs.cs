@@ -373,7 +373,7 @@ namespace Disasters
                 return;
             }
             if (what != Fetch.Back || !Spot(Unity(goods.Watch.Home), out var to)) return;
-            Move(goods.Owner.gameObject, body, to + Vector3.up * 0.5f, Quaternion.identity, null);
+            if (!Move(goods.Owner.gameObject, body, to + Vector3.up * 0.5f, Quaternion.identity, null)) { goods.Watch.NotYet(now); return; }
             goods.Watch.Returned(now);
             PutBack++;
             Plugin.Write.LogInfo($"{goods.Owner.gameObject.name} was out of reach at {com}, put back to {to}");
@@ -417,7 +417,8 @@ namespace Disasters
             }
             if (what == Fetch.Leave) return;
             var home = Unity(ride.Watch.Home);
-            bool loaded = boat || Floor(home, out _);
+            // The game takes an empty vehicle away with the part of the island it stands in; a driver brings that part along.
+            bool loaded = (boat || Floor(home, out _)) && (ride.Job || Loaded(home));
             // Where the way home isn't loaded a driver never gets nearer to it; one nobody needs right now waits for that.
             if (what == Fetch.Lost || (!loaded && ride.Job))
             {
@@ -430,7 +431,7 @@ namespace Disasters
             // The game pins every vehicle that stands still with nobody within a few metres, by a joint that holds it where it is
             // whatever moves it. Our hold takes the pin off by the next look, and the care gives it back.
             if (Unpin(vehicle, now)) return;
-            Move(vehicle.gameObject, body, home + Vector3.up * 0.5f, ride.Facing * Quaternion.Inverse(vehicle.transform.rotation), vehicle);
+            if (!Move(vehicle.gameObject, body, home + Vector3.up * 0.5f, ride.Facing * Quaternion.Inverse(vehicle.transform.rotation), vehicle)) { ride.Watch.NotYet(now); return; }
             ride.Watch.Returned(now);
             PutBack++;
             foreach (var one in Together(vehicle)) if (ObjectCatch.Holding(one)) TrafficCare.Add(one, false, now);
@@ -512,8 +513,9 @@ namespace Disasters
             }
         }
 
-        // The thing with every body of it (jelly is two on a joint), and whoever sits in it: each on a joint too.
-        internal static void Move(GameObject thing, Rigidbody main, Vector3 to, Quaternion turn, PlayerVehicle vehicle)
+        // The thing with every body of it (jelly is two on a joint), and whoever sits in it: each on a joint too. False when it
+        // didn't get there; then it is pinned again where it was.
+        internal static bool Move(GameObject thing, Rigidbody main, Vector3 to, Quaternion turn, PlayerVehicle vehicle)
         {
             // Goods whose part of the island isn't loaded are pinned the same way. The game makes a new one where it is needed.
             foreach (var joint in thing.GetComponentsInChildren<FixedJoint>())
@@ -536,9 +538,23 @@ namespace Disasters
             // Parents come before their children, whose places are set again after them.
             for (int i = 0; i < bodies.Count; i++)
             {
+                bodies[i].position = places[i].At;
+                bodies[i].rotation = places[i].Facing;
                 bodies[i].transform.SetPositionAndRotation(places[i].At, places[i].Facing);
-                if (!bodies[i].isKinematic) bodies[i].velocity = bodies[i].angularVelocity = Vector3.zero;
+                if (bodies[i].isKinematic) continue;
+                bodies[i].velocity = bodies[i].angularVelocity = Vector3.zero;
+                // One that slept in its pin would hang where it is put.
+                bodies[i].WakeUp();
             }
+            // As the game does when it moves a player. These bodies are interpolated: moved between two physics steps an awake one goes
+            // back to where it was without this, and by now its pin is off.
+            Physics.SyncTransforms();
+            if ((main.worldCenterOfMass - to).magnitude < 1f) return true;
+            // The game's own way to look again whether goods have to be pinned.
+            var owner = thing.GetComponent<WorldDynamicObject>();
+            if (owner && !owner.IsAllowedSceneChange()) owner.SetAllowedSceneChanged(false);
+            Plugin.Write.LogWarning($"{thing.name} couldn't be moved to {to}, it stays at {main.worldCenterOfMass}");
+            return false;
         }
 
         private static bool Floor(Vector3 at, out Vector3 floor)
@@ -552,7 +568,8 @@ namespace Disasters
         private static bool Spot(Vector3 home, out Vector3 to)
         {
             to = home;
-            if (Floor(home, out _)) return true;
+            // With ground there but that part gone the game wouldn't pin it again: it only does so on a change.
+            if (Loaded(home) && Floor(home, out _)) return true;
             foreach (var player in Net.LocalPlayers)
             {
                 if (!(player.Position is Vector3 p)) continue;

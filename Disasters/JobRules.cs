@@ -139,7 +139,7 @@ namespace Disasters
     {
         internal const double RestFor = 4, Still = 0.5, HighUp = 3, Under = -3, FarDown = -30, Near = 12, NearUp = 3,
                               StuckFor = 20, StuckNear = 60, After = 20, SinksIn = 2, CarriedFor = 8,
-                              SeenTo = 3, Arrived = 20;
+                              SeenTo = 3, Arrived = 20, Again = 5;
         internal const int Tries = 3;
 
         /// <summary>Goods stay within this of one spot when they lie; a driver on a roof goes to and fro.</summary>
@@ -155,7 +155,7 @@ namespace Disasters
         /// <summary>A tornado has had it off the ground, and it isn't back yet where a player gets to it.</summary>
         internal bool Flew { get; private set; }
         private V3 _spot;
-        private double _spotFrom = double.NaN, _stillFrom = double.NaN, _seaFrom = double.NaN, _last = double.NaN, _until = double.NegativeInfinity, _putAt = double.NaN, _carried;
+        private double _spotFrom = double.NaN, _stillFrom = double.NaN, _seaFrom = double.NaN, _last = double.NaN, _until = double.NegativeInfinity, _putAt = double.NaN, _notBefore = double.NegativeInfinity, _carried;
         private bool? _shut;
         private int _returns;
 
@@ -205,7 +205,7 @@ namespace Disasters
             }
             if (look.Held) { Moves(); _seaFrom = double.NaN; _carried = 0; return Fetch.Leave; }
             // Falling out of the world: it never comes to rest.
-            if (look.OverGround < FarDown) return Back();
+            if (look.OverGround < FarDown || (double.IsNaN(look.OverGround) && !look.Supported && look.At.Y < PathBuilder.SeaLevel + FarDown)) return Back();
             if (!look.InSea || look.Carried) _seaFrom = double.NaN;
             else if (double.IsNaN(_seaFrom)) _seaFrom = look.Now;
             if (look.Now - _seaFrom >= (_rescue ? SinksIn : StuckFor)) return Back();
@@ -247,7 +247,10 @@ namespace Disasters
             _shut = null;
         }
 
-        private Fetch Back() => !HasHome || _returns >= Tries ? Fetch.Lost : Fetch.Back;
+        private Fetch Back() => !HasHome || _returns >= Tries ? Fetch.Lost : _last < _notBefore ? Fetch.Leave : Fetch.Back;
+
+        /// <summary>It couldn't be moved and is still where it was. Asks again in a moment, and it doesn't count as a try.</summary>
+        internal void NotYet(double now) => _notBefore = now + Again;
 
         /// <summary>It was put back. Until this is called <see cref="Look"/> goes on asking.</summary>
         internal void Returned(double now)

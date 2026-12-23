@@ -1,6 +1,7 @@
 // Mode = jobs2, under four minutes: the tornado lifts a patient, a taxi with its driver and the fire engine, each is laid on a flat roof
 // and then only watched, a line a second with what the mod sees; and both ambulances, wrecked in the air, stand at their places again
-// with the player near. "jobs2 taxi" runs only that case. Test copies only.
+// with the player near. The patient starts in a part of the island that isn't loaded, and is dropped in one later. "jobs2 taxi" runs only
+// that case. Test copies only.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -27,7 +28,7 @@ namespace DisastersSelfTest
             Check("B312 the timer patch applies", _jobTimer.Active, _jobTimer.Error);
             var cases = new (string Name, Func<string, IEnumerator> Run, float Most)[]
             {
-                ("B312 hospital", PatientAndAmbulances, 150f), ("B313 taxi", TaxiOnRoof, 110f), ("B314 fire engine", EngineOnRoof, 110f),
+                ("B312 hospital", PatientAndAmbulances, 170f), ("B313 taxi", TaxiOnRoof, 110f), ("B314 fire engine", EngineOnRoof, 110f),
             };
             var only = _mode.Value.Substring(5).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             // The player stays where the test puts them; the taxi is the vehicles' business.
@@ -37,7 +38,7 @@ namespace DisastersSelfTest
             foreach (var one in cases)
             {
                 if (only.Length > 0 && !only.Any(o => one.Name.Contains(o))) continue;
-                if (Time.time - began > 145f) { Skip(one.Name, "no time left in the four minutes"); continue; }
+                if (Time.time - began > 175f) { Skip(one.Name, "no time left in the four minutes"); continue; }
                 if (_intruder != null) { Skip(one.Name, $"{Intruder}: {_intruder}"); continue; }
                 yield return Calm(one.Name);
                 yield return Guard(one.Name, one.Run(one.Name), one.Most);
@@ -207,7 +208,7 @@ namespace DisastersSelfTest
         private IEnumerator PatientAndAmbulances(string id)
         {
             yield return Teleport(Hospital);
-            yield return TakeJob(id, typeof(HospitalJobDispensor), Hospital);
+            yield return TakeJob(id, typeof(HospitalJobDispensor), Hospital, FarPatient);
             var delivery = JobNow() ? ModInterop.As<DeliveryJobMission>(JobNow()) : null;
             var first = delivery != null ? delivery.GetFirstDeliveryObjectInstance() : null;
             var patient = first ? first.gameObject : null;
@@ -215,11 +216,14 @@ namespace DisastersSelfTest
             var places = Ambulances().Select(v => v.transform.position).ToList();
             Check($"{id}: the world's ambulances stand there", places.Count > 0, Names(Ambulances()));
             if (!patient || places.Count == 0) yield break;
-            // The patient beside the ambulances, as someone had carried it there. It can start in a part of the island that isn't loaded.
+            var starts = patient.transform.position;
+            Check($"{id}: the patient starts pinned in a part of the island that isn't loaded", !PartLoaded(starts) && Pinned(patient), $"{starts}, loaded {PartLoaded(starts)}, pinned {Pinned(patient)}");
+            // The patient beside the ambulances, as someone had carried it there.
             var spots = new[] { Vector3.zero, Vector3.forward * 8f };
             if (!AimOpen(id, places[0], 110, 21, 12, spots, out var plan, out var meets)) yield break;
             var beside = OnGround(meets + spots[1], 0.8f);
-            Jobs.Move(patient, BodyOf(patient), beside, Quaternion.identity, null);
+            bool moved = Jobs.Move(patient, BodyOf(patient), beside, Quaternion.identity, null);
+            Check($"{id}: it is moved at once", moved && (BodyOf(patient).worldCenterOfMass - beside).magnitude < 0.5f, $"{moved}, {BodyOf(patient).worldCenterOfMass}");
             yield return Wait(4f);
             var cars = Ambulances();
             Check($"{id}: the patient lies beside them", patient && (BodyOf(patient).worldCenterOfMass - beside).magnitude < 4f && cars.Count == 2,
@@ -243,6 +247,7 @@ namespace DisastersSelfTest
             {
                 yield return LieOnRoof(id, null, 2.5f, lies);
                 CameBack(id, "a patient", lies, 5f);
+                yield return DroppedFar(id, lies.Thing, starts);
             }
             else Engine.StopAll();
             Check($"{id}: the job still runs", JobNow());
@@ -264,6 +269,37 @@ namespace DisastersSelfTest
             if (JobNow()) JobNow().QuitJob(LocalPc(0));
             if (_driven) _driven.GetActionEnterExitInteract().RequestExit(LocalPc(0));
             yield return Wait(3f);
+        }
+
+        // Hospital Delivery Job 5: its patient starts 660 m from the hospital.
+        private const string FarPatient = "9a8c650f305c81f4293b469ab977d15c";
+
+        private static bool PartLoaded(Vector3 at) => UnitySingleton<WorldManager>.Instance.IsChunkLoaded(WorldManager.WorldToChunkSpace(at));
+
+        private static bool Pinned(GameObject thing) => thing.GetComponentsInChildren<FixedJoint>().Any(j => j.name == "Physics Holder");
+
+        // Thrown to where nothing is loaded: the game pins it in the air there, the mod fetches it.
+        private IEnumerator DroppedFar(string id, GameObject patient, Vector3 far)
+        {
+            if (!patient || !JobNow()) { Check($"{id}: the patient is there to be dropped far away", false); yield break; }
+            var body = BodyOf(patient);
+            var home = body.worldCenterOfMass;
+            Jobs.Move(patient, body, far + Vector3.up * 15f, Quaternion.identity, null);
+            float from = Time.time, next = 0f, lowest = float.PositiveInfinity, pinnedAt = -1f, back = -1f;
+            while (patient && body && Time.time - from < 45f)
+            {
+                float t = Time.time - from;
+                var at = body.worldCenterOfMass;
+                if ((at - home).magnitude < 100f) { back = t; break; }
+                lowest = Mathf.Min(lowest, at.y);
+                if (pinnedAt < 0f && Pinned(patient)) pinnedAt = t;
+                if (t >= next) { next += 2f; Info($"DATA {id} far: {t:F0} s, {at}, pinned {Pinned(patient)}, {Jobs.Tell(patient.GetComponent<WorldDynamicObject>())}"); }
+                yield return new WaitForFixedUpdate();
+            }
+            yield return Wait(2f);
+            Check($"{id}: a patient dropped in a part that isn't loaded hangs there pinned", pinnedAt >= 0f && lowest > far.y - 40f, $"pinned after {pinnedAt:F1} s, lowest {lowest:F1}");
+            Check($"{id}: and is put back, and the job runs", back >= 0f && patient && JobNow() && (body.worldCenterOfMass - home).magnitude < 5f && WalksToStreet(patient.transform.position),
+                  $"after {back:F1} s, {(patient ? patient.transform.position.ToString() : "gone")}, home {home}, {Jobs.Debug()}");
         }
 
         // How long after its wreck another one stood at each place.

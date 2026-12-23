@@ -263,6 +263,28 @@ internal static class JobTests
             _check("B315 put back but still on the roof: tried again, and home stays home", gone == 2 && second < 60 && pinned.Home.X == 1 && !pinned.Flew,
                    $"{gone} times, last at {second:F0} s, home {pinned.Home.X:F0}, waits {pinned.Flew}");
         }
+        // B350: it couldn't be moved, so it stays pinned where it is; that isn't one of the three tries.
+        var stays = new JobWatch();
+        var tried = new List<double>();
+        for (double now = 0; now < 120; now += 0.25)
+        {
+            var look = now < 5 || tried.Count > 6 ? Lies(1, 20, 0.5) : now < 10 ? Lies(30, 60, 40, solid: false) : roof;
+            look.Now = now;
+            look.Tornado = now < 12;
+            var what = stays.Look(look);
+            if (what == Fetch.Lost) { tried.Clear(); break; }
+            if (what != Fetch.Back) continue;
+            tried.Add(now);
+            if (tried.Count > 6) stays.Returned(now); else stays.NotYet(now);
+        }
+        _check("B350 can't be moved now: asked again every five seconds until it works, never given up", tried.Count == 7 && Math.Abs(tried[6] - tried[0] - 6 * JobWatch.Again) < 0.01 && stays.Home.X == 1 && !stays.Flew,
+               $"{tried.Count} times, waits {stays.Flew}");
+        // B350: through the ground of a part that isn't loaded, where no height is known.
+        var deep = Lies(50, 20, double.NaN, solid: false);
+        deep.Speed = 40;
+        var fell = Follow(deep, change: (now, l) => { l.At = new V3(50, 20 - 40 * Math.Max(0, now - Down), 2); return l; });
+        _check("B350 falling where no ground is known: back before the game takes it away", fell.What == Fetch.Back && fell.At < Down + 2, $"{fell.What} at {fell.At:F1} s");
+        Back("hanging pinned in a part that isn't loaded", Follow(Lies(50, 30, double.NaN, solid: false)));
         var asks = new JobWatch();
         int times = 0;
         for (double now = 0; now < 100; now += 0.25)

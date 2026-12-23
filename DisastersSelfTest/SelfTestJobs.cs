@@ -61,15 +61,26 @@ namespace DisastersSelfTest
             Info($"DATA B300 the section took {Time.time - began:F0} s");
         }
 
-        private IEnumerator TakeJob(string id, Type type, Vector3 at)
+        /// <param name="variant">The asset of the job's route, or null for whichever comes next.</param>
+        private IEnumerator TakeJob(string id, Type type, Vector3 at, string variant = null)
         {
             var dispenser = Object.FindObjectsOfType<JobDispensorBehaviour>()
                 .Where(d => type.Name == Candidates.TypeName(d)).OrderBy(d => (d.transform.position - at).sqrMagnitude).FirstOrDefault();
             Check($"{id}: its place is loaded", dispenser);
             if (!dispenser) yield break;
-            dispenser.StartJob(LocalPc(0), null);
+            if (variant != null) Check($"{id}: it has the route the test wants", StartRoute(dispenser, variant));
+            else dispenser.StartJob(LocalPc(0), null);
             yield return Until(() => JobNow(), 10f, new Outcome());
             yield return Wait(3f);
+        }
+
+        // Out of line: game 0.9.6.5 can't do this.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static bool StartRoute(JobDispensorBehaviour dispenser, string variant)
+        {
+            foreach (var route in dispenser.GetAllJobMissions())
+                if (route.AssetGUID == variant) { dispenser.StartJob(route, null, LocalPc(0)); return true; }
+            return false;
         }
 
         private static PlayerVehicle NearestCar(Vector3 at, bool occupied) =>
@@ -150,6 +161,7 @@ namespace DisastersSelfTest
                 .Where(v => v && v.gameObject.activeInHierarchy && v.GetComponentInChildren<FireTruckHose>())
                 .OrderBy(v => (v.transform.position - station).sqrMagnitude).FirstOrDefault();
             var truck = Nearest();
+            var first = truck;
             Check($"{id}: it stands at the station", truck && (truck.transform.position - station).magnitude < 8f, truck ? $"{truck.name} at {truck.transform.position}" : "none");
             if (!truck) yield break;
             if (!AimOpen(id, truck.transform.position, 110, 21, 12, new[] { Vector3.zero, Vector3.right * 4f, Vector3.left * 4f }, out var plan, out var meets)) yield break;
@@ -159,11 +171,12 @@ namespace DisastersSelfTest
             Shift(truck, OnGround(meets, 2f));
             yield return Wait(4f);
             if (truck) ObjectCatch.Unhold(truck.GetInstanceID());
-            // The game may have swapped it for a copy; two more stand at the station.
+            // Two more stand at the station, so the nearest one is only asked for when the game has put a copy in its place.
             station = meets;
-            truck = Nearest();
-            Check($"{id}: it stands in the open", truck && (truck.transform.position - meets).magnitude < 6f, truck ? $"{truck.name} at {truck.transform.position}, wanted {meets}" : "none");
-            if (!truck) yield break;
+            if (!truck || !truck.gameObject.activeInHierarchy) truck = Nearest();
+            bool open = truck && (truck.transform.position - meets).magnitude < 6f;
+            Check($"{id}: it stands in the open", open, $"{(truck ? $"{truck.name} at {truck.transform.position}" : "none")}, {(first == truck ? "the same one" : "another one")}, wanted {meets}");
+            if (!open) yield break;
             var got = new RoofStay();
             Begin(plan);
             yield return TornadoLifts(id, truck.gameObject, got);
