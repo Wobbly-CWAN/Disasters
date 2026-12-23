@@ -108,7 +108,7 @@ namespace Disasters
         private bool _super;
         private float _tint;
         private Color _cloudColour;
-        private const float SuperColour = 0.6f, SuperSpin = 0.6f, CowHeight = 70f;
+        private const float SuperColour = 0.6f, SuperSpin = 0.6f, CowHeight = 70f, NightColour = 2.2f;
 
         /// <summary>Finds the parts and gives a supertornado its own look. Call once before <see cref="Apply"/>.</summary>
         internal void SetKind(TornadoPlan plan)
@@ -201,7 +201,7 @@ namespace Disasters
             part.Renderer.GetPropertyBlock(_block);
             if (Has(material, colour))
             {
-                var tinted = part.Colour * (_super ? SuperColour : 1f);
+                var tinted = part.Colour * Mathf.Lerp(_super ? SuperColour : 1f, NightColour, SkyColours.NightShare());
                 if (part == _funnel) tinted = Color.Lerp(tinted, _cloudColour, _tint);
                 tinted.a = part.Colour.a;
                 _block.SetColor(colour, tinted);
