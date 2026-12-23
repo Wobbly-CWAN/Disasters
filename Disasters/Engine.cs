@@ -221,8 +221,8 @@ namespace Disasters
             bool super = kind == TornadoKind.Super;
             if (super && !Settings.Supertornados.Value) return "Supertornados are off in this world";
             var running = Vortexes.Where(v => !v.Vortex.Entry.EndedAt.HasValue).ToList();
-            if (running.Any(v => v.Vortex.Entry.Plan.Kind == TornadoKind.Super)) return "One supertornado is enough. Stop all ends it.";
-            if (super && running.Count > 0) return "A supertornado comes alone. Stop all first, or wait for the others.";
+            if (running.Any(v => v.Vortex.Entry.Plan.Kind == TornadoKind.Super)) return "One supertornado is enough";
+            if (super && running.Count > 0) return "A supertornado must be alone";
             if (!super && Vortexes.Count >= MostAtOnce)
                 return MostAtOnce == 1 ? "One tornado is enough" : $"{MostAtOnce} tornados are enough";
             if (presser != null && Targets.Tier(Read(presser)) == TargetTier.None) return "Go outside first";

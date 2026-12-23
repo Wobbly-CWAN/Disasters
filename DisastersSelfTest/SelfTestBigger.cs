@@ -215,14 +215,14 @@ namespace DisastersSelfTest
             yield return Stand(spot);
             yield return PressButton("Summon a tornado");
             var alone = Engine.Refusal(Presser, TornadoKind.Super);
-            Check("B132 no super while others run", alone == "A supertornado comes alone. Stop all first, or wait for the others.", alone ?? "none");
+            Check("B132 no super while others run", alone == "A supertornado must be alone", alone ?? "none");
             yield return PressButton("Summon a supertornado", "bigger-buttons-others");
             Check("B132 and the press starts nothing", Engine.Vortexes.Count == 1, $"{Engine.Vortexes.Count}");
             Engine.StopAll();
             yield return PressButton("Summon a supertornado");
             var supers = Engine.Vortexes.Where(v => !v.Vortex.Entry.EndedAt.HasValue && v.Vortex.Entry.Plan.Kind == TornadoKind.Super).ToList();
             Check("B132 a super right after Stop all", supers.Count == 1, $"{supers.Count}, {Engine.LastRefusal}");
-            const string one = "One supertornado is enough. Stop all ends it.";
+            const string one = "One supertornado is enough";
             string normal = Engine.Refusal(Presser), super = Engine.Refusal(Presser, TornadoKind.Super);
             Check("B132 both buttons greyed while it runs", normal == one && super == one, $"{normal} / {super}");
             yield return PressButton("Summon a tornado", "bigger-buttons-super");

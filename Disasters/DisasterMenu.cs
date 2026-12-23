@@ -7,8 +7,8 @@ namespace Disasters
     /// <summary>The actions in the in-game mods menu (settings are on the world's page), and the console command.</summary>
     internal static class DisasterMenu
     {
-        private const string SummonHelp = "It forms somewhere around you and comes toward you. About a minute.";
-        private const string SuperHelp = "A huge one, alone. It starts far off: about two minutes until it reaches you.";
+        private const string SummonHelp = "Forms near you. Takes about a minute";
+        private const string SuperHelp = "Huge, far off. About two minutes";
         private const float MostHeight = 260f;
 
         internal static void Bind(ToolkitMod mod)
@@ -39,7 +39,7 @@ namespace Disasters
                 if (Summon(page.Player, kind: kind) != null) ModMenu.Close(page.Player);
             });
             button.Enabled = refusal == null;
-            button.Help = refusal ?? (Candidates.AnyJob() ? "Someone is on a job: only traffic and players get picked up" : help);
+            button.Help = refusal ?? (Candidates.AnyJob() ? "On a job: only traffic and players" : help);
         }
 
         internal static TornadoPlan Summon(ModPlayer player, uint? seed = null, TornadoKind? kind = null, double? height = null)
