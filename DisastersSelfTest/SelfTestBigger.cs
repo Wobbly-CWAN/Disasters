@@ -53,7 +53,7 @@ namespace DisastersSelfTest
             yield return BigDone();
             yield return Guard("B161 reach of a 440 m super", Reach(TornadoKind.Super, 440, 7, 132, 308, 132, 242), 170f);
             yield return BigDone();
-            yield return Guard("B162 wind zone", WindZone(), 90f);
+            yield return Guard("B162 wind zone", BigWindZone(), 90f);
             yield return BigDone();
             yield return Guard("B163 shakes and bangs", ShakesAndBangs(), 110f);
             yield return BigDone();
@@ -255,7 +255,7 @@ namespace DisastersSelfTest
         // ------------------------------------------------------------------ B162
 
         // Outside the drag of a 78 m one (117 m), inside its wind zone (195 m).
-        private IEnumerator WindZone()
+        private IEnumerator BigWindZone()
         {
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
