@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Disasters
 {
-    /// <summary>The island's air raid sirens: they wind up one after another when a tornado starts to form, and wind down
+    /// <summary>The island's air raid sirens: they wind up one after another when a tornado's warning starts, and wind down
     /// when the last one is gone.</summary>
     internal static class Sirens
     {
@@ -40,7 +40,7 @@ namespace Disasters
         internal static float Level { get; private set; }
         internal static int Voices { get; private set; }
 
-        private static bool Wanted => Settings.Sirens.Value && Tuning.Sirens > 0;
+        internal static bool Wanted => Settings.Sirens.Value && Tuning.Sirens > 0;
 
         internal static void Tick(float seconds)
         {
@@ -78,14 +78,14 @@ namespace Disasters
             }
         }
 
-        // From the first moment of the buildup until the last one is gone or stopped.
+        // From the first moment of the warning until the last one is gone or stopped.
         private static bool Danger(out Vector3 foot)
         {
             foot = Vector3.zero;
             foreach (var live in Engine.Vortexes)
             {
                 var v = live.Vortex;
-                if (v.Entry.EndedAt.HasValue || v.Age < -v.Entry.Plan.Buildup) continue;
+                if (v.Entry.EndedAt.HasValue) continue;
                 foot = v.Foot;
                 return true;
             }

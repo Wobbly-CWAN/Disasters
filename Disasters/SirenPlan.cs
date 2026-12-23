@@ -73,10 +73,10 @@ namespace Disasters
             _stopExtra = rng.Range(0, 9);
         }
 
-        /// <summary>A tornado is forming this far from it: the near ones sound first.</summary>
+        /// <summary>A tornado is coming from this far away: the near ones sound first.</summary>
         internal void Start(double now, double tornado)
         {
-            _start = now + 2.5 + Math.Min(9, 6 * tornado / 1000) + _startExtra;
+            _start = now + 0.5 + Math.Min(9, 6 * tornado / 1000) + _startExtra;
             _stop = double.PositiveInfinity;
         }
 

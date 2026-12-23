@@ -35,6 +35,8 @@ namespace Disasters
             internal readonly Dictionary<int, int> LastGust = new Dictionary<int, int>();
             internal readonly HashSet<int> Landed = new HashSet<int>();
             internal bool WasLifted;
+            /// <summary>This warning has had its one soft jolt.</summary>
+            internal bool Warned;
             internal double NextFlyby;
             internal int Thunder = StormBolts.Thunders, Bang = Bangs.Bigs;
         }
@@ -47,7 +49,7 @@ namespace Disasters
         internal static ModVolume StormVolume { get; private set; }
 
         private static ModScope _scope;
-        private static ModCameraHook _before, _after;
+        private static ModCameraHook _farPlane, _before, _after;
         private static PostProcessProfile _profile, _stormProfile;
         private static bool _saved, _broken;
         private static float _savedEnd;
@@ -79,13 +81,17 @@ namespace Disasters
                 if (_scope == null) return;
             }
             bool anything = Engine.Vortexes.Count > 0;
+            double level = Engine.WarningLevel;
             foreach (var camera in ModCameras.All)
             {
                 if (!camera.IsValid) continue;
                 if (!Views.TryGetValue(camera.LocalPlayerId, out var view)) Views[camera.LocalPlayerId] = view = new View();
                 Follow(camera, view, seconds);
                 bool storm = Storm.State == StormState.Ours || Storm.State == StormState.Borrowed;
-                view.Dark = Mathf.MoveTowards(view.Dark, storm ? 1f : 0f, seconds / (float)BoltPlan.DarkenSeconds);
+                // In a warning the sky darkens with it, before the storm's own weather is set.
+                bool warning = level > 0 && level < 1 && Storm.State != StormState.Refused && !Storm.Off;
+                float dark = warning ? (float)level : storm ? 1f : 0f;
+                view.Dark = Mathf.MoveTowards(view.Dark, dark, seconds / (float)(warning ? BoltPlan.DarkenSeconds / 3 : BoltPlan.DarkenSeconds));
                 StormVolume?.SetWeight(camera, camera.InAmbientTrigger ? 0f
                     : BoltPlan.StormWeight(view.Dark, SkyColours.NightShare(), StormBolts.Flashing));
                 anything |= view.Push > 0 || view.Closeness > 0 || view.Dark > 0;
@@ -107,7 +113,7 @@ namespace Disasters
                 var v = live.Vortex;
                 var plan = v.Entry.Plan;
                 // Not yet begun, or already over.
-                if (v.Life.Phase == TornadoPhase.Gone) continue;
+                if (v.Life.Phase == TornadoPhase.Gone || v.Life.Unseen) continue;
                 double d = new Vector2(at.x - v.Foot.x, at.z - v.Foot.z).magnitude;
                 bool isSuper = plan.Kind == TornadoKind.Super;
                 if (d < nearest) { nearest = d; super = isSuper; height = v.Life.Height; }
@@ -149,6 +155,9 @@ namespace Disasters
             bool lifted = PlayerCatch.Entries.TryGetValue(player.NetworkId, out var one) && one.State.State == PlayerState.Lifted;
             if (lifted && !view.WasLifted) Shake(player, view, NearMath.Lifted(view.Super), true);
             view.WasLifted = lifted;
+            double level = Engine.WarningLevel;
+            bool warning = level > 0 && level < 1;
+            if (!warning) view.Warned = false;
             foreach (var live in Engine.Vortexes)
             {
                 var v = live.Vortex;
@@ -162,6 +171,14 @@ namespace Disasters
                 bool begins = !view.LastGust.TryGetValue(id, out int last) || gust != last;
                 view.LastGust[id] = gust;
                 if (!begins || gust < 0 || ended || inside) continue;
+                if (v.Waiting)
+                {
+                    // One soft jolt, with a late gust, and no other.
+                    if (!warning || view.Warned || v.Life.Breeze < Warning.PlayerFrom) continue;
+                    view.Warned = true;
+                    Shake(player, view, NearMath.WarningJolt());
+                    continue;
+                }
                 var g = v.Gusts.All[gust];
                 double near = NearMath.Nearness(d, LifeCurve.PullRadius(v.Entry.Plan, v.Life) / Math.Max(1e-6, v.Life.Power), v.Life.Power);
                 Shake(player, view, NearMath.Gust(g.Strength, g.Length, near, super));
@@ -169,7 +186,7 @@ namespace Disasters
             if (view.Thunder != StormBolts.Thunders)
             {
                 view.Thunder = StormBolts.Thunders;
-                if (!inside) Shake(player, view, NearMath.Thunder(new Vector2(at.x - StormBolts.At.x, at.z - StormBolts.At.z).magnitude));
+                if (!inside && !warning) Shake(player, view, NearMath.Thunder(new Vector2(at.x - StormBolts.At.x, at.z - StormBolts.At.z).magnitude));
             }
             if (view.Bang != Bangs.Bigs)
             {
@@ -204,6 +221,7 @@ namespace Disasters
             scope.OnEnd(() =>
             {
                 _scope = null;
+                _farPlane?.Dispose();
                 _before?.Dispose();
                 _after?.Dispose();
                 Restore();
@@ -216,6 +234,8 @@ namespace Disasters
                 _profile = _stormProfile = null;
                 Views.Clear();
             });
+            // Before every graphics mod's hooks: their passes keep the far plane to work out where each pixel is.
+            _farPlane = ModCameras.OnBeforeRender(Plugin.Instance, "disasters far plane", FarPlane, -30);
             // After every writer of the game's and of the graphics mods' hooks.
             _before = ModCameras.OnBeforeRender(Plugin.Instance, "disasters fog", Before, 20);
             _after = ModCameras.OnAfterRender(Plugin.Instance, "disasters fog back", _ => Restore(), 20);
@@ -258,6 +278,15 @@ namespace Disasters
             StormVolume?.SetWeight(camera, 0f);
         }
 
+        // Indoors and in caves the game's view is left as it is.
+        private static void FarPlane(ModCamera camera)
+        {
+            if (!Views.TryGetValue(camera.LocalPlayerId, out var view) || camera.InAmbientTrigger) return;
+            if (view.Push <= 0 && view.Closeness <= 0) return;
+            // The game sets the far plane again every frame, so there is nothing to put back.
+            camera.Camera.farClipPlane = Mathf.Max(camera.Camera.farClipPlane, (float)view.Far);
+        }
+
         private static void Before(ModCamera camera)
         {
             // Indoors and in caves the game has its own fog.
@@ -272,8 +301,6 @@ namespace Disasters
             _savedEnd = RenderSettings.fogEndDistance;
             _savedColour = RenderSettings.fogColor;
             _saved = true;
-            // The game sets the far plane again every frame, so there is nothing to put back.
-            camera.Camera.farClipPlane = Mathf.Max(camera.Camera.farClipPlane, (float)view.Far);
             double pushed = Math.Max(_savedEnd, view.FogEnd);
             float end = Mathf.Lerp(_savedEnd, (float)pushed, view.Push);
             RenderSettings.fogEndDistance = Mathf.Lerp(end, (float)NearMath.NearFogEnd(view.Distance, view.Super, view.Height), view.Closeness);

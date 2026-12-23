@@ -94,10 +94,16 @@ namespace Disasters
             way = _way;
             foreach (var live in Engine.Vortexes)
             {
-                if (live.Vortex.Entry.EndedAt.HasValue || live.Vortex.Age < 0 || live.Vortex.Life.Power <= 0) continue;
+                var v = live.Vortex;
+                bool own = v.Age >= 0 && v.Life.Power > 0;
+                if (v.Entry.EndedAt.HasValue || (!own && v.Life.Breeze <= 0)) continue;
                 var t = ObjectCatch.Twister(live);
                 var here = new V3(at.x, at.y, at.z);
-                double level = live.Vortex.Gust * Catch.WindShare(t, Catch.Distance(t, here));
+                double level = own ? v.Gust * Catch.WindShare(t, Catch.Distance(t, here)) : 0;
+                // Paper and leaves are the first to blow in a warning.
+                var ring = Warning.Ring(t, v.Entry.Plan);
+                level = Math.Max(level, v.Gusts.Level(v.Age) * v.Life.Breeze * Catch.WindShare(ring, Catch.Distance(ring, here)));
+                if (v.Life.Breeze > 0 && !own) t = ring;
                 if (level <= most) continue;
                 most = level;
                 var w = Catch.WindWay(t, here);

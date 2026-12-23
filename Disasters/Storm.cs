@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using ModdingToolkit;
 using UnityEngine;
@@ -44,10 +45,16 @@ namespace Disasters
         internal static WeatherSystem Find() =>
             _weather ? _weather : _weather = Object.FindObjectOfType<WeatherSystem>();
 
+        /// <summary>Asked for, and waiting for the warning to get to the rain.</summary>
+        internal static bool Pending { get; private set; }
+
         /// <summary>Called after a tornado has started.</summary>
         internal static void Request()
         {
             if (Off || State == StormState.Ours || State == StormState.Refused) return;
+            // The game's storm brings the rain with it, so in a warning it comes a third of the way through.
+            Pending = Engine.WarningLevel < Warning.RainFrom;
+            if (Pending) return;
             try
             {
                 var weather = Find();
@@ -94,6 +101,12 @@ namespace Disasters
         /// <summary>Watches that the storm is still there, and keeps it long enough.</summary>
         internal static void Tick()
         {
+            if (Pending)
+            {
+                // Stopped while waiting: no storm at all.
+                if (Engine.Vortexes.All(v => v.Vortex.Entry.EndedAt.HasValue)) Pending = false;
+                else if (Engine.WarningLevel >= Warning.RainFrom) Request();
+            }
             if (State == StormState.None || State == StormState.Refused) return;
             var weather = Find();
             if (!weather) return;
@@ -133,6 +146,7 @@ namespace Disasters
         {
             var state = State;
             State = StormState.None;
+            Pending = false;
             Restore();
             StormBolts.End();
             if (state != StormState.Ours) return;

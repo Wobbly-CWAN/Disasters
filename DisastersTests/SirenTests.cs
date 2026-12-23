@@ -36,7 +36,7 @@ internal static class SirenTests
         }
         var starts = first.OrderBy(x => x).ToArray();
         check("B180 they wind up one after another, all before the shortest buildup is over",
-              starts[0] > 2.5 && starts[n - 1] < 26 && starts[n - 1] - starts[0] > 6, $"first {starts[0]:F1} s, last {starts[n - 1]:F1} s");
+              starts[0] > 0.5 && starts[0] < 5 && starts[n - 1] < 26 && starts[n - 1] - starts[0] > 6, $"first {starts[0]:F1} s, last {starts[n - 1]:F1} s");
         check("B181 some always sound, though each rests", fewest >= n / 2, $"{fewest} of {n} at the fewest");
         check("B182 no jumps in pitch", jump < 0.03 && highest <= 1, $"{jump:F4} a frame at most");
         check("B183 all quiet within 45 s of the stop, one after another", silent.Max() < 285 && silent.Max() - silent.Min() > 5,
@@ -61,7 +61,7 @@ internal static class SirenTests
         for (double t = 40; t < 60; t += Dt) again.Step(t, 0, Dt);
         double low = again.Speed;
         again.Start(60, 100);
-        for (double t = 60; t < 71; t += Dt) again.Step(t, 0, Dt);
+        for (double t = 60; t < 69; t += Dt) again.Step(t, 0, Dt);
         check("B187 winds up again from where it was", low > 0.1 && low < 0.8 && again.Speed > 0.9, $"{low:F2} to {again.Speed:F2}");
         Rumble(check);
     }

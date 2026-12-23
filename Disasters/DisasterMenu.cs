@@ -7,8 +7,8 @@ namespace Disasters
     /// <summary>The actions in the in-game mods menu (settings are on the world's page), and the console command.</summary>
     internal static class DisasterMenu
     {
-        private const string SummonHelp = "Forms near you. Takes about a minute";
-        private const string SuperHelp = "Huge, far off. About two minutes";
+        private const string SummonHelp = "Sirens, then it forms near you. With you in about 80 s";
+        private const string SuperHelp = "Huge, far off. With you in about two and a half minutes";
         private const float MostHeight = 260f, LeastSuper = 180f, MostSuper = 520f;
 
         internal static void Bind(ToolkitMod mod)
