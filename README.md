@@ -26,6 +26,8 @@ A normal tornado is 50 to 120 m tall and throws you from 45 m up at most. A supe
 
 **Driving:** a car or boat with someone in it is pulled less. Keep driving and you can get away. Stop close to the tornado and it takes the car with you in it.
 
+**Flying:** planes and helicopters are taken too, parked or in the air: the wind shakes them, the funnel pulls them in, spins them round and throws them, and then the pilot can try to save it. Fly above the funnel's top and you are safe. Some blow up when they come down.
+
 ## Summon and stop
 
 Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Disasters**.
@@ -83,7 +85,7 @@ The mod backs up your world before the first tornado each time you load it. The 
 - No online games yet.
 - Island only. Nothing happens in Space.
 - People and animals in the game are not picked up.
-- Planes, helicopters, balloons and UFOs stay on the ground.
+- Hot air balloons, UFOs and space ships stay where they are.
 - Some things are left alone on purpose, such as anything a job or puzzle may need.
 - Buildings are not damaged.
 - You can still see the storm from inside, through windows and doors.

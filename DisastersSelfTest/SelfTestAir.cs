@@ -1,0 +1,308 @@
+// Mode = air (also a section of Mode = all): planes and helicopters in a tornado (B265 to B269). A helicopter hovering at 0.8
+// of the drag, a plane flying past and one flying at the funnel, parked ones thrown again and again with the wrecks counted.
+// The stick is set where the game reads it, so nobody needs to sit at the PC. Another mod's DLL in the copy (Vehicle
+// Handling) needs nothing here: AirWith says which one is there. Test copies only.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Disasters;
+using HarmonyLib;
+using ModdingToolkit;
+using ModdingToolkit.Testing;
+using UnityEngine;
+
+namespace DisastersSelfTest
+{
+    public partial class SelfTest
+    {
+        // YellowPlane and Helicopter, by their network prefabs.
+        private const string Plane = "ab33c653-8d08-4312-a45a-8a22316662cf", Heli = "ae817284-a7c1-4bb2-a9c3-f11c06cfee7c";
+        private static PlaneInput? _planeStick;
+        private static HelicopterInput? _heliStick;
+        private PatchGroup _stick;
+
+        private IEnumerator Air()
+        {
+            yield return Ready();
+            HookLog(null);
+            var other = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "VehicleHandling");
+            Info($"DATA AirWith {(other == null ? "the game's own flight" : "Vehicle Handling " + other.GetName().Version)}");
+            _stick = ModPatches.Group(this, "test stick " + (++_groups), g =>
+            {
+                g.Patch(g.Method(typeof(PlayerPlaneMovement), "SimulateVehicleInput", typeof(PlaneInput)),
+                    prefix: new HarmonyMethod(typeof(SelfTest), nameof(PlaneStick)) { priority = Priority.First });
+                g.Patch(g.Method(typeof(PlayerHelicopterMovement), "SimulateHelicopter", typeof(HelicopterInput)),
+                    prefix: new HarmonyMethod(typeof(SelfTest), nameof(HeliStick)) { priority = Priority.First });
+            });
+            Check("B265 the stick patch applies", _stick.Active, _stick.Error);
+            yield return Guard("B265 a helicopter hovers at 0.8 of the drag", Hovering(), 240f);
+            yield return DrivenDone();
+            yield return Guard("B266 a plane flies past", FlyingPlane(0.8f), 200f);
+            yield return DrivenDone();
+            yield return Guard("B267 a plane flies at the funnel", FlyingPlane(0f), 200f);
+            yield return DrivenDone();
+            yield return Guard("B268 parked ones, normal", ParkedThrows(78, 25, 3), 700f);
+            CleanSpawned();
+            _aimKind = TornadoKind.Super;
+            try { yield return Guard("B269 parked ones, super", ParkedThrows(440, 45, 2), 700f); }
+            finally { _aimKind = TornadoKind.Normal; }
+            CleanSpawned();
+            _planeStick = null;
+            _heliStick = null;
+            _stick.Harmony.UnpatchSelf();
+            UnhookLog();
+            Check("B265 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        private static void PlaneStick(ref PlaneInput __0) { if (_planeStick.HasValue) __0 = _planeStick.Value; }
+        private static void HeliStick(ref HelicopterInput __0) { if (_heliStick.HasValue) __0 = _heliStick.Value; }
+
+        // One in the open with the player at its controls, its engine up to speed.
+        private IEnumerator BoardAircraft(string address, Vector3 at, Vector3 along)
+        {
+            var made = new List<Tracked>();
+            yield return Spawn(address, OnGround(at, 1.5f), made, "an aircraft to fly");
+            if (made.Count == 0) yield break;
+            var craft = made[0].Original.GetComponent<PlayerVehicle>();
+            craft.transform.rotation = Quaternion.LookRotation(along);
+            yield return Wait(3f);
+            var character = Character();
+            character.SetPlayerPositionAndRotation(craft.transform.position + Vector3.up * 3f + craft.transform.right * 3f, craft.transform.rotation, true);
+            yield return Wait(2f);
+            craft.GetActionEnterExitInteract().RequestEnter(LocalPc(0));
+            var seated = new Outcome();
+            yield return Until(() => Presser.IsSeated == true, 10f, seated);
+            Check("B265 the player sits in it", seated.Ok);
+            if (!seated.Ok) yield break;
+            yield return Wait(2f);
+            _driven = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Where(v => v && v.gameObject.activeInHierarchy && Aircraft.Is(v) && Candidates.Occupied(v))
+                .OrderBy(v => (v.transform.position - at).sqrMagnitude).FirstOrDefault();
+            Check("B265 the aircraft with the player in it", _driven && Aircraft.Flown(_driven));
+            if (!_driven) yield break;
+            Info($"DATA B265 {_driven.name}, layer {LayerMask.LayerToName(_driven.gameObject.layer)}, {_driven.GetComponent<Rigidbody>().mass:F0} kg");
+        }
+
+        // Moved to where the test wants it, with a speed; the game's height hold is told as at boarding.
+        private void Put(Vector3 at, Vector3 along, float speed)
+        {
+            var body = _driven.GetComponent<Rigidbody>();
+            var turned = Quaternion.LookRotation(along);
+            body.position = at;
+            body.rotation = turned;
+            _driven.transform.SetPositionAndRotation(at, turned);
+            body.angularVelocity = Vector3.zero;
+            body.velocity = along * speed;
+            var heli = _driven.GetComponent<PlayerHelicopterMovement>();
+            if (heli) ModInterop.Call(ModInterop.Method(typeof(PlayerHelicopterMovement), "OnPlayerDriverChanged",
+                                      typeof(ActionEnterExitInteract), typeof(PlayerController), typeof(PlayerController)), heli, null, null, null);
+            _driven.SetVehicleEnabled(false);
+            _driven.SetVehicleEnabled(true);
+        }
+
+        private sealed class AirLog
+        {
+            internal bool Pushed, Lifted, Off, Back, Seated = true;
+            internal float Top, Turned, Fastest, ThrownAt = -1f, BackAt = -1f;
+            internal string Track = "";
+            private float _logged, _thrown;
+
+            internal void Look(ObjectCatch.Held held, PlayerVehicle craft, Vortex vortex)
+            {
+                if (!craft) return;
+                var body = craft.GetComponent<Rigidbody>();
+                float over = body.position.y - vortex.Foot.y;
+                bool was = Lifted;
+                Pushed |= held != null && held.Pushed;
+                Lifted |= held != null && held.Lifted;
+                Off |= Lifted && !craft.IsVehicleEnabled();
+                if (was && held == null && ThrownAt < 0f) { ThrownAt = over; _thrown = Time.time; }
+                if (ThrownAt >= 0f && !Back && craft.IsVehicleEnabled()) { Back = true; BackAt = Time.time - _thrown; }
+                Top = Mathf.Max(Top, over);
+                if (Lifted && !Back) Turned += body.angularVelocity.magnitude * Mathf.Rad2Deg * Time.deltaTime;
+                Fastest = Mathf.Max(Fastest, -body.velocity.y);
+                if (Time.time < _logged) return;
+                _logged = Time.time + 1f;
+                var flat = body.position - vortex.Foot;
+                flat.y = 0;
+                Track += $" {flat.magnitude:F0}/{over:F0}/{Vector3.Angle(body.rotation * Vector3.up, Vector3.up):F0}";
+            }
+
+            public override string ToString() => $"pushed {Pushed}, lifted {Lifted}, controls off {Off}, thrown at {ThrownAt:F0} m, back after {BackAt:F1} s, " +
+                $"top {Top:F0} m, turned {Turned:F0} degrees, fastest fall {Fastest:F0} m/s; each second distance/height/tilt:{Track}";
+        }
+
+        private static bool Gone(PlayerVehicle craft) => !craft || !craft.gameObject.activeInHierarchy;
+
+        private IEnumerator Hovering()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 78, 20, 30f, (at, p) => Open(at), out var meets);
+            yield return BoardAircraft(Heli, meets, Heading(plan));
+            if (!_driven) yield break;
+            _heliStick = new HelicopterInput { yRotationAngle = _driven.transform.eulerAngles.y };
+            yield return Wait(5f);
+            var flight = new AirLog();
+            bool put = false;
+            int shot = 0;
+            Engine.Start(plan, _lead);
+            yield return Watching(110f, () =>
+            {
+                if (Engine.Vortexes.Count == 0 || Gone(_driven)) return;
+                var live = Engine.Vortexes[0];
+                if (!put && ObjectCatch.Active(live) && live.Vortex.Life.Power > 0.9)
+                {
+                    var t = ObjectCatch.Twister(live);
+                    var side = Vector3.Cross(Vector3.up, Heading(plan));
+                    var at = live.Vortex.Foot + side * (0.8f * (float)Catch.PullRadius(CatchKind.Occupied, t));
+                    Put(at + Vector3.up * 30f, -side, 0f);
+                    put = true;
+                    StartCoroutine(Shot("air-hover-0"));
+                }
+                if (!put) return;
+                flight.Look(HeldCar(), _driven, live.Vortex);
+                if (shot == 0 && flight.Lifted || shot == 1 && flight.ThrownAt >= 0f || shot == 2 && flight.Back) StartCoroutine(Shot($"air-hover-{++shot}"));
+            }, () => Gone(_driven) || flight.Back && _driven.GetComponent<Rigidbody>().velocity.magnitude < 3f);
+            Info($"DATA B265 hover: {flight}");
+            Check("B265 it was placed beside a grown tornado", put);
+            Check("B265 the hovering helicopter is drawn in and lifted, controls off", flight.Pushed && flight.Lifted && flight.Off);
+            Check("B265 it spins", flight.Turned > 180f, $"{flight.Turned:F0} degrees");
+            Check("B265 the controls come back, or it was wrecked first", flight.Back || Gone(_driven), $"after {flight.BackAt:F1} s");
+            yield return AirDone("B265");
+        }
+
+        // A plane at 50 m/s straight along, passing at a share of the drag radius; the test holds its course.
+        private IEnumerator FlyingPlane(float share)
+        {
+            string id = share > 0f ? "B266" : "B267";
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 78, 20, 30f, (at, p) => Open(at), out var meets);
+            yield return BoardAircraft(Plane, meets, Heading(plan));
+            if (!_driven) yield break;
+            var flight = new AirLog();
+            bool put = false;
+            int shot = 0;
+            float line = 0f, shoved = 0f, tilted = 0f, nearest = 999f, reach = 0f;
+            Vector3 side = default, from = default;
+            Engine.Start(plan, _lead);
+            yield return Watching(110f, () =>
+            {
+                if (Engine.Vortexes.Count == 0 || Gone(_driven)) return;
+                var live = Engine.Vortexes[0];
+                if (!put && ObjectCatch.Active(live) && live.Vortex.Life.Power > 0.9)
+                {
+                    reach = (float)Catch.PullRadius(CatchKind.Occupied, ObjectCatch.Twister(live));
+                    var along = Heading(plan);
+                    side = Vector3.Cross(Vector3.up, along);
+                    // From behind: it overtakes the tornado.
+                    from = live.Vortex.Foot + side * (share * reach) - along * (reach + 80f) + Vector3.up * 45f;
+                    line = Vector3.Dot(from, side);
+                    _planeStick = new PlaneInput { acceleration = 1f, xRotationAngle = 0f, yRotationAngle = Quaternion.LookRotation(along).eulerAngles.y };
+                    Put(from, along, 50f);
+                    put = true;
+                }
+                if (!put) return;
+                var body = _driven.GetComponent<Rigidbody>();
+                var flat = body.position - live.Vortex.Foot;
+                flat.y = 0;
+                nearest = Mathf.Min(nearest, flat.magnitude);
+                flight.Look(HeldCar(), _driven, live.Vortex);
+                if (!flight.Lifted)
+                {
+                    shoved = Mathf.Max(shoved, line - Vector3.Dot(body.position, side));
+                    tilted = Mathf.Max(tilted, Vector3.Angle(body.rotation * Vector3.up, Vector3.up));
+                }
+                if (shot == 0 && flight.Pushed || shot == 1 && flight.Lifted || shot == 2 && flight.ThrownAt >= 0f || shot == 3 && flight.Back)
+                    StartCoroutine(Shot($"air-plane-{id}-{++shot}"));
+            }, () => Gone(_driven) || put && (flight.Back && _driven.GetComponent<Rigidbody>().position.y > 40f && flight.BackAt > 0f
+                || !flight.Lifted && Vector3.Distance(_driven.transform.position, from) > 2f * reach + 200f));
+            Info($"DATA {id} {(share > 0f ? "passing" : "at the funnel")}: nearest {nearest:F0} m, shoved {shoved:F1} m, tilted {tilted:F0} degrees; {flight}");
+            if (share > 0f)
+            {
+                Check("B266 a plane flying past is shoved toward the tornado and shaken", flight.Pushed && shoved > 3f && tilted > 4f, $"{shoved:F1} m, {tilted:F0} degrees");
+                Check("B266 and flies on", !flight.Lifted && !Gone(_driven));
+            }
+            else
+            {
+                Check("B267 a plane flying at the funnel is lifted, controls off", flight.Lifted && flight.Off);
+                Check("B267 it is thrown higher than it came in", flight.ThrownAt > 45f, $"{flight.ThrownAt:F0} m");
+                Check("B267 the controls come back, or it was wrecked first", flight.Back || Gone(_driven), $"after {flight.BackAt:F1} s");
+            }
+            yield return AirDone(id);
+        }
+
+        // Whoever was inside is alive, whether it was wrecked or not.
+        private IEnumerator AirDone(string id)
+        {
+            _planeStick = null;
+            _heliStick = null;
+            Engine.End();
+            yield return Wait(6f);
+            Info($"DATA {id} afterwards: {(Gone(_driven) ? "wrecked" : "whole")}, seated {Presser.IsSeated}, player {(Character() && Character().IsDead() ? "dead" : "alive")}");
+            if (!Gone(_driven)) Check($"{id} its controls work again", Aircraft.Flown(_driven) || !_driven.GetDriverPlayerController());
+        }
+
+        // Two of each kind stand in the way of one tornado after another; how many are wrecked is counted, not judged one by one.
+        private IEnumerator ParkedThrows(double height, double lead, int rounds)
+        {
+            string id = height > 200 ? "B269" : "B268";
+            int thrown = 0, wrecked = 0, planes = 0, planesWrecked = 0, trapped = 0, under = 0;
+            float highest = 0f;
+            for (int round = 0; round < rounds; round++)
+            {
+                var spot = Vector3.zero;
+                yield return OpenSpot(at => spot = at);
+                var plan = PlanAt(spot, height, lead, 30f, (at, p) => Open(at), out var meets);
+                var made = new List<Tracked>();
+                var side = Vector3.Cross(Vector3.up, Heading(plan));
+                foreach (var (address, name, off) in new[] { (Plane, "plane", -18f), (Heli, "helicopter", 18f), (Plane, "plane", -40f), (Heli, "helicopter", 40f) })
+                    yield return Spawn(address, OnGround(meets + side * off, 1f), made, name);
+                yield return Wait(4f);
+                var tops = new float[made.Count];
+                var lifted = new bool[made.Count];
+                var seen = new GameObject[made.Count];
+                int shot = 0;
+                Engine.Start(plan, _lead);
+                yield return Watching((float)lead + 75f, () =>
+                {
+                    for (int i = 0; i < made.Count; i++)
+                    {
+                        var now = made[i].Original && ObjectCatch.Copies.TryGetValue(made[i].Original.GetComponent<WorldDynamicObject>().GetInstanceID(), out var copy) ? copy : seen[i] ? seen[i] : made[i].Original;
+                        if (!now || !now.activeInHierarchy) continue;
+                        seen[i] = now;
+                        var at = now.GetComponent<Rigidbody>().position;
+                        tops[i] = Mathf.Max(tops[i], at.y - Floor(at).y);
+                        var owner = now.GetComponent<WorldDynamicObject>();
+                        lifted[i] |= ObjectCatch.Entries.TryGetValue(owner.GetInstanceID(), out var held) && held.Lifted;
+                    }
+                    if (round == 0 && (shot == 0 && lifted.Any(l => l) || shot == 1 && tops.Any(x => x > 25f))) StartCoroutine(Shot($"air-parked-{id}-{++shot}"));
+                });
+                Engine.End();
+                yield return Wait(3f);
+                for (int i = 0; i < made.Count; i++)
+                {
+                    if (!lifted[i]) continue;
+                    bool plane = made[i].Name == "plane", gone = !seen[i] || !seen[i].activeInHierarchy;
+                    thrown++;
+                    if (plane) planes++;
+                    highest = Mathf.Max(highest, tops[i]);
+                    if (gone) { wrecked++; if (plane) planesWrecked++; continue; }
+                    var body = seen[i].GetComponent<Rigidbody>();
+                    if (body.position.y < Floor(body.position).y - 2f && !InSea(body.position)) under++;
+                    if (body.velocity.magnitude > 5f) trapped++;
+                }
+                Info($"DATA {id} round {round + 1}: lifted {string.Join(", ", made.Select((m, i) => $"{m.Name} {(lifted[i] ? $"{tops[i]:F0} m" : "no")}{(!seen[i] || !seen[i].activeInHierarchy ? " wrecked" : "")}"))}");
+                CleanSpawned();
+                foreach (var one in seen) if (one) Despawn(one);
+                yield return Wait(3f);
+            }
+            Info($"DATA {id} {height:F0} m: {thrown} thrown, planes {planesWrecked} of {planes} wrecked, helicopters {wrecked - planesWrecked} of {thrown - planes}; tumbled {Aircraft.Tumbled} of {Aircraft.LetGoes} since the start; highest {highest:F0} m");
+            Check($"{id} parked aircraft are lifted and thrown", thrown >= rounds * 2, $"{thrown} of {rounds * 4}");
+            Check($"{id} not every one is wrecked", wrecked < thrown, $"{wrecked} of {thrown}");
+            Check($"{id} none is under the ground or still in the air", under == 0 && trapped == 0, $"{under} under, {trapped} moving");
+        }
+    }
+}

@@ -166,11 +166,13 @@ internal static class CatchTests
                 });
                 if (got == Verdict.Prop) props++;
                 if (got == Verdict.Car) cars++;
-                bool right = row[0] == "stay" ? !CatchRules.Takes(got) : got.ToString() == row[0];
+                // The list is from before aircraft were taken.
+                bool flies = (Scripts(3).Contains("PlayerPlane") || Scripts(3).Contains("PlayerHelicopter")) && !Scripts(4).Contains("PlayerWeatherDrone");
+                bool right = flies ? got == Verdict.Car : row[0] == "stay" ? !CatchRules.Takes(got) : got.ToString() == row[0];
                 if (!right && wrong++ == 0) first = $"; first: {row[1]} gave {got}, want {row[0]}";
             }
             _check($"placed, {when}: each as wanted", wrong == 0, $"{wrong} of {rows.Count} wrong{first}");
-            _check($"placed, {when}: 1197 props and 307 vehicles go", props == 1197 && cars == 307, $"{props} props, {cars} vehicles");
+            _check($"placed, {when}: 1197 props and 339 vehicles go", props == 1197 && cars == 339, $"{props} props, {cars} vehicles");
         }
 
         ObjectFacts Spawned(string name)
@@ -219,7 +221,12 @@ internal static class CatchTests
         foreach (var harmless in new[] { "Barrel(Clone)", "Barrel_1 (2)", "Bricks_1_Dynamic", "RubberDucky_Huge_1", "Crate.001" })
             Is("C1 " + harmless + " goes", Named(harmless), Verdict.Prop);
         foreach (var air in new[] { "PlayerPlane", "PlayerHelicopter" })
-            Is("aircraft stay: " + air, new ObjectFacts { Vehicle = true, Above = new[] { air, "PlayerVehicleAir", "PlayerVehicle" } }, Verdict.Ride);
+            Is("a parked " + air, new ObjectFacts { Vehicle = true, Above = new[] { air, "PlayerVehicleAir", "PlayerVehicle" } }, Verdict.Car);
+        foreach (var air in new[] { "PlayerUFO", "PlayerHotAirBalloon" })
+            Is("stays: " + air, new ObjectFacts { Vehicle = true, Above = new[] { air, "PlayerVehicleAir", "PlayerVehicle" } }, Verdict.Ride);
+        Is("stays: a space ship", new ObjectFacts { Vehicle = true, Above = new[] { "PlayerSpaceShip", "PlayerVehicle" } }, Verdict.Ride);
+        Is("stays: the weather job's drone", new ObjectFacts { Vehicle = true, Above = new[] { "PlayerHelicopter", "PlayerVehicleAir", "PlayerVehicle" },
+            Below = new[] { "PlayerWeatherDrone" } }, Verdict.Ride);
         Is("an unknown script", Prop("SomethingNew"), Verdict.UnknownScript);
         foreach (var precious in new[] { "MoneyBag", "MuseumArtifact", "FishingFish", "GUIDComponent", "HandTool", "Bomb" })
             Is("M13 " + precious, Prop(precious), Verdict.Precious);
@@ -264,7 +271,12 @@ internal static class CatchTests
         Is("B78 a boat with a driver", Aboard("PlayerVehicleSea"), Verdict.Driven);
         Is("B78 a hovercraft with a driver", Aboard("PlayerHovercraft"), Verdict.Ride);
         foreach (var air in new[] { "PlayerPlane", "PlayerHelicopter" })
-            Is("B78 an occupied " + air, Aboard(air, "PlayerVehicleAir"), Verdict.Ride);
+        {
+            Is("B78 a flown " + air, Aboard(air, "PlayerVehicleAir"), Verdict.Driven);
+            var working = Aboard(air, "PlayerVehicleAir");
+            working.AnyJob = true;
+            Is("B78 a flown " + air + " during a job", working, Verdict.Job);
+        }
         var onJob = Car();
         onJob.AnyJob = true;
         Is("B78 a driver during a job", onJob, Verdict.Job);

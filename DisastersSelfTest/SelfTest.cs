@@ -49,7 +49,7 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind, engine or census (slice 1c), look (slices 1c-2 and 2), cost (B54), catch or saves (slice 4a; saves on a copy of a real save), players (players on foot and shelter), driven (cars with a driver), several (several tornados with two players in them), indoors (shelter in buildings and caves), storm or events (slice 5), night (slice 6), rain (the storm with a tornado), dust (the dust along the ground, with pictures), rooms (the storm kept out of buildings, with pictures), longer (how tornados end), bigger (the bigger tornados), playtest (the playtest candidate's sections, chosen by Only), fivecost (frame times with five), or all of them in one launch.");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind, engine or census (slice 1c), look (slices 1c-2 and 2), cost (B54), catch or saves (slice 4a; saves on a copy of a real save), players (players on foot and shelter), driven (cars with a driver), air (planes and helicopters), several (several tornados with two players in them), indoors (shelter in buildings and caves), storm or events (slice 5), night (slice 6), rain (the storm with a tornado), dust (the dust along the ground, with pictures), rooms (the storm kept out of buildings, with pictures), longer (how tornados end), bigger (the bigger tornados), playtest (the playtest candidate's sections, chosen by Only), fivecost (frame times with five), release (longer, then air), releaseshots (pictures for the release), or all of them in one launch.");
             _skip = Config.Bind("SelfTest", "Skip", "", "Mode = all: comma list of runs or tags (seed, free) to leave out (saves, tornado, live, super, wind, engine, census, look, catch, players, indoors, driven, several, storm, stormwind, events, night, rain, dust, rooms, bigger, cost).");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
@@ -67,6 +67,11 @@ namespace DisastersSelfTest
                 yield return _mode.Value == "storm" ? StormSection() : _mode.Value == "events" ? EventsSection()
                     : _mode.Value == "rain" ? RainSection() : _mode.Value == "dust" ? DustSection()
                     : _mode.Value == "rooms" ? RoomsSection() : _mode.Value == "longer" ? LongerSection() : NightSection();
+                yield break;
+            }
+            if (_mode.Value == "release" || _mode.Value == "releaseshots")
+            {
+                yield return _mode.Value == "release" ? Release() : ReleaseShots();
                 yield break;
             }
             if (_mode.Value == "playtest")
@@ -122,6 +127,11 @@ namespace DisastersSelfTest
             if (_mode.Value == "driven")
             {
                 yield return Driven();
+                yield break;
+            }
+            if (_mode.Value == "air")
+            {
+                yield return Air();
                 yield break;
             }
             if (_mode.Value == "indoors")
