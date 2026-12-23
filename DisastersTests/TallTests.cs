@@ -173,18 +173,20 @@ internal static class TallTests
         }
     }
 
-    // The puffs before and now: as many, no bigger, and less of the picture, since they are farther up.
+    // The puffs before and now: as many, and hardly more of the picture under them: the cloud is wider, but farther up.
     private static void Cloud(Action<string, bool, string> check)
     {
         foreach (var kind in Kinds)
         {
             var spec = KindSpec.Of(kind);
-            double stretch = spec.Stretch, size = kind == TornadoKind.Super ? 430 : 120;
+            double stretch = spec.Stretch, wider = spec.CloudWider, bigger = spec.PuffsBigger, size = kind == TornadoKind.Super ? 430 : 120;
             foreach (double distance in new[] { 100.0, 250, 500 })
             {
-                double Cover(double times, out int puffs, out double gap)
+                double Cover(bool old, out int puffs, out double gap)
                 {
-                    spec.Stretch = times;
+                    spec.Stretch = old ? 1 : stretch;
+                    spec.CloudWider = old ? 1 : wider;
+                    spec.PuffsBigger = old ? 1 : bigger;
                     var plan = Plan(9, kind, size);
                     var sky = new SkyPlan(plan);
                     double age = plan.PlannedArrival + 5, cover = 0;
@@ -211,9 +213,8 @@ internal static class TallTests
                     for (int i = 0; i < sky.Debris; i++) Add(sky.Bit(i, age));
                     return cover;
                 }
-                double was = Cover(1, out int before, out _), now = Cover(stretch, out int after, out double off);
-                spec.Stretch = stretch;
-                check($"B326 {kind} from {distance:F0} m: no more puffs and no more of the picture under them", after == before && now <= was * 1.05,
+                double was = Cover(true, out int before, out _), now = Cover(false, out int after, out double off);
+                check($"B326 {kind} from {distance:F0} m: no more puffs, and no more of the picture under them than before or than a third of one", after == before && now <= Math.Max(was * 1.05, 0.33),
                       $"{before} and {after} puffs, {was:F2} and {now:F2} pictures");
                 check($"B326 {kind} from {distance:F0} m: the cloud sits on the top", off <= 0.12, $"{off:P0} of its size off at most");
             }

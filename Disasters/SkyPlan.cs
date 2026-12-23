@@ -102,7 +102,7 @@ namespace Disasters
             }
             if (stopAge.HasValue && age > stopAge.Value)
                 radius *= LifeCurve.Lerp(1, 1.18, LifeCurve.S(2, 5, (age - stopAge.Value) / _plan.Spec.EndScale));
-            return radius * _plan.Spec.Slim;
+            return radius * _plan.Spec.Slim * _plan.Spec.CloudWider;
         }
 
         /// <summary>Cloud puff <paramref name="i"/>. Shade is its own brightness; the colour follows the cloud.</summary>
@@ -111,7 +111,7 @@ namespace Disasters
             var s = _cloud[i];
             var life = Life(age, stopAge);
             double h = life.Height, top = life.Tall * Raised, disc = CloudRadius(age, stopAge) * h;
-            double size = (0.35 + 0.25 * s.Size) * h * _plan.Spec.Slim;
+            double size = (0.35 + 0.25 * s.Size) * h * _plan.Spec.Slim * _plan.Spec.PuffsBigger;
             // The first puff fills the middle; the rest are denser there.
             double r = i < 2 ? 0 : Math.Max(0, disc - size / 2) * Math.Pow(s.U, 0.7);
             double omega = (8 + 7 * s.Omega) * Math.PI / 180 * (_super ? 0.6 : 1);
@@ -126,7 +126,7 @@ namespace Disasters
                 r = Math.Min(disc, (life.Width * FlyingPlan.Funnel(1) + 0.08) * h);
                 double shared = 10 * Math.PI / 180 * (_super ? 0.6 : 1);
                 angle = (i - 2) * Math.PI / 4 + FlyingPlan.Spin * shared * age;
-                size = (0.42 + 0.10 * s.Size) * h * _plan.Spec.Slim;
+                size = (0.42 + 0.10 * s.Size) * h * _plan.Spec.Slim * _plan.Spec.PuffsBigger;
                 y = top - 0.02 * h;
                 offset = 0;
             }

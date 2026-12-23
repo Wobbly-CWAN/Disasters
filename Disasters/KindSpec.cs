@@ -43,6 +43,8 @@ namespace Disasters
         internal double HeightMin = 80, HeightRange = 100, HeightPower = 1.3, Slim = 0.82;
         /// <summary>How tall it stands for its size: for the eye, and for aircraft. Nothing else follows it.</summary>
         internal double Stretch = 1.8;
+        /// <summary>How much wider its cloud is, and how much bigger the puffs of it, or it would sit on a tall one like a cap.</summary>
+        internal double CloudWider = 1.3, PuffsBigger = 1.1;
         /// <summary>Seconds it takes to form, however it was started.</summary>
         internal double Buildup = 60;
 
