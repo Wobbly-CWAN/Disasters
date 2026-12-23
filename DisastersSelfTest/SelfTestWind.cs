@@ -13,7 +13,7 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        // What the game's banks give offline for these scenes (scratch/disasters/fmod-offline/slice1c.txt, loud.py), RMS in
+        // What the game's banks give offline for these scenes, RMS in
         // dB per channel. The listener hears the source in the middle, so both channels are the same.
         private static readonly float[] WindDistances = { 250f, 150f, 80f, 40f, 10f };
         private static readonly float[] OfflineFull = { -25.0f, -22.5f, -21.3f, -20.3f, -19.7f };

@@ -12,6 +12,7 @@ namespace Disasters
     // The attributes go on the concrete class (BepInEx does not read them from a base class).
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
     [BepInDependency(ModdingToolkitPlugin.PluginGuid, MyPluginInfo.TOOLKIT_MIN)]
+    // RELEASE-PLACEHOLDER: set from the compatibility results before pushing.
     [TestedGameVersions("1.2.0.0", "1.1.0.0", "1.0.0.3")] // builds whose self-test passed; A9 (lift) did not run on 0.9.6.5
     [ModNetwork(NetworkSide.Host)]
     public class Plugin : ToolkitMod
@@ -29,6 +30,7 @@ namespace Disasters
             Log.LogInfo(TuningConfig.Changed());
             DisasterMenu.Bind(this);
             // Builds the rules' lists now, while the game starts: at the first tornado it is a visible hitch.
+            Island.Warm();
             CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });
         }
 

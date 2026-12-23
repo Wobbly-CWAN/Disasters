@@ -19,7 +19,7 @@ namespace Disasters
         // How fast a gust at full strength rocks them, rad/s. A car tips over from about 3.
         private const float RockParked = 1.4f, RockTraffic = 0.7f, RockHeavy = 1.2f;
 
-        private enum Way { Slide, Rock, Drive, Hang }
+        private enum Way { Slide, Rock, Drive, Hang, Fly }
 
         private sealed class Thing
         {
@@ -270,7 +270,7 @@ namespace Disasters
             if (driving) took.Driving++;
             else if (thing.Vehicle) took.Parked++;
             else took.Loose++;
-            if (verdict == Verdict.Driven) thing.Way = Way.Drive;
+            if (verdict == Verdict.Driven) thing.Way = Aircraft.Flown(thing.Vehicle) ? Way.Fly : Way.Drive;
             else if (thing.Vehicle || body.mass > LightMass)
             {
                 thing.Way = Way.Rock;
@@ -318,6 +318,9 @@ namespace Disasters
                     break;
                 case Way.Drive:
                     body.AddForce(way * (3f * (float)level), ForceMode.Acceleration);
+                    break;
+                case Way.Fly:
+                    if (!Flying.Above(t, at) && Aircraft.Flown(thing.Vehicle)) Aircraft.Gust(thing.Vehicle, body, way, level, now);
                     break;
                 case Way.Hang:
                     body.AddForce(way * (12f * (float)level), ForceMode.Acceleration);

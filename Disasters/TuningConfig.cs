@@ -16,7 +16,7 @@ namespace Disasters
 
         internal static void Bind(ToolkitMod mod)
         {
-            Add(mod, "size", 0.3f, 2f, "Height of normal tornados. 1 is 50 to 120 m." + Next, v => Tuning.Size = v);
+            Add(mod, "size", 0.3f, 2f, "Height of normal tornados. 1 is 80 to 180 m." + Next, v => Tuning.Size = v);
             Add(mod, "supersize", 0.3f, 1.5f, "Height of supertornados. 1 is 360 to 520 m." + Next, v => Tuning.SuperSize = v);
             Add(mod, "width", 0.3f, 2f, "Width of the funnel for its height. 1: a 78 m one is about 51 m wide at the top." + Live, v => Tuning.Width = v);
             Add(mod, "lift", 0.2f, 3f, "How far out it lifts you. 1 is 39 m for a 78 m one, 132 m for a 440 m super." + Live, v => Tuning.Lift = v);
@@ -31,10 +31,11 @@ namespace Disasters
             Add(mod, "sirenpause", 0f, 4f, "How long the sirens stay quiet after they've sounded; a tornado warned of in that time comes without them. 1 is 5 minutes; 0 is sirens for every tornado." + Live, v => Tuning.SirenPause = v);
             Add(mod, "bangs", 0f, 3f, "How often it bangs and crashes. 1 is about every 5 s close by; 0 is never." + Live, v => Tuning.Bangs = v);
             Add(mod, "shake", 0f, 3f, "Strength of the camera shakes. 0 is none, and no rumble from them either." + Live, v => Tuning.Shake = v);
+            Add(mod, "lifetime", 0.3f, 3f, "How long it stays. 1: about 4 to 6 1/2 minutes after touchdown, 5 to 7 1/2 for a super. After that it dies once nobody sees it, or out over the sea, and after 15 minutes at the latest." + Next, v => Tuning.Lifetime = v);
             Add(mod, "buildup", 0.2f, 4f, "Time it takes to form, after the warning. 1 is 51 to 75 s, half again for a super." + Next, v => Tuning.Buildup = v);
             Add(mod, "ending", 0.3f, 4f, "Time it takes to die. 1 is 60 s, 90 s for a super." + Next, v => Tuning.Ending = v);
             Add(mod, "speed", 0.3f, 3f, "How fast it travels. 1 is 3.5 to 5 m/s, 6.5 to 7.8 for a super." + Next, v => Tuning.Speed = v);
-            Add(mod, "distance", 0.5f, 2f, "How far off a summoned one starts. 1 is 110 to 170 m, 420 to 500 for a super." + Next, v => Tuning.Distance = v);
+            Add(mod, "distance", 0.5f, 2f, "How far off a summoned one starts. 1 is 110 to 200 m, 420 to 500 for a super." + Next, v => Tuning.Distance = v);
             Add(mod, "props", 0f, 3f, "How much junk flies round it (look only). 1 is 18 to 30 pieces, 60 for a super." + Next, v => Tuning.Props = v);
             Add(mod, "debris", 0f, 3f, "How much dust and small bits, and dust along the ground. 1 is 180 puffs, 360 for a super, and 200 along the ground for all of them." + Next, v => Tuning.Debris = v);
             Add(mod, "rooms", 0f, 1f, "Keep the storm out of buildings. 0 shows it everywhere." + Live, v => Tuning.Rooms = v);

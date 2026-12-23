@@ -9,7 +9,7 @@ namespace Disasters
     internal enum Verdict
     {
         Prop, Car, Traffic,
-        /// <summary>A road vehicle or boat with someone in it.</summary>
+        /// <summary>A road vehicle, boat, plane or helicopter with someone in it.</summary>
         Driven,
         Player, NotLoose, Fixed, Ride, Person, Puzzle, Precious, Occupied, Locked, Job, Held, Protected, Attached, UnknownScript, UnknownProp,
     }
@@ -43,10 +43,6 @@ namespace Disasters
     /// harmless things: many mission items carry nothing but the scripts of any loose prop (review C1).</summary>
     internal static class CatchRules
     {
-        /// <summary>The switch for planes, helicopters, balloons and UFOs: nearly every lifted plane is wrecked on landing,
-        /// so they stay on the ground for now.</summary>
-        private const bool TakeAircraft = false;
-
         /// <summary>Scripts that leave an object alone. <c>Below</c>: also counts on a child of a loose thing;
         /// <c>Vehicles</c>: also counts on a child of a vehicle. Above the object it always counts.</summary>
         internal static readonly Dictionary<string, (Verdict Why, bool Below, bool Vehicles)> Skip =
@@ -62,8 +58,8 @@ namespace Disasters
                 { "PlayerBumperBoat", (Verdict.Ride, false, false) },
                 { "PlayerBobSled", (Verdict.Ride, false, false) },
                 { "PlayerFrog", (Verdict.Ride, false, false) },
-                // The base class of every aircraft; TakeAircraft turns this rule off.
-                { Aircraft, (Verdict.Ride, false, false) },
+                // Flown for the weather job, and it is a helicopter to the game.
+                { "PlayerWeatherDrone", (Verdict.Ride, true, true) },
                 { "PuzzleKeyOrb", (Verdict.Puzzle, true, false) },
                 { "PuzzleFallingFloorDynamic", (Verdict.Puzzle, true, false) },
                 { "Wire", (Verdict.Puzzle, true, false) },
@@ -92,7 +88,7 @@ namespace Disasters
             "AddressablesReleaseHandleOnDestroy", "ColliderTriggerEventHandle",
         };
 
-        private const string Aircraft = "PlayerVehicleAir", Id = "GUIDComponent";
+        private const string Id = "GUIDComponent";
         // Shops sell these, and a bought one looks like the world's own.
         private static readonly HashSet<string> Bought =
             new HashSet<string> { "Garden Gnome", "Floaty_Crocodile", "Lawn Flamingo Broken", "Prop_Fridge" };
@@ -173,7 +169,7 @@ namespace Disasters
         {
             foreach (var name in f.Above)
                 // GetComponentsInParent includes the object itself, and every vehicle has its own GUIDComponent.
-                if (Skip.TryGetValue(name, out var rule) && !(TakeAircraft && name == Aircraft) && !(f.Vehicle && name == Id))
+                if (Skip.TryGetValue(name, out var rule) && !(f.Vehicle && name == Id))
                     return rule.Why;
             if (!f.HasOwner) return Verdict.NotLoose;
             if (f.Kinematic) return Verdict.Fixed;
@@ -181,16 +177,15 @@ namespace Disasters
                 if (Skip.TryGetValue(name, out var rule) && (f.Vehicle ? rule.Vehicles : rule.Below)) return rule.Why;
             if (f.Vehicle)
             {
+                // Not a balloon, a UFO, a space ship, a hovercraft or a ball to ride in.
                 if (!f.Above.Contains("PlayerVehicleRoad") && !f.Above.Contains("PlayerVehicleSea")
-                    && !(TakeAircraft && f.Above.Contains(Aircraft))) return Verdict.Ride;
+                    && !f.Above.Contains("PlayerPlane") && !f.Above.Contains("PlayerHelicopter")) return Verdict.Ride;
                 if (f.HeldByPlayer) return Verdict.Occupied;
                 if (f.Occupied)
                 {
                     // Losing a taxi or a delivery truck fails the job.
                     if (f.AnyJob) return Verdict.Job;
                     if (f.Locked) return Verdict.Locked;
-                    // Road vehicles and boats only: not a hovercraft or a ball to ride in.
-                    if (!f.Above.Contains("PlayerVehicleRoad") && !f.Above.Contains("PlayerVehicleSea")) return Verdict.Occupied;
                     return f.NoKnockout ? Verdict.Occupied : Verdict.Driven;
                 }
                 if (f.Locked) return Verdict.Locked;

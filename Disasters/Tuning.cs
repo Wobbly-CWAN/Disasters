@@ -21,6 +21,8 @@ namespace Disasters
         /// <summary>How long the sirens stay quiet after they've sounded.</summary>
         internal static double SirenPause = 1;
         internal static double Bangs = 1, Shake = 1;
+        /// <summary>How long it stays before it may die, and how soon its path leads off the map.</summary>
+        internal static double Lifetime = 1;
         /// <summary>Seconds of buildup and ending; how fast it travels; how far off it starts.</summary>
         internal static double Buildup = 1, Ending = 1, Speed = 1, Distance = 1;
         /// <summary>Flying junk, and the dust and bits.</summary>

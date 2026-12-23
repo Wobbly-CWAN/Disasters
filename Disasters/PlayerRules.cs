@@ -48,7 +48,7 @@ namespace Disasters
         internal int Owner;
         internal double LiftedAt, RetryAt, RefusedUntil, RestUntil, ThrowAt, ThrowAfter, Spread;
         internal bool Sheltered, Told;
-        /// <summary>Throws so far: each rest is twice the last, so nobody is juggled.</summary>
+        /// <summary>Throws so far: each rest is twice the last, so nobody is juggled, however long it stays.</summary>
         internal int Throws;
         /// <summary>The signal that last said "sheltered"; null once they are out.</summary>
         internal string Why;
@@ -76,7 +76,9 @@ namespace Disasters
     internal static class PlayerRules
     {
         internal const int RoofRaysNeeded = 3, EdgeSides = 3;
-        private const double Retry = 0.6, RefusedFor = 5, LongestRest = 40;
+        private const double Retry = 0.6, RefusedFor = 5, LongestRest = 240;
+        /// <summary>Throws that still count when another tornado takes over: a rest of 40 s at most from the last one's.</summary>
+        private const int Remembered = 3;
 
         /// <summary>An ambient trigger alone only sets light and fog, so it needs one ray of roof with it.</summary>
         /// A special scene's trigger is a loading zone that reaches far outside, so it says nothing about being inside.
@@ -153,6 +155,7 @@ namespace Disasters
                     return move;
                 }
                 e.State = PlayerState.Lifted;
+                if (e.Owner != running[owner].Id) e.Throws = Math.Min(e.Throws, Remembered);
                 e.Owner = running[owner].Id;
                 e.LiftedAt = now;
                 e.Way = new Climb();

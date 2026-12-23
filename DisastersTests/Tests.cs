@@ -28,49 +28,18 @@ internal static partial class Tests
     private static KindSpec Spec => KindSpec.Of(Kind);
     private static int _failed;
 
-    private static int Main()
+    private static int Main(string[] args)
     {
-        WarmRules();
-        if (Environment.GetEnvironmentVariable("TRIS") != null) { ClimbTests.Run(Check); return _failed; }
-        SpawnTests.Run(Check);
-        Rolls();
-        B4();
-        B43();
-        CatchTests.Run(Check);
-        PlayerTests.Run(Check);
-        ClimbTests.Run(Check);
-        B49();
-        B50B51();
-        B52();
-        B11B12();
-        Spin();
-        EventTests.Run(Check);
-        DustTests.Run(Check);
-        RoomTests.Run(Check);
-        StormTests.Run(Check);
-        WarningTests.Run(Check);
-        SirenWarningTests.Check(Check);
-        IconTests.Run(Check);
-        Loudness();
-        Unchanged();
-        foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
+        // In a unit's own process only its checks run; B56 is timed in the first process, before the others start.
+        if (args.Length == 0) WarmRules();
+        if (Environment.GetEnvironmentVariable("LONGER") != null) 
         {
-            Kind = kind;
-            Console.WriteLine($"--- {kind}");
-            B1B2();
-            Summoned();
-            B3();
-            Rebuild();
-            ReAim();
-            B5();
+            LongerTests.Run(Check);
+            foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super }) { Kind = kind; B1B2(); Summoned(); B5(); }
+            return _failed;
         }
-        Kind = TornadoKind.Normal;
-        Console.WriteLine("---");
-        Terrain();
-        Kind = TornadoKind.Super;
-        StartRule();
-        Console.WriteLine(_failed == 0 ? "RESULT PASS" : "RESULT FAIL " + _failed);
-        return _failed == 0 ? 0 : 1;
+        if (Environment.GetEnvironmentVariable("TRIS") != null) { ClimbTests.Run(Check); return _failed; }
+        return args.Length == 2 && args[0] == "--unit" ? RunUnit(args[1]) : RunAll();
     }
 
     private static void B43()
@@ -160,11 +129,12 @@ internal static partial class Tests
         return TornadoPlan.Summon(seed, Kind, Target(seed), yaw);
     }
 
-    // Closest approach of the path to a point, sampled every 0.1 s of its life.
+    // Closest approach of the path to a point, sampled every 0.1 s until it leaves the map: someone out there on the
+    // sea may meet it again while it dies.
     private static (double distance, double age) Closest(TornadoPlan plan, Point2 p)
     {
         double best = double.MaxValue, age = 0;
-        for (double t = 0; t <= plan.Life; t += 0.1)
+        for (double t = 0; t <= plan.Path.OutAge; t += 0.1)
         {
             double d = plan.Path.At(t).DistanceTo(p);
             if (d < best) { best = d; age = t; }
@@ -220,7 +190,7 @@ internal static partial class Tests
         double d = 100.0 * direct / Seeds, n = 100.0 * near / Seeds, cl = 100.0 * close / Seeds;
         Check("B2 shares", Math.Abs(d - 100 * Spec.DirectShare) <= 4 && Math.Abs(n - 100 * Spec.NearShare) <= 4
               && Math.Abs(cl - 100 * (1 - Spec.DirectShare - Spec.NearShare)) <= 4, $"{d:0.0}/{n:0.0}/{cl:0.0} %");
-        Check("path stays in the world", outside == 0, outside + " leave it");
+        Check("comes to its player without leaving the world", outside == 0, outside + " leave it");
     }
 
     private static void Summoned()

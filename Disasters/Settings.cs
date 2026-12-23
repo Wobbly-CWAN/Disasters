@@ -31,7 +31,7 @@ namespace Disasters
             const string activeHelp = "Off: nothing from this mod happens in this world.";
             const string tornadosHelp = "Off: no tornados at all, not even from the buttons.";
             const string frequencyHelp = "How often tornados come by themselves in free roam, never during a job. " +
-                "Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. Off: only when you summon one.";
+                "Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. The time counts from when the last one is gone. Off: only when you summon one.";
             const string mostHelp = "How many tornados there can be together, supertornados included.";
             const string superHelp = "Huge ones: from the supertornado button, and now and then by themselves.";
             const string sirensHelp = "Air raid sirens sound while a tornado's warning lasts, then pause for 5 minutes. Off: no sirens, the warning's wind and weather still come.";

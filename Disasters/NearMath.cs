@@ -14,6 +14,9 @@ namespace Disasters
         internal static double PushedFogEnd(double gameEnd, double distance, bool super, double height) =>
             Math.Max(gameEnd, Math.Min(distance + Math.Max(120, 1.4 * height), super ? 1400 : 550));
 
+        /// <summary>Farther off than this the fog hides all of it.</summary>
+        internal static double Shown(double gameEnd, bool super, double height) => Math.Max(gameEnd, super ? 1400 : 550) + 0.6 * height;
+
         /// <summary>The far plane a view needs for the whole tornado to be drawn.</summary>
         internal static double FarPlane(double distance, double height) => distance + 2 * height + 100;
 

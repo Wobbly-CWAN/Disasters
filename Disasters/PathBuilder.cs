@@ -26,18 +26,22 @@ namespace Disasters
         /// <summary>Metres from the start to the point nearest the target.</summary>
         internal double ClosestArc { get; }
         internal double ArrivalAge => ClosestArc / Speed;
+        /// <summary>Metres from the start to where it is outside the map; its end where it never is.</summary>
+        internal double OutArc { get; }
+        internal double OutAge => OutArc / Speed;
         internal Point2 Start => Points[0];
         /// <summary>What was wrong with the best direction found: 0 is nothing.</summary>
         internal int Faults { get; set; }
         /// <summary>The faults by name, for the log.</summary>
         internal string Why { get; set; } = "";
 
-        internal TornadoPath(Point2[] points, double[] arc, double speed, double closestArc)
+        internal TornadoPath(Point2[] points, double[] arc, double speed, double closestArc, double? outArc = null)
         {
             Points = points;
             Arc = arc;
             Speed = speed;
             ClosestArc = closestArc;
+            OutArc = outArc ?? arc[arc.Length - 1];
         }
 
         /// <summary>Metres of path between the points of <see cref="Sample"/>.</summary>
@@ -78,13 +82,13 @@ namespace Disasters
         }
     }
 
-    /// <summary>Paths are built outward from the closest approach, so that distance holds: the bends are wider than any
-    /// miss distance, so no other point comes nearer.</summary>
+    /// <summary>Paths are built backward from the closest approach, so that distance holds: the bends are wider than any
+    /// miss distance, so no other point comes nearer. <see cref="Onward"/> adds the way on from there.</summary>
     internal static class PathBuilder
     {
         internal const double Edge = 1300;      // the world's walls are at 1495
         internal const double SeaLevel = 6.5;   // terrain under this is sea
-        private const double Step = 5, NoiseSpacing = 60, MaxTurn = 50 * Math.PI / 180, MaxTurnAway = 100 * Math.PI / 180, SweepShare = 0.65;
+        private const double Step = 5, NoiseSpacing = 60, MaxTurn = 50 * Math.PI / 180, SweepShare = 0.65;
         private const int Tries = 16, SummonTries = 32;
         /// <summary>A path with this many faults or more starts too near a player: the worst there is. A summoned
         /// supertornado with it becomes a normal one instead.</summary>
@@ -94,7 +98,7 @@ namespace Disasters
 
         /// <summary>How far apart two should start: their funnels' tops don't overlap.</summary>
         internal static double Apart(double height, double other) => Math.Max(StartApart, 0.45 * (height + other));
-        private const uint ApproachNoise = 0x2545f491, DepartureNoise = 0x6a09e667, DirectionNoise = 0xbb67ae85;
+        private const uint ApproachNoise = 0x2545f491, DirectionNoise = 0xbb67ae85;
 
         internal static TornadoPath Natural(TornadoPlan plan, Point2 target, double startDistance, double speedShare,
                                             TerrainProbe terrain, IReadOnlyList<Point2> players)
@@ -115,14 +119,13 @@ namespace Disasters
                 speed = k.SpeedMinRandom + (k.SpeedMaxRandom - k.SpeedMinRandom) * speedShare;
             }
             speed *= Tuning.Speed;
-            double length = k.HoldMax > 0 ? arc + speed * (k.HoldMax + k.LongDissipation * Tuning.Ending) : speed * plan.NaturalLife(arc / speed);
             var directions = new Rng(plan.Seed ^ DirectionNoise);
-            return Best(Tries, () => shape.Build(target, arc, directions.Range(0, 2 * Math.PI), speed, length),
-                        terrain, null, players, k.PlayerClearRandom);
+            return Onward.From(plan, target, Best(Tries, () => shape.Build(target, arc, directions.Range(0, 2 * Math.PI), speed),
+                                                  terrain, null, players, k.PlayerClearRandom));
         }
 
         internal static TornadoPath Summon(TornadoPlan plan, Point2 presser, double yaw, double startDistance, double speedShare,
-                                           double after, TerrainProbe terrain, Func<TornadoPath, bool> clear,
+                                           TerrainProbe terrain, Func<TornadoPath, bool> clear,
                                            IReadOnlyList<Point2> players, IReadOnlyList<Point2> avoid = null,
                                            IReadOnlyList<double> avoidHeights = null)
         {
@@ -130,16 +133,14 @@ namespace Disasters
             var shape = new Shape(plan, k.SummonApproachRadius);
             double arc = shape.ArcAt(startDistance, 0);
             double speed = (k.SpeedMinSummoned + (k.SpeedMaxSummoned - k.SpeedMinSummoned) * speedShare) * Tuning.Speed;
-            double length = arc + speed * (k.HoldMax > 0 ? after + k.LongDissipation * Tuning.Ending
-                                                         : after + k.SummonDissipation * Math.Max(0, Tuning.Ending - 1));
             var directions = new Rng(plan.Seed ^ DirectionNoise);
-            return Best(SummonTries, () =>
+            return Onward.From(plan, presser, Best(SummonTries, () =>
             {
                 double a = (yaw + directions.Range(-k.SummonYaw, k.SummonYaw)) * Math.PI / 180;
                 // the direction from the presser to the start, as an angle from +x toward +z
-                return shape.Build(presser, arc, Math.Atan2(Math.Cos(a), Math.Sin(a)), speed, length);
+                return shape.Build(presser, arc, Math.Atan2(Math.Cos(a), Math.Sin(a)), speed);
             }, terrain, clear, players, k.PlayerClearSummoned * Math.Min(1, Tuning.Distance), avoid,
-                        avoidHeights, plan.Height);
+                        avoidHeights, plan.Height));
         }
 
         /// <summary>The same start aimed at a new position; false to keep the old path.</summary>
@@ -156,33 +157,15 @@ namespace Disasters
             double direction = Math.Atan2(start.Z - target.Z, start.X - target.X);
             var shape = new Shape(plan, plan.Summoned ? k.SummonApproachRadius : k.BendRadius);
             double arc = shape.ArcAt(distance, 0);
-            // Long enough for the whole life, which grows with a new arrival: all of it with a hold, a later one without.
-            double length = k.HoldMax > 0 ? arc + old.Speed * (k.HoldMax + k.LongDissipation * Tuning.Ending)
-                                          : old.Speed * (plan.Life + Math.Max(0, arc / old.Speed - old.ArrivalAge));
-            path = StopAtEdge(shape.Build(target, arc, direction, old.Speed, length));
+            path = Onward.From(plan, target, shape.Build(target, arc, direction, old.Speed));
             return true;
         }
 
-        // A path that would leave the world after passing its target stops at the edge instead.
-        private static TornadoPath StopAtEdge(TornadoPath path)
-        {
-            for (int i = 1; i < path.Points.Length; i++)
-            {
-                var p = path.Points[i];
-                if (path.Arc[i] <= path.ClosestArc || (Math.Abs(p.X) <= Edge && Math.Abs(p.Z) <= Edge)) continue;
-                var points = new Point2[i];
-                var arc = new double[i];
-                Array.Copy(path.Points, points, i);
-                Array.Copy(path.Arc, arc, i);
-                return new TornadoPath(points, arc, path.Speed, path.ClosestArc) { Faults = path.Faults, Why = path.Why };
-            }
-            return path;
-        }
-
+        /// <summary>Whether it comes to its target without leaving the world. In the end it always leaves.</summary>
         internal static bool InBounds(TornadoPath path)
         {
-            foreach (var p in path.Points)
-                if (Math.Abs(p.X) > Edge || Math.Abs(p.Z) > Edge) return false;
+            for (int i = 0; i < path.Points.Length && path.Arc[i] <= path.ClosestArc; i++)
+                if (Math.Abs(path.Points[i].X) > Edge || Math.Abs(path.Points[i].Z) > Edge) return false;
             return true;
         }
 
@@ -206,7 +189,7 @@ namespace Disasters
                 if (best == null || path.Faults < best.Faults || path.Faults == best.Faults && apart > bestApart) { best = path; bestApart = apart; }
                 if (best.Faults == 0) break;
             }
-            return StopAtEdge(best);
+            return best;
         }
 
         private static bool NearAny(Point2 p, IReadOnlyList<Point2> players, double distance)
@@ -222,12 +205,23 @@ namespace Disasters
             path.Why += path.Why.Length == 0 ? why : ", " + why;
         }
 
+        // After its pass it has no room to turn back over the island. A player by the coast can't always be spared that.
+        private static bool HeadsOut(TornadoPath path)
+        {
+            int last = path.Points.Length - 1;
+            if (last < 1) return false;
+            Point2 a = path.Points[last - 1], b = path.Points[last];
+            double length = Math.Max(1e-6, a.DistanceTo(b)), ahead = 500 / length;
+            return Island.OutsideIn(new Point2(b.X + (b.X - a.X) * ahead, b.Z + (b.Z - a.Z) * ahead)) < 50;
+        }
+
         // Leaving the world outweighs everything else.
         private static void Judge(TornadoPath path, TerrainProbe terrain, Func<TornadoPath, bool> clear)
         {
             path.Faults = 0;
             path.Why = "";
             if (!InBounds(path)) Fault(path, 1000, "outside");
+            if (HeadsOut(path)) Fault(path, 1, "on out to sea");
             if (clear != null && !clear(path)) Fault(path, 1, "view blocked");
             if (terrain == null) return;
             if (terrain(path.Start.X, path.Start.Z, out var h0) && h0 < SeaLevel) Fault(path, 2, "sea");
@@ -239,10 +233,10 @@ namespace Disasters
                 if (Math.Abs(heights[i] - heights[i - span]) > 20) { Fault(path, 1, "steep"); return; }
         }
 
-        /// <summary>The bends either side of the closest point, in its own frame: along the travel there, and across it.</summary>
+        /// <summary>The bends before the closest point, in its own frame: along the travel there, and across it.</summary>
         private sealed class Shape
         {
-            private readonly double _miss, _approach, _departure;
+            private readonly double _miss, _approach;
             private readonly int _side;
             private readonly uint _seed;
 
@@ -252,7 +246,6 @@ namespace Disasters
                 _side = plan.Side;
                 _seed = plan.Seed;
                 _approach = 1 / approachRadius;
-                _departure = 1 / plan.Spec.BendRadius;
             }
 
             // Steps of Step metres away from the closest point; sign -1 walks back up the path.
@@ -315,7 +308,7 @@ namespace Disasters
             }
 
             /// <param name="direction">From the target to the start, radians from +x toward +z.</param>
-            internal TornadoPath Build(Point2 target, double arc, double direction, double speed, double length)
+            internal TornadoPath Build(Point2 target, double arc, double direction, double speed)
             {
                 var back = new List<Point2>();   // back[i] is i * Step before the closest point
                 foreach (var p in Walk(-1, ApproachNoise, _approach, MaxTurn))
@@ -341,17 +334,6 @@ namespace Disasters
                     points.Add(back[i]);
                     arcs.Add(at);
                 }
-                int skip = 1;
-                double s = arc;
-                foreach (var p in Walk(1, DepartureNoise, _departure, MaxTurnAway))
-                {
-                    if (skip-- > 0) continue;
-                    if (s >= length) break;
-                    s += Step;
-                    points.Add(p);
-                    arcs.Add(s);
-                }
-
                 // Turn and move it so the start lies in the wanted direction from the target.
                 Point2 from = points[0];
                 double turn = direction - Math.Atan2(from.Z + _side * _miss, from.X);

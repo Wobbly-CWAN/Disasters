@@ -146,9 +146,10 @@ namespace Disasters
                 // A later one of a random group, before its own warning: there is nothing of it yet.
                 if (live.View == null && vortex.Waiting && vortex.Life.Phase == TornadoPhase.Gone) { }
                 else if (live.View == null) live.View = new VortexView(vortex, i, SoundPlaces[i]);
-                else live.View.Update(Clock.Now, i, SoundPlaces[i]);
+                else live.View.Update(Clock.Now, i, SoundPlaces[i], Hidden(vortex, CameraDistances[i]));
                 over |= vortex.Over;
             }
+            if (Net.IsAuthority) DecideEnds();
             if (over)
             {
                 var next = Copy();
@@ -161,6 +162,29 @@ namespace Disasters
                   : Vortexes.All(v => v.Vortex.Entry.EndedAt.HasValue) ? EnginePhase.Ending : EnginePhase.Running;
             if (Vortexes.Count == 0 && !ObjectCatch.Busy) End();
         }
+
+        // The host says when one dies by itself. It goes into the entry, so another machine can be told.
+        private static void DecideEnds()
+        {
+            Watchers.Tick(Clock.Now);
+            foreach (var live in Vortexes)
+            {
+                var vortex = live.Vortex;
+                var e = vortex.Entry;
+                if (e.EndedAt.HasValue || e.DiesAt.HasValue) continue;
+                var cause = e.Plan.Due(vortex.Age, vortex.Unseen(Clock.Now));
+                if (cause == EndCause.None) continue;
+                e.Die(Clock.Now, cause);
+                Plugin.Write.LogInfo($"tornado {e.Id} begins to die at age {vortex.Age:F0}: " +
+                    (cause == EndCause.OffTheMap ? "off the map" : cause == EndCause.LastLimit ? "the last limit" : "nobody sees it") +
+                    $", at ({vortex.Foot.x:F0}, {vortex.Foot.z:F0})");
+            }
+        }
+
+        // No camera at all is no reason to hide it.
+        private static bool Hidden(Vortex vortex, float distance) =>
+            distance < 1e6f && distance > NearMath.Shown(RenderSettings.fog ? RenderSettings.fogEndDistance : 1e6,
+                                                         vortex.Entry.Plan.Kind == TornadoKind.Super, vortex.Life.Height);
 
         // By list index: each one's distance to the nearest camera, and its place in that order (nearest is 0).
         private static readonly List<float> CameraDistances = new List<float>();
@@ -436,7 +460,7 @@ namespace Disasters
             if (Vortexes.Count == 1 && Net.IsAuthority) ObjectCatch.Warm(Vortexes[0]);
             Plugin.Write.LogInfo($"tornado {entry.Id}: {plan.Kind}{(plan.Summoned ? " summoned" : "")}, seed {plan.Seed}, " +
                 $"{plan.Height:F0} m, starts at ({plan.Path.Start.X:F0}, {plan.Path.Start.Z:F0}), {plan.Path.Speed:F1} m/s, " +
-                $"arrives {plan.Path.ArrivalAge:F0} s after touchdown, lasts {plan.Life:F0} s; " +
+                $"arrives {plan.Path.ArrivalAge:F0} s after touchdown, may die unseen from {plan.Stay:F0} s, leaves the map at {plan.Path.OutAge:F0} s; " +
                 $"warning {warning:F0} s{(entry.Siren ? " with sirens" : "")}, then forms for {plan.Buildup:F0} s");
             return true;
         }
@@ -543,7 +567,7 @@ namespace Disasters
             foreach (var live in Vortexes)
             {
                 var v = live.Vortex;
-                yield return $"{v.Entry.Id} {v.Entry.Plan.Kind} {v.Life.Phase} age {v.Age:F1}/{v.Entry.Plan.Life:F0} h {v.Life.Height:F0} " +
+                yield return $"{v.Entry.Id} {v.Entry.Plan.Kind} {v.Life.Phase} age {v.Age:F1}/{v.Entry.Plan.Life:F0} {(v.Entry.DiesAt.HasValue ? v.Entry.Cause.ToString() : $"stays to {v.Entry.Plan.Stay:F0}")} h {v.Life.Height:F0} " +
                              $"wind {v.Life.Wind:F2} breeze {v.Life.Breeze:F2} " +
                              $"w {v.Life.Width:F2} l {v.Life.Length:F2} power {v.Life.Power:F2} at ({v.Foot.x:F0}, {v.Foot.y:F0}, {v.Foot.z:F0})";
             }

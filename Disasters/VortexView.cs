@@ -16,6 +16,7 @@ namespace Disasters
         private Scenery _scenery;
         private readonly Rng _rng;
         private double? _nextMoo;
+        private bool _hidden;
 
         internal TornadoModel Model => _model;
         internal TornadoSound Sound => _sound;
@@ -56,12 +57,15 @@ namespace Disasters
 
         /// <param name="order">Its place in the live list now, for what is seen.</param>
         /// <param name="soundPlace">Its place by distance to the nearest camera: all but the nearest are quieter.</param>
-        internal void Update(double now, int order, int soundPlace)
+        /// <param name="hidden">The fog hides it from every camera.</param>
+        internal void Update(double now, int order, int soundPlace, bool hidden = false)
         {
             var life = _vortex.Life;
             if (_model == null && !life.Unseen) Show();
             _model?.Apply(_vortex.Foot, life);
-            _scenery?.Apply();
+            if (!hidden) _scenery?.Apply();
+            else if (!_hidden) _scenery?.Hide();
+            _hidden = hidden;
             _sound.Update(_vortex.Foot, life, soundPlace, _vortex.Gust);
             Moo(life);
         }

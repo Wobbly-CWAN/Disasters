@@ -22,6 +22,17 @@ namespace Disasters
         /// <summary>The clock when it was stopped early, and the state it had then.</summary>
         internal double? EndedAt;
         internal LifeState EndFrom;
+        /// <summary>The clock when it was decided that it dies by itself, and why. The plan's life ends with it.</summary>
+        internal double? DiesAt;
+        internal EndCause Cause;
+
+        /// <summary>The host's decision: from now on it dissipates, watched or not.</summary>
+        internal void Die(double now, EndCause cause)
+        {
+            DiesAt = now;
+            Cause = cause;
+            Plan.BeginEnd(Age(now));
+        }
 
         internal double Age(double now) => now - Born - Plan.Buildup;
 

@@ -85,31 +85,42 @@ internal static partial class Tests
         }
     }
 
-    private static void B50B51()
+    // What B50 and B51 count over a range of seeds; two ranges add up to their sum.
+    private struct PropCount
     {
-        foreach (var super in new[] { false, true })
+        internal double Worst;
+        internal int Pops;
+        internal long Inside, Samples;
+
+        internal PropCount Add(PropCount o) => new PropCount
+            { Worst = Math.Max(Worst, o.Worst), Pops = Pops + o.Pops, Inside = Inside + o.Inside, Samples = Samples + o.Samples };
+    }
+
+    private static PropCount B50B51(bool super, int from, int to)
+    {
+        var count = new PropCount();
+        for (int seed = from; seed <= to; seed++)
         {
-            double worst = 0;
-            int pops = 0;
-            long inside = 0, samples = 0;
-            for (int seed = 1; seed <= 200; seed++)
+            var plan = LookPlan(seed, super, seed <= 4 ? (super ? 520 : 180) : (double?)null);
+            double? stop = seed % 5 == 0 ? 20 + seed % 60 : (double?)null;
+            // Level ground, and every third one over a slope of 17 degrees either way.
+            TerrainProbe terrain = null;
+            if (seed % 3 == 0)
             {
-                var plan = LookPlan(seed, super, seed <= 4 ? (super ? 520 : 120) : (double?)null);
-                double? stop = seed % 5 == 0 ? 20 + seed % 60 : (double?)null;
-                // Level ground, and every third one over a slope of 17 degrees either way.
-                TerrainProbe terrain = null;
-                if (seed % 3 == 0)
-                {
-                    double slope = seed % 2 == 0 ? 0.3 : -0.3;
-                    terrain = (double x, double z, out double h) => { h = slope * (x - 10); return true; };
-                }
-                Fly(plan, terrain, stop, super ? 2.5 : 1.3, ref worst, ref pops, ref inside, ref samples);
+                double slope = seed % 2 == 0 ? 0.3 : -0.3;
+                terrain = (double x, double z, out double h) => { h = slope * (x - 10); return true; };
             }
-            var kind = super ? "super" : "normal";
-            Check($"B50 {kind}: no prop jumps between frames", worst <= 1, $"worst step {worst:F2} of the limit");
-            Check($"B50 {kind}: none appears or goes in clear air", pops == 0, $"{pops} pops");
-            Check($"B51 {kind}: outside the funnel", samples > 0 && inside <= 0.02 * samples, $"{inside} inside of {samples}");
+            Fly(plan, terrain, stop, super ? 2.5 : 1.3 * 180 / 120, ref count.Worst, ref count.Pops, ref count.Inside, ref count.Samples);
         }
+        return count;
+    }
+
+    private static void B50B51Checks(bool super, PropCount c)
+    {
+        var kind = super ? "super" : "normal";
+        Check($"B50 {kind}: no prop jumps between frames", c.Worst <= 1, $"worst step {c.Worst:F2} of the limit");
+        Check($"B50 {kind}: none appears or goes in clear air", c.Pops == 0, $"{c.Pops} pops");
+        Check($"B51 {kind}: outside the funnel", c.Samples > 0 && c.Inside <= 0.02 * c.Samples, $"{c.Inside} inside of {c.Samples}");
     }
 
     private static void B52()

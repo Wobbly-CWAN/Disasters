@@ -59,6 +59,7 @@ namespace DisastersSelfTest
             yield return BigDone();
             yield return Guard("B195 sirens", SirensSection(), 200f);
             yield return BigDone();
+            yield return Guard("longer", LongerSection(), 330f);
             yield return Guard("B138 the menus", TwoMenus(), 90f);
             Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             UnhookLog();
@@ -948,7 +949,7 @@ namespace DisastersSelfTest
             Unpin();
         }
 
-        // The owner's mix: a normal one 110 m off and a super 450 m off behind it, seen from where the player stands.
+        // A mix: a normal one 110 m off and a super 450 m off behind it, seen from where the player stands.
         private IEnumerator Both()
         {
             var spot = Vector3.zero;

@@ -11,7 +11,7 @@ internal static class ClimbTests
 {
     private const double G = 19.62, Dt = 0.02, Ball = 0.7, Grip = 0.6;
 
-    private sealed class World
+    internal sealed class World
     {
         private const double Cell = 4;
         private readonly List<V3[]> _all = new List<V3[]>();
@@ -90,18 +90,19 @@ internal static class ClimbTests
         }
 
         // Out of what it overlaps, with the speed into it gone and its grip on the rest.
-        internal void Collide(ref V3 p, ref V3 v)
+        internal void Collide(ref V3 p, ref V3 v, Action<V3, V3> hit = null, double ball = Ball)
         {
             for (int pass = 0; pass < 3; pass++)
-                foreach (var t in Near(p.X - Ball, p.X + Ball, p.Z - Ball, p.Z + Ball))
+                foreach (var t in Near(p.X - ball, p.X + ball, p.Z - ball, p.Z + ball))
                 {
                     var off = p - Closest(p, t[0], t[1], t[2]);
                     double d = off.Length;
-                    if (d >= Ball || d < 1e-9) continue;
+                    if (d >= ball || d < 1e-9) continue;
                     var n = off * (1 / d);
-                    p += n * (Ball - d);
+                    p += n * (ball - d);
                     double into = Dot(v, n);
                     if (into >= 0) continue;
+                    hit?.Invoke(n, v);
                     v -= n * into;
                     double slide = v.Length;
                     if (slide > 1e-9) v = v * (Math.Max(0, slide + Grip * into) / slide);
@@ -176,7 +177,7 @@ internal static class ClimbTests
         return result;
     }
 
-    private static World Flat()
+    internal static World Flat()
     {
         var w = new World();
         w.Box(-900, 900, -3, 0, -900, 900);
