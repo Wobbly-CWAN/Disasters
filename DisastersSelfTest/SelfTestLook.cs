@@ -140,7 +140,7 @@ namespace DisastersSelfTest
             Settings.Active.Value = wasActive;
         }
 
-        // As the owner will see it: every tornado brings a storm. The mod's own storm stays off here.
+        // As a player sees it: every tornado brings a storm. The mod's own storm stays off here.
         private IEnumerator StormStrips()
         {
             var w = ReadWeathers();

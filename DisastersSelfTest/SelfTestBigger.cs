@@ -949,7 +949,7 @@ namespace DisastersSelfTest
             Unpin();
         }
 
-        // The owner's mix: a normal one 110 m off and a super 450 m off behind it, seen from where the player stands.
+        // A mix: a normal one 110 m off and a super 450 m off behind it, seen from where the player stands.
         private IEnumerator Both()
         {
             var spot = Vector3.zero;

@@ -477,7 +477,7 @@ internal static partial class Tests
     private static void B5()
     {
         int left = 0;
-        for (uint seed = 0; seed < 120; seed++)
+        for (uint seed = 0; seed < 400; seed++)
         {
             foreach (var (summoned, pace) in new[] { (false, 0.0), (true, 0.0), (false, 3), (true, 3), (false, 8), (true, 8), (false, 12), (true, 12) })
             {
