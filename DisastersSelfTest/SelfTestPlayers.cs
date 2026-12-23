@@ -25,6 +25,7 @@ namespace DisastersSelfTest
         {
             yield return Ready();
             HookLog(null);
+            PlayerCatch.Picked = PlayerCatch.Threw = 0;
             yield return Guard("B14 B15 on the path", OnThePath(), 200f);
             yield return PlayerDone();
             yield return Guard("B16 B17 cover", UnderCover(), 150f);
@@ -42,6 +43,20 @@ namespace DisastersSelfTest
             yield return Guard("B79 holding a prop", HoldingAProp(), 150f);
             yield return PlayerDone();
             yield return Guard("B81 mod off in the air", ModOffAloft(), 150f);
+            yield return PlayerDone();
+            UnhookLog();
+            // B17 and B81 stop a tornado while the player is in the air, so up to three pick-ups may have no throw.
+            int picked = PlayerCatch.Picked, threw = PlayerCatch.Threw;
+            Info($"DATA players: picked up {picked}, threw {threw}");
+            Check("M1 picked up and threw match about one to one", picked > 0 && threw <= picked && picked - threw <= 3, $"{picked} and {threw}");
+            Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        private IEnumerator Several()
+        {
+            yield return Ready();
+            HookLog(null);
+            yield return Guard("B95 several tornados", Crowd(), 320f);
             yield return PlayerDone();
             UnhookLog();
             Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
@@ -202,9 +217,9 @@ namespace DisastersSelfTest
         }
 
         // Lying down, on the ground and alive, then up again as a jump gets them up.
-        private IEnumerator StandsUp(string id)
+        private IEnumerator StandsUp(string id, int local = 0)
         {
-            var character = Character();
+            var character = Character(local);
             var ragdoll = character.GetRagdollController();
             var hip = character.GetHipRigidbody();
             var landed = new Outcome();
@@ -502,6 +517,70 @@ namespace DisastersSelfTest
             });
             Check("B20 the one in the open is taken", open.Lifts > 0, open.ToString());
             Check("B20 the one under a roof is not", under.Lifts == 0 && under.Pushes == 0 && !under.Knocked, under.ToString());
+        }
+
+        // Two tornados arrive together and a third after them, over two players 6 m apart.
+        private IEnumerator Crowd()
+        {
+            var join = new Outcome();
+            yield return JoinLocalPlayer(join);
+            Check("B95 a second local player", join.Ok, join.Detail);
+            if (!join.Ok) yield break;
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var beside = spot;
+            var first = PlanAt(spot, 45, 8, 30f, (at, p) =>
+            {
+                beside = Floor(at + Vector3.Cross(Vector3.up, Heading(p)) * 6f);
+                return Open(at) && Open(beside);
+            }, out var meets);
+            var plans = new List<TornadoPlan> { first };
+            var leads = new List<double> { _lead };
+            foreach (float after in new[] { 8f, 30f })
+            {
+                plans.Add(PlanAt(meets, 45, after, 8f, (at, p) => plans.All(other => other.Seed != p.Seed), out _));
+                leads.Add(_lead);
+            }
+            var second = Character(1);
+            second.SetPlayerPositionAndRotation(beside + Vector3.up * 1.2f, second.GetPlayerRotation(), true);
+            second.GetRagdollController().Wakeup(true);
+            yield return Stand(meets);
+
+            var ids = new[] { IdOfPlayer(0), IdOfPlayer(1) };
+            int[] lifts = new int[2], throws = new int[2], owner = new int[2], at_ = new int[2];
+            int twice = 0;
+            for (int i = 0; i < plans.Count; i++) Engine.Start(plans[i], leads[i]);
+            Check("B95 three are live", Engine.Vortexes.Count == 3, $"{Engine.Vortexes.Count}");
+            yield return Watching(75f, () =>
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    var one = Caught(ids[i]);
+                    if (one == null) continue;
+                    lifts[i] = Math.Max(lifts[i], one.Lifts);
+                    throws[i] = Math.Max(throws[i], one.Throws);
+                    // Picked up again while still held, or handed from one tornado to another in the air.
+                    if (one.Lifts - one.Throws > 1) twice++;
+                    if (one.State.State != PlayerState.Lifted) continue;
+                    if (at_[i] == one.Lifts && owner[i] != one.State.Owner) twice++;
+                    at_[i] = one.Lifts;
+                    owner[i] = one.State.Owner;
+                }
+            }, () => Engine.Vortexes.Count == 0);
+            for (int i = 0; i < 2; i++)
+            {
+                Info($"DATA B95 player {i + 1}: picked up {lifts[i]}, threw {throws[i]}");
+                Check($"B95 player {i + 1} is picked up and thrown", throws[i] >= 1 && lifts[i] - throws[i] <= 1, $"{lifts[i]} and {throws[i]}");
+            }
+            Check("B95 one tornado at a time for each player", twice == 0, $"{twice} samples held twice");
+
+            Engine.StopAll();
+            var idle = new Outcome();
+            yield return Until(() => Engine.Vortexes.Count == 0 && Engine.Phase == EnginePhase.Idle, 110f, idle);
+            Check("B95 everything ends", idle.Ok && PlayerCatch.Entries.Count == 0,
+                  $"tornados {Engine.Vortexes.Count}, {Engine.Phase}, players still held {PlayerCatch.Entries.Count}");
+            yield return StandsUp("B95 player 1");
+            yield return StandsUp("B95 player 2", 1);
         }
 
         private IEnumerator HoldingAProp()

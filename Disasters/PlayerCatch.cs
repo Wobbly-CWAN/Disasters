@@ -21,6 +21,9 @@ namespace Disasters
             internal int Lifts, Throws, Pushes;
         }
 
+        /// <summary>For the self-test: how many pick-ups and throws were logged.</summary>
+        internal static int Picked, Threw;
+
         internal static readonly NoKnockoutRule NoKnockout =
             new NoKnockoutRule(CheatsRules, message => Plugin.Write.LogInfo(message));
 
@@ -127,6 +130,7 @@ namespace Disasters
             if (move.Grabbed)
             {
                 local.Lifts++;
+                Picked++;
                 LetGoOf(character);
                 Plugin.Write.LogInfo($"the tornado picked up player {id}");
             }
@@ -136,6 +140,7 @@ namespace Disasters
                 thrown = Catch.Landing(facts.Position, velocity, thrown, gravity, Ground.Terrain);
                 Push(character, Unity(thrown), ForceMode.VelocityChange);
                 local.Throws++;
+                Threw++;
                 local.ThrownAt = now;
                 local.ThrownHeight = facts.Position.Y - t.Foot.Y;
                 Plugin.Write.LogInfo($"the tornado threw player {id} at {local.ThrownHeight:F0} m after {now - local.State.LiftedAt:F1} s");
