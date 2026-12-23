@@ -28,9 +28,10 @@ internal static partial class Tests
     private static KindSpec Spec => KindSpec.Of(Kind);
     private static int _failed;
 
-    private static int Main()
+    private static int Main(string[] args)
     {
-        WarmRules();
+        // In a unit's own process only its checks run; B56 is timed in the first process, before the others start.
+        if (args.Length == 0) WarmRules();
         if (Environment.GetEnvironmentVariable("LONGER") != null) 
         {
             LongerTests.Run(Check);
@@ -38,47 +39,7 @@ internal static partial class Tests
             return _failed;
         }
         if (Environment.GetEnvironmentVariable("TRIS") != null) { ClimbTests.Run(Check); return _failed; }
-        SpawnTests.Run(Check);
-        Rolls();
-        B4();
-        B43();
-        CatchTests.Run(Check);
-        PlayerTests.Run(Check);
-        ClimbTests.Run(Check);
-        FlyingTests.Run(Check);
-        B49();
-        B50B51();
-        B52();
-        B11B12();
-        Spin();
-        EventTests.Run(Check);
-        DustTests.Run(Check);
-        RoomTests.Run(Check);
-        StormTests.Run(Check);
-        WarningTests.Run(Check);
-        SirenWarningTests.Check(Check);
-        LongerTests.Run(Check);
-        IconTests.Run(Check);
-        Loudness();
-        Unchanged();
-        foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
-        {
-            Kind = kind;
-            Console.WriteLine($"--- {kind}");
-            B1B2();
-            Summoned();
-            B3();
-            Rebuild();
-            ReAim();
-            B5();
-        }
-        Kind = TornadoKind.Normal;
-        Console.WriteLine("---");
-        Terrain();
-        Kind = TornadoKind.Super;
-        StartRule();
-        Console.WriteLine(_failed == 0 ? "RESULT PASS" : "RESULT FAIL " + _failed);
-        return _failed == 0 ? 0 : 1;
+        return args.Length == 2 && args[0] == "--unit" ? RunUnit(args[1]) : RunAll();
     }
 
     private static void B43()
