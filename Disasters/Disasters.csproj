@@ -13,6 +13,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Sounds/*.ogg" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity;Unity.Postprocessing.Runtime" />
   </ItemGroup>
 </Project>

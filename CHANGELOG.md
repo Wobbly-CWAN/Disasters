@@ -2,4 +2,6 @@
 
 ## 0.1.0 (unreleased)
 
+- Air raid sirens sound all over the island while a tornado is about. Switch them off per world, or set how loud they are with `config disasters sirens`.
+- A deep rumble under the wind, heard from farther off than anything else (`config disasters rumble`).
 - Tornados lift players, loose things and vehicles. Normal ones throw you from 45 m up at most. Supertornados throw people from 100 to 140 m and cars with a driver from 70 to 100 m.

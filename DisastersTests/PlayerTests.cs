@@ -17,6 +17,7 @@ internal static class PlayerTests
         B71();
         B72Ring();
         ReachTests.Run(check);
+        SirenTests.Run(check);
         B74();
         B75();
         B76();

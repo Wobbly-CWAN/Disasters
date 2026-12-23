@@ -19,6 +19,10 @@ namespace Disasters
         // Don't raise these: louder clips.
         private const float GustsVolume = 0.4f, RoarVolume = 2f, GustsAlone = 0.7f, RoarAlone = 2.5f;
         private const float OtherTornado = 0.5f, FurtherTornado = 0.3f, Indoors = 0.6f, SplitScreen = 1.25f;
+        // Low sound goes through walls.
+        private const float RumbleIndoors = 0.8f, WideSpread = 120f;
+        // Of OwnSounds.Loud.
+        private const float RumbleLevel = 0.22f;
 
         /// <summary>The events in use, or null. The spare stands in for the roar when neither can be used.</summary>
         internal static string GustsEvent { get; private set; }
@@ -36,6 +40,11 @@ namespace Disasters
         private readonly bool _super;
         internal EventInstance Gusts;
         internal EventInstance Roar;
+        /// <summary>The mod's own low loop under them.</summary>
+        internal FMOD.Channel Rumble;
+        private readonly int _take;
+        private readonly float _tune;
+        private float _rumble;
         /// <summary>This tornado's eased gain.</summary>
         internal float Own { get; private set; }
         /// <summary>The events' distance range couldn't be set, so the source is pulled in toward the camera.</summary>
@@ -48,6 +57,8 @@ namespace Disasters
         internal TornadoSound(TornadoPlan plan)
         {
             _super = plan.Kind == TornadoKind.Super;
+            _take = (int)(plan.Seed & 1);
+            _tune = (float)new Rng(plan.Seed ^ 0x2f0b4c47u).Range(0.93, 1.07) * (_super ? 0.85f : 1f);
             Pick();
             if (RoarEvent != null) Roar = Start(RoarEvent);
         }
@@ -104,7 +115,7 @@ namespace Disasters
             var position = foot + Vector3.up * (0.3f * h);
             float strength = Mathf.Clamp01((float)LifeCurve.Strength(life));
 
-            double loudest = 0;
+            double loudest = 0, rumble = 0;
             int listeners = 0;
             var nearest = Vector3.zero;
             float nearestDistance = 0f;
@@ -115,7 +126,9 @@ namespace Disasters
                 if (!camera.IsValid || !camera.Camera.isActiveAndEnabled) continue;
                 var eye = camera.Camera.transform.position;
                 float d = new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude;
-                double g = Gain(d, h * life.Slim, life.Wind, _super) * (place == 0 ? 1f : place < 3 ? OtherTornado : FurtherTornado) * (camera.InAmbientTrigger ? Indoors : 1f);
+                float others = place == 0 ? 1f : place < 3 ? OtherTornado : FurtherTornado;
+                double g = Gain(d, h * life.Slim, life.Wind, _super) * others * (camera.InAmbientTrigger ? Indoors : 1f);
+                rumble = Math.Max(rumble, RumbleGain(d, h * life.Slim, life.Wind, gust) * others * (camera.InAmbientTrigger ? RumbleIndoors : 1f));
                 if (listeners++ == 0 || g > loudest)
                 {
                     loudest = g;
@@ -128,6 +141,7 @@ namespace Disasters
                 float target = Mathf.Min(1f, (float)loudest * (listeners > 1 ? SplitScreen : 1f));
                 // Eased so that a camera cut doesn't click.
                 Own = _started ? Mathf.MoveTowards(Own, target, Ease * Time.deltaTime) : target;
+                _rumble = _started ? Mathf.MoveTowards(_rumble, (float)rumble, Ease * Time.deltaTime) : (float)rumble;
                 _started = true;
                 if (_pull) position = nearest + (position - nearest).normalized * Mathf.Min(nearestDistance, PulledDistance);
             }
@@ -143,6 +157,9 @@ namespace Disasters
             // With no camera the sounds stay where they were.
             bool move = listeners > 0 || !_pull;
             Set(Gusts, move, position, level * gusts * _hiss * (float)Hiss(nearestDistance, h), (_super ? 0.6f : 0.8f) * far);
+            // Three have one at most: more would only add mud.
+            float own = Muted || place >= 3 ? 0f : RumbleLevel * (float)(Tuning.Rumble * Math.Min(1.4, Tuning.Sound));
+            OwnSounds.Set(ref Rumble, OwnSounds.Rumble + _take, false, position, _rumble * own, _tune, WideSpread);
             Set(Roar, move, position, level * roar, (_super ? 0.7f : Mathf.Lerp(1.15f, 0.85f, strength)) * far);
         }
 
@@ -176,6 +193,7 @@ namespace Disasters
         {
             Stop(ref Gusts);
             Stop(ref Roar);
+            OwnSounds.Stop(ref Rumble);
         }
 
         private static void Stop(ref EventInstance instance)

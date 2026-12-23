@@ -40,6 +40,7 @@ namespace Disasters
         {
             Engine.End();
             NearView.End();
+            Sirens.Silence();
         }
     }
 }

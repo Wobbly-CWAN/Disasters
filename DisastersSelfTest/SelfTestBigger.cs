@@ -96,6 +96,8 @@ namespace DisastersSelfTest
             finally { _aimKind = TornadoKind.Normal; }
             yield return Guard("B167 the wind far off", FarSound(), 60f);
             yield return BigDone();
+            yield return Guard("B195 sirens", SirensSection(), 200f);
+            yield return BigDone();
             yield return Guard("B137 pictures", BigPictures(), 190f);
             yield return BigDone();
             yield return Guard("B175 a super behind a normal one", Both(), 90f);
@@ -562,6 +564,9 @@ namespace DisastersSelfTest
                         foreach (var v in Engine.Vortexes)
                             Info($"DATA B133 wind of {v.Vortex.Entry.Id}: gusts {State(v.View.Sound.Gusts)}, roar {State(v.View.Sound.Roar)}");
                         Check("B133 the roar on all five, the gusts on two", roar == 5 && gusts == 2, $"roar {roar}, gusts {gusts}");
+                        int rumble = Engine.Vortexes.Count(v => OwnSounds.Playing(v.View.Sound.Rumble));
+                        Check("B189 the rumble on three of them", rumble == 3, $"{rumble}");
+                        Info("DATA B189 " + Sirens.Debug());
                     }
                     else if (count == 5)
                     {
@@ -609,6 +614,53 @@ namespace DisastersSelfTest
                 }
             }
             Unpin();
+        }
+
+        // ------------------------------------------------------------------ B195
+
+        // In town: they wind up one after another as a tornado starts to form, follow both switches live, and wind down.
+        private IEnumerator SirensSection()
+        {
+            yield return Teleport(City);
+            Check("B195 the recordings are loaded", OwnSounds.Ready);
+            Check("B195 quiet before", !Sirens.Sounding && Sirens.Voices == 0, Sirens.Debug());
+            var player = Character().GetPlayerPosition();
+            _view = Flat(ClearYaw(player, 150f));
+            _stage = OnGround(player + _view * 300f);
+            var plan = Standing(TornadoKind.Normal, 78);
+            Engine.Start(plan);
+            int most = 0, voices = 0, steps = 0, last = 0;
+            float loudest = 0f;
+            for (float t = 0f; t < 30f; t += Time.deltaTime)
+            {
+                yield return null;
+                if (Sirens.Heard > last) steps++;
+                last = Sirens.Heard;
+                most = Mathf.Max(most, Sirens.Heard);
+                voices = Mathf.Max(voices, Sirens.Voices);
+                loudest = Mathf.Max(loudest, Sirens.Level);
+            }
+            Info("DATA B195 " + Sirens.Debug());
+            Check("B195 they wind up one after another", most >= 4 && steps >= 3 && loudest > 0.2f, $"{most} heard in {steps} steps, loudest {loudest:F2}");
+            Check("B195 at most 14 voices", voices <= 14, $"{voices}");
+            Settings.Sirens.Value = false;
+            yield return Wait(2.5f);
+            Check("B196 switched off in the world: none heard, the tornado stays", Sirens.Voices == 0 && Engine.Vortexes.Count == 1, Sirens.Debug());
+            Settings.Sirens.Value = true;
+            yield return Wait(2.5f);
+            Check("B196 on again", Sirens.Heard >= 2, Sirens.Debug());
+            Configure("sirens", "0");
+            yield return Wait(2.5f);
+            Check("B197 config disasters sirens 0", Sirens.Voices == 0, Sirens.Debug());
+            Configure("sirens", "1");
+            yield return Wait(2.5f);
+            Check("B197 and 1 again", Sirens.Heard >= 2, Sirens.Debug());
+            Engine.StopAll();
+            yield return Wait(4f);
+            Check("B198 Stop all: running down, not cut off", !Sirens.Sounding && Sirens.Heard >= 1, Sirens.Debug());
+            var quiet = new Outcome();
+            yield return Until(() => Sirens.Voices == 0, 50f, quiet);
+            Check("B198 and quiet within 50 s", quiet.Ok, Sirens.Debug());
         }
 
         // ------------------------------------------------------------------ B137, B166

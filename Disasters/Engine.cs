@@ -58,6 +58,7 @@ namespace Disasters
                 Clock.Advance(seconds);
                 Preload();
                 LookAssets.Preload();
+                OwnSounds.Preload();
                 if (Vortexes.Count > 0) Run(seconds);
                 else if (_scope != null)
                 {
@@ -67,6 +68,7 @@ namespace Disasters
                 }
                 Storm.Tick();
                 RandomEvents.Tick(seconds);
+                Sirens.Tick(seconds);
                 NearView.Tick(seconds);
                 WindLitter.Tick(seconds);
                 RefreshMenu();
@@ -509,6 +511,7 @@ namespace Disasters
         {
             yield return $"phase {Phase}, clock {Clock.Now:F1}, gate {(OnlineGate.Allows(out var reason) ? "open" : reason)}, wind {TornadoSound.Level:F2}";
             yield return RandomEvents.Debug();
+            yield return Sirens.Debug();
             foreach (var live in Vortexes)
             {
                 var v = live.Vortex;
