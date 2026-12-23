@@ -48,7 +48,7 @@ namespace DisastersSelfTest
             HookLog(null);
             yield return Guard("B161 reach of a 440 m super", Reach(TornadoKind.Super, 440, 7, 132, 308, 132, 242), 230f);
             yield return BigDone();
-            yield return Guard("B199 the warning", WarningSection(), 200f);
+            yield return Guard("B199 the warning", WarningSection(), 260f);
             Tuning.Warning = 0;
             yield return BigDone();
             yield return Guard("B161 reach of a 78 m one", Reach(TornadoKind.Normal, 78, 4, 39, 117, 39, 94), 140f);
@@ -814,7 +814,7 @@ namespace DisastersSelfTest
                   $"wind {TornadoSound.Level:F3} after {before:F3}");
             Check("B199 the sirens wind down as it forms", !Sirens.Sounding, Sirens.Debug());
             StartCoroutine(Shot("warn-3-forming"));
-            yield return Watching(60f, () => Times(Time.time - began), () => downAt >= 0f);
+            yield return Watching(90f, () => Times(Time.time - began), () => downAt >= 0f);
             Info($"DATA B199 timeline, s after the press: sirens {sirenAt:F1}, sky {skyAt:F1}, rain {rainAt:F1}, thunder {thunderAt:F1}, first gust {gustAt:F1}, " +
                  $"first cloud {cloudAt:F1}, touchdown {downAt:F1}; strongest gust from 24 to 41 s {lateGust:F2}; moved " +
                  string.Join(", ", all.Select(x => $"{x.Name} {x.Moved:F1} m")));

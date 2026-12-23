@@ -86,6 +86,29 @@ internal static class SirenWarningTests
                   $"touchdown {40 + soonest:F1} s at the soonest, silent {one.Silent:F1} s");
         }
 
+        // A summoned one forms as long as one that comes by itself, and still starts away, grows, and only then arrives.
+        foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
+        {
+            var spec = KindSpec.Of(kind);
+            bool same = true, fits = true;
+            double near = double.MaxValue;
+            for (uint seed = 1; seed <= 2000; seed++)
+            {
+                var plan = TornadoPlan.Summon(seed, kind, new Point2(0, 0), 0);
+                double form = TornadoPlan.Natural(seed, kind, new Point2(0, 0)).Buildup;
+                same &= plan.Buildup == form;
+                Tuning.Buildup = 2;
+                same &= Math.Abs(TornadoPlan.Summon(seed, kind, new Point2(0, 0), 0).Buildup - 2 * form) < 1e-9;
+                Tuning.Buildup = 1;
+                double start = plan.Path.Start.DistanceTo(new Point2(0, 0));
+                near = Math.Min(near, start);
+                fits &= start >= spec.StartMinSummoned - 1e-6 && plan.Path.At(0).DistanceTo(plan.Path.Start) < 1e-6
+                        && plan.Growth <= plan.Path.ArrivalAge;
+            }
+            check($"B219 {kind}: summoned forms as a natural one, and buildup scales it", same, "");
+            check($"B219 {kind}: touches down at its start and has grown before it arrives", fits, $"{near:F0} m off at the least");
+        }
+
         int groups = 0;
         bool only = true;
         var players = new[] { new TargetPlayer { Key = 1, HasPosition = true, Ground = double.NaN } };

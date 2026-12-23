@@ -23,7 +23,7 @@ namespace Disasters
         internal static readonly KindSpec Super = new KindSpec
         {
             HeightMin = 360, HeightRange = 160, HeightPower = 1.5, Slim = 0.84,
-            BuildupRandom = 90, BuildupSummoned = 60,
+            Buildup = 90,
             StartMinRandom = 480, StartMaxRandom = 600, StartMinSummoned = 420, StartMaxSummoned = 500, StartPerHeight = 0.95,
             SpeedMinRandom = 6, SpeedMaxRandom = 7.5, SpeedMinSummoned = 6.5, SpeedMaxSummoned = 7.8,
             ArrivalMin = 0, ArrivalMax = 0,
@@ -41,7 +41,8 @@ namespace Disasters
 
         // Peak height: HeightMin + HeightRange * u^HeightPower.
         internal double HeightMin = 50, HeightRange = 70, HeightPower = 1.3, Slim = 0.82;
-        internal double BuildupRandom = 60, BuildupSummoned = 30;
+        /// <summary>Seconds it takes to form, however it was started.</summary>
+        internal double Buildup = 60;
 
         // The start's distance from the target, and the speed.
         internal double StartMinRandom = 170, StartMaxRandom = 300, StartMinSummoned = 110, StartMaxSummoned = 170;

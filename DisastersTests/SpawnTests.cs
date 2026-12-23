@@ -61,7 +61,7 @@ internal static class SpawnTests
             }
             waits.Sort();
             check($"B105 five {(all ? "supers" : "mixed")}: starts apart", close <= 75, $"{close} of 1500 nearer than wanted");
-            check($"B105 five {(all ? "supers" : "mixed")}: a super takes about two minutes", waits[0] > 90 && waits[waits.Count - 1] < 165,
+            check($"B105 five {(all ? "supers" : "mixed")}: a super takes about two and a half minutes", waits[0] > 120 && waits[waits.Count - 1] < 210,
                 $"{waits[0]:F0} / {waits[waits.Count / 2]:F0} / {waits[waits.Count - 1]:F0} s");
         }
     }

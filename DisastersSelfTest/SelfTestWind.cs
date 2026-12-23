@@ -173,7 +173,7 @@ namespace DisastersSelfTest
             Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.ActiveHere}");
             if (!ready.Ok) yield break;
             HookLog(null);
-            yield return Guard("B45 forming", Forming(), 90f);
+            yield return Guard("B45 forming", Forming(), 150f);
             yield return Guard("B44 B46 distance", Distances(), 400f);
             yield return Guard("B47 split-screen", Split(), 200f);
             yield return Guard("M19 engine and music", EngineAndMusic(), 240f);
@@ -239,7 +239,7 @@ namespace DisastersSelfTest
             if (plan == null) { Check("B45 a tornado is summoned", false); yield break; }
             var live = Engine.Vortexes[0];
             // 1.2 s of settling and reading without the wind, then the last 3 s with it.
-            yield return Until(() => live.Vortex.Age >= -5.0, 20f);
+            yield return Until(() => live.Vortex.Age >= -5.0, 80f);
             float without = 0f, with = 0f;
             TornadoSound.Muted = true;
             yield return Wait(0.5f);

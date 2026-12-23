@@ -54,7 +54,7 @@ namespace Disasters
             var plan = Start(seed, kind, false, height, out var d);
             var spec = plan.Spec;
             plan.Miss = d.MissShare * plan.Height;
-            plan.Buildup = spec.BuildupRandom * d.Stretch * Tuning.Buildup;
+            plan.Buildup = spec.Buildup * d.Stretch * Tuning.Buildup;
             plan.Aim = target;
             // The path's length depends on the life, so the drawn parts of it are set first.
             plan.Hold = d.After;
@@ -93,7 +93,7 @@ namespace Disasters
             double start = Math.Max(d.StartDistance, spec.StartPerHeight * plan.Height) * Tuning.Distance;
             plan.Miss = Math.Min(d.MissShare * plan.Height,
                                  Math.Min(spec.SummonMissMaxOfHeight * plan.Height, spec.SummonMissMaxOfStart * start));
-            plan.Buildup = spec.BuildupSummoned * d.Stretch * Tuning.Buildup;
+            plan.Buildup = spec.Buildup * d.Stretch * Tuning.Buildup;
             plan.Aim = presser;
             plan.Hold = d.After;
             plan.Path = PathBuilder.Summon(plan, presser, yaw, start, d.Speed, d.After, terrain, clear, players, avoid, avoidHeights);

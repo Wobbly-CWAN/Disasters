@@ -103,8 +103,8 @@ namespace DisastersSelfTest
                 postfix: new HarmonyMethod(typeof(SelfTest), nameof(AfterMoo))));
             Check("B9 the sound patch applies", _mooLive.Active, _mooLive.Error);
 
-            yield return Guard("B7 summon", Summons(super), 200f);
-            yield return Guard("B10 stop", Stops(super), 120f);
+            yield return Guard("B7 summon", Summons(super), 230f);
+            yield return Guard("B10 stop", Stops(super), 280f);
             yield return Guard("B6 B8 B9 a whole life", WholeLife(super), 600f);
             yield return Guard("B10 leave", Leaves(), 120f);
             UnhookLog();
@@ -147,7 +147,7 @@ namespace DisastersSelfTest
             CheckStart(plan, camera.position, camera.eulerAngles.y);
 
             var live = Engine.Vortexes[0];
-            yield return Until(() => live.Vortex.Age >= 0, 100f);
+            yield return Until(() => live.Vortex.Age >= 0, 130f);
             for (int i = 0; i <= 2; i++)
             {
                 yield return Until(() => live.Vortex.Age >= i * 10, 15f);
@@ -230,7 +230,7 @@ namespace DisastersSelfTest
             // Stop all, pressed in the menu while the first one is full size.
             if (Engine.Vortexes.Count == 0) DisasterMenu.Summon(Presser, 11u, Kind(super));
             var live = Engine.Vortexes[0];
-            yield return Until(() => live.Vortex.Life.Phase == TornadoPhase.Hold, 90f);
+            yield return Until(() => live.Vortex.Life.Phase == TornadoPhase.Hold, 170f);
             var model = live.View.Model;
             var gusts = live.View.Sound.Gusts;
             var roar = live.View.Sound.Roar;

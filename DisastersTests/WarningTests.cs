@@ -38,7 +38,8 @@ internal static class WarningTests
                         if (age < -plan.Buildup)
                             nothing &= (life.Unseen || life.Phase == TornadoPhase.Gone) && life.Power == 0 && life.Cloud == 0 && life.Length == 0 && life.Rings2 == 0
                                        && LifeCurve.PullRadius(plan, life) == 0 && !entry.Over(life, age);
-                        if (now == 0) rises &= level == 0 && life.Wind == 0 && life.Breeze == 0;
+                        // Rounding in the age can leave a hair of it.
+                        if (now == 0) rises &= level == 0 && life.Wind < 1e-9 && life.Breeze < 1e-9;
                         else
                         {
                             rises &= level >= lastLevel;
