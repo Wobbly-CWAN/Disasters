@@ -132,7 +132,7 @@ namespace DisastersSelfTest
                 bool opened = KitProbe.OpenEntry(Presser, "Disasters");
                 yield return Wait(0.5f);
                 yield return Shot("menu");
-                bool pressed = KitProbe.Press(Presser, "Summon a tornado");
+                bool pressed = KitProbe.Press(Presser, "Summon tornado");
                 yield return Wait(0.5f);
                 Check("B7 the menu has the page and the button", opened && pressed, $"open={opened} press={pressed}");
                 Check("B7 the menu is closed afterwards", !ModMenu.IsOpen(Presser));

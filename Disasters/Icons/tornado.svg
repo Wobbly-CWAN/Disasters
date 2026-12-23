@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Disasters: summon a tornado. Original artwork, Wobbly-CWAN. A light, slim funnel that leans, with dust at its foot. -->
+  <defs>
+    <path id="funnel" d="M14 27 C12 14 40 8 66 8 C94 8 118 14 116 28 C115 37 107 41 100 44 C102 52 95 57 89 60 C91 68 84 73 78 76 C80 84 74 89 69 92 C71 99 67 105 61 112 C57 117 49 115 50 108 C51 101 50 96 47 92 C40 88 38 82 41 76 C32 72 29 65 33 59 C23 54 21 48 24 43 C18 39 15 34 14 27 Z"/>
+    <path id="dust" d="M26 113 C24 105 33 101 39 105 C43 98 54 98 57 104 C62 99 73 99 76 105 C83 101 92 106 89 113 C87 119 79 119 75 117 C68 121 60 121 56 118 C50 121 43 120 39 117 C33 120 27 118 26 113 Z"/>
+  </defs>
+  <g fill="#FFF7DC" stroke="#FFF7DC" stroke-width="15" stroke-linejoin="round"><use xlink:href="#funnel"/><use xlink:href="#dust"/></g>
+  <g fill="#17171C" stroke="#17171C" stroke-width="9" stroke-linejoin="round"><use xlink:href="#funnel"/><use xlink:href="#dust"/></g>
+  <use xlink:href="#funnel" fill="#C3D6E4"/>
+  <!-- the shaded side -->
+  <path fill="#8DA9BF" d="M116 28 C115 37 107 41 100 44 C102 52 95 57 89 60 C91 68 84 73 78 76 C80 84 74 89 69 92 C71 99 67 105 61 112 C57 117 52 114 54 108 C60 98 58 92 62 86 C68 78 66 72 72 66 C82 58 78 52 86 46 C100 38 104 32 116 28 Z"/>
+  <!-- the mouth -->
+  <ellipse cx="65" cy="25" rx="42" ry="9" fill="#5F7C94" stroke="#17171C" stroke-width="5"/>
+  <!-- the turns -->
+  <g fill="none" stroke="#17171C" stroke-width="5.5" stroke-linecap="round">
+    <path d="M24 43 C40 53 70 54 88 47"/>
+    <path d="M33 60 C46 69 66 69 79 63"/>
+    <path d="M41 77 C50 84 62 84 70 79"/>
+  </g>
+  <use xlink:href="#dust" fill="#D9B27C"/>
+</svg>

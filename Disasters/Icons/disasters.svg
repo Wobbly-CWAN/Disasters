@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Disasters: the mod's own entry, for every kind of disaster. Original artwork, Wobbly-CWAN. A warning sign whose mark is a bolt. -->
+  <defs>
+    <path id="sign" d="M52 17 C57 8 71 8 76 17 L117 95 C122 105 116 115 105 115 L23 115 C12 115 6 105 11 95 Z"/>
+  </defs>
+  <use xlink:href="#sign" fill="#FFF7DC" stroke="#FFF7DC" stroke-width="15" stroke-linejoin="round"/>
+  <use xlink:href="#sign" fill="#17171C" stroke="#17171C" stroke-width="8" stroke-linejoin="round"/>
+  <use xlink:href="#sign" fill="#F03A2E"/>
+  <path fill="#B51F1B" d="M117 95 C122 105 116 115 105 115 L23 115 C15 115 10 110 9 104 C13 108 17 108 23 108 L101 108 C109 108 113 102 110 95 L72 14 C74 15 75 16 76 17 Z"/>
+  <path fill="#FFFDF2" stroke="#17171C" stroke-width="4" stroke-linejoin="round" d="M64 25 L107 102 L21 102 Z"/>
+  <path fill="#17171C" stroke="#17171C" stroke-width="3" stroke-linejoin="round" d="M60 46 L70 46 L66 60 L76 60 L57 85 L61 69 L51 69 Z"/>
+  <circle cx="60" cy="94" r="5" fill="#17171C"/>
+</svg>

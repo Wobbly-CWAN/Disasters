@@ -46,6 +46,7 @@ internal static partial class Tests
         StormTests.Run(Check);
         WarningTests.Run(Check);
         SirenWarningTests.Check(Check);
+        IconTests.Run(Check);
         Loudness();
         Unchanged();
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
