@@ -25,7 +25,7 @@ namespace DisastersSelfTest
             internal GameObject Original;
             internal Vector3 From, Last;
             internal float Up, Air, Below, Moved;
-            internal bool Held, Lifted;
+            internal bool Held, Lifted, Pushed;
             private GameObject _copy;
 
             // Kept once seen: the game destroys the original five seconds after replacing it, and the mod forgets its
@@ -64,6 +64,7 @@ namespace DisastersSelfTest
                 if (!wdo || !ObjectCatch.Entries.TryGetValue(wdo.GetInstanceID(), out var entry)) return;
                 Held = true;
                 Lifted |= entry.Lifted;
+                Pushed |= entry.Pushed;
             }
         }
 
@@ -425,8 +426,15 @@ namespace DisastersSelfTest
             yield return Watch(all, 25f);
             Check("M13 M17 the plain barrel beside them lifts", plain.Count == 1 && plain[0].Lifted && plain[0].Up > 2f,
                   plain.Count == 1 ? $"lifted {plain[0].Lifted}, up {plain[0].Up:F1} m" : "not spawned");
-            foreach (var one in kept.Concat(cars)) Check($"M13 M17 {one.Name} stays", !one.Held && one.Up < 2f && one.Moved < 3f,
+            foreach (var one in kept) Check($"M13 M17 {one.Name} stays", !one.Held && one.Up < 2f && one.Moved < 3f,
                                            $"held {one.Held}, up {one.Up:F1} m, moved {one.Moved:F1} m");
+            // A lock shows only after our own hold has taken the parking pin off, so the car is held for a frame: what
+            // counts is that nothing moved it and that the lock was what let it go.
+            foreach (var one in cars)
+                Check($"M13 M17 {one.Name} stays", !one.Lifted && !one.Pushed && one.Up < 0.5f && one.Moved < 0.5f
+                      && Candidates.Refused.ContainsKey("Locked after our hold"),
+                      $"lifted {one.Lifted}, pushed {one.Pushed}, up {one.Up:F1} m, moved {one.Moved:F1} m, refused for the lock " +
+                      $"{(Candidates.Refused.TryGetValue("Locked after our hold", out var locks) ? locks : 0)}");
             Check("M9 the player is not an entry", ObjectCatch.Entries.Values.All(e => !e.Owner || !e.Owner.GetComponentInParent<PlayerCharacter>()),
                   $"player moved {Vector3.Distance(player, Character().GetPlayerPosition()):F1} m");
             Engine.StopAll();
