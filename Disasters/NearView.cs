@@ -7,13 +7,14 @@ using Object = UnityEngine.Object;
 
 namespace Disasters
 {
-    /// <summary>What a tornado does to a view: the fog pushed out so it shows, and brown fog, a darker warm tint and shake
-    /// for the player near it. Each camera on its own, so the other half of a split screen stays as it was.</summary>
+    /// <summary>What a tornado does to a view: the fog pushed out so it shows, a darker sky while its storm is on, and brown
+    /// fog, a darker warm tint and shake for the player near it. Each camera on its own, so the other half of a split screen stays as it was.</summary>
     internal static class NearView
     {
         private const float ShelterEvery = 0.25f;
         private static readonly Color Day = new Color(0.45f, 0.36f, 0.26f), Night = new Color(0.17f, 0.18f, 0.27f);
         private static readonly Color Tint = new Color(0.90f, 0.80f, 0.66f);
+        private static readonly Color StormTint = new Color(0.74f, 0.78f, 0.86f);
 
         /// <summary>One camera's state.</summary>
         internal sealed class View
@@ -23,16 +24,19 @@ namespace Disasters
             internal double Distance;
             internal bool Super;
             internal float Closeness;
+            /// <summary>0 to 1: how far the storm has darkened the sky.</summary>
+            internal float Dark;
             internal bool Sheltered;
             internal float NextShelter, NextShake;
         }
 
         internal static readonly Dictionary<int, View> Views = new Dictionary<int, View>();
         internal static ModVolume Volume { get; private set; }
+        internal static ModVolume StormVolume { get; private set; }
 
         private static ModScope _scope;
         private static ModCameraHook _before, _after;
-        private static PostProcessProfile _profile;
+        private static PostProcessProfile _profile, _stormProfile;
         private static bool _saved, _broken;
         private static float _savedEnd;
         private static Color _savedColour;
@@ -68,7 +72,11 @@ namespace Disasters
                 if (!camera.IsValid) continue;
                 if (!Views.TryGetValue(camera.LocalPlayerId, out var view)) Views[camera.LocalPlayerId] = view = new View();
                 Follow(camera, view, seconds);
-                anything |= view.Push > 0 || view.Closeness > 0;
+                bool storm = Storm.State == StormState.Ours || Storm.State == StormState.Borrowed;
+                view.Dark = Mathf.MoveTowards(view.Dark, storm ? 1f : 0f, seconds / (float)BoltPlan.DarkenSeconds);
+                StormVolume?.SetWeight(camera, camera.InAmbientTrigger ? 0f
+                    : BoltPlan.StormWeight(view.Dark, SkyColours.NightShare(), StormBolts.Flashing));
+                anything |= view.Push > 0 || view.Closeness > 0 || view.Dark > 0;
                 Volume?.SetWeight(camera, view.Closeness * (GameInfo.Version >= new Version(1, 2)
                     ? NearMath.VolumeWeight : NearMath.VolumeWeightOld));
             }
@@ -127,13 +135,11 @@ namespace Disasters
                 Restore();
                 Volume?.Dispose();
                 Volume = null;
-                if (_profile)
-                {
-                    foreach (var setting in ModInterop.Items<PostProcessEffectSettings>(_profile.settings))
-                        if (setting) Object.Destroy(setting);
-                    Object.Destroy(_profile);
-                }
-                _profile = null;
+                StormVolume?.Dispose();
+                StormVolume = null;
+                Destroy(_profile);
+                Destroy(_stormProfile);
+                _profile = _stormProfile = null;
                 Views.Clear();
             });
             // After every writer of the game's and of the graphics mods' hooks.
@@ -145,15 +151,37 @@ namespace Disasters
 
         private static void Tinting()
         {
-            _profile = ScriptableObject.CreateInstance<PostProcessProfile>();
-            _profile.hideFlags = HideFlags.DontUnloadUnusedAsset;
-            var grading = _profile.AddSettings<ColorGrading>();
+            _profile = Filter(Tint);
+            Volume = ModPostFx.AddVolume(Plugin.Instance, "disasters dust", 100f, _ => _profile);
+            _stormProfile = Filter(StormTint);
+            StormVolume = ModPostFx.AddVolume(Plugin.Instance, "disasters storm", 99f, _ => _stormProfile);
+            // A camera's weight is 1 until set.
+            foreach (var camera in ModCameras.All) Unweighted(camera);
+        }
+
+        private static PostProcessProfile Filter(Color colour)
+        {
+            var profile = ScriptableObject.CreateInstance<PostProcessProfile>();
+            profile.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            var grading = profile.AddSettings<ColorGrading>();
             grading.hideFlags = HideFlags.DontUnloadUnusedAsset;
             grading.enabled.Override(true);
-            grading.colorFilter.Override(Tint);
-            Volume = ModPostFx.AddVolume(Plugin.Instance, "disasters dust", 100f, _ => _profile);
-            // A camera's weight is 1 until set.
-            foreach (var camera in ModCameras.All) Volume.SetWeight(camera, 0f);
+            grading.colorFilter.Override(colour);
+            return profile;
+        }
+
+        private static void Destroy(PostProcessProfile profile)
+        {
+            if (!profile) return;
+            foreach (var setting in ModInterop.Items<PostProcessEffectSettings>(profile.settings))
+                if (setting) Object.Destroy(setting);
+            Object.Destroy(profile);
+        }
+
+        private static void Unweighted(ModCamera camera)
+        {
+            Volume?.SetWeight(camera, 0f);
+            StormVolume?.SetWeight(camera, 0f);
         }
 
         private static void Before(ModCamera camera)
@@ -162,7 +190,7 @@ namespace Disasters
             if (!Views.TryGetValue(camera.LocalPlayerId, out var view))
             {
                 // A player who just joined: no tint until their camera has been looked at.
-                Volume?.SetWeight(camera, 0f);
+                Unweighted(camera);
                 return;
             }
             if (camera.InAmbientTrigger) return;
