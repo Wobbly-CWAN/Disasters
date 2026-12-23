@@ -80,7 +80,7 @@ namespace DisastersSelfTest
             yield return Guard("B170 switched off mid-tornado", SwitchedOffAloft(), 120f);
             Settings.Active.Value = true;
             yield return BigDone();
-            yield return Guard("B133 frame times", FiveCost(), 270f);
+            yield return Guard("B133 frame times", FiveCost(), 360f);
             yield return BigDone();
             _aimKind = TornadoKind.Super;
             try
@@ -274,6 +274,11 @@ namespace DisastersSelfTest
                 }
                 if (tugAt < 0 && fast >= 0.4f) tugAt = d;
                 var one = Caught(player);
+                if (one?.State.State == PlayerState.Lifted && Time.time >= nextTrace)
+                {
+                    nextTrace = Time.time + 1f;
+                    Info($"DATA {id} climb: {Engine.Clock.Now - one.State.LiftedAt:F1} s, at {Hip()}, speed {HipSpeed():F1}, something in the way {one.State.Way?.Busy}");
+                }
                 if (one != null && one.Throws > 0) thrownFrom = Math.Max(thrownFrom, one.ThrownHeight);
                 foreach (var thing in all)
                 {
@@ -288,8 +293,8 @@ namespace DisastersSelfTest
                 Info($"DATA {id} {thing.Name}: first held {(held.TryGetValue(thing, out var h) ? h : -1):F0} m, lifted {(up.TryGetValue(thing, out var u) ? u : -1):F0} m");
             Near($"{id} a standing player is dragged from", tugAt, drag);
             Near($"{id} a standing player is lifted at", liftedAt, lift);
-            // A super throws at 100 to 140 m, or lower when its time in the air is up.
-            Check($"{id} and thrown from the right height", kind == TornadoKind.Super ? thrownFrom >= 60 && thrownFrom <= 142 : thrownFrom <= ThrownFromMost, $"{thrownFrom:F1} m");
+            // A super throws at 100 to 140 m, also from under the ledge this one lifts them beneath.
+            Check($"{id} and thrown from the right height", kind == TornadoKind.Super ? thrownFrom >= 98 && thrownFrom <= 142 : thrownFrom <= ThrownFromMost, $"{thrownFrom:F1} m");
             foreach (var group in new[] { (Name: "barrels", Things: props), (Name: "parked cars", Things: cars) })
             {
                 double lifted = group.Things.Where(up.ContainsKey).Select(t => up[t]).DefaultIfEmpty(-1).Max();
@@ -591,6 +596,10 @@ namespace DisastersSelfTest
                     bool super = kind == TornadoKind.Super;
                     // Far enough off to see all of a 440 m one.
                     if (super) yield return Eye(450f, 440f);
+                    // The same view without a tornado, just before and just after: only against that does the cost count.
+                    yield return Wait(4f);
+                    yield return FrameTimes(frames);
+                    float before = frames[frames.Count / 2], beforeHigh = frames[frames.Count * 95 / 100];
                     for (int i = 0; i < count; i++)
                     {
                         _stage = home + right * ((super ? 150f : 45f) * (i - count / 2));
@@ -600,12 +609,13 @@ namespace DisastersSelfTest
                     _stage = home;
                     Sky.Request();
                     WindPush.LongestMs = 0;
+                    WindPush.Over = 0;
                     string what = $"{count} {(super ? "supers" : "tornados")}";
                     Check($"B133 {what}", Engine.Vortexes.Count == count, $"{Engine.Vortexes.Count}");
                     // The rain starts some 10 s after the storm.
                     yield return Wait(13f);
                     yield return FrameTimes(frames);
-                    float high = frames[frames.Count * 95 / 100];
+                    float high = frames[frames.Count * 95 / 100], with = frames[frames.Count / 2];
                     Info($"DATA B133 {what}: median {frames[frames.Count / 2]:F2} ms, 95th {high:F2} ms, longest look round {ObjectCatch.LongestScan:F1} ms, longest wind look {WindPush.LongestMs:F2} ms ({WindPush.Longest})");
                     Check($"B133 {what}: a wind step is under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms, {WindPush.Longest}");
                     if (!super)
@@ -628,8 +638,22 @@ namespace DisastersSelfTest
                         yield return Shot("bigger-five-supers");
                         Check("B133 five supers: 95th at most 1.5 times five normal ones", high <= 1.5f * slow, $"{high:F2} ms, five normal {slow:F2} ms");
                     }
+                    int rounds = ObjectCatch.Over, winds = WindPush.Over;
+                    double step = ObjectCatch.StepMs / Math.Max(1, ObjectCatch.Steps);
+                    Engine.End();
+                    Sky.End();
+                    w.Set(w.Calm);
+                    yield return Wait(8f);
+                    yield return FrameTimes(frames);
+                    float after = frames[frames.Count / 2], afterHigh = frames[frames.Count * 95 / 100], cost = with - (before + after) / 2;
+                    // The two without a tornado differ, or stutter by themselves: something else has the PC.
+                    bool busy2 = Math.Abs(after - before) > 1f || Math.Max(beforeHigh, afterHigh) > 2f * Math.Min(before, after);
+                    Info($"DATA B252 {what}: cost {cost:F2} ms; without {before:F2} before, {after:F2} after (95th {beforeHigh:F2}, {afterHigh:F2}); " +
+                         $"physics step {step:F3} ms on average, look rounds over 3 ms {rounds}, wind steps over 2 ms {winds}" + (busy2 ? "; BUSY PC, doesn't count" : ""));
+                    if (!busy2) Check($"B252 {what} cost at most 3 ms", cost <= 3f, $"{cost:F2} ms");
+                    else Info($"DATA B252 {what}: not judged, run it again on a quiet PC");
                 }
-                Check("B133 five cost at most 3 ms more than none", median - none <= 3f, $"{median - none:F2} ms");
+                Info($"DATA B133 five against none in another view: {median - none:F2} ms");
                 Check("B133 no look round over 3 ms", ObjectCatch.LongestScan < 3f, $"{ObjectCatch.LongestScan:F1} ms");
                 Check("B133 never more than 8 bangs together", Bangs.MostAtOnce <= 8, $"{Bangs.MostAtOnce}");
             }

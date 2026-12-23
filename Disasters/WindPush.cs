@@ -12,7 +12,7 @@ namespace Disasters
     {
         private const float Round = 90f, LightMass = 60f;
         // For one player in one gust, nearest first: loose things, parked cars, cars with a driver or in traffic, doors and swings.
-        private const int MostLoose = 20, MostParked = 6, MostDriving = 6, MostHung = 8, AStep = 4;
+        private const int MostLoose = 20, MostParked = 6, MostDriving = 6, MostHung = 8, AStep = 4, MostWaits = 3;
         private const double Every = 1, Pulse = 0.5;
         // Judging something for the first time reads all its scripts, so a step takes new things only for this long.
         private const float TakeMs = 0.4f;
@@ -67,6 +67,9 @@ namespace Disasters
         /// <summary>For the self-test: things a gust took hold of, by what it does to them, and the longest step.</summary>
         internal static int Shoved, Rocked, Swung;
         internal static double LongestMs;
+        internal static int Over;
+        private const double OverMs = 2;
+        private static int _waits;
         /// <summary>For the self-test: what the longest step did, and what was taken, while there is a list.</summary>
         internal static string Longest = "";
         internal static List<string> Names;
@@ -87,7 +90,11 @@ namespace Disasters
                 Plan(live, gust);
                 break;
             }
-            if (Searches.Count > 0)
+            // One search a step between the tornados and the wind; the wind waits three steps at most.
+            bool waits = ObjectCatch.Looked && _waits < MostWaits && (Searches.Count > 0 || Waiting.Count > 0);
+            _waits = waits ? _waits + 1 : 0;
+            if (waits) did = "waiting";
+            else if (Searches.Count > 0)
             {
                 // In a warning no look round is running to keep the joints fresh.
                 if (Candidates.JointsDue(now)) { did = "joints"; Candidates.Joints(now); }
@@ -115,6 +122,7 @@ namespace Disasters
                 LetGo(thing, now);
             }
             double ms = (Time.realtimeSinceStartup - began) * 1000.0;
+            if (ms > OverMs) Over++;
             if (ms <= LongestMs) return;
             LongestMs = ms;
             Longest = $"{(did == "" ? "taking" : did)}, {Blown.Count} blown";

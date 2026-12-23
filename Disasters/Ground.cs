@@ -44,6 +44,29 @@ namespace Disasters
             return covered;
         }
 
+        private static int _solid;
+
+        /// <summary>For <see cref="Climb"/>: the nearest solid thing that way. Trees count, loose things and doors don't.</summary>
+        internal static bool Feel(V3 from, V3 way, double reach, out double distance, out V3 normal)
+        {
+            if (_solid == 0) _solid = Solid;
+            var at = new Vector3((float)from.X, (float)from.Y, (float)from.Z);
+            var to = new Vector3((float)way.X, (float)way.Y, (float)way.Z);
+            distance = 0;
+            normal = default;
+            // Past what is loose, a few times at most.
+            for (int i = 0; i < 3 && distance < reach; i++)
+            {
+                if (!Physics.Raycast(at + to * (float)distance, to, out var hit, (float)(reach - distance), _solid, QueryTriggerInteraction.Ignore)) return false;
+                distance += hit.distance;
+                normal = new V3(hit.normal.x, hit.normal.y, hit.normal.z);
+                var body = hit.collider.attachedRigidbody;
+                if (!body || body.isKinematic) return true;
+                distance += 0.05;
+            }
+            return false;
+        }
+
         private const float EdgeReach = 2f;
 
         /// <summary>In how many of 8 directions the open sky is within two metres, with no wall between: 3 and more along a

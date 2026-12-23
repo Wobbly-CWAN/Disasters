@@ -58,8 +58,8 @@ namespace Disasters
         /// <summary>A super throws at this height in metres instead of a share of its own; 0 is unused.</summary>
         internal double ThrowMetresFrom, ThrowMetresTo;
         /// <summary>A super throws what has someone in it far higher: from this height in metres to this, the higher the
-        /// taller it is, climbing at <see cref="SuperUp"/> m/s for up to these seconds. 0 is unused.</summary>
-        internal double SuperThrowMetresFrom, SuperThrowMetresTo, SuperUp, SuperSecondsFrom, SuperSecondsTo;
+        /// taller it is, climbing at <see cref="SuperUp"/> m/s. 0 is unused.</summary>
+        internal double SuperThrowMetresFrom, SuperThrowMetresTo, SuperUp;
         /// <summary>The spin it is given when lifted, in rad/s.</summary>
         internal double SpinFrom = 1, SpinTo = 3;
     }
@@ -96,19 +96,19 @@ namespace Disasters
         private static readonly CatchRow Player = new CatchRow
         {
             Pull = 1.5, SuperPull = 0.70, Win = 0.9, SuperWin = 0.45, Lift = 0.50, SuperLift = 0.30, LeastLift = 4, Up = 6, UpPerStrength = 3,
-            ThrowFrom = 0.37, ThrowTo = 0.57, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 7, SecondsTo = 10,
+            ThrowFrom = 0.37, ThrowTo = 0.57, ThrowMetresFrom = 35, ThrowMetresTo = 45,
             Out = 9, OutPerStrength = 0, ThrowUp = 4, Rest = 10, OuterLift = 0,
-            SuperThrowMetresFrom = 100, SuperThrowMetresTo = 140, SuperUp = 14, SuperSecondsFrom = 9, SuperSecondsTo = 14,
+            SuperThrowMetresFrom = 100, SuperThrowMetresTo = 140, SuperUp = 14,
         };
 
         // A vehicle with someone in it, whatever its mass: a tug at first, then more than an engine can hold against.
         private static readonly CatchRow Occupied = new CatchRow
         {
             Pull = 1.2, SuperPull = 0.60, Win = 0.75, SuperWin = 0.40, Lift = 0.45, SuperLift = 0.27, Up = 5, UpPerStrength = 2.5,
-            ThrowFrom = 0.29, ThrowTo = 0.45, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 8, SecondsTo = 11,
+            ThrowFrom = 0.29, ThrowTo = 0.45, ThrowMetresFrom = 35, ThrowMetresTo = 45,
             Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.6, OuterBase = 10, OuterPerStrength = 8,
             SpinFrom = 0.5, SpinTo = 1,
-            SuperThrowMetresFrom = 70, SuperThrowMetresTo = 100, SuperUp = 10, SuperSecondsFrom = 9, SuperSecondsTo = 14,
+            SuperThrowMetresFrom = 70, SuperThrowMetresTo = 100, SuperUp = 10,
         };
 
         internal static CatchRow Row(CatchKind kind) =>
@@ -130,12 +130,15 @@ namespace Disasters
             return LifeCurve.Lerp(row.SuperThrowMetresFrom, row.SuperThrowMetresTo, 0.7 * size + 0.3 * at);
         }
 
-        /// <summary>The seconds after which it is thrown, however high it is.</summary>
+        private const double LongestHold = 30;
+
+        /// <summary>The seconds after which it is thrown, however high it is. Someone is lifted until they are high enough:
+        /// for them it is only the way out when nothing else works.</summary>
         internal static double HoldFor(CatchKind kind, Twister t, double at)
         {
+            if (kind == CatchKind.Player || kind == CatchKind.Occupied) return LongestHold;
             var row = Row(kind);
-            return ThrowsHigh(row, t) ? LifeCurve.Lerp(row.SuperSecondsFrom, row.SuperSecondsTo, at)
-                                      : LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, at);
+            return LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, at);
         }
 
         /// <summary>Whether what is lifted is high enough to be thrown; <paramref name="at"/> (0 to 1) is its own place in
@@ -312,7 +315,8 @@ namespace Disasters
 
         /// <summary>The lift: round the funnel, up, and along with the tornado. <paramref name="half"/> is half the
         /// object's width, <paramref name="spread"/> (1 to 1.25) its own place in the whirl.</summary>
-        internal static V3 Lifted(CatchKind kind, Twister t, V3 position, V3 velocity, double half, double spread, double gravity)
+        internal static V3 Lifted(CatchKind kind, Twister t, V3 position, V3 velocity, double half, double spread, double gravity,
+                                  Climb way = null, double now = 0, Feeler feel = null)
         {
             var row = Row(kind);
             Around(t, position, out var d, out var inward, out var round);
@@ -327,6 +331,7 @@ namespace Disasters
             }
             var wanted = round * ((14 + 6 * s) * turn) + inward * Math.Min(ClosingIn, Math.Max(-12, 2 * (d - orbit)))
                          + new V3(0, up, 0) + t.Velocity;
+            if (way != null) wanted = way.Steer(wanted, position, climb * Tuning.Strength, half, now, feel);
             var a = ((wanted - velocity) * Gain).Clamped(LiftLimit);
             a.Y += gravity;
             return a;

@@ -138,8 +138,8 @@ internal static class ThrowTests
         var t = Still(120, false);
         double player = From(CatchKind.Player, t, 1), car = From(CatchKind.Occupied, t, 1);
         check("B156 a normal one throws as before", player == 45 && car == 45
-            && Catch.HoldFor(CatchKind.Player, t, 0) == 7 && Catch.HoldFor(CatchKind.Player, t, 1) == 10
-            && Catch.HoldFor(CatchKind.Occupied, t, 0) == 8 && Catch.HoldFor(CatchKind.Occupied, t, 1) == 11,
+            && Catch.HoldFor(CatchKind.Player, t, 0) == 30 && Catch.HoldFor(CatchKind.Occupied, t, 1) == 30
+            && Catch.HoldFor(CatchKind.Prop, t, 0) == 9 && Catch.HoldFor(CatchKind.Prop, t, 1) == 13,
             $"player {player}, car {car} m");
     }
 }

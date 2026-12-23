@@ -319,11 +319,11 @@ internal static class PlayerTests
             PlayerRules.Step(ended, aloft, new List<Pulling>(), 0.5, () => true).Act == PlayerAct.Nothing && ended.State == PlayerState.Free, "");
 
         var thrown = Up(t, near, out aloft);
-        var thrownMove = PlayerRules.Step(thrown, aloft, One(t), 10.1, () => true);
+        var thrownMove = PlayerRules.Step(thrown, aloft, One(t), 30.1, () => true);
         int moved = 0;
-        for (double now = 10.12; now < 20.09; now += Dt)
+        for (double now = 30.12; now < 40.09; now += Dt)
             if (PlayerRules.Step(thrown, near, One(t), now, () => true).Act != PlayerAct.Nothing) moved++;
-        bool again = PlayerRules.Step(thrown, near, One(t), 20.12, () => true).Grabbed;
+        bool again = PlayerRules.Step(thrown, near, One(t), 40.12, () => true).Grabbed;
         _check("B74 rest is 10 s after a throw", thrownMove.Act == PlayerAct.Throw && moved == 0 && again,
             $"{thrownMove.Act}, {moved} acts during the rest, picked up after it {again}");
 
