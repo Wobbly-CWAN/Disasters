@@ -17,10 +17,11 @@ namespace Disasters
         Refused,
     }
 
-    /// <summary>The storm a tornado comes with. The world save never keeps it.</summary>
+    /// <summary>The storm a tornado comes with, always as rain. The world save never keeps any of it.</summary>
     internal static class Storm
     {
         private const double Margin = 30, VerifyAfter = 2;
+        private const float HeldStrike = 1e9f, NextStrikeMin = 1f, NextStrikeMax = 15f;
 
         /// <summary>For the self-test: tornados start without touching the weather.</summary>
         internal static bool Off;
@@ -33,6 +34,9 @@ namespace Disasters
         private static ulong? _stamp;
         private static double _checkAt;
         private static bool _checked, _failed;
+        private static bool _blocked, _noBlock;
+        /// <summary>The raining type from before, while ours is set.</summary>
+        private static WeatherRainingType? _type;
 
         /// <summary>1.2's storms are snowstorms.</summary>
         internal static bool Snow => _weather && _weather.GetDefaultRainingType() == WeatherRainingType.Snow;
@@ -51,6 +55,7 @@ namespace Disasters
                 if (weather.IsStorm())
                 {
                     State = StormState.Borrowed;
+                    Rain(weather);
                     return;
                 }
                 State = StormState.None;
@@ -78,6 +83,7 @@ namespace Disasters
                 _checkAt = Engine.Clock.Now + VerifyAfter;
                 Plugin.Write.LogInfo($"storm: weather {previous} -> {storm} ({(Snow ? "snow" : "rain")}), " +
                     $"{(_remaining.HasValue ? _remaining.Value.ToString("F0") : "?")} s were left");
+                Rain(weather);
             }
             catch (Exception e)
             {
@@ -91,6 +97,11 @@ namespace Disasters
             if (State == StormState.None || State == StormState.Refused) return;
             var weather = Find();
             if (!weather) return;
+            // The sky clears while the last funnels thin out. A new tornado asks for a new storm.
+            if (Over()) { End(); return; }
+            // Again each time: a weather change draws a new strike time.
+            if (_blocked) BlockStrikes(weather);
+            StormBolts.Tick();
             if (State == StormState.Borrowed)
             {
                 if (!weather.IsStorm()) TakenAway(); else Extend(weather);
@@ -105,6 +116,8 @@ namespace Disasters
                 {
                     // A lock from another mod: don't fight it.
                     State = StormState.Refused;
+                    Restore();
+                    StormBolts.End();
                     Plugin.Write.LogInfo("storm: something else holds the weather; summoned tornados go without, random ones are dropped");
                     Engine.DropRandom();
                     return;
@@ -114,12 +127,14 @@ namespace Disasters
             Extend(weather);
         }
 
-        /// <summary>The event is over, or the world or the mod is going: the previous weather comes back if the storm is
-        /// still ours.</summary>
+        /// <summary>The event is over, or the world or the mod is going: rain and strikes are as they were, and the previous
+        /// weather comes back if the storm is still ours.</summary>
         internal static void End()
         {
             var state = State;
             State = StormState.None;
+            Restore();
+            StormBolts.End();
             if (state != StormState.Ours) return;
             try
             {
@@ -139,8 +154,81 @@ namespace Disasters
         private static void TakenAway()
         {
             State = StormState.None;
+            Restore();
+            StormBolts.End();
             Plugin.Write.LogInfo("storm: the weather was changed; the tornados dissipate");
             Engine.StopAll();
+        }
+
+        // Every live tornado is stopped or past the point where it lifts anything.
+        private static bool Over()
+        {
+            if (Engine.Vortexes.Count == 0) return false;
+            foreach (var live in Engine.Vortexes)
+            {
+                var e = live.Vortex.Entry;
+                if (!e.EndedAt.HasValue && e.Age(Engine.Clock.Now) < FlyingPlan.BreakAge(e.Plan)) return false;
+            }
+            return true;
+        }
+
+        // Makes the storm a rainstorm, where its own type is snow. The game's strikes explode and come with rain, so they
+        // are blocked first, and without that the type stays.
+        private static void Rain(WeatherSystem weather)
+        {
+            if (!BlockStrikes(weather)) return;
+            try
+            {
+                if (_type.HasValue || weather.GetDefaultRainingType() != WeatherRainingType.Snow) return;
+                var fx = Object.FindObjectOfType<GameplayCameraFX>();
+                if (!fx || !HasHeavyRain(fx))
+                {
+                    Plugin.Write.LogWarning("storm: no heavy rain to show; it stays snow");
+                    return;
+                }
+                SetType(weather, WeatherRainingType.Rain);
+                _type = WeatherRainingType.Snow;
+                Plugin.Write.LogInfo("storm: rain instead of snow while the tornados run");
+            }
+            catch (MissingFieldException e)
+            {
+                Warn("it stays snow: " + e.Message);
+            }
+        }
+
+        private static bool BlockStrikes(WeatherSystem weather)
+        {
+            try
+            {
+                HoldStrikes(weather);
+                return _blocked = true;
+            }
+            catch (MissingFieldException e)
+            {
+                if (!_noBlock) Plugin.Write.LogWarning("storm: the game's lightning can't be held off, so no rain: " + e.Message);
+                _noBlock = true;
+                return false;
+            }
+        }
+
+        // The raining type and the game's next strike, as they were. Safe to call twice.
+        private static void Restore()
+        {
+            if (!_blocked) return;
+            _blocked = false;
+            var type = _type;
+            _type = null;
+            var weather = _weather;
+            if (!weather) return;
+            try
+            {
+                if (type.HasValue) SetType(weather, type.Value);
+                NextStrikeIn(weather, UnityEngine.Random.Range(NextStrikeMin, NextStrikeMax));
+            }
+            catch (Exception e)
+            {
+                Plugin.Write.LogWarning("storm: the rain couldn't be put back: " + e.Message);
+            }
         }
 
         private static bool IsOurs(WeatherSystem weather)
@@ -230,6 +318,27 @@ namespace Disasters
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void SetExpire(WeatherSystem weather, float expire) => weather.weatherExpire = expire;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void HoldStrikes(WeatherSystem weather)
+        {
+            // A build without either field fails here, before anything is written.
+            if (weather.timeTillNextStrikeLighting < HeldStrike) weather.timeTillNextStrikeLighting = HeldStrike;
+            weather.timeSinceStrikeLighting = Time.time;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void NextStrikeIn(WeatherSystem weather, float seconds)
+        {
+            weather.timeSinceStrikeLighting = Time.time;
+            weather.timeTillNextStrikeLighting = seconds;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SetType(WeatherSystem weather, WeatherRainingType type) => weather.defaultRainingType = type;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool HasHeavyRain(GameplayCameraFX fx) => fx.rainData != null && fx.rainData.heavyParticle;
 
         private static void Warn(string what)
         {

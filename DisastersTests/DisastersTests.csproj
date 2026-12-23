@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Disasters/Rng.cs;../Disasters/KindSpec.cs;../Disasters/TornadoPlan.cs;../Disasters/PathBuilder.cs;../Disasters/LifeCurve.cs;../Disasters/Targets.cs;../Disasters/EventClock.cs;../Disasters/WindGain.cs;../Disasters/FlyingPlan.cs;../Disasters/SkyPlan.cs;../Disasters/EventPlan.cs;../Disasters/NearMath.cs" />
+    <Compile Include="../Disasters/BoltPlan.cs" />
     <Compile Include="../Disasters/Catch.cs;../Disasters/CatchRules.cs;../Disasters/PlayerRules.cs;../Disasters/NoKnockoutRule.cs;../DisastersSelfTest/SaveDiff.cs;../DisastersSelfTest/SaveDump.cs" />
   </ItemGroup>
   <ItemGroup>
