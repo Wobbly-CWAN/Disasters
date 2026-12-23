@@ -12,5 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="loose.tsv.gz" LogicalName="loose.tsv.gz" />
+    <EmbeddedResource Include="../Disasters/Icons/*.png" LogicalName="icon/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Disasters/DisasterMenu.cs;../Disasters/Icons.cs;../Disasters/Disasters.csproj" LogicalName="source/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

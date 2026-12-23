@@ -13,16 +13,16 @@ namespace Disasters
 
         internal static void Bind(ToolkitMod mod)
         {
-            ModMenu.Add(mod, "Disasters", Build);
+            ModMenu.Add(mod, "Disasters", Icons.Root, Build);
             ModConsole.Add(mod, "tornado", "tornado [seed] [height] | tornado super [seed] [height] | tornado stop | tornado info", Command);
             DebugScreen.AddSection(mod, "Disasters", Engine.Debug);
         }
 
         private static void Build(MenuPage page)
         {
-            SummonButton(page, "Summon a tornado", TornadoKind.Normal, SummonHelp);
-            SummonButton(page, "Summon a supertornado", TornadoKind.Super, SuperHelp);
-            var stop = page.AddButton("Stop all", () =>
+            SummonButton(page, "Summon tornado", Icons.Tornado, TornadoKind.Normal, SummonHelp);
+            SummonButton(page, "Summon supertornado", Icons.Supertornado, TornadoKind.Super, SuperHelp);
+            var stop = page.AddButton("Stop all", Icons.Stop, () =>
             {
                 Engine.StopAll();
                 ModMenu.Refresh();
@@ -30,10 +30,10 @@ namespace Disasters
             stop.Enabled = Engine.Phase == EnginePhase.Running;
         }
 
-        private static void SummonButton(MenuPage page, string label, TornadoKind kind, string help)
+        private static void SummonButton(MenuPage page, string label, ModIcon icon, TornadoKind kind, string help)
         {
             var refusal = Engine.Refusal(page.Player, kind);
-            var button = page.AddButton(label, () =>
+            var button = page.AddButton(label, icon, () =>
             {
                 // Asked again: things may have changed since the page was built.
                 if (Summon(page.Player, kind: kind) != null) ModMenu.Close(page.Player);

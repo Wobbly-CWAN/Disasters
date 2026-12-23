@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- Every Disasters entry in the mods menu has an icon.
 - Air raid sirens warn of a tornado before it starts to form: 15 s when you summon one, 40 s when one comes by itself. The sky darkens, wind rises, rain and thunder begin and loose things start to move. A summoned one reaches you after about 80 s, a supertornado after about two and a half minutes. `config disasters warning` changes the warning time.
 - A ledge over a shop front or the very edge of a roof no longer keeps a tornado from lifting you. Go at least two metres in under a roof, or indoors.
 - More and larger paper, leaves and cardboard blow past in the wind.

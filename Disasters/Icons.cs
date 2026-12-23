@@ -1,0 +1,18 @@
+using ModdingToolkit;
+
+namespace Disasters
+{
+    /// <summary>
+    /// The icons of the mods menu's entries: every entry has one. Our own drawings, from Icons/*.svg (Icons/export.sh makes the
+    /// PNGs). The game's tornado pictures are clothes, and its red cross isn't sure to be loaded, so none of its sprites are used.
+    /// </summary>
+    internal static class Icons
+    {
+        internal static readonly ModIcon Root = Own("disasters.png");
+        internal static readonly ModIcon Tornado = Own("tornado.png");
+        internal static readonly ModIcon Supertornado = Own("supertornado.png");
+        internal static readonly ModIcon Stop = Own("stop.png");
+
+        private static ModIcon Own(string file) => ModIcon.FromResource(typeof(Icons).Assembly, file);
+    }
+}
