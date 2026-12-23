@@ -320,6 +320,15 @@ namespace DisastersSelfTest
             Engine.StopAll();
             // Landed means slow with something under it, a roof as good as the ground.
             yield return Watch(all, 20f, () => all.All(o => !o.Now || Landed(o, out _)));
+            AllLanded(id, all);
+            Check($"{id} B29 nothing falls through after landing", all.All(o => o.Below > -3f), $"lowest {all.Min(o => o.Below):F1} m");
+            yield return LetGo(id, 100f);
+            CleanSpawned();
+        }
+
+        // Each thing lies on something, or the game deleted it in a part of the map nobody has loaded.
+        private void AllLanded(string id, List<Tracked> all)
+        {
             var aloft = new List<string>();
             foreach (var one in all)
             {
@@ -333,9 +342,6 @@ namespace DisastersSelfTest
                 else if (!Landed(one, out var how)) aloft.Add($"{one.Name} {how}");
             }
             Check($"{id} everything lands", aloft.Count == 0, string.Join("; ", aloft));
-            Check($"{id} B29 nothing falls through after landing", all.All(o => o.Below > -3f), $"lowest {all.Min(o => o.Below):F1} m");
-            yield return LetGo(id, 100f);
-            CleanSpawned();
         }
 
         // Slower than 1 m/s, with something solid that isn't itself within 1 m under its bounds.

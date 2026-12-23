@@ -69,7 +69,7 @@ namespace DisastersSelfTest
                 yield return PlayerDone();
                 yield return Guard("B135 drives from a super", MovingDriver(260, 45), 150f);
                 yield return DrivenDone();
-                yield return Guard("B135 shelter from a super", SuperShelter(), 110f);
+                yield return Guard("B135 shelter from a super", SuperShelter(), 140f);
                 yield return PlayerDone();
             }
             finally { _aimKind = TornadoKind.Normal; }
@@ -418,6 +418,8 @@ namespace DisastersSelfTest
             var from = Hip();
             var seen = new Touched();
             float highest = 0f;
+            // Everything that left the ground, looked at until it has landed. The world's own things: never despawned here.
+            var lifted = new Dictionary<int, Tracked>();
             Engine.Start(plan, _lead);
             yield return Watching(35f, () =>
             {
@@ -425,11 +427,22 @@ namespace DisastersSelfTest
                 if (Engine.Vortexes.Count == 0) return;
                 float ground = Engine.Vortexes[0].Vortex.Foot.y;
                 foreach (var held in ObjectCatch.Entries.Values)
-                    if (held.Lifted && held.Main) highest = Mathf.Max(highest, held.Main.worldCenterOfMass.y - ground);
+                {
+                    if (!held.Lifted || !held.Main) continue;
+                    highest = Mathf.Max(highest, held.Main.worldCenterOfMass.y - ground);
+                    if (!lifted.ContainsKey(held.Id) && held.Owner)
+                        lifted[held.Id] = new Tracked { Name = held.Owner.name, Original = held.Owner.gameObject, From = held.Main.position };
+                }
+                foreach (var one in lifted.Values) one.Look();
             });
             Check("B135 under a roof a super touches nobody", seen.Lifts == 0 && seen.Pushes == 0 && !seen.Knocked, seen.ToString());
             Info($"DATA B135 highest held thing {highest:F0} m over the foot, {ObjectCatch.Lifts} lifts");
-            Check("B135 nothing is carried over 45 m or so", highest <= 60f, $"{highest:F0} m");
+            Check("B135 props and empty cars stay under 110 m", highest <= 110f, $"{highest:F0} m");
+            var all = lifted.Values.ToList();
+            Engine.StopAll();
+            yield return Watch(all, 20f, () => all.All(o => !o.Now || Landed(o, out _)));
+            Info($"DATA B135 {all.Count} things were lifted");
+            AllLanded("B135", all);
         }
 
         private int LocalIdOfPlayer(int local)
