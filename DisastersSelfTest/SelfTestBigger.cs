@@ -220,9 +220,19 @@ namespace DisastersSelfTest
             float fast = 0f;
             var held = new Dictionary<Tracked, double>();
             var up = new Dictionary<Tracked, double>();
+            float fell = 0f;
+            void Falling()
+            {
+                foreach (var thing in cars)
+                {
+                    var body = thing.Now ? thing.Now.GetComponentInChildren<Rigidbody>() : null;
+                    if (body) fell = Mathf.Max(fell, -body.velocity.y);
+                }
+            }
             Engine.Start(plan, 2);
             yield return Watching((float)(off / speed) + 20f, () =>
             {
+                Falling();
                 seen.Look(player, 0, start);
                 if (Engine.Vortexes.Count == 0) return;
                 double d = FromAxis(Hip());
@@ -255,8 +265,9 @@ namespace DisastersSelfTest
                 Check($"{id} {group.Name} are taken inside their drag", first > 0 && first <= 1.15 * thingDrag, $"{first:F0} m, drag {thingDrag:F0} m");
             }
             Engine.StopAll();
-            yield return Watch(all, 25f, () => all.All(o => !o.Now || Landed(o, out _)));
+            yield return Watch(all, 25f, () => { Falling(); return all.All(o => !o.Now || Landed(o, out _)); });
             AllLanded(id, all);
+            Check($"{id} parked cars never fall faster than 37 m/s", fell <= 37f, $"{fell:F1} m/s");
             Check($"{id} nothing falls through", all.All(o => o.Below > -3f), $"lowest {all.Min(o => o.Below):F1} m");
             yield return LetGo(id, 100f);
         }

@@ -18,7 +18,7 @@ namespace Disasters
         private const double SwapTimeout = 2, FallCare = 20;
         private const float Down = 4f;
 
-        // Cars with a driver that a super had in the air, by the entry's ID, until they are down.
+        // Vehicles that a tornado had in the air, by the entry's ID, until they are down.
         private struct Fall { internal Rigidbody Main; internal Rigidbody[] Bodies; internal double Until; }
         private static readonly Dictionary<int, Fall> Falls = new Dictionary<int, Fall>();
 
@@ -619,7 +619,7 @@ namespace Disasters
                 var spin = Catch.Row(held.Kind);
                 held.Main.AddTorque(axis.normalized * (float)Luck.Range(spin.SpinFrom, spin.SpinTo), ForceMode.VelocityChange);
             }
-            if (held.Lifted && t.Super && held.Kind == CatchKind.Occupied)
+            if (held.Lifted && t.Super && held.Vehicle)
                 Falls[held.Id] = new Fall { Main = held.Main, Bodies = held.Bodies, Until = now + FallCare };
             var velocity = Plain(held.Main.velocity);
             var a = held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity)
