@@ -10,10 +10,13 @@ namespace Disasters
     internal static class WindPush
     {
         private const float Round = 45f, LightMass = 60f;
-        private const int Most = 12, AStep = 4;
+        // Far more are queued than may be shoved: many turn out to be traffic or things that stay.
+        private const int Most = 12, Queued = 40, AStep = 4;
         private const double Every = 1;
 
-        private struct Shove { internal Rigidbody Body; internal WorldDynamicObject Owner; internal PlayerVehicle Vehicle; internal Vector3 Way; internal float Strength; }
+        private struct Shove { internal Rigidbody Body; internal WorldDynamicObject Owner; internal PlayerVehicle Vehicle; internal Vector3 Way; internal float Strength; internal Count Took; }
+        // What was shoved for one player in one gust.
+        private sealed class Count { internal int Taken; }
 
         private static readonly Dictionary<int, int> LastGust = new Dictionary<int, int>();
         private static readonly Queue<Shove> Waiting = new Queue<Shove>();
@@ -68,9 +71,10 @@ namespace Disasters
                 var at = player.Position;
                 if (!at.HasValue) continue;
                 int found = 0;
+                var took = new Count();
                 foreach (var c in Physics.OverlapSphere(at.Value, Round, ~0, QueryTriggerInteraction.Ignore))
                 {
-                    if (found >= Most) break;
+                    if (found >= Queued) break;
                     var body = c ? c.attachedRigidbody : null;
                     if (!body || body.isKinematic || !Seen.Add(body.GetInstanceID())) continue;
                     var p = body.position;
@@ -81,7 +85,7 @@ namespace Disasters
                     var way = new Vector3((float)t.Foot.X - p.x, 0f, (float)t.Foot.Z - p.z).normalized;
                     way = (way + 0.35f * new Vector3(-way.z, 0f, way.x)).normalized;
                     float strength = gust * (float)(LifeCurve.Lerp(1, 0.35, d / wind) * Tuning.Strength);
-                    Waiting.Enqueue(new Shove { Body = body, Owner = owner, Vehicle = body.GetComponentInParent<PlayerVehicle>(), Way = way, Strength = strength });
+                    Waiting.Enqueue(new Shove { Body = body, Owner = owner, Vehicle = body.GetComponentInParent<PlayerVehicle>(), Way = way, Strength = strength, Took = took });
                     found++;
                 }
             }
@@ -89,11 +93,12 @@ namespace Disasters
 
         private static void Push(Shove s, bool job, double now)
         {
-            if (!s.Body || !s.Owner || s.Body.isKinematic || s.Owner.networkObject == null) return;
+            if (s.Took.Taken >= Most || !s.Body || !s.Owner || s.Body.isKinematic || s.Owner.networkObject == null) return;
             var verdict = Candidates.Judge(s.Owner, s.Body, s.Vehicle, job, now);
             // Traffic steers itself; everything the tornado may not take is left alone here too.
             if (!CatchRules.Takes(verdict) || verdict == Verdict.Traffic) return;
             if (Candidates.Roofed(s.Owner, s.Body, now)) return;
+            s.Took.Taken++;
             Shoved++;
             var over = Vector3.Cross(Vector3.up, s.Way);
             if (verdict == Verdict.Driven) s.Body.AddForce(s.Way * (0.6f * s.Strength), ForceMode.VelocityChange);

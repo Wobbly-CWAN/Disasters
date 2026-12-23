@@ -63,6 +63,8 @@ namespace DisastersSelfTest
             yield return BigDone();
             yield return Guard("B162 wind zone", BigWindZone(), 90f);
             yield return BigDone();
+            yield return Guard("B174 wind in town", TownWind(), 110f);
+            yield return BigDone();
             yield return Guard("B163 shakes and bangs", ShakesAndBangs(), 110f);
             yield return BigDone();
             yield return Guard("B164 a change while it runs", LiveChange(), 90f);
@@ -292,18 +294,54 @@ namespace DisastersSelfTest
             var seen = new Touched();
             WindPush.Shoved = 0;
             WindPush.LongestMs = 0;
+            // Seen from behind the player, toward the things and the tornado, every 7 s.
+            yield return Pin(spot - from * 9f + Vector3.up * 5f, spot + from * 12f + Vector3.up);
             Engine.Start(plan, 2);
+            float began = Time.time;
+            int shot = 0;
             yield return Watching(35f, () =>
             {
                 seen.Look(player, 0, start);
                 foreach (var thing in all) thing.Look();
+                if (shot < 5 && Time.time - began >= 2f + 7f * shot) StartCoroutine(Shot($"wind-{shot++}"));
             });
+            Unpin();
             Info($"DATA B162 {WindPush.Shoved} shoves, longest look {WindPush.LongestMs:F2} ms, player {seen}; " +
                  string.Join(", ", all.Select(t => $"{t.Name} moved {t.Moved:F1} m")));
             Check("B162 the wind shoves loose things", WindPush.Shoved > 0, $"{WindPush.Shoved}");
             Check("B162 a look for them is under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms");
             Check("B162 it takes nothing", all.All(t => !t.Held && !t.Lifted), string.Join(", ", all.Where(t => t.Held || t.Lifted).Select(t => t.Name)));
             Check("B162 and lifts nobody", seen.Lifts == 0 && !seen.Knocked, seen.ToString());
+        }
+
+        // ------------------------------------------------------------------ B174
+
+        // The same wind zone in town, where traffic and things that stay are all round: the world's own things move too.
+        private IEnumerator TownWind()
+        {
+            yield return Teleport(City);
+            yield return Wait(5f);
+            var spot = Character().GetPlayerPosition();
+            var near = new Dictionary<Rigidbody, Vector3>();
+            foreach (var c in Physics.OverlapSphere(spot, 45f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                var body = c ? c.attachedRigidbody : null;
+                if (body && !body.isKinematic && body.GetComponentInParent<WorldDynamicObject>() && !near.ContainsKey(body))
+                    near[body] = body.position;
+            }
+            var from = Flat(ClearYaw(spot, 150f));
+            var plan = Approach(TornadoKind.Normal, 78, spot, from, 150, Still);
+            uint player = IdOfPlayer(0);
+            var start = Hip();
+            var seen = new Touched();
+            WindPush.Shoved = 0;
+            WindPush.LongestMs = 0;
+            Engine.Start(plan, 2);
+            yield return Watching(35f, () => seen.Look(player, 0, start));
+            int moved = near.Count(n => n.Key && (n.Key.position - n.Value).magnitude > 0.5f);
+            Info($"DATA B174 town: {WindPush.Shoved} shoves, {moved} of {near.Count} loose bodies near moved over 0.5 m, longest look {WindPush.LongestMs:F2} ms");
+            Check("B174 the wind shoves things in town", WindPush.Shoved > 0 && moved > 0, $"{WindPush.Shoved} shoves, {moved} moved");
+            Check("B174 a look for them is under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms");
         }
 
         // ------------------------------------------------------------------ B163
