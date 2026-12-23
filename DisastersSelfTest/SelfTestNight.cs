@@ -151,7 +151,7 @@ namespace DisastersSelfTest
                 && Mathf.Abs(after.End - before.End) < 15f, $"end {before.End:F0} before, {after.End:F0} after");
         }
 
-        // The mean brightness of the pixels the funnel covers, with it drawn and without.
+        // The funnel's colour against the sky beside it, in one picture with nothing hidden.
         private IEnumerator Against()
         {
             foreach (float distance in new[] { 100f, 200f })
@@ -160,30 +160,62 @@ namespace DisastersSelfTest
                 yield return Eye(distance, 45f);
                 Engine.Start(Standing(TornadoKind.Normal, 45), 45);
                 yield return Wait(4f);
-                var funnel = Engine.Vortexes.FirstOrDefault()?.View?.Model.Root.GetComponentsInChildren<Renderer>(true)
-                    .FirstOrDefault(r => r.name == "Tornado");
-                if (!funnel) { Check($"B41 {distance:F0} m: there is a funnel", false); Engine.End(); continue; }
+                var live = Engine.Vortexes.FirstOrDefault();
+                if (live?.View == null) { Check($"B41 {distance:F0} m: there is a funnel", false); Engine.End(); continue; }
                 var pictures = new List<Color32[]>();
                 yield return Screen32(pictures);
-                funnel.forceRenderingOff = true;
-                yield return Frames(2);
-                yield return Screen32(pictures);
-                double with = 0, without = 0;
-                long n = 0;
-                for (int i = 0; i < pictures[0].Length; i++)
+                var camera = CameraOf(0).Camera;
+                var life = live.Vortex.Life;
+                var foot = live.Vortex.Foot;
+                float h = (float)life.Height;
+                var right = camera.transform.right;
+                right.y = 0f;
+                right.Normalize();
+                List<Color32> funnel = new List<Color32>(), left = new List<Color32>(), other = new List<Color32>();
+                foreach (float share in new[] { 0.45f, 0.55f, 0.65f })
                 {
-                    Color32 a = pictures[0][i], b = pictures[1][i];
-                    if (Math.Abs(a.r - b.r) + Math.Abs(a.g - b.g) + Math.Abs(a.b - b.b) <= 12) continue;
-                    with += (a.r + a.g + a.b) / 3.0;
-                    without += (b.r + b.g + b.b) / 3.0;
-                    n++;
+                    var axis = foot + Vector3.up * (share * h);
+                    float radius = (float)(life.Width * h * FlyingPlan.Funnel(share));
+                    var middle = camera.WorldToScreenPoint(axis);
+                    // Half the funnel's radius to each side.
+                    float half = Mathf.Abs(camera.WorldToScreenPoint(axis + right * (0.5f * radius)).x - middle.x);
+                    Patch(pictures[0], middle, half, funnel);
+                    Patch(pictures[0], camera.WorldToScreenPoint(axis - right * (1.3f * h)), half, left);
+                    Patch(pictures[0], camera.WorldToScreenPoint(axis + right * (1.3f * h)), half, other);
                 }
-                double difference = n == 0 ? 0 : Math.Abs(with - without) / n;
-                Check($"B41 {distance:F0} m: the funnel stands out from the sky by 20 of 255", difference >= 20,
-                    $"{difference:F1} over {n} pixels");
+                if (funnel.Count == 0 || left.Count == 0 || other.Count == 0)
+                    Check($"B41 {distance:F0} m: the funnel and both sky sides are in the picture", false,
+                        $"{funnel.Count}, {left.Count} and {other.Count} pixels");
+                else
+                {
+                    Color32 f = Median(funnel), l = Median(left), r = Median(other);
+                    double dr = f.r - (l.r + r.r) / 2.0, dg = f.g - (l.g + r.g) / 2.0, db = f.b - (l.b + r.b) / 2.0;
+                    double difference = Math.Sqrt(dr * dr + dg * dg + db * db);
+                    Info($"DATA B41 {distance:F0} m funnel={f.r},{f.g},{f.b} skyLeft={l.r},{l.g},{l.b} skyRight={r.r},{r.g},{r.b} " +
+                         $"distance={difference:F1} pixels={funnel.Count}");
+                    Check($"B41 {distance:F0} m: the funnel's colour is 25 from the sky's", difference >= 25, $"{difference:F1}");
+                }
                 Engine.End();
                 NearView.End();
             }
+        }
+
+        // The pixels of a square round a screen point, those on the screen.
+        private static void Patch(Color32[] picture, Vector3 centre, float half, List<Color32> into)
+        {
+            if (centre.z <= 0f) return;
+            int width = Screen.width, reach = Mathf.Max(1, Mathf.RoundToInt(half));
+            for (int y = (int)centre.y - reach; y <= (int)centre.y + reach; y++)
+                for (int x = (int)centre.x - reach; x <= (int)centre.x + reach; x++)
+                    if (x >= 0 && x < width && y >= 0 && y < Screen.height)
+                        into.Add(picture[y * width + x]);
+        }
+
+        // Each channel's own median.
+        private static Color32 Median(List<Color32> pixels)
+        {
+            byte Middle(Func<Color32, byte> channel) => pixels.Select(channel).OrderBy(v => v).ElementAt(pixels.Count / 2);
+            return new Color32(Middle(c => c.r), Middle(c => c.g), Middle(c => c.b), 255);
         }
 
         private IEnumerator NightSheet(Weathers w)
