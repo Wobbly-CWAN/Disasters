@@ -165,6 +165,7 @@ namespace DisastersSelfTest
                 if (live?.View == null) { Check($"B41 {distance:F0} m: there is a funnel", false); Engine.End(); continue; }
                 var pictures = new List<Color32[]>();
                 yield return Screen32(pictures);
+                yield return Shot($"b41-night-storm-{distance:F0}");
                 var camera = CameraOf(0).Camera;
                 var life = live.Vortex.Life;
                 var foot = live.Vortex.Foot;
