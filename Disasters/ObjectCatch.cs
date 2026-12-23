@@ -188,6 +188,8 @@ namespace Disasters
                 if (Entries.ContainsKey(id) || Ignored.Contains(id) || (Resting.TryGetValue(id, out var until) && now < until)) continue;
                 try
                 {
+                    // Its scene is still loading: its marks aren't set yet. Asked again at the next look round.
+                    if (item.Owner.networkObject == null) { Candidates.Refuse("NotReady", item.Vehicle); continue; }
                     var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, anyJob, now);
                     if (CatchRules.Lasting(verdict)) Ignored.Add(id);
                     if (!CatchRules.Takes(verdict)) continue;
@@ -233,7 +235,7 @@ namespace Disasters
             held.Bodies = owner.GetComponentsInChildren<Rigidbody>();
             held.Main = vehicle ? vehicle.GetComponent<Rigidbody>() : held.Bodies.OrderByDescending(b => b.mass).FirstOrDefault(b => !b.isKinematic);
             held.Kind = KindOf(held, vehicle && Candidates.Occupied(vehicle));
-            var size = new Bounds(owner.transform.position, Vector3.one);
+            var size = new Bounds(owner.gameObject.transform.position, Vector3.one);
             foreach (var c in owner.GetComponentsInChildren<Collider>())
                 if (c && c.enabled && !c.isTrigger) size.Encapsulate(c.bounds);
             held.Half = Math.Min(8, Math.Max(size.extents.x, size.extents.z));

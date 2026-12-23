@@ -213,10 +213,12 @@ namespace Disasters
             if (Roofs.TryGetValue(id, out var known) && now - known.At < RoofKeeps) return known.Under;
             int mask = LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain");
             bool under = false;
+            // Not owner.transform: the game's class hides it with a field that is null until the object is networked.
+            var self = owner.gameObject.transform;
             foreach (var hit in Physics.RaycastAll(main.worldCenterOfMass, Vector3.up, RoofReach, mask, QueryTriggerInteraction.Ignore))
             {
                 var c = hit.collider;
-                if (!c || c.attachedRigidbody || c.GetComponent<TerrainCollider>() || c.transform.IsChildOf(owner.transform)) continue;
+                if (!c || c.attachedRigidbody || c.GetComponent<TerrainCollider>() || c.transform.IsChildOf(self)) continue;
                 under = true;
                 break;
             }
