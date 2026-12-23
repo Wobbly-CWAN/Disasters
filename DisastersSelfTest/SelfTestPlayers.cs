@@ -648,7 +648,11 @@ namespace DisastersSelfTest
             yield return Until(() => Hip().y - from.y >= 10f, 30f, high);
             Check("B81 the player is 10 m up", high.Ok, $"{Hip().y - from.y:F1} m");
             Settings.Active.Value = false;
-            yield return new WaitForFixedUpdate();
+            // The toolkit looks at a world's switch four times a second.
+            float off = Time.fixedTime;
+            do yield return new WaitForFixedUpdate();
+            while (Engine.Vortexes.Count > 0 && Time.fixedTime - off < 0.5f);
+            Info($"DATA B81 tornados {Engine.Vortexes.Count} after {Time.fixedTime - off:F2} s");
             var parts = ModInterop.Items<RagdollPart>(Character().GetPlayerBody().GetRagdollParts()).Select(p => p.GetRigidbody()).ToList();
             float before = parts.Average(b => b.velocity.y), time = Time.fixedTime;
             for (int i = 0; i < 8; i++) yield return new WaitForFixedUpdate();
