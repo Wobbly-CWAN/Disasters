@@ -16,7 +16,7 @@ The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). It was tes
 ## What happens
 
 1. You get a warning, 40 seconds long. The sky darkens, the wind picks up, rain and thunder start, and air raid sirens sound all over the island.
-2. The tornado forms. That takes about a minute, or a minute and a half for a supertornado.
+2. The tornado forms. That takes about a minute, or a minute and a half for a supertornado. It is dangerous already: the wind drags you from about half way on, and just before the funnel touches the ground it starts to lift. Aircraft are thrown as soon as they fly into what hangs from the cloud.
 3. It comes across the island. A summoned one reaches you about two and a quarter minutes after you press the button. A supertornado takes about three and a half. Then it travels on, for about six minutes in all. It fades once nobody can see it, or out over the sea.
 4. In the open, you are dragged in, lifted and thrown. Press jump after you land to get up. Falls do not hurt.
 
@@ -26,7 +26,7 @@ A normal tornado is 80 to 180 m tall and throws you from 45 m up at most. A supe
 
 **Driving:** a car or boat with someone in it is pulled less. Keep driving and you can get away. Stop close to the tornado and it takes the car with you in it.
 
-**Flying:** planes and helicopters are taken too, parked or in the air: the wind shakes them, the funnel pulls them in, spins them round and throws them, and then the pilot can try to save it. Fly above the funnel's top and you are safe. Some blow up when they come down.
+**Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot, and you survive that. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
 
 ## Summon and stop
 
@@ -69,6 +69,7 @@ These are for all your worlds on this PC. Each one is a multiplier, and 1 is the
 | `shake` | 0 to 3 | Camera shake. 0: none |
 | `size`, `supersize` | 0.3 to 2, 0.3 to 1.5 | How tall tornados are |
 | `strength` | 0.2 to 3 | How hard they drag and lift |
+| `aircraft` | 0 to 2 | How rough they are on planes and helicopters. 0 leaves them alone |
 | `speed` | 0.3 to 3 | How fast they travel |
 | `props`, `debris` | 0 to 3 | Flying junk and dust. Lower them if your frame rate drops |
 | `objects` | 0.3 to 2 | How many real things they can hold. More costs frame rate |

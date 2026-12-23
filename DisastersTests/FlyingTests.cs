@@ -28,62 +28,106 @@ internal static class FlyingTests
 
     // ------------------------------------------------------------------ in the drag
 
-    private struct Pass { internal bool Lifted; internal double Nearest, Moved, Fastest; }
+    private enum Course { Straight, TurnsAway, Hovers }
 
-    // A helicopter from a place beside the tornado: hovering, or full speed away from it. thrust: m/s² (0.8 a step is 40).
-    private static Pass Helicopter(double height, double share, double thrust)
+    private struct Pass { internal bool Lifted, InBody; internal double Nearest, Fastest, Tilt, Off, Drop; internal int Blows; }
+
+    // One springy angle, as the game steers them: a plane's spring 36 and damping 18, a helicopter's 225 and 22.5.
+    private struct Swing
     {
-        var t = Of(height, default, default);
-        double reach = Catch.PullRadius(CatchKind.Occupied, t);
-        V3 p = new V3(share * reach, 25, 0), from = p, v = default;
-        double throttle = 0;
-        var pass = new Pass { Nearest = 1e9 };
-        for (double now = 0; now < 20; now += Dt)
+        private double _speed;
+        internal double At;
+        internal void Step(bool plane, double push)
         {
-            double d = Catch.Distance(t, p);
-            pass.Nearest = Math.Min(pass.Nearest, d);
-            if (d <= Flying.LiftRadius(t, p)) { pass.Lifted = true; break; }
-            throttle += (1 - throttle) * Dt;
-            v += (Flying.Pull(t, p, v) + Catch.Outward(t, p) * (thrust * throttle) - v) * Dt;
-            p += v * Dt;
-            pass.Fastest = Math.Max(pass.Fastest, v.Length);
+            _speed += (push - (plane ? 36 : 225) * At - (plane ? 18 : 22.5) * _speed) * Dt;
+            _speed = Math.Max(-7, Math.Min(7, _speed));
+            At += _speed * Dt;
         }
-        pass.Moved = (p - from).Length;
-        return pass;
     }
 
-    // A plane coming in at 50 m/s along z, its line `miss` from the axis; it turns away `turnAt` from the axis (0: never).
-    private static Pass Plane(double height, double miss, double speed, double turnAt)
+    // Flown in along z, its line `miss` from the axis, or put at (miss, at) with Hovers; TurnsAway: straight out from `turnAt`.
+    // A plane keeps its speed along its nose; a helicopter's rotor pushes with `speed` m/s², drag 1 a second.
+    private static Pass Flight(Twister t, bool plane, Course course, double height, double miss, double from, double speed, double turnAt, uint seed)
     {
-        var t = Of(height, default, default);
-        double reach = Catch.PullRadius(CatchKind.Occupied, t), yaw = 0;
-        V3 p = new V3(miss, 30, -reach - 100), v;
+        V3 p = new V3(miss, height, from), v = plane || course != Course.Straight ? default : new V3(0, 0, speed);
+        double yaw = 0, keep = height;
+        var knocks = new Flying.Knocks(seed);
+        Swing roll = default, pitch = default, off = default;
         var pass = new Pass { Nearest = 1e9 };
         for (double now = 0; now < 40; now += Dt)
         {
-            double d = Catch.Distance(t, p);
+            double d = Catch.Distance(t, p), share = (p.Y - t.Tip) / Math.Max(1, t.Height - t.Tip);
             pass.Nearest = Math.Min(pass.Nearest, d);
             if (d <= Flying.LiftRadius(t, p)) { pass.Lifted = true; break; }
-            if (turnAt > 0 && d < turnAt)
+            pass.InBody |= share >= 0 && share < 1 && d <= t.Width * t.Height * Catch.Funnel(share);
+            if (course == Course.TurnsAway && d < turnAt)
             {
                 var away = Catch.Outward(t, p);
-                double want = Math.Atan2(away.X, away.Z) * 180 / Math.PI, off = want - yaw;
-                while (off > 180) off -= 360;
-                while (off < -180) off += 360;
+                double want = Math.Atan2(away.X, away.Z) * 180 / Math.PI, left = want - yaw;
+                while (left > 180) left -= 360;
+                while (left < -180) left += 360;
                 // The nose follows the view with half a second's lag, 90 degrees a second at most.
-                yaw += Math.Max(-90, Math.Min(90, off * 2)) * Dt;
+                yaw += Math.Max(-90, Math.Min(90, left * 2)) * Dt;
             }
-            v = Way(yaw) * speed + Flying.Drift(t, p);
+            double blows = Flying.Blows(t, p);
+            if (knocks.Step(now, blows, out var push, out var turn)) pass.Blows++;
+            double twist = plane ? Flying.PlaneTwist : Flying.HeliTwist;
+            pitch.Step(plane, turn.X * twist); off.Step(plane, turn.Y * twist); roll.Step(plane, turn.Z * twist);
+            pass.Tilt = Math.Max(pass.Tilt, Math.Abs(roll.At) * 57.3);
+            pass.Off = Math.Max(pass.Off, Math.Abs(off.At) * 57.3);
+            var nose = Way(yaw + off.At * 57.3);
+            if (plane)
+            {
+                v = nose * (speed * Math.Cos(pitch.At)) + new V3(0, -Math.Sin(pitch.At) * speed, 0) + Flying.Drift(t, p) + push * Flying.PlaneBlow;
+                // The pilot steers back to the height.
+                v.Y += Math.Max(-8, Math.Min(8, keep - p.Y));
+            }
+            else
+            {
+                double thrust = course == Course.Hovers ? 0 : speed, rising = Flying.Rising(t, p), up = push.Y * Flying.HeliBlow;
+                var a = Flying.Pull(t, p, v) + push.Flat * Flying.HeliBlow + nose * thrust - v;
+                if (rising > 1.5 || Math.Abs(up) > 6) { a.Y = up + (rising > 1.5 ? Math.Max(-15, Math.Min(25, 3 * (rising - v.Y))) : 0) - v.Y; keep = p.Y; }
+                else a.Y = 50 * (keep - p.Y) - v.Y;
+                v += a * Dt;
+            }
             p += v * Dt;
-            if (now > 2 && d > reach + 60) break;
+            pass.Drop = Math.Max(pass.Drop, height - p.Y);
+            pass.Fastest = Math.Max(pass.Fastest, v.Length);
+            if (d > Flying.Reach(t, p) + 60 && (now > 1 && course != Course.Straight ? Dot(v, Catch.Outward(t, p)) > 0 : p.Z > 0)) break;
         }
-        pass.Moved = Math.Abs(p.X - miss);
         return pass;
+    }
+
+    private static double Share(int of, Func<uint, bool> what) => Enumerable.Range(1, of).Count(i => what((uint)i)) / (double)of;
+
+    // Straight through the visible funnel at every speed, height and offset from its axis: nobody comes out on the other side.
+    private static void Crossings(Action<string, bool, string> check, string name, Twister t)
+    {
+        int all = 0, taken = 0, through = 0;
+        foreach (bool plane in new[] { true, false })
+            foreach (double speed in plane ? new[] { 22.0, 50, 80, 120, 200 } : new[] { 10.0, 30, 50, 80 })
+                for (double share = 0.04; share < 1; share += 0.08)
+                    foreach (double aside in new[] { 0, 0.3, 0.6, 0.9, 0.98 })
+                    {
+                        double h = t.Tip + share * (t.Height - t.Tip), body = t.Width * t.Height * Catch.Funnel(share);
+                        // Held to its line: the wind only helps the tornado.
+                        bool lifted = false, inside = false;
+                        for (double z = -400; z < 400 && !lifted; z += speed * Dt)
+                        {
+                            var p = new V3(aside * body, h, z);
+                            lifted = Catch.Distance(t, p) <= Flying.LiftRadius(t, p);
+                            inside |= !lifted && Catch.Distance(t, p) <= body;
+                        }
+                        all++;
+                        if (lifted) taken++;
+                        if (inside) through++;
+                    }
+        check($"B262 {name}: nobody flies through the funnel's body, whatever the speed, height and offset", taken == all && through == 0, $"{all - taken} of {all} crossings unharmed");
     }
 
     // ------------------------------------------------------------------ lifted, thrown and down
 
-    private struct Trip { internal End End; internal double ThrownAt, Held; internal bool Tumbles, WhileHeld, Through; }
+    private struct Trip { internal End End; internal double ThrownAt, Held; internal bool Tumbles, WhileHeld, Through, Burst; internal int Hits; internal double Fastest, Turned, Flung; }
 
     private static Trip One(ClimbTests.World world, bool plane, Pilot pilot, double height, uint seed, double startUp = 0)
     {
@@ -94,10 +138,12 @@ internal static class FlyingTests
         var t = Of(height, default, dir * luck.Range(super ? 5 : 3, super ? 9 : 6));
         var foot = p + side * miss - dir * Catch.PullRadius(CatchKind.Occupied, t);
         foot.Y = 0;
-        double draw = luck.Next01(), spread = luck.Range(1, 1.25), liftedAt = -1, cameIn = 0, thrownAt = -1, touched = -1, still = 0;
+        double liftedAt = -1, cameIn = 0, thrownAt = -1, touched = -1, still = 0;
         double nose = luck.Range(-1, 1), tilt = luck.Range(0, Math.PI), turning = 0, speed = 0, pitch = 0;
         V3 heading = dir;
         var way = new Climb();
+        var ride = new Flying.Ride(super, seed * 7919);
+        V3 spin = default;
         var fall = default(Flying.Descent);
         bool control = false, wreck = false;
         var trip = new Trip { ThrownAt = -1 };
@@ -109,21 +155,33 @@ internal static class FlyingTests
             if (thrownAt < 0)
             {
                 if (liftedAt < 0 && Catch.Distance(t, p) <= Flying.LiftRadius(t, p)) { liftedAt = now; cameIn = p.Y; }
+                var hit = default(V3);
+                double held = now - liftedAt;
                 a += liftedAt < 0 ? startUp > 0 ? new V3(0, G, 0) : Catch.Outer(CatchKind.Occupied, t, p, v, G)
-                                  : Catch.Lifted(CatchKind.Occupied, t, p, v, Half + 1, spread, G, way, now, world.Feel);
-                if (liftedAt >= 0 && Flying.ThrowNow(t, p, cameIn, now - liftedAt, draw))
+                                  : ride.Step(t, p, v, cameIn, held, Half + 1, G, way, now, world.Feel, out spin, out hit);
+                if (liftedAt >= 0)
+                {
+                    v += hit;
+                    trip.Turned += spin.Length * Dt * 57.3;
+                    trip.Fastest = Math.Max(trip.Fastest, v.Length);
+                    if (held >= ride.BurstsAt) { trip.End = End.Wrecked; trip.Burst = trip.WhileHeld = true; break; }
+                }
+                if (liftedAt >= 0 && ride.Over(t, p, cameIn, held))
                 {
                     thrownAt = now;
                     trip.ThrownAt = p.Y;
-                    trip.Held = now - liftedAt;
+                    trip.Held = held;
+                    trip.Hits = ride.Hits;
                     fall = Flying.Draw(plane, super, luck);
                     trip.Tumbles = fall.Tumbles;
-                    v += Flying.Thrown(fall, v, Catch.Throw(CatchKind.Occupied, t.Strength, Catch.Outward(t, p)));
+                    v += Flying.Thrown(fall, v, Flying.Fling(t, Catch.Outward(t, p)));
+                    trip.Flung = v.Flat.Length;
                 }
             }
             else
             {
                 double since = now - thrownAt;
+                if (fall.BurstsAfter > 0 && since >= fall.BurstsAfter) { trip.End = End.Wrecked; trip.Burst = true; break; }
                 if (!control && pilot != Pilot.None && since >= fall.ControlAfter)
                 {
                     control = true;
@@ -132,11 +190,11 @@ internal static class FlyingTests
                     speed = fall.Tumbles ? nose * v.Length : v.Flat.Length;
                 }
                 // The game holds its height from here: counted as saved.
-                if (control && !plane) { trip.End = End.Flying; break; }
+                if (control && !plane && since > 1.4) { trip.End = End.Flying; break; }
                 // Levelling: a pendulum with the shipped spring and damping.
                 turning += (-7 * Math.Sin(tilt) - 3.5 * turning) * Dt;
                 if (!fall.Tumbles) tilt += turning * Dt;
-                if (!control || speed < 21) a += Flying.Air(fall, v, Math.Cos(tilt), G);
+                if (!control || speed < 21) a += Flying.Air(fall, v, Math.Cos(tilt), G, since);
                 if (control)
                 {
                     double reacted = since - fall.ControlAfter - 0.5;
@@ -148,7 +206,7 @@ internal static class FlyingTests
                     double up = speed >= 20 ? Math.Sin(r) * speed + 2 : v.Y;
                     v = heading * (speed * Math.Cos(r)) + new V3(0, up, 0);
                     if (speed >= 20) a = default;
-                    if (p.Y > 60 && speed > 30) { trip.End = End.Flying; break; }
+                    if (p.Y > 60 && speed > 30 && since > 1.4) { trip.End = End.Flying; break; }
                 }
             }
             v += a * Dt;
@@ -178,9 +236,23 @@ internal static class FlyingTests
         return trip;
     }
 
+    // Room for a tornado that travels a minute and a throw at its end.
+    private static ClimbTests.World Wide()
+    {
+        var w = new ClimbTests.World();
+        for (int x = -10; x < 10; x++)
+            for (int z = -10; z < 10; z++)
+            {
+                V3 a = new V3(x * 100, 0, z * 100), b = new V3(x * 100 + 100, 0, z * 100), c = new V3(x * 100, 0, z * 100 + 100);
+                w.Add(a, b, c);
+                w.Add(b, c, new V3(x * 100 + 100, 0, z * 100 + 100));
+            }
+        return w;
+    }
+
     private static ClimbTests.World Town()
     {
-        var w = ClimbTests.Flat();
+        var w = Wide();
         var luck = new Rng(77);
         for (int x = -7; x <= 7; x++)
             for (int z = -7; z <= 7; z++)
@@ -194,35 +266,56 @@ internal static class FlyingTests
 
     internal static void Run(Action<string, bool, string> check)
     {
-        foreach (double height in new[] { 78.0, 440.0 })
+        foreach (double height in new[] { 78.0, 130, 440 })
         {
             var t = Of(height, default, default);
             double reach = Catch.PullRadius(CatchKind.Occupied, t), lift = Catch.LiftRadius(CatchKind.Occupied, t);
+            const double up = 45;
+            const int n = 40;
             Console.WriteLine($"      {height:F0} m: drag {reach:F0} m, lift {lift:F0} m");
-            foreach (var (name, thrust) in new[] { ("hovering", 0.0), ("rescue", 30), ("standard", 40), ("big", 50) })
-                Console.WriteLine($"      helicopter {name,-9} " + string.Join("  ", new[] { 0.95, 0.9, 0.8, 0.7, 0.6, 0.5 }.Select(s =>
-                {
-                    var r = Helicopter(height, s, thrust);
-                    return $"{s:F2}: {(r.Lifted ? "lifted" : "away  ")} {r.Moved,3:F0} m";
-                })));
-            foreach (double speed in new[] { 25.0, 50, 100 })
-                Console.WriteLine($"      plane {speed,3:F0} m/s straight on, or turning at the drag's edge / halfway in: " + string.Join("  ", new[] { 0, 0.3, 0.6, 0.8, 0.95 }.Select(m =>
-                    $"miss {m:F2}: " + string.Join("/", new[] { 0, reach, (reach + lift) / 2 }.Select(turn => Plane(height, m * reach, speed, turn).Lifted ? "lifted" : "past")))));
+            var rotors = new[] { ("rescue", 30.0), ("standard", 40), ("big", 50) };
+            foreach (var (name, thrust) in rotors)
+                Console.WriteLine($"      helicopter {name,-9} straight away, gets off from: " + string.Join("  ", new[] { 0.95, 0.9, 0.8, 0.7, 0.6, 0.5 }.Select(s =>
+                    $"{s:F2}: {Share(n, i => !Flight(t, false, Course.TurnsAway, up, 0.001, -s * reach, thrust, 1e9, i).Lifted):P0}")));
+            foreach (double speed in new[] { 30.0, 50, 100 })
+                Console.WriteLine($"      plane {speed,3:F0} m/s, lifted straight on / turning at the edge / half way in: " + string.Join("  ", new[] { 0, 0.3, 0.6, 0.8, 0.95 }.Select(m =>
+                    $"miss {m:F2}: {Share(n, i => Flight(t, true, Course.Straight, up, m * reach, -reach - 100, speed, 0, i).Lifted):P0}/" +
+                    $"{Share(n, i => Flight(t, true, Course.TurnsAway, up, m * reach, -reach - 100, speed, reach, i).Lifted):P0}/" +
+                    $"{Share(n, i => Flight(t, true, Course.TurnsAway, up, m * reach, -reach - 100, speed, (reach + lift) / 2, i).Lifted):P0}")));
+            foreach (double at in new[] { 0.95, 0.75, 0.6, 0.5 })
+            {
+                var past = Enumerable.Range(1, n).Select(i => Flight(t, true, Course.Straight, up, at * reach, -reach - 60, 50, 0, (uint)i)).ToList();
+                Console.WriteLine($"      a plane passing at {at:F2} of the drag: {past.Average(x => x.Blows):F1} blows, rolled {past.Average(x => x.Tilt):F0} (most {past.Max(x => x.Tilt):F0}), nose off {past.Average(x => x.Off):F0} (most {past.Max(x => x.Off):F0}) degrees, dropped {past.Max(x => x.Drop):F0} m at most");
+            }
 
-            var hover = Helicopter(height, 0.8, 0);
-            check($"B260 {height:F0} m: a hovering helicopter at 0.8 of the drag is drawn in and lifted", hover.Lifted && hover.Fastest < 16, $"{hover.Moved:F0} m, up to {hover.Fastest:F0} m/s");
-            check($"B260 {height:F0} m: from 0.9 every helicopter gets away; from close in the slowest doesn't",
-                  new[] { 30.0, 40, 50 }.All(f => !Helicopter(height, 0.9, f).Lifted) && Helicopter(height, 0.55, 30).Lifted, "");
+            var hover = Flight(t, false, Course.Hovers, up, 0.8 * reach, 0, 0, 0, 1);
+            check($"B260 {height:F0} m: a hovering helicopter at 0.8 of the drag is drawn in and lifted", hover.Lifted, $"up to {hover.Fastest:F0} m/s");
+            check($"B260 {height:F0} m: from 0.9 every helicopter gets away; from half way in the slowest doesn't",
+                  rotors.All(r => Share(n, i => !Flight(t, false, Course.TurnsAway, up, 0.001, -0.9 * reach, r.Item2, 1e9, i).Lifted) >= 0.95)
+                  && Share(n, i => Flight(t, false, Course.TurnsAway, up, 0.001, -0.5 * reach, 30, 1e9, i).Lifted) >= 0.9, "");
             check($"B261 {height:F0} m: a plane at 50 m/s that turns away at the drag's edge gets away, one flying at the funnel doesn't",
-                  new[] { 0.0, 0.3, 0.6, 0.8 }.All(m => !Plane(height, m * reach, 50, reach).Lifted) && Plane(height, 0, 50, 0).Lifted, "");
-            var over = Of(height, default, default);
-            check($"B262 {height:F0} m: over the funnel nothing pulls", Flying.Pull(over, new V3(30, height + 1, 0), default).Length == 0
-                && Flying.Drift(over, new V3(30, height + 1, 0)).Length == 0 && Flying.Drift(over, new V3(30, height - 1, 0)).Length > 0, "");
+                  new[] { 0.0, 0.3, 0.6, 0.8 }.All(m => Share(n, i => !Flight(t, true, Course.TurnsAway, up, m * reach, -reach - 100, 50, reach, i).Lifted) >= 0.9)
+                  && Share(n, i => Flight(t, true, Course.Straight, up, 0, -reach - 100, 50, 0, i).Lifted) == 1, "");
+            Crossings(check, $"{height:F0} m", t);
+            double Rolled(double m) => Enumerable.Range(1, n).Average(i => Flight(t, true, Course.Straight, up, m * reach, -reach - 60, 50, 0, (uint)i).Tilt);
+            check($"B261 {height:F0} m: the blows grow toward the middle", Rolled(0.6) > 2 * Rolled(0.95) && Rolled(0.6) > 20, $"rolled {Rolled(0.95):F0} at 0.95, {Rolled(0.6):F0} degrees at 0.6");
+            var over = new V3(30, height + 1, 0);
+            check($"B262 {height:F0} m: over the funnel nothing pulls", Flying.Pull(t, over, default).Length == 0
+                && Flying.Drift(t, over).Length == 0 && Flying.Blows(t, over) == 0 && Flying.Drift(t, new V3(30, height - 1, 0)).Length > 0, "");
+            Tuning.Aircraft = 0;
+            try { check($"B262 {height:F0} m: aircraft 0 leaves them alone", Flying.Pull(t, new V3(reach / 2, 20, 0), default).Length + Flying.Drift(t, new V3(reach / 2, 20, 0)).Length + Flying.Blows(t, new V3(reach / 2, 20, 0)) == 0, ""); }
+            finally { Tuning.Aircraft = 1; }
         }
+        Forming(check);
+        Forced(check);
+        Free(check);
+        bool Island(double x, double z, out double h) { h = x < 0 ? 20 : -50; return true; }
+        var landing = Flying.Landing(new V3(-5, 80, 0), default, new V3(30, 9, 0), G, Island);
+        check("B271 thrown toward the sea with land beside it: turned to the land, as fast as before", landing.X < 0.001 && Math.Abs(landing.Flat.Length - 30) < 1e-6 && landing.Y == 9, $"{landing.X:F0}, {landing.Z:F0}");
 
         const int seeds = 300;
-        var places = new[] { ("open", ClimbTests.Flat()), ("town", Town()) };
-        foreach (double height in new[] { 78.0, 440.0 })
+        var places = new[] { ("open", Wide()), ("town", Town()) };
+        foreach (double height in new[] { 78.0, 130, 440 })
         {
             var shares = new Dictionary<(string, bool, Pilot), double>();
             foreach (var (place, world) in places)
@@ -235,11 +328,13 @@ internal static class FlyingTests
                         shares[(place, plane, pilot)] = wrecked;
                         var thrown = all.Where(r => r.ThrownAt >= 0).Select(r => r.ThrownAt).OrderBy(x => x).ToList();
                         Console.WriteLine($"      {height:F0} m {place} {(plane ? "plane" : "helicopter"),-10} {pilot,-6}: wrecked {wrecked:P0} (held {all.Count(r => r.WhileHeld) / (double)seeds:P0}), " +
-                            $"thrown at {thrown[thrown.Count / 20]:F0}/{thrown[thrown.Count / 2]:F0}/{thrown[thrown.Count * 19 / 20]:F0} m after {all.Average(r => r.Held):F0} s, tumbling {all.Count(r => r.Tumbles) / (double)seeds:P0}");
+                            $"thrown at {thrown[thrown.Count / 20]:F0}/{thrown[thrown.Count / 2]:F0}/{thrown[thrown.Count * 19 / 20]:F0} m after {all.Average(r => r.Held):F0} s, tumbling {all.Count(r => r.Tumbles) / (double)seeds:P0}, burst {all.Count(r => r.Burst) / (double)seeds:P0}, " +
+                            $"{all.Average(r => r.Hits):F0} hits, {all.Average(r => r.Fastest):F0} m/s, turned {all.Average(r => r.Turned):F0} degrees, flung at {all.Where(r => r.ThrownAt >= 0).Average(r => r.Flung):F0} m/s");
                         check($"B263 {height:F0} m {place} {(plane ? "plane" : "helicopter")} {pilot}: all thrown, none through the ground",
                               !all.Any(r => r.Through) && all.All(r => r.ThrownAt >= 0 || r.WhileHeld), "");
                     }
-            double low = height > 200 ? 0.25 : 0.12, high = height > 200 ? 0.6 : 0.38;
+            // Between houses a small one drops them less far off, and more of them hit a wall.
+            double low = height > 200 ? 0.38 : 0.2, high = height > 200 ? 0.56 : height < 100 ? 0.46 : 0.38;
             foreach (bool plane in new[] { true, false })
                 foreach (var place in new[] { "open", "town" })
                 {
@@ -249,7 +344,127 @@ internal static class FlyingTests
                 }
         }
         var high200 = Enumerable.Range(1, 100).Select(i => One(places[0].Item2, true, Pilot.None, 440, (uint)i, 200)).ToList();
-        check("B263 one that came in at 200 m is thrown from higher than that, under the top", high200.All(r => r.ThrownAt >= 200 && r.ThrownAt < 440),
+        high200.RemoveAll(r => r.ThrownAt < 0);
+        check("B263 one that came in at 200 m is thrown from about there, under the top", high200.Count > 70 && high200.All(r => r.ThrownAt >= 170 && r.ThrownAt < 440),
               $"{high200.Min(r => r.ThrownAt):F0} to {high200.Max(r => r.ThrownAt):F0} m");
+    }
+
+    // A helicopter whose pilot does nothing, in the way of a tornado: taken, flung out, hovering where that leaves it.
+    private static void Free(Action<string, bool, string> check)
+    {
+        foreach (double height in new[] { 80.0, 130, 180, 440 })
+        {
+            var times = new List<int>();
+            int kept = 0;
+            double longest = 0;
+            for (uint seed = 1; seed <= 100; seed++)
+            {
+                var luck = new Rng(seed);
+                bool super = height > 200;
+                double reach = Catch.PullRadius(CatchKind.Occupied, Of(height, default, default)), held = -1, rest = -1, thrownAt = -99, cameIn = 0;
+                V3 p = default, v = default;
+                p.Y = 30;
+                int throws = 0;
+                Flying.Ride ride = null;
+                var way = new V3(0, 0, luck.Range(super ? 6.5 : 3.5, super ? 7.8 : 5));
+                for (double now = 0; now < 300; now += Dt)
+                {
+                    var t = Of(height, new V3(0.1 * height, 0, -reach) + way * now, way);
+                    if (held >= 0)
+                    {
+                        held += Dt;
+                        v += (ride.Step(t, p, v, cameIn, held, 3, G, null, now, null, out _, out var hit) + new V3(0, -G, 0)) * Dt + hit;
+                        if (ride.Over(t, p, cameIn, held))
+                        {
+                            longest = Math.Max(longest, held);
+                            v += Flying.Fling(t, Catch.Outward(t, p));
+                            held = -1;
+                            rest = now + Flying.Rest(++throws);
+                            thrownAt = now;
+                        }
+                    }
+                    else
+                    {
+                        bool flies = now - thrownAt > 2, lifts = Catch.Distance(t, p) <= (now >= rest ? Flying.LiftRadius(t, p) : Flying.BodyRadius(t, p))
+                                                                && now - thrownAt >= Flying.BodyRest(throws);
+                        if (lifts) { held = 0; cameIn = p.Y; ride = new Flying.Ride(super, seed * 31 + (uint)throws); }
+                        // Hovering: it keeps its height, and the wind draws it.
+                        v += ((now >= rest ? Flying.Pull(t, p, v) : default) - v.Flat * (flies ? 1 : 0.6)) * Dt;
+                        v.Y = flies ? 0 : Math.Max(-11, v.Y - G * Dt);
+                    }
+                    p += v * Dt;
+                    p.Y = Math.Max(2, p.Y);
+                }
+                times.Add(throws);
+                if (held >= 0) kept++;
+            }
+            check($"B271 {height:F0} m: a helicopter whose pilot does nothing is let go in the end", kept == 0 && times.Max() <= 8 && longest <= 15.1,
+                  $"thrown {times.Average():F1} times in 5 minutes, {times.Max()} at most; longest ride {longest:F0} s");
+        }
+    }
+
+    private static TornadoPlan Seeded(uint seed, TornadoKind kind) => TornadoPlan.Summon(seed, kind, new Point2(0, 0), 0, null, null, kind == TornadoKind.Super ? 440 : 130);
+
+    // While it forms and while it dies: whatever hangs from the cloud takes whoever flies into it.
+    private static void Forming(Action<string, bool, string> check)
+    {
+        foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
+        {
+            var plan = Seeded(1, kind);
+            foreach (double x in new[] { 0.48, 0.7, 0.85, 1.0 })
+            {
+                var s = LifeCurve.At(plan, -plan.Buildup * (1 - x));
+                Crossings(check, $"{kind} {x:P0} formed", LifeCurve.AirForces(s, default, default, kind == TornadoKind.Super));
+            }
+            double gone = plan.Life - plan.Dissipation;
+            foreach (double z in new[] { 0.3, 0.55, 0.7 })
+                Crossings(check, $"{kind} {z:P0} dead", LifeCurve.AirForces(LifeCurve.At(plan, gone + z * plan.Dissipation), default, default, kind == TornadoKind.Super));
+            var t = LifeCurve.AirForces(LifeCurve.At(plan, -0.3 * plan.Buildup), default, default, kind == TornadoKind.Super);
+            var under = new V3(5, t.Tip - 15, 0);
+            check($"B270 {kind}: under the tip it is blown about and drawn up, not taken", Flying.LiftRadius(t, under) == 0 && Flying.Rising(t, under) > 3 && Flying.Blows(t, under) > 0.3,
+                  $"up at {Flying.Rising(t, under):F1} m/s, tip at {t.Tip:F0} m");
+        }
+    }
+
+    // The force's own curve, apart from the look (B270).
+    private static void Forced(Action<string, bool, string> check)
+    {
+        foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
+        {
+            double worst = 0;
+            bool early = false, blind = false, strong = true, full = true, thin = true, look = true;
+            for (uint seed = 1; seed <= 60; seed++)
+            {
+                var plan = Seeded(seed, kind);
+                LifeState last = LifeCurve.At(plan, -plan.Buildup);
+                for (double age = -plan.Buildup; age <= plan.Life + 1; age += 1 / 30.0)
+                {
+                    var s = LifeCurve.At(plan, age);
+                    var t = LifeCurve.Forces(s, default, default, plan.Kind == TornadoKind.Super);
+                    worst = new[] { s.Force - last.Force, s.Air - last.Air, s.Lifts - last.Lifts > 0 ? s.Lifts - last.Lifts : 0, s.Reach - last.Reach }.Aggregate(worst, (w, x) => Math.Max(w, Math.Abs(x)));
+                    if (age < 0)
+                    {
+                        double lift = Catch.LiftRadius(CatchKind.Player, t);
+                        early |= lift > 0 && (age < -0.1 * plan.Buildup || !s.FunnelVisible || s.Length < 0.6);
+                        early |= s.Force > 0 && age < -0.5 * plan.Buildup;
+                        blind |= s.Air > 0.45 && s.Cloud < 0.5;
+                    }
+                    last = s;
+                }
+                var down = LifeCurve.At(plan, 0);
+                strong &= down.Force >= 0.5 && down.Air == 1;
+                full &= LifeCurve.At(plan, 12.1).Force == 1;
+                double share = down.Width / plan.Spec.FullWidth, rope = Catch.LiftRadius(CatchKind.Prop, LifeCurve.Forces(down, default, default, plan.Kind == TornadoKind.Super));
+                thin &= rope < 1.01 * share * (plan.Kind == TornadoKind.Super ? 0.30 : 0.5) * down.Height;
+                look &= Math.Abs(down.Power - 0.15) < 1e-9;
+            }
+            check($"B270 {kind}: no jump in the force", worst <= 0.05, $"{worst * 100:F1} % between frames at most");
+            check($"B270 {kind}: nothing on the ground is moved before half of the buildup, or lifted before the funnel is most of the way down", !early && !blind, "");
+            check($"B270 {kind}: at touchdown over half the force, all of it 12 s later", strong && full, "");
+            check($"B270 {kind}: a thin rope lifts only as far as it is wide; its look is as before", thin && look, "");
+            var one = Seeded(1, kind);
+            Console.WriteLine($"      {kind}, force on the ground / on aircraft / reach: " + string.Join("  ", new[] { 0.25, 0.5, 0.75, 1 }.Select(x =>
+                { var s = LifeCurve.At(one, -one.Buildup * (1 - x)); return $"{x:P0}: {s.Force:F2}/{s.Air:F2}/{s.Reach:F2}"; })));
+        }
     }
 }

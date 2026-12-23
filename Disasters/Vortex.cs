@@ -24,6 +24,8 @@ namespace Disasters
         internal readonly Gusts Gusts;
         /// <summary>How hard it gusts now, 0 to 1.</summary>
         internal double Gust => Gusts.Level(Age) * Math.Max(Life.Power, LifeCurve.RopePower * Life.Breeze);
+        /// <summary>The same as it is felt: a forming one blows harder than it looks and sounds.</summary>
+        internal double Blow => Gusts.Level(Age) * Math.Max(Life.Force, LifeCurve.RopePower * Life.Breeze);
 
         internal Vortex(VortexEntry entry)
         {

@@ -31,6 +31,10 @@ namespace Disasters
 
         internal static Jolt Lifted(bool super) => new Jolt { Strength = (super ? 0.26 : 0.20) * Tuning.Shake, Hold = 0.5, Fade = 0.35 };
 
+        /// <summary>A blow on the aircraft they sit in: short, so that even in the funnel there are breaks between.</summary>
+        internal static Jolt Blow(double hard) => new Jolt { Strength = 0.24 * hard * Tuning.Shake, Hold = 0.15, Fade = 0.2 };
+        internal const double BlowEvery = 1.8;
+
         internal static Jolt Touchdown(double distance, bool super) =>
             new Jolt { Strength = (super ? 0.18 : 0.12) * Math.Max(0, 1 - distance / (super ? 800 : 250)) * Tuning.Shake, Hold = 0.5, Fade = 0.4 };
 

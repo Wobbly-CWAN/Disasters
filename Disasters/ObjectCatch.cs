@@ -17,8 +17,11 @@ namespace Disasters
         private const float ScanEvery = 0.2f, MostScans = 0.1f, Highest = 120f, Beyond = 10f, Under = 10f, ShelterEvery = 0.25f;
         private const double SwapTimeout = 2, FallCare = 20;
         private const float Down = 4f;
-        // How fast most aircraft fall once thrown, m/s, and the seconds nothing takes them again.
-        private const double AirFall = 13, AirRest = 12;
+        // How far outside the drag an aircraft is held, as it comes fast; how often those with someone at the controls are looked
+        // for; and the seconds after which its throws are forgotten.
+        private const double AirBeyond = 90, FliersEvery = 0.1, AirForgets = 90;
+        private static readonly Dictionary<int, (int Throws, double At)> AirThrows = new Dictionary<int, (int, double)>();
+        private static double _nextFliers;
 
         // What a tornado had in the air, by the entry's ID, until it is down: at 70 m/s a barrel goes through the ground.
         private struct Fall { internal Rigidbody Main; internal Rigidbody[] Bodies; internal double Until; internal bool Vehicle; internal CollisionDetectionMode[] Modes; }
@@ -38,7 +41,10 @@ namespace Disasters
             /// <summary>A traffic car; whether any force has touched it.</summary>
             internal bool Traffic, Pushed, Lifted;
             /// <summary>Someone is in it; it is a plane or a helicopter.</summary>
-            internal bool Aboard, Air;
+            internal bool Aboard, Air, Burst;
+            /// <summary>An aircraft inside the drag, not only near it: the wind leaves it alone then.</summary>
+            internal bool Deep;
+            internal Flying.Ride Ride;
             internal double CameInAt;
             internal double Half, Spread, ThrowAt, ThrowAfter, LiftedAt;
             internal Engine.Live Pull;
@@ -117,7 +123,11 @@ namespace Disasters
             bool any = false;
             foreach (var live in Engine.Vortexes) any |= Active(live);
             if (!any) Forget();
-            else LookStep(now);
+            else
+            {
+                if (now >= _nextFliers) Fliers(now);
+                LookStep(now);
+            }
             if (Entries.Count > 0 && now >= _nextShelter) FindSheltered(now);
             Work.Clear();
             Work.AddRange(Entries.Values);
@@ -161,29 +171,67 @@ namespace Disasters
         private static V3 Plain(Vector3 v) => new V3(v.x, v.y, v.z);
         private static Vector3 Unity(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
 
-        // Nothing pulls before touchdown or once it is stopped, whatever its power still says.
-        internal static bool Active(Engine.Live live) =>
-            Engine.Vortexes.Contains(live) && !live.Vortex.Entry.EndedAt.HasValue && live.Vortex.Age >= 0 && live.Vortex.Life.Power > 0;
+        // Nothing pulls before there is something of it to see, or once it is stopped.
+        internal static bool Active(Engine.Live live) => Pulls(live, false) || Pulls(live, true);
+
+        // Up at its cloud a forming one is there before it is on the ground, and a dying one longer.
+        private static bool Pulls(Engine.Live live, bool air) =>
+            Engine.Vortexes.Contains(live) && !live.Vortex.Entry.EndedAt.HasValue && (air ? live.Vortex.Life.Air : live.Vortex.Life.Force) > 0;
+
+        private static Twister AirTwister(Engine.Live live)
+        {
+            var t = Twister(live);
+            return LifeCurve.AirForces(live.Vortex.Life, t.Foot, t.Velocity, t.Super);
+        }
+
+        // Everyone at the controls of a plane or helicopter near a tornado is held at once, before all that lies about and
+        // however much it holds already: one at 100 m/s is through the drag in a second.
+        private static void Fliers(double now)
+        {
+            _nextFliers = now + FliersEvery;
+            if (Tuning.Aircraft <= 0) return;
+            foreach (var v in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
+            {
+                if (!v || !v.gameObject.activeInHierarchy || !v.GetDriverPlayerController() || !Aircraft.Is(v)) continue;
+                var owner = v.GetWorldDynamicObject();
+                var body = v.GetComponent<Rigidbody>();
+                if (!owner || !body || owner.networkObject == null) continue;
+                int id = owner.GetInstanceID();
+                if (Entries.ContainsKey(id) || Ignored.Contains(id)) continue;
+                var at = Plain(body.worldCenterOfMass);
+                foreach (var live in Engine.Vortexes)
+                {
+                    if (!Pulls(live, true)) continue;
+                    var t = AirTwister(live);
+                    double d = Catch.Distance(t, at);
+                    if (d > Flying.Reach(t, at) + AirBeyond || at.Y < t.Foot.Y - Math.Max(Under, Catch.Below(d)) || Flying.Above(t, at)) continue;
+                    try
+                    {
+                        if (Candidates.Judge(owner, body, v, _anyJob = Candidates.AnyJob(), now) == Verdict.Driven && Candidates.Shelter(owner, body, now) == null)
+                            Take(owner, v, Verdict.Driven, live);
+                    }
+                    catch (Exception e)
+                    {
+                        Plugin.Write.LogError($"Left one aircraft alone after an error: {e}");
+                        Ignored.Add(id);
+                    }
+                    break;
+                }
+            }
+        }
 
         internal static Twister Twister(Engine.Live live)
         {
             var vortex = live.Vortex;
             // Asked for every held thing and every tornado: worked out once until the tornado itself has moved on.
-            if (live.Age == vortex.Age && live.Known.Power == vortex.Life.Power && live.Known.Foot.Y == vortex.Foot.y) return live.Known;
+            if (live.Age == vortex.Age && live.Force == vortex.Life.Force && live.Known.Foot.Y == vortex.Foot.y) return live.Known;
             var plan = vortex.Entry.Plan;
             live.Age = vortex.Age;
             // The speed from the path: the foot itself only moves once a frame.
             Point2 here = plan.Path.At(vortex.Age), next = plan.Path.At(vortex.Age + 0.1);
-            return live.Known = new Twister
-            {
-                Foot = Plain(vortex.Foot),
-                Velocity = new V3((next.X - here.X) * 10, 0, (next.Z - here.Z) * 10),
-                Height = vortex.Life.Height,
-                Width = vortex.Life.Width,
-                Power = vortex.Life.Power,
-                Strength = LifeCurve.Strength(vortex.Life),
-                Super = plan.Kind == TornadoKind.Super,
-            };
+            live.Force = vortex.Life.Force;
+            return live.Known = LifeCurve.Forces(vortex.Life, Plain(vortex.Foot), new V3((next.X - here.X) * 10, 0, (next.Z - here.Z) * 10),
+                                                 plan.Kind == TornadoKind.Super);
         }
 
         // One stage of the look round, and the next one in the next step. A new round starts when the last one is through.
@@ -273,6 +321,8 @@ namespace Disasters
             float drivenReach = dry ? DryReach : (float)Catch.FindReach(CatchKind.Occupied, t) + Beyond;
             // What stands loose is near the ground, however tall the tornado.
             float height = dry ? DryHeight : Math.Min(Highest, (float)t.Height);
+            var air = AirTwister(live);
+            bool ground = dry || Pulls(live, false);
             var foot = live.Vortex.Foot;
             var seen = Seen;
             seen.Clear();
@@ -283,11 +333,14 @@ namespace Disasters
                 if (!v || !v.gameObject.activeInHierarchy) continue;
                 var p = v.transform.position;
                 double d = Catch.Distance(t, Plain(p));
-                if ((d > reach && (d > drivenReach || !Candidates.Occupied(v))) || p.y < foot.y - Math.Max(Under, Catch.Below(d)) || p.y > foot.y + (Aircraft.Is(v) ? (float)t.Height : height)) continue;
+                if (p.y < foot.y - Math.Max(Under, Catch.Below(d)) || p.y > foot.y + (float)t.Height) continue;
+                if (!dry && d <= Flying.Reach(air, Plain(p)) + Beyond && Aircraft.Is(v)) { if (Tuning.Aircraft <= 0) continue; }
+                else if (!ground || (d > reach && (d > drivenReach || !Candidates.Occupied(v))) || p.y > foot.y + height || (!dry && Aircraft.Is(v))) continue;
                 var owner = v.GetWorldDynamicObject();
                 var body = v.GetComponent<Rigidbody>();
                 if (owner && body && seen.Add(owner.GetInstanceID()) && (dry || !Entries.ContainsKey(owner.GetInstanceID()) && !Ignored.Contains(owner.GetInstanceID()))) Found.Add((d, owner, body, v));
             }
+            if (!ground) { Found.Sort((x, y) => x.Distance.CompareTo(y.Distance)); return; }
             // A disc a turn, so one look round costs no more than a small tornado's.
             _discs.TryGetValue(live.Vortex.Entry.Id, out int turn);
             _discs[live.Vortex.Entry.Id] = turn + 1;
@@ -373,6 +426,7 @@ namespace Disasters
             }
         }
 
+        // Someone flying is held even when all the places are taken.
         private static void Take(WorldDynamicObject owner, PlayerVehicle vehicle, Verdict verdict, Engine.Live pull)
         {
             var held = new Held
@@ -390,7 +444,8 @@ namespace Disasters
             // A car a player is in is never sent back into the traffic pool.
             if (verdict == Verdict.Driven) held.Traffic = false;
             Bind(held, owner, vehicle);
-            Entries.TryHold(held.Id, held);
+            if (held.Air && held.Aboard) Entries[held.Id] = held;
+            else Entries.TryHold(held.Id, held);
         }
 
         // Ties an entry to an object: the one found, or the copy the game replaced it with.
@@ -630,7 +685,7 @@ namespace Disasters
             }
             var position = Plain(held.Main.worldCenterOfMass);
 
-            if (held.Lifted && !Active(held.Pull)) { Release(held, now); return; }
+            if (held.Lifted && !Pulls(held.Pull, held.Air) || held.Air && Tuning.Aircraft <= 0) { Release(held, now); return; }
             if (!held.Lifted)
             {
                 // The one it is deepest in owns it.
@@ -639,12 +694,13 @@ namespace Disasters
                 held.Pull = null;
                 foreach (var live in Engine.Vortexes)
                 {
-                    if (!Active(live)) continue;
-                    var other = Twister(live);
+                    if (!Pulls(live, held.Air)) continue;
+                    var other = held.Air ? AirTwister(live) : Twister(live);
                     if (held.Air && Flying.Above(other, position)) continue;
-                    double d = Catch.Distance(other, position), reach = Catch.PullRadius(held.Kind, other);
-                    near |= d <= reach + Beyond;
-                    double k = Catch.Hold(d, Catch.LiftRadius(held.Kind, other), reach);
+                    double d = Catch.Distance(other, position), reach = held.Air ? Flying.Reach(other, position) : Catch.PullRadius(held.Kind, other);
+                    // Held somewhat farther out than it is taken, or it would be let go and taken over and over.
+                    near |= d <= reach + (held.Air ? AirBeyond + 20 : Beyond);
+                    double k = Catch.Hold(d, held.Air ? Flying.LiftRadius(other, position) : Catch.LiftRadius(held.Kind, other), reach);
                     if (k <= deepest) continue;
                     held.Pull = live;
                     deepest = k;
@@ -664,14 +720,33 @@ namespace Disasters
                 return;
             }
 
-            var t = Twister(held.Pull);
+            var t = held.Air ? AirTwister(held.Pull) : Twister(held.Pull);
             double gravity = -Physics.gravity.y;
-            if (!held.Lifted && Catch.Distance(t, position) <= (held.Air ? Flying.LiftRadius(t, position) : Catch.LiftRadius(held.Kind, t)))
+            bool lifts = !held.Lifted && Catch.Distance(t, position) <= (held.Air ? Flying.LiftRadius(t, position) : Catch.LiftRadius(held.Kind, t));
+            if (held.Air && !held.Lifted)
+            {
+                held.Deep = Flying.Deep(t, position) > 0;
+                // It has just been thrown: only the funnel itself takes it again, and only once it flies.
+                if (Resting.TryGetValue(held.Id, out var until) && now < until
+                    && !(lifts && Catch.Distance(t, position) <= Flying.BodyRadius(t, position) && Aircraft.Flown(held.Vehicle) && !Aircraft.Coming(held.Vehicle) && AirThrows.TryGetValue(held.Id, out var last) && now - last.At >= Flying.BodyRest(last.Throws)))
+                {
+                    if (held.Deep && Aircraft.Flown(held.Vehicle) && !Aircraft.Coming(held.Vehicle)) Aircraft.Drag(held.Vehicle, held.Main, t, now, false);
+                    return;
+                }
+                // Over the world's edge it is only shaken.
+                lifts &= !Catch.NearEdge(position);
+            }
+            if (lifts)
             {
                 held.Lifted = true;
                 held.LiftedAt = now;
                 held.CameInAt = position.Y - t.Foot.Y;
                 Lifts++;
+                if (held.Air)
+                {
+                    held.Ride = new Flying.Ride(t.Super, (uint)(Luck.Next01() * uint.MaxValue));
+                    if (held.Aboard) Plugin.Write.LogInfo($"the tornado took {held.Vehicle.name} with someone in it at {held.CameInAt:F0} m, {held.Main.velocity.magnitude:F0} m/s");
+                }
                 var axis = new Vector3((float)Luck.Range(-1, 1), (float)Luck.Range(-1, 1), (float)Luck.Range(-1, 1));
                 var spin = Catch.Row(held.Kind);
                 held.Main.AddTorque(axis.normalized * (float)Luck.Range(spin.SpinFrom, spin.SpinTo), ForceMode.VelocityChange);
@@ -681,8 +756,8 @@ namespace Disasters
                 if (held.Lifted) Aircraft.Hold(held.Vehicle, held.Main);
                 else if (Aircraft.Flown(held.Vehicle))
                 {
-                    Aircraft.Drag(held.Vehicle, held.Main, t, now);
-                    held.Pushed = true;
+                    if (held.Deep) Aircraft.Drag(held.Vehicle, held.Main, t, now);
+                    held.Pushed |= held.Deep;
                     return;
                 }
             }
@@ -693,25 +768,46 @@ namespace Disasters
                 Falls[held.Id] = new Fall { Main = held.Main, Bodies = held.Bodies, Until = now + FallCare, Vehicle = held.Vehicle, Modes = modes };
             }
             var velocity = Plain(held.Main.velocity);
-            var a = held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity,
+            V3 whirl = default, hit = default;
+            var a = held.Air && held.Lifted ? held.Ride.Step(t, position, velocity, held.CameInAt, now - held.LiftedAt, held.Half, gravity,
+                                                             held.Way ?? (held.Way = new Climb()), now, Ground.Feel, out whirl, out hit)
+                  : held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity,
                                              held.Kind == CatchKind.Occupied ? held.Way ?? (held.Way = new Climb()) : null, now, Ground.Feel)
                                 : Catch.Outer(held.Kind, t, position, velocity, gravity);
             Push(held, Unity(a), ForceMode.Acceleration);
             held.Pushed = true;
 
             if (!held.Lifted) return;
+            if (held.Air)
+            {
+                Aircraft.Whirl(held.Main, whirl, hit);
+                if (!held.Burst && now - held.LiftedAt >= held.Ride.BurstsAt)
+                {
+                    held.Burst = true;
+                    Aircraft.BlowUp(held.Vehicle);
+                    return;
+                }
+            }
             var row = Catch.Row(held.Kind);
-            if (held.Air ? !Flying.ThrowNow(t, position, held.CameInAt, now - held.LiftedAt, held.ThrowAt)
+            if (held.Air ? !held.Ride.Over(t, position, held.CameInAt, now - held.LiftedAt)
                 : !Catch.HighEnough(held.Kind, t, position, held.ThrowAt)
                 && now - held.LiftedAt < Catch.HoldFor(held.Kind, t, held.ThrowAfter)) return;
             var outward = Catch.Clear(position, Catch.Outward(t, position), Sheltered);
-            var thrown = Catch.Throw(held.Kind, t.Strength, outward);
+            var thrown = held.Air ? Flying.Fling(t, outward) : Catch.Throw(held.Kind, t.Strength, outward);
             // With someone aboard, down on land inside the world if any direction has it.
-            if (held.Kind == CatchKind.Occupied)
-                thrown = Catch.Landing(position, velocity, thrown, gravity, Ground.Terrain,
-                                       held.Air ? AirFall : t.Super ? Catch.FallMost : double.PositiveInfinity);
+            if (held.Air) thrown = Flying.Landing(position, velocity, thrown, gravity, Ground.Terrain);
+            else if (held.Kind == CatchKind.Occupied)
+                thrown = Catch.Landing(position, velocity, thrown, gravity, Ground.Terrain, t.Super ? Catch.FallMost : double.PositiveInfinity);
             if (!held.Air) Push(held, Unity(thrown), ForceMode.VelocityChange);
-            Resting[held.Id] = now + (held.Air ? AirRest : row.Rest);
+            double rest = row.Rest;
+            if (held.Air)
+            {
+                int throws = AirThrows.TryGetValue(held.Id, out var before) && now - before.At < AirForgets ? before.Throws + 1 : 1;
+                AirThrows[held.Id] = (throws, now);
+                if (held.Aboard) Plugin.Write.LogInfo($"the tornado threw {held.Vehicle.name} at {position.Y - t.Foot.Y:F0} m after {now - held.LiftedAt:F1} s");
+                rest = Flying.Rest(throws);
+            }
+            Resting[held.Id] = now + rest;
             Release(held, now, thrown);
         }
 
@@ -821,6 +917,7 @@ namespace Disasters
             _handle = null;
             Ignored.Clear();
             Resting.Clear();
+            AirThrows.Clear();
             Owners.Clear();
             _discs.Clear();
             Sheltered.Clear();
@@ -831,7 +928,7 @@ namespace Disasters
             Lifts = Swapped = Steps = 0;
             LongestScan = Over = 0;
             StepMs = 0;
-            _nextScan = _nextShelter = _nextSweep = 0;
+            _nextScan = _nextShelter = _nextSweep = _nextFliers = 0;
         }
     }
 }

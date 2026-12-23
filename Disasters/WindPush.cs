@@ -161,7 +161,7 @@ namespace Disasters
             wind = new Wind
             {
                 Own = own, Ring = Warning.Ring(own, v.Entry.Plan), Active = ObjectCatch.Active(live), Breezes = Breezes(live),
-                Gust = v.Gust, Level = v.Gusts.Level(v.Age),
+                Gust = v.Blow, Level = v.Gusts.Level(v.Age),
             };
             Winds[v.Entry.Id] = wind;
             return wind;
@@ -243,6 +243,7 @@ namespace Disasters
         private static bool Dragged(Thing thing)
         {
             if (!thing.Owner || !ObjectCatch.Entries.TryGetValue(thing.Owner.GetInstanceID(), out var held)) return false;
+            if (held.Air) return held.Lifted || (held.Deep && held.Pull != null);
             return held.Lifted || (held.Pull != null
                 && Catch.Distance(ObjectCatch.Twister(held.Pull), Plain(thing.Body.position)) <= Catch.PullRadius(held.Kind, ObjectCatch.Twister(held.Pull)));
         }
@@ -266,7 +267,7 @@ namespace Disasters
             if (thing.Vehicle ? (driving ? took.Driving >= MostDriving : took.Parked >= MostParked) : took.Loose >= MostLoose) return;
             var verdict = Candidates.Judge(thing.Owner, body, thing.Vehicle, job, now);
             // Everything the tornado may not take is left alone here too.
-            if (!CatchRules.Takes(verdict) || Candidates.Roofed(thing.Owner, body, now)) return;
+            if (!CatchRules.Takes(verdict) || (Tuning.Aircraft <= 0 && Aircraft.Is(thing.Vehicle)) || Candidates.Roofed(thing.Owner, body, now)) return;
             if (driving) took.Driving++;
             else if (thing.Vehicle) took.Parked++;
             else took.Loose++;

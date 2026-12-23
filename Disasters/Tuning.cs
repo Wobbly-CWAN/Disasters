@@ -12,6 +12,8 @@ namespace Disasters
         internal static double Lift = 1, Drag = 1, Wind = 1;
         /// <summary>How hard it drags and lifts.</summary>
         internal static double Strength = 1;
+        /// <summary>How rough it is on planes and helicopters: the drag, the blows and how many blow up. 0 leaves them alone.</summary>
+        internal static double Aircraft = 1;
         /// <summary>How loud the wind is, and how far it carries.</summary>
         internal static double Sound = 1, Hearing = 1;
         /// <summary>How loud the mod's own low rumble and its air raid sirens are.</summary>

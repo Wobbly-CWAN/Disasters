@@ -639,7 +639,7 @@ namespace DisastersSelfTest
             if (!there) yield break;
             Engine.Start(plan, _lead);
             var active = new Outcome();
-            yield return Until(() => Engine.Vortexes.Count > 0 && ObjectCatch.Active(Engine.Vortexes[0]), 30f, active);
+            yield return Until(() => Engine.Vortexes.Count > 0 && ObjectCatch.Active(Engine.Vortexes[0]) && ObjectCatch.Twister(Engine.Vortexes[0]).Power > 0, 30f, active);
             Check("B147 a tornado is running", active.Ok);
             if (!active.Ok) yield break;
             // Radius for each metre of height at full power, so its growing doesn't count.

@@ -137,11 +137,7 @@ internal static class ReachTests
     {
         var s = LifeCurve.At(plan, age);
         Point2 a = plan.Path.At(age), b = plan.Path.At(age + 0.1);
-        return new Twister
-        {
-            Foot = new V3(a.X, 0, a.Z), Velocity = new V3((b.X - a.X) * 10, 0, (b.Z - a.Z) * 10), Height = s.Height, Width = s.Width,
-            Power = s.Power, Strength = LifeCurve.Strength(s), Super = plan.Kind == TornadoKind.Super,
-        };
+        return LifeCurve.Forces(s, new V3(a.X, 0, a.Z), new V3((b.X - a.X) * 10, 0, (b.Z - a.Z) * 10), plan.Kind == TornadoKind.Super);
     }
 
     // Getting away is allowed, not a goal: most runners are caught all the same.
@@ -163,13 +159,13 @@ internal static class ReachTests
                     bool down = false;
                     double tug = -1, from = 0, wakes = 0, top = 0;
                     int lifts = 0;
-                    for (double age = 0; age < plan.Life; age += Dt)
+                    for (double age = -plan.Buildup; age < plan.Life; age += Dt)
                     {
                         var t = At(plan, age);
                         bool ground = p.Y <= 1.001;
                         if (down && ground && e.State != PlayerState.Lifted && age > wakes) down = false;
                         bool moving = runs && tug >= 0 && !down && lifts == 0;
-                        var running = new List<Pulling> { new Pulling { Id = 1, Twister = t, Gust = gusts.Level(age) * t.Power } };
+                        var running = new List<Pulling> { new Pulling { Id = 1, Twister = t, Gust = gusts.Level(age) * (1 - t.Weak) } };
                         if (e.State == PlayerState.Thrown && t.Super) v.Y = Math.Max(v.Y, -Catch.FallMost);
                         var move = PlayerRules.Step(e, new PlayerFacts { Position = p, Grounded = ground, Moving = moving, KnockedOut = down },
                                                     running, age, () => down = true);
@@ -237,7 +233,7 @@ internal static class ReachTests
                     var plan = TornadoPlan.Summon(seed, kind, new Point2(0, 0), 0, null, null, height);
                     V3 p = new V3(0, 1, 0), v = default;
                     V3? way = null;
-                    for (double age = 0; age < plan.Life; age += Dt)
+                    for (double age = -plan.Buildup; age < plan.Life; age += Dt)
                     {
                         var t = At(plan, age);
                         double d = Catch.Distance(t, p);

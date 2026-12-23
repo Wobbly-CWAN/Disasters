@@ -31,6 +31,7 @@ namespace Disasters
             internal VortexView View;
             /// <summary>The last answer of <see cref="ObjectCatch.Twister"/>, and the age it is for.</summary>
             internal Twister Known;
+            internal double Force;
             internal double Age = double.NaN;
         }
 

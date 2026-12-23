@@ -62,7 +62,7 @@ namespace Disasters
             Running.Clear();
             foreach (var live in Engine.Vortexes)
                 if (ObjectCatch.Active(live))
-                    Running.Add(new Pulling { Id = live.Vortex.Entry.Id, Twister = ObjectCatch.Twister(live), Gust = live.Vortex.Gust });
+                    Running.Add(new Pulling { Id = live.Vortex.Entry.Id, Twister = ObjectCatch.Twister(live), Gust = live.Vortex.Blow });
             Breezes.Clear();
             foreach (var live in Engine.Vortexes)
             {
