@@ -209,7 +209,7 @@ namespace DisastersSelfTest
         {
             w.Set(w.Storm);
             yield return Wait(3f);
-            yield return Distances();
+            yield return Distances(true);
             yield return Clear();
             Unpin();
         }

@@ -81,11 +81,11 @@ namespace DisastersSelfTest
 
         // The mix with the wind silenced, with it, and silenced again, so the difference is the tornado's own and a background
         // that changed meanwhile shows as drift between the two silent passes. Read again once if it did.
-        private IEnumerator Compare(string what, Action<Sound> result, Action everyFrame = null)
+        private IEnumerator Compare(string what, Action<Sound> result, Action everyFrame = null, int attempts = 2)
         {
             var sound = new Sound();
             var silent = new float[2];
-            for (int attempt = 0; attempt < 2; attempt++)
+            for (int attempt = 0; attempt < attempts; attempt++)
             {
                 sound = new Sound();
                 for (int pass = 0; pass < 3; pass++)
@@ -245,7 +245,7 @@ namespace DisastersSelfTest
 
         private Vector3 _footAt, _away;
 
-        private IEnumerator Distances()
+        private IEnumerator Distances(bool inStorm = false)
         {
             var player = Character().GetPlayerPosition();
             _away = Flat(ClearYaw(player, 100f));
@@ -300,9 +300,11 @@ namespace DisastersSelfTest
             Aim(0, eye, eye + ahead * 10f);
             yield return Compare($"B46 sideways, tornado on the {(onRight ? "right" : "left")}", s =>
             {
+                // A gusting storm can bury both ears; the calm run keeps B46 as a hard check.
+                if (inStorm && s.Drift > Steady) { Skip("B46", "the background changed"); return; }
                 float near = onRight ? s.Right : s.Left, far = onRight ? s.Left : s.Right;
                 Check("B46 the ear toward the tornado is at least 6 dB louder", Db(near) - Db(far) >= 6f, $"{Db(near) - Db(far):F1} dB");
-            });
+            }, null, inStorm ? 4 : 2);
             yield return Clear();
         }
 
