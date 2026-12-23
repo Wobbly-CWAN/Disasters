@@ -21,6 +21,7 @@ namespace DisastersSelfTest
             // Players, cars and objects first, then saves, shelter and night; census last of the seeded ones. Cost at the very end, as it adds a second player.
             var runs = new (string Name, string Tag, float Minutes, Func<IEnumerator> Run, float Limit)[]
             {
+                ("bigger", "seed", 15f, Bigger, 1400f),
                 ("players", "seed", 8f, Players, 900f),
                 ("driven", "seed", 4f, Driven, 500f),
                 ("several", "seed", 4f, Several, 570f),

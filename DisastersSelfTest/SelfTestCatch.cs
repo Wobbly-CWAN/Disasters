@@ -124,7 +124,7 @@ namespace DisastersSelfTest
         /// <summary>A tornado that reaches <paramref name="point"/> shortly: already grown, and past its re-aim.</summary>
         private static TornadoPlan Aim(Vector3 point, double height, uint seed, double lead, out Vector3 meets)
         {
-            var plan = TornadoPlan.Summon(seed, TornadoKind.Normal, new Point2(point.x, point.z), 0, Ground.Terrain, null, height,
+            var plan = TornadoPlan.Summon(seed, _aimKind, new Point2(point.x, point.z), 0, Ground.Terrain, null, height,
                                           new List<Point2>());
             var at = plan.Path.At(plan.Path.ArrivalAge);
             meets = new Vector3((float)at.X, point.y, (float)at.Z);
@@ -133,6 +133,7 @@ namespace DisastersSelfTest
         }
 
         private static double _lead;
+        private static TornadoKind _aimKind = TornadoKind.Normal;
 
         /// <summary><see cref="Aim"/> with the first of 40 seeds whose meeting point, and every spot the section puts a
         /// thing on, has nothing over the ground. False, and a failed check, when none has.</summary>

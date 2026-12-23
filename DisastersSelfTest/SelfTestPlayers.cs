@@ -501,12 +501,12 @@ namespace DisastersSelfTest
             __result = new Vector2(Vector3.Dot(_steer, hip.right), Vector3.Dot(_steer, hip.forward));
         }
 
-        private IEnumerator RunsAway()
+        private IEnumerator RunsAway(double height = 70, double lead = 20)
         {
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
             var away = Vector3.zero;
-            var plan = PlanAt(spot, 70, 20, 30f, (at, p) =>
+            var plan = PlanAt(spot, height, lead, 30f, (at, p) =>
             {
                 if (!Open(at)) return false;
                 away = Vector3.Cross(Vector3.up, Heading(p));
@@ -552,7 +552,7 @@ namespace DisastersSelfTest
             Info($"DATA B19 ran {ran:F1} m in {ranFor:F1} s ({(ranFor > 0 ? ran / ranFor : 0):F1} m/s) before any lift, " +
                  $"{(axis < double.MaxValue ? axis : -1):F1} m from the axis at the end of it");
             Check("B19 the player ran", ran >= 25f, $"{ran:F1} m");
-            Check("B19 running from a 70 m tornado: gets away", seen.Lifts == 0 && !seen.Knocked, seen.ToString());
+            Check($"B19 running from a {height:F0} m tornado: gets away", seen.Lifts == 0 && !seen.Knocked, seen.ToString());
         }
 
         // ------------------------------------------------------------------ B20, B79, B81

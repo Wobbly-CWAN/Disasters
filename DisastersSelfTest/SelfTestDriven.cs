@@ -183,7 +183,7 @@ namespace DisastersSelfTest
         }
 
         // An open spot with a free lane across the path of a tornado moved onto it.
-        private IEnumerator FreeLane(Action<TornadoPlan, Vector3, Vector3> found)
+        private IEnumerator FreeLane(double height, double lead, Action<TornadoPlan, Vector3, Vector3> found)
         {
             yield return Teleport(City);
             var centre = Character().GetPlayerPosition();
@@ -194,7 +194,7 @@ namespace DisastersSelfTest
                     if (!Open(spot)) continue;
                     for (uint seed = 1; seed <= 8; seed++)
                     {
-                        var plan = PlanOn(spot, 45, 16, seed);
+                        var plan = PlanOn(spot, height, lead, seed);
                         if (plan == null) continue;
                         var side = Vector3.Cross(Vector3.up, Heading(plan));
                         if (!Lane(spot, side) && !Lane(spot, side = -side)) continue;
@@ -205,11 +205,11 @@ namespace DisastersSelfTest
         }
 
         // Real wheels and a real engine: what the offline run (B73) can only guess. Logged, not passed or failed.
-        private IEnumerator MovingDriver()
+        private IEnumerator MovingDriver(double height = 45, double lead = 16)
         {
             TornadoPlan plan = null;
             Vector3 start = default, along = default;
-            yield return FreeLane((p, at, side) => { plan = p; start = at; along = side; });
+            yield return FreeLane(height, lead, (p, at, side) => { plan = p; start = at; along = side; });
             if (plan == null) { Skip("B80 keeps going", "no free lane"); yield break; }
             // _lead is that of the last plan tried, which is this one.
             yield return BoardInOpen(start, along);
@@ -239,6 +239,8 @@ namespace DisastersSelfTest
             });
             float went = _driven ? Vector3.Distance(_driven.transform.position, from) : -1f;
             Info($"DATA B80 driving away: lifted {lifted}, went {went:F0} m, farthest {farthest:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");
+            // Against a supertornado it is a pass or a fail: a driver who keeps going gets away.
+            if (height > 120) Check("B135 a driver who keeps going gets away from a super", driving > 0f && !lifted, $"lifted {lifted}, drove {driving:F1} s");
         }
 
         private IEnumerator KeptDriver()
