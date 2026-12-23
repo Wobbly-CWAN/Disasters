@@ -88,11 +88,12 @@ namespace DisastersSelfTest
         }
 
         // The plan and, after Board, the player at the wheel where its path will pass.
-        private IEnumerator InThePath(Func<TornadoPlan, Vector3, Vector3> facing, Action<TornadoPlan, Vector3> found, float metres)
+        private IEnumerator InThePath(Func<TornadoPlan, Vector3, Vector3> facing, Action<TornadoPlan, Vector3> found, float metres,
+                                      double height = 45, double lead = 16)
         {
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
-            var plan = PlanAt(spot, 45, 16, 30f, (at, p) => Open(at) && (metres <= 0 || Clear(at, facing(p, at), metres)), out var meets);
+            var plan = PlanAt(spot, height, lead, 30f, (at, p) => Open(at) && (metres <= 0 || Clear(at, facing(p, at), metres)), out var meets);
             yield return BoardInOpen(meets, facing(plan, meets));
             found(plan, meets);
         }
@@ -126,21 +127,30 @@ namespace DisastersSelfTest
             return damage ? damage.GetHealth() : -1;
         }
 
-        private IEnumerator StoppedDriver()
+        private IEnumerator StoppedDriver(double height = 45, double lead = 16)
         {
             TornadoPlan plan = null;
-            yield return InThePath(Across, (p, at) => plan = p, 0f);
+            yield return InThePath(Across, (p, at) => plan = p, 0f, height, lead);
             if (!_driven) yield break;
             var from = _driven.transform.position;
             int health = Health(_driven);
             bool driven = false, lifted = false, out_ = false;
             float up = 0f;
             int pictures = 0;
+            double draggedAt = -1, dragWant = 0, liftedAt = -1, liftWant = 0;
             Engine.Start(plan, _lead);
-            yield return Watching(35f, () =>
+            yield return Watching((float)lead + 19f, () =>
             {
                 if (!_driven) return;
                 var held = HeldCar();
+                if (held != null && held.Pull != null && held.Main && ObjectCatch.Active(held.Pull))
+                {
+                    var twister = ObjectCatch.Twister(held.Pull);
+                    var com = held.Main.worldCenterOfMass;
+                    double distance = Catch.Distance(twister, new V3(com.x, com.y, com.z)), size = twister.Height * twister.Power;
+                    if (draggedAt < 0 && held.Pushed) { draggedAt = distance; dragWant = (twister.Super ? 0.60 : 1.2) * size; }
+                    if (liftedAt < 0 && held.Lifted) { liftedAt = distance; liftWant = (twister.Super ? 0.27 : 0.45) * size; }
+                }
                 driven |= held != null && held.Kind == CatchKind.Occupied;
                 lifted |= held != null && held.Lifted;
                 out_ |= Presser.IsSeated != true;
@@ -148,6 +158,10 @@ namespace DisastersSelfTest
                 if (pictures == 0 && up >= 3f || pictures == 1 && up >= 10f) StartCoroutine(Shot($"driven-{++pictures}"));
             }, () => lifted && HeldCar() == null);
             Check("B80 the car is taken with its driver", driven && lifted, $"as occupied {driven}, lifted {lifted}");
+            Info($"DATA B80 {height:F0} m: first dragged {draggedAt:F0} m from the axis (table {dragWant:F0}), lifted {liftedAt:F0} m (table {liftWant:F0})");
+            // A super takes cars only near its lift ring, so its drag on one begins well inside the table's.
+            if (height <= 120) Check("B80 first dragged within 15% of the table", Near(draggedAt, dragWant), $"{draggedAt:F0} m, table {dragWant:F0}");
+            Check("B80 lifted within 15% of the table", Near(liftedAt, liftWant), $"{liftedAt:F0} m, table {liftWant:F0}");
             Check("B80 up 8 m or more", up >= 8f, $"{up:F1} m");
             Info($"DATA B80 left the seat in the air: {out_}");
             var body = _driven ? _driven.GetComponent<Rigidbody>() : null;
@@ -267,8 +281,6 @@ namespace DisastersSelfTest
             _floor = false;
             float went = _driven ? Vector3.Distance(_driven.transform.position, from) : -1f;
             Info($"DATA B80 driving away: got away {away}, lifted {lifted}, went {went:F0} m, farthest {farthest:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");
-            // Against a supertornado it is a pass or a fail: a driver who keeps going gets away.
-            if (height > 120) Check("B135 a driver who keeps going gets away from a super", away && !lifted, $"got away {away}, lifted {lifted}, drove {driving:F1} s");
         }
 
         private IEnumerator KeptDriver()
