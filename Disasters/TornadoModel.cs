@@ -122,8 +122,8 @@ namespace Disasters
             _rings[3] = Find("Tornado Rings 3", "_BaseColour");
             _cow = Child("Cow");
             if (_cow) _cowScale = _cow.localScale;
-            if (!_super) return;
             if (_rings[2] != null) _rings[2].WidthFactor = 0.85f;
+            if (!_super) return;
             if (_rings[3] != null) _rings[3].WidthFactor = 0.7f;
             foreach (var animator in Root.GetComponentsInChildren<Animator>(true)) animator.speed = SuperSpin;
         }
