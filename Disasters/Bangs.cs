@@ -27,6 +27,12 @@ namespace Disasters
             "event:/Objects/ConstructionJob/Objects_ConstructionJob_WallCollapse_Roof",
         };
 
+        private static readonly string[] Groans = { Big[0], Big[1] };
+        private const double GroanPitch = 0.6;
+        // The wrecking ball is faint unless told how hard it hit, and then so much louder that it takes less volume.
+        private const float BallImpact = 30f;
+        private const double BallVolume = 0.35;
+
         private static readonly Dictionary<string, bool> Known = new Dictionary<string, bool>();
         private static readonly Dictionary<int, BangPlan> Plans = new Dictionary<int, BangPlan>();
         private static readonly Dictionary<int, Vector3> Speeds = new Dictionary<int, Vector3>();
@@ -37,6 +43,11 @@ namespace Disasters
         /// <summary>For the self-test and the shakes: how many, and the last big one.</summary>
         internal static int Hits, Loose, Bigs, MostAtOnce;
         internal static Vector3 BigAt;
+
+        // One tornado's share of the counters, logged when it is gone.
+        private sealed class Tally { internal int Hits, Loose, Bigs, MostAtOnce, ShakesBefore; }
+        private static readonly Dictionary<int, Tally> Tallies = new Dictionary<int, Tally>();
+        private static readonly List<int> Gone = new List<int>();
 
         internal static void Tick()
         {
@@ -49,9 +60,12 @@ namespace Disasters
                     Playing.RemoveAt(i);
                 }
                 double now = Engine.Clock.Now;
+                LogGone();
                 foreach (var live in Engine.Vortexes)
                 {
                     var v = live.Vortex;
+                    if (!Tallies.TryGetValue(v.Entry.Id, out var tally)) Tallies[v.Entry.Id] = tally = new Tally { ShakesBefore = NearView.Shaken };
+                    tally.MostAtOnce = Math.Max(tally.MostAtOnce, Playing.Count);
                     if (v.Entry.EndedAt.HasValue || v.Age < 0) continue;
                     if (!Plans.TryGetValue(v.Entry.Id, out var plan)) Plans[v.Entry.Id] = plan = new BangPlan(v.Entry.Plan.Seed);
                     double h = v.Life.Height;
@@ -59,8 +73,15 @@ namespace Disasters
                     double angle = plan.Between(0, 2 * Math.PI), out_ = plan.Between(0.1, 0.45) * h;
                     var at = v.Foot + new Vector3((float)(out_ * Math.Cos(angle)), (float)plan.Between(2, Math.Min(40, 0.3 * h)), (float)(out_ * Math.Sin(angle)));
                     var set = kind == BangKind.Big ? Big : Junk;
-                    if (!Play(set[plan.Pick(set.Length)], at, BangPlan.Volume(kind, Distance(at), h), plan.Between(0.8, 1.1))) continue;
-                    if (kind == BangKind.Big) { Bigs++; BigAt = at; } else Loose++;
+                    var path = set[plan.Pick(set.Length)];
+                    double pitch = plan.Between(0.8, 1.1);
+                    // The game has no creak or groan of metal by name: these two, played low, stand in for one.
+                    if (path == Groans[0] || path == Groans[1]) pitch = GroanPitch;
+                    bool ball = path == Big[0];
+                    double volume = BangPlan.Volume(kind, Distance(at), h) * (ball ? BallVolume : 1);
+                    if (!Play(path, at, volume, pitch, ball ? BallImpact : 0f)) continue;
+                    if (kind == BangKind.Big) { Bigs++; tally.Bigs++; BigAt = at; } else { Loose++; tally.Loose++; }
+                    tally.MostAtOnce = Math.Max(tally.MostAtOnce, Playing.Count);
                 }
             }
             catch (Exception e) { Break(e); }
@@ -86,6 +107,11 @@ namespace Disasters
                     if (!Play(set[(held.Id & 0x7fffffff) % set.Length], at, BangPlan.Volume(BangKind.Hit, Distance(at), held.Pull.Vortex.Life.Height, lost), held.Vehicle ? 0.9 : 1)) continue;
                     _nextHit = now + BangPlan.HitGap;
                     Hits++;
+                    if (Tallies.TryGetValue(held.Pull.Vortex.Entry.Id, out var tally))
+                    {
+                        tally.Hits++;
+                        tally.MostAtOnce = Math.Max(tally.MostAtOnce, Playing.Count);
+                    }
                 }
             }
             catch (Exception e) { Break(e); }
@@ -93,11 +119,34 @@ namespace Disasters
 
         internal static void End()
         {
+            foreach (var pair in Tallies) Log(pair.Key, pair.Value);
+            Tallies.Clear();
             // What still sounds fades by itself: they are all one-shots.
             Playing.Clear();
             Plans.Clear();
             Speeds.Clear();
         }
+
+        private static void LogGone()
+        {
+            Gone.Clear();
+            foreach (var id in Tallies.Keys)
+            {
+                bool live = false;
+                foreach (var one in Engine.Vortexes) live |= one.Vortex.Entry.Id == id;
+                if (!live) Gone.Add(id);
+            }
+            foreach (var id in Gone)
+            {
+                Log(id, Tallies[id]);
+                Tallies.Remove(id);
+                Plans.Remove(id);
+            }
+        }
+
+        private static void Log(int id, Tally t) =>
+            Plugin.Write.LogInfo($"tornado {id} is gone: {t.Hits} hit bangs, {t.Loose} loose, {t.Bigs} big, {t.MostAtOnce} at once at most; " +
+                                 $"{NearView.Shaken - t.ShakesBefore} shakes while it was there");
 
         private static void Break(Exception e)
         {
@@ -128,7 +177,7 @@ namespace Disasters
             return Known[path] = ok;
         }
 
-        private static bool Play(string path, Vector3 at, double volume, double pitch)
+        private static bool Play(string path, Vector3 at, double volume, double pitch, float impact = 0f)
         {
             if (volume < 0.03 || Playing.Count >= BangPlan.MostVoices || !Usable(path)) return false;
             var instance = RuntimeManager.CreateInstance(path);
@@ -136,8 +185,9 @@ namespace Disasters
             instance.setProperty(EVENT_PROPERTY.MINIMUM_DISTANCE, 40f);
             instance.setProperty(EVENT_PROPERTY.MAXIMUM_DISTANCE, 4000f);
             instance.set3DAttributes(RuntimeUtils.To3DAttributes(at));
-            instance.setVolume((float)Math.Min(1, volume));
+            instance.setVolume((float)Math.Min(2, volume));
             instance.setPitch((float)pitch);
+            if (impact > 0f) instance.setParameterByName("ImpactVelocity", impact);
             instance.start();
             instance.release();
             Playing.Add(instance);

@@ -7,6 +7,7 @@ namespace Disasters
     /// sound, the shake, the wind on loose things and another machine all have the same ones.</summary>
     internal sealed class Gusts
     {
+        internal const double Weakest = 0.35;
         internal const double MinGap = 4.5, MaxGap = 11, MinLength = 1.1, MaxLength = 2.4, PairShare = 0.3, PairGap = 0.4;
         private const double Last = 700, Attack = 0.3;
 
@@ -20,7 +21,7 @@ namespace Disasters
             var rng = new Rng(seed ^ 0x71d67fffu);
             for (double at = from + rng.Range(1, MinGap); at < Last;)
             {
-                var gust = new Gust { Start = at, Length = rng.Range(MinLength, MaxLength), Strength = rng.Range(0.35, 1) };
+                var gust = new Gust { Start = at, Length = rng.Range(MinLength, MaxLength), Strength = rng.Range(Weakest, 1) };
                 bool pair = rng.Next01() < PairShare;
                 double gap = rng.Range(MinGap, MaxGap);
                 _all.Add(gust);

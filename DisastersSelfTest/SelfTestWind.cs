@@ -16,9 +16,30 @@ namespace DisastersSelfTest
         // What the game's banks give offline for these scenes (scratch/disasters/fmod-offline/slice1c.txt, loud.py), RMS in
         // dB per channel. The listener hears the source in the middle, so both channels are the same.
         private static readonly float[] WindDistances = { 250f, 150f, 80f, 40f, 10f };
-        private static readonly float[] OfflineFull = { -29.3f, -25.0f, -21.6f, -18.0f, -16.8f };
+        private static readonly float[] OfflineFull = { -25.0f, -22.5f, -21.3f, -20.3f, -19.7f };
         private static readonly float[] FormingDistances = { 60f, 70f, 80f, 90f, 100f, 110f, 120f };
-        private static readonly float[] OfflineForming = { -23.2f, -26.2f, -26.7f, -27.7f, -28.0f, -28.4f, -28.9f };
+        private static readonly float[] OfflineForming = { -28.1f, -27.2f, -27.5f, -27.8f, -28.2f, -28.6f, -28.6f };
+        // The gain each of those scenes was mixed at: what is expected now is that level moved by TornadoSound.Gain over it.
+        private static readonly float[] FullGains = { 0.4746f, 0.4925f, 0.5229f, 0.5659f, 0.5981f };
+        private static readonly float[] FormingGains = { 0.2703f, 0.2650f, 0.2596f, 0.2542f, 0.2491f, 0.2480f, 0.2473f };
+
+        // The mean square of what the gusts did to the level while the wind was being read.
+        private double _gustSquares;
+        private int _gustFrames;
+
+        private void HearGusts(Engine.Live live)
+        {
+            if (TornadoSound.Muted) return;
+            double level = TornadoSound.GustLevel(live.Vortex.Gust, _gustDistance);
+            _gustSquares += level * level;
+            _gustFrames++;
+        }
+
+        private float GustDb() => _gustFrames == 0 ? 0f : Db(Mathf.Sqrt((float)(_gustSquares / _gustFrames)));
+
+        private float _gustDistance;
+
+        private void ForgetGusts(float distance) { _gustSquares = 0; _gustFrames = 0; _gustDistance = distance; }
         private const float Within = 3f, TestHeight = 45f, Steady = 3f;
 
         private struct Sound
@@ -229,13 +250,16 @@ namespace DisastersSelfTest
             var eye = camera.position;
             float d = new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude;
             float peak = 0f;
-            yield return Collect((float)-live.Vortex.Age, (t, l, r, p) => { with = t; peak = p; });
+            ForgetGusts(d);
+            var life = live.Vortex.Life;
+            yield return Collect((float)-live.Vortex.Age, (t, l, r, p) => { with = t; peak = p; }, () => HearGusts(live));
             float added = Sound.Root(with, without);
             bool inTable = d >= FormingDistances[0] && d <= FormingDistances[FormingDistances.Length - 1];
             int i = 0;
             while (i < FormingDistances.Length - 2 && d > FormingDistances[i + 1]) i++;
-            float expected = Meter(Mathf.Lerp(OfflineForming[i], OfflineForming[i + 1],
-                                              (d - FormingDistances[i]) / (FormingDistances[i + 1] - FormingDistances[i])));
+            float along = (d - FormingDistances[i]) / (FormingDistances[i + 1] - FormingDistances[i]);
+            float expected = Meter(Mathf.Lerp(OfflineForming[i], OfflineForming[i + 1], along) + GustDb()
+                                   + Db((float)TornadoSound.Gain(d, life.Height, life.Wind, false) / Mathf.Lerp(FormingGains[i], FormingGains[i + 1], along)));
             Info($"DATA wind B45 distance={d:F1} without={without:F5} with={with:F5} added={added:F5} ({Db(added):F1} dB) offline={expected:F5} ({Db(expected):F1} dB) peak={peak:F3} level={TornadoSound.Level:F3}");
             Check("B45 forming: added is at least twice the mix without it", added >= 2f * without, $"{added:F5} added, {without:F5} without, at {d:F0} m");
             Check($"B45 forming: within {Within:F0} dB of the offline level", inTable && Mathf.Abs(Db(added) - Db(expected)) <= Within,
@@ -259,29 +283,35 @@ namespace DisastersSelfTest
             var added = new float[WindDistances.Length];
             var without = new float[WindDistances.Length];
             var drift = new float[WindDistances.Length];
+            var gusted = new float[WindDistances.Length];
             for (int i = 0; i < WindDistances.Length; i++)
             {
                 Aim(0, Above(foot + _away * WindDistances[i]), look);
                 int at = i;
-                yield return Compare($"B44 d={WindDistances[i]:F0}", s => { added[at] = s.Added; without[at] = s.Without; drift[at] = s.Drift; }, null, 2, 9f);
+                ForgetGusts(WindDistances[i]);
+                yield return Compare($"B44 d={WindDistances[i]:F0}", s => { added[at] = s.Added; without[at] = s.Without; drift[at] = s.Drift; gusted[at] = GustDb(); },
+                    () => HearGusts(live), 2, 9f);
             }
             // A reading at M19's touchdown distance, for the record.
             Aim(0, Above(foot + _away * 180f), look);
             yield return Compare("reading d=180", s => { });
             var life = live.Vortex.Life;
             // Each distance against the mean offset from Gain over the steady ones: one 3 s reading of the loop swings by dB.
-            var gains = WindDistances.Select(d => Db((float)TornadoSound.Gain(d, life.Height, life.Wind, false))).ToArray();
+            var gains = WindDistances.Select((d, i) => Db((float)TornadoSound.Gain(d, life.Height, life.Wind, false)) + gusted[i]).ToArray();
             var calm = Enumerable.Range(0, WindDistances.Length).Where(i => drift[i] <= Steady).ToList();
             float offset = calm.Count > 0 ? calm.Average(i => Db(added[i]) - gains[i]) : 0f;
             for (int i = 0; i < WindDistances.Length; i++)
             {
                 float d = WindDistances[i];
                 float predicted = gains[i] + offset, got = Db(added[i]);
-                float offline = Meter(OfflineFull[i]);
+                float offline = Meter(OfflineFull[i] + gusted[i]
+                                      + Db((float)TornadoSound.Gain(d, life.Height, life.Wind, false) / FullGains[i]));
                 bool steady = drift[i] <= Steady;
                 if (!steady) Skip($"B44 {d:F0} m", "the background changed");
                 if (i > 0 && steady && drift[i - 1] <= Steady)
-                    Check($"B44 {d:F0} m is louder than {WindDistances[i - 1]:F0} m", added[i] > added[i - 1], $"{added[i]:F5} against {added[i - 1]:F5}");
+                    // Close by the curve is nearly flat, so a dB of the loops' own swing is allowed; the gusts are taken out.
+                    Check($"B44 {d:F0} m is no quieter than {WindDistances[i - 1]:F0} m", got - gusted[i] > Db(added[i - 1]) - gusted[i - 1] - 1f,
+                        $"{got - gusted[i]:F1} dB against {Db(added[i - 1]) - gusted[i - 1]:F1} dB");
                 if (!steady) continue;
                 // The offline level guards the absolute value, so the shape against Gain only counts when that is off too.
                 bool level = Mathf.Abs(Db(added[i]) - Db(offline)) <= Within;

@@ -29,6 +29,7 @@ internal static class ReachTests
         Shaking();
         Banging();
         ThrowTests.Run(check);
+        Wind();
     }
 
     private static Twister Still(TornadoKind kind, double height) => new Twister
@@ -259,6 +260,18 @@ internal static class ReachTests
         _check("B145 gusts blow a sixth of the time", blowing / 200 / Watch > 0.08 && blowing / 200 / Watch < 0.3, $"{100 * blowing / 200 / Watch:F0}%");
         var g = new ShakeGate();
         _check("B145 being lifted is always felt", g.Ask(0, 0.1, 0.8) && !g.Ask(1, 0.1, 0.8) && g.Ask(1, 0.2, 0.8, true) && !g.Ask(4, 0.1, 0.5), "");
+    }
+
+    private static void Wind()
+    {
+        double Db(double times) => 20 * Math.Log10(times);
+        double Depth(double gust, double d) => Db(TornadoSound.GustLevel(gust, d) / TornadoSound.GustLevel(0, d));
+        bool near = new[] { 10.0, 100, 200 }.All(d => Depth(0.675, d) >= 6 && Depth(1, d) <= 8.1);
+        _check("B147 the wind drops 6 to 8 dB between gusts close by, less far off", near && Depth(1, 1000) < 5 && Depth(1, 1000) > 2,
+            $"{Depth(0.675, 100):F1} and {Depth(1, 100):F1} dB close by, {Depth(1, 1000):F1} dB at 1000 m");
+        _check("B147 a taller one carries farther", new[] { 100.0, 500, 1000, 1500, 3000 }.All(d =>
+            TornadoSound.Gain(d, 440, 1, true) > TornadoSound.Gain(d, 208, 1, true) && TornadoSound.Gain(d, 208, 1, true) > TornadoSound.Gain(d, 78, 1, false)), "");
+        _check("B147 far off the hiss is gone and the roar is low", TornadoSound.Hiss(800, 440) == 0 && TornadoSound.FarPitch(2000, 440) < 0.75, "");
     }
 
     // Two minutes at 30 m and at 400 m: irregular, denser close by, a big one now and then.

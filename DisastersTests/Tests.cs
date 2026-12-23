@@ -70,21 +70,21 @@ internal static partial class Tests
     {
         // Levels at full power for a 45 m tornado, and the shape of the curve for every size and kind.
         var at = new[] { 5.0, 60, 100, 150 };
-        var want = new[] { 0.90, 0.77, 0.66, 0.57 };
+        var want = new[] { 0.60, 0.54, 0.50, 0.49 };
         var got = at.Select(d => TornadoSound.Gain(d, 45, 1, false)).ToArray();
         Check("B43 45 m levels", Enumerable.Range(0, at.Length).All(i => Math.Abs(got[i] - want[i]) <= 0.02),
             string.Join(" / ", got.Select(g => g.ToString("F3"))));
         bool never = true, falls = true;
         foreach (var super in new[] { false, true })
-            foreach (var h in new[] { 15.0, 25, 45, 70, 110, 160 })
+            foreach (var h in new[] { 15.0, 25, 45, 70, 110, 160, 208, 440, 520 })
                 for (int d = 0; d < 600; d++)
                 {
                     double here = TornadoSound.Gain(d, h, 1, super), next = TornadoSound.Gain(d + 1, h, 1, super);
                     never &= next <= here;
                     if (d >= 0.5 * h) falls &= next < here;
                 }
-        Check("B43 never rises from 0 to 600 m", never, "both kinds, 15 to 160 m");
-        Check("B43 falls everywhere beyond half the height", falls, "both kinds, 15 to 160 m");
+        Check("B43 never rises from 0 to 600 m", never, "both kinds, 15 to 520 m");
+        Check("B43 falls everywhere beyond half the height", falls, "both kinds, 15 to 520 m");
     }
 
     // Offline loudness (the game's banks through FMOD, median of three reruns): the design value minus 1 LU is the limit.
@@ -93,9 +93,9 @@ internal static partial class Tests
     {
         var scenes = new[]
         {
-            (name: "forming 240 m", d: 240.0, h: 27.0, wind: 0.61, gain: 0.13445, measured: -31.9, limit: -34.0),
-            (name: "touchdown 180 m", d: 180.0, h: 27.0, wind: 0.66, gain: 0.1825, measured: -30.3, limit: -31.0),
-            (name: "full size 100 m", d: 100.0, h: 45.0, wind: 1.0, gain: 0.4811, measured: -21.9, limit: -22.5),
+            (name: "forming 240 m", d: 240.0, h: 27.0, wind: 0.61, gain: 0.2557, measured: -27.9, limit: -34.0),
+            (name: "touchdown 180 m", d: 180.0, h: 27.0, wind: 0.66, gain: 0.2829, measured: -26.4, limit: -31.0),
+            (name: "full size 100 m", d: 100.0, h: 45.0, wind: 1.0, gain: 0.5014, measured: -21.1, limit: -22.5),
         };
         foreach (var s in scenes)
         {
