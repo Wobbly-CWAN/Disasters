@@ -5,7 +5,7 @@
     <AssemblyName>Disasters</AssemblyName>
     <RootNamespace>Disasters</RootNamespace>
     <Product>Disasters</Product>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <BepInExPluginGuid>cwan.disasters</BepInExPluginGuid>
     <BepInExPluginName>Disasters</BepInExPluginName>
     <!-- The oldest toolkit the mod needs: the package it builds against, MyPluginInfo.TOOLKIT_MIN and the netkan's min_version. -->

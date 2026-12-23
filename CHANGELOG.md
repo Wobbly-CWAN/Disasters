@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-23)
 
 - Tornados come during jobs too: deliveries, hospital and air rescue, taxi, races, fire brigade, plowing and seeding. They take your vehicle, with you in it, and the goods. Lose the pizza or run out of time and the job fails; you can start it again.
 - During garbage collection, harvesting, wood cutting and building, loose things stay where they are. Other jobs, and jobs for a story task, are left alone.
