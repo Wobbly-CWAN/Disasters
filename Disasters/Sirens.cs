@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Disasters
 {
     /// <summary>The island's air raid sirens: they wind up one after another when a tornado's warning starts, and wind down
-    /// when the last one is gone.</summary>
+    /// when that warning ends, as its tornado starts to form. Then they pause (<see cref="SirenPause"/>).</summary>
     internal static class Sirens
     {
         // Brings the three recordings to one loudness.
@@ -33,14 +33,30 @@ namespace Disasters
         private static ModScope _scope;
         private static float _on;
         private static bool _broken;
+        private static readonly SirenPause Pause = new SirenPause();
 
         /// <summary>For the self-test: the state, how many are heard now, and the loudest one's share of full level.</summary>
-        internal static bool Sounding { get; private set; }
+        internal static bool Sounding => Pause.Sounding;
         internal static int Heard { get; private set; }
         internal static float Level { get; private set; }
         internal static int Voices { get; private set; }
 
         internal static bool Wanted => Settings.Sirens.Value && Tuning.Sirens > 0;
+
+        /// <summary>Whether they will be heard when ordered on.</summary>
+        internal static bool Audible => Wanted && OwnSounds.Ready && !_broken;
+
+        /// <summary>Whether a tornado whose warning starts now gets them.</summary>
+        internal static bool Free => Pause.Free(Engine.Clock.Now, World, Engine.Warned, Wanted);
+
+        private static int World
+        {
+            get
+            {
+                var world = UnitySingleton<WorldManager>.Instance;
+                return world ? world.GetInstanceID() : 0;
+            }
+        }
 
         internal static void Tick(float seconds)
         {
@@ -52,10 +68,10 @@ namespace Disasters
                 if (danger && !Sounding) Begin(now, foot);
                 else if (!danger && Sounding)
                 {
-                    Sounding = false;
                     foreach (var siren in All) siren.Plan.Stop(now);
                     Plugin.Write.LogInfo("sirens: winding down");
                 }
+                Pause.Tick(now, World, danger, Wanted);
                 if (_scope == null) return;
                 _on = Mathf.MoveTowards(_on, Wanted ? 1f : 0f, Fade * seconds);
                 Listen(seconds);
@@ -78,14 +94,14 @@ namespace Disasters
             }
         }
 
-        // From the first moment of the warning until the last one is gone or stopped.
+        // While any warning runs; the foot is where the one warned of will form.
         private static bool Danger(out Vector3 foot)
         {
             foot = Vector3.zero;
             foreach (var live in Engine.Vortexes)
             {
                 var v = live.Vortex;
-                if (v.Entry.EndedAt.HasValue) continue;
+                if (!Warning.Running(v.Entry, Engine.Clock.Now)) continue;
                 foot = v.Foot;
                 return true;
             }
@@ -107,7 +123,6 @@ namespace Disasters
                 // Also reached when the world unloads: quiet at once.
                 _scope.OnEnd(StopAll);
             }
-            Sounding = true;
             foreach (var siren in All)
                 siren.Plan.Start(now, new Vector2(siren.At.x - foot.x, siren.At.z - foot.z).magnitude);
             Plugin.Write.LogInfo($"sirens: winding up{(Wanted ? "" : " (switched off, so not heard)")}");
@@ -165,7 +180,7 @@ namespace Disasters
         private static void StopAll()
         {
             _scope = null;
-            Sounding = false;
+            Pause.Cut();
             Heard = Voices = 0;
             Level = 0f;
             foreach (var siren in All)

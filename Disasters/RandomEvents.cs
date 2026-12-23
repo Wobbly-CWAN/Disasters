@@ -84,10 +84,11 @@ namespace Disasters
             var members = RandomEvent.Build(seed, players, Settings.MostAtOnce.Value, Settings.Supertornados.Value, Ground.Terrain, points);
             if (members.Count == 0) { Schedule.Nobody(); return; }
             int started = 0;
-            // The whole group waits for the first one's warning, so their own spacing stays.
-            double warning = Engine.WarningFor(false);
+            // The whole group waits for the first one's warning, so their own spacing stays. The sirens are for that one
+            // warning: the later ones have none of their own.
+            double warning = Warning.Seconds();
             foreach (var m in members)
-                if (Engine.Start(m.Plan, -m.Plan.Buildup - m.Delay - warning, m.Target, warning)) started++;
+                if (Engine.Start(m.Plan, -m.Plan.Buildup - m.Delay - warning, m.Target, warning, siren: m.Delay <= 0)) started++;
             if (started == 0) { Schedule.Nobody(); return; }
             Schedule.Started();
             Events++;

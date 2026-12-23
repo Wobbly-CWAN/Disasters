@@ -284,7 +284,7 @@ namespace Disasters
             var at = Read(presser).Point;
             var players = Points();
             var avoid = StartsToAvoid(out var heights);
-            double warning = WarningFor(true);
+            double warning = Warning.Seconds();
             // Spacing goes by when they arrive, this one's warning included.
             var arrivals = Arrivals(warning);
             Func<TornadoPath, bool> clear = path =>
@@ -298,8 +298,9 @@ namespace Disasters
             var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, players, avoid, arrivals, heights);
             if (chosen == TornadoKind.Super && plan.Path.Faults >= PathBuilder.TooCloseFault)
                 return Refuse(presser, "No room for a supertornado here: someone is too close to every start");
-            if (!Start(plan, target: (int)presser.NetworkId, warning: warning)) return null;
-            Announce(presser, plan, at, yaw, avoid, warning);
+            bool siren = warning > 0 && Sirens.Free;
+            if (!Start(plan, target: (int)presser.NetworkId, warning: warning, siren: siren)) return null;
+            Announce(presser, plan, at, yaw, avoid, warning, siren && Sirens.Audible);
             Storm.Request();
             return plan;
         }
@@ -334,9 +335,8 @@ namespace Disasters
             return avoid;
         }
 
-        /// <summary>Seconds of warning a tornado started now would get.</summary>
-        internal static double WarningFor(bool summoned) =>
-            Warning.Seconds(summoned, Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue), Sirens.Wanted);
+        /// <summary>Whether a warning with the sirens is on.</summary>
+        internal static bool Warned => Warning.Running(Vortexes.Select(v => v.Vortex.Entry), Clock.Now);
 
         // Seconds from the end of the new one's warning until each live tornado is closest to its player.
         private static List<double> Arrivals(double warning)
@@ -353,7 +353,7 @@ namespace Disasters
         }
 
         // It can start behind the player, so a message says which side.
-        private static void Announce(ModPlayer presser, TornadoPlan plan, Point2 at, double yaw, List<Point2> avoid, double warning)
+        private static void Announce(ModPlayer presser, TornadoPlan plan, Point2 at, double yaw, List<Point2> avoid, double warning, bool sirens)
         {
             var start = plan.Path.Start;
             RecentStarts.Enqueue(start);
@@ -369,7 +369,9 @@ namespace Disasters
             string what = plan.Kind == TornadoKind.Super ? "A supertornado" : "A tornado";
             string from = side == "ahead" ? "from ahead" : side == "behind you" ? "from behind you" : "from your " + side.Substring("to your ".Length);
             ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter,
-                warning > 0 ? $"Sirens! {what} is coming {from}" : $"{what} is forming {side}");
+                sirens ? $"Sirens! {what} is coming {from}"
+                : warning > 0 ? $"The wind is picking up: {char.ToLowerInvariant(what[0])}{what.Substring(1)} is coming {from}"
+                : $"{what} is forming {side}");
         }
 
         private static readonly string[] Compass = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" };
@@ -383,14 +385,15 @@ namespace Disasters
             var targets = Targets.Deal(Players(), 1, new Rng(s ^ 0x1b873593));
             if (targets.Count == 0) return null;
             var plan = TornadoPlan.Natural(s, chosen, targets[0].Point, Ground.Terrain, height, Points());
-            if (!Start(plan, target: targets[0].Key, warning: WarningFor(false))) return null;
+            if (!Start(plan, target: targets[0].Key, warning: Warning.Seconds())) return null;
             Storm.Request();
             return plan;
         }
 
         /// <summary>Starts a plan as it is; <paramref name="age"/> skips into its life (negative is the buildup). Without
-        /// one, the buildup begins after <paramref name="warning"/> seconds; with one, the caller has put the wait in.</summary>
-        internal static bool Start(TornadoPlan plan, double? age = null, int target = 0, double warning = 0)
+        /// one, the buildup begins after <paramref name="warning"/> seconds; with one, the caller has put the wait in.
+        /// <paramref name="siren"/>: the sirens may sound in that warning, if their pause is over.</summary>
+        internal static bool Start(TornadoPlan plan, double? age = null, int target = 0, double warning = 0, bool siren = true)
         {
             if (_scope == null)
             {
@@ -410,6 +413,7 @@ namespace Disasters
                 });
                 _nextGate = Clock.Now + 1;
             }
+            siren &= warning > 0 && Sirens.Free;
             var next = Copy();
             var entry = new VortexEntry
             {
@@ -419,6 +423,7 @@ namespace Disasters
                 Target = target,
                 Born = age.HasValue ? Clock.Now - plan.Buildup - age.Value : Clock.Now + warning,
                 Warning = warning,
+                Siren = siren,
             };
             next.Vortexes.Add(entry);
             Apply(next);
@@ -427,7 +432,7 @@ namespace Disasters
             Plugin.Write.LogInfo($"tornado {entry.Id}: {plan.Kind}{(plan.Summoned ? " summoned" : "")}, seed {plan.Seed}, " +
                 $"{plan.Height:F0} m, starts at ({plan.Path.Start.X:F0}, {plan.Path.Start.Z:F0}), {plan.Path.Speed:F1} m/s, " +
                 $"arrives {plan.Path.ArrivalAge:F0} s after touchdown, lasts {plan.Life:F0} s; " +
-                $"warning {warning:F0} s, then forms for {plan.Buildup:F0} s");
+                $"warning {warning:F0} s{(entry.Siren ? " with sirens" : "")}, then forms for {plan.Buildup:F0} s");
             return true;
         }
 

@@ -14,6 +14,9 @@ namespace Disasters
         internal double Born;
         /// <summary>Seconds of warning before the buildup; 0 for none.</summary>
         internal double Warning;
+        /// <summary>The sirens sound in its warning; not for a later one of a random group, whose wait is no warning of
+        /// its own.</summary>
+        internal bool Siren = true;
         /// <summary>Whom it heads for, by network ID.</summary>
         internal int Target;
         /// <summary>The clock when it was stopped early, and the state it had then.</summary>
@@ -26,11 +29,52 @@ namespace Disasters
         internal bool Over(LifeState life, double age) => life.Phase == TornadoPhase.Gone && (EndedAt.HasValue || age >= Plan.Life);
     }
 
+    /// <summary>When the sirens may sound: once, then not for 5 minutes (times <see cref="Tuning.SirenPause"/>) from the
+    /// start of their wind-down.</summary>
+    internal sealed class SirenPause
+    {
+        internal const double Length = 300;
+        private double _since = double.NegativeInfinity;
+        private int _world;
+        // Heard at least once since they wound up; muted ones don't count as having sounded.
+        private bool _heard;
+
+        /// <summary>The sirens' motors are ordered on.</summary>
+        internal bool Sounding { get; private set; }
+
+        /// <summary>Whether a tornado whose warning starts now gets the sirens.</summary>
+        /// <param name="world">The world loaded now: the pause ends with it.</param>
+        /// <param name="running">A warning with the sirens is on.</param>
+        /// <param name="audible">The sirens are not muted.</param>
+        internal bool Free(double now, int world, bool running, bool audible)
+        {
+            if (Tuning.SirenPause <= 0) return true;
+            if ((running && audible) || (Sounding && _heard)) return false;
+            return world != _world || now >= _since + Length * Tuning.SirenPause;
+        }
+
+        /// <param name="warning">A warning with the sirens is on.</param>
+        internal void Tick(double now, int world, bool warning, bool audible)
+        {
+            if (warning) _heard |= audible;
+            else if (Sounding)
+            {
+                if (_heard) { _since = now; _world = world; }
+                _heard = false;
+            }
+            Sounding = warning;
+        }
+
+        /// <summary>Cut off with their world or the mod: no wind-down.</summary>
+        internal void Cut() => Sounding = _heard = false;
+    }
+
     /// <summary>The warning before a tornado forms: the sirens, then wind and weather rising. One level, 0 to 1, that the
     /// storm, the sound and the wind read.</summary>
     internal static class Warning
     {
-        internal const double Summoned = 15, Random = 40, Joining = 3;
+        /// <summary>Seconds, however the tornado was started.</summary>
+        internal const double Length = 40;
         /// <summary>The rain begins a third of the way through, and thunder in the second half, as levels.</summary>
         internal static readonly double RainFrom = LifeCurve.S(0, 1, 1.0 / 3), ThunderFrom = 0.5;
         /// <summary>The wind's volume at the warning's end, as a share of the buildup's own.</summary>
@@ -41,10 +85,20 @@ namespace Disasters
         /// players feel a light push. Litter blows from the start.</summary>
         internal const double SlideFrom = 0.3, HangFrom = 0.45, PlayerFrom = 0.7;
 
-        /// <summary>Seconds of warning for a new tornado; 0 with the sirens switched off.</summary>
-        /// <param name="sounding">The sirens already sound for another tornado.</param>
-        internal static double Seconds(bool summoned, bool sounding, bool sirens) =>
-            !sirens ? 0 : (sounding ? Joining : summoned ? Summoned : Random) * Tuning.Warning;
+        /// <summary>Seconds of warning for a new tornado, sirens or not.</summary>
+        internal static double Seconds() => Length * Tuning.Warning;
+
+        /// <summary>Its warning is on: what the sirens sound for. It ends as the tornado starts to form, or at once when
+        /// stopped.</summary>
+        internal static bool Running(VortexEntry e, double now) =>
+            e.Siren && e.Warning > 0 && !e.EndedAt.HasValue && now < e.Born;
+
+        internal static bool Running(IEnumerable<VortexEntry> entries, double now)
+        {
+            foreach (var e in entries)
+                if (Running(e, now)) return true;
+            return false;
+        }
 
         /// <summary>One tornado's level: 0 until its warning starts, 1 from its buildup on.</summary>
         internal static double Level(VortexEntry e, double now) =>

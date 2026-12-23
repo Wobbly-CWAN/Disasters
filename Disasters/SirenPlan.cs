@@ -70,7 +70,8 @@ namespace Disasters
             _run = rng.Range(70, 120);
             _rest = rng.Range(22, 32);
             _startExtra = rng.Range(0, 4);
-            _stopExtra = rng.Range(0, 9);
+            // Short, so they are quiet by the time a warned tornado touches down; their own run-down times still part them.
+            _stopExtra = rng.Range(0, 0.5);
         }
 
         /// <summary>A tornado is coming from this far away: the near ones sound first.</summary>

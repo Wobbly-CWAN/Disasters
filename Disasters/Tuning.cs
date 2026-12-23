@@ -16,8 +16,10 @@ namespace Disasters
         internal static double Sound = 1, Hearing = 1;
         /// <summary>How loud the mod's own low rumble and its air raid sirens are.</summary>
         internal static double Rumble = 1, Sirens = 1;
-        /// <summary>How long the sirens warn before a tornado forms.</summary>
+        /// <summary>How long the warning before a tornado forms is.</summary>
         internal static double Warning = 1;
+        /// <summary>How long the sirens stay quiet after they've sounded.</summary>
+        internal static double SirenPause = 1;
         internal static double Bangs = 1, Shake = 1;
         /// <summary>Seconds of buildup and ending; how fast it travels; how far off it starts.</summary>
         internal static double Buildup = 1, Ending = 1, Speed = 1, Distance = 1;

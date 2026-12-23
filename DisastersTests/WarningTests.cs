@@ -11,14 +11,11 @@ internal static class WarningTests
     internal static void Run(Action<string, bool, string> check)
     {
         Tuning.Warning = 1;
-        check("B200 the warning per case",
-              Warning.Seconds(true, false, true) == 15 && Warning.Seconds(false, false, true) == 40 && Warning.Seconds(true, true, true) == 3,
-              "15 summoned, 40 by itself, 3 with the sirens already sounding");
-        check("B201 none with the sirens off", Warning.Seconds(true, false, false) == 0 && Warning.Seconds(false, false, false) == 0, "");
+        check("B200 40 s, summoned or not, sirens or not", Warning.Seconds() == 40, "");
         Tuning.Warning = 0;
-        bool zero = Warning.Seconds(true, false, true) == 0;
+        bool zero = Warning.Seconds() == 0;
         Tuning.Warning = 4;
-        check("B201 warning 0 is none, 4 stretches it", zero && Warning.Seconds(true, false, true) == 60, "");
+        check("B201 warning 0 is none, 4 stretches it", zero && Warning.Seconds() == 160, "");
         Tuning.Warning = 1;
 
         bool nothing = true, rises = true, joins = true, unchanged = true;
@@ -149,14 +146,14 @@ internal static class WarningTests
             for (uint seed = 1; seed <= 2000; seed++)
             {
                 var plan = TornadoPlan.Summon(seed, kind, new Point2(0, 0), 0);
-                double touchdown = Warning.Seconds(true, false, true) + plan.Buildup;
+                double touchdown = Warning.Seconds() + plan.Buildup;
                 down.Add(touchdown);
                 close.Add(touchdown + plan.PlannedArrival);
             }
             down.Sort();
             close.Sort();
-            check($"B209 {kind} arrival times", down[0] > 39 && close[0] > down[0],
-                  $"first cloud 15 s; touchdown {down[0]:F0} to {down[1999]:F0} s (median {down[1000]:F0}); closest {close[0]:F0} to {close[1999]:F0} s (median {close[1000]:F0})");
+            check($"B209 {kind} arrival times", down[0] > 64 && close[0] > down[0],
+                  $"first cloud 40 s; touchdown {down[0]:F0} to {down[1999]:F0} s (median {down[1000]:F0}); closest {close[0]:F0} to {close[1999]:F0} s (median {close[1000]:F0})");
         }
     }
 }

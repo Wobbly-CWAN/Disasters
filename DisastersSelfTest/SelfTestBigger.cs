@@ -673,7 +673,7 @@ namespace DisastersSelfTest
 
         // ------------------------------------------------------------------ B195
 
-        // In town: they wind up one after another as a tornado starts to form, follow both switches live, and wind down.
+        // In town: they wind up one after another in a tornado's warning, follow both switches live, wind down, and pause.
         private IEnumerator SirensSection()
         {
             yield return Teleport(City);
@@ -683,7 +683,10 @@ namespace DisastersSelfTest
             _view = Flat(ClearYaw(player, 150f));
             _stage = OnGround(player + _view * 300f);
             var plan = Standing(TornadoKind.Normal, 78);
-            Engine.Start(plan);
+            // Other sections have sounded them lately; the pause has its own check at the end.
+            Tuning.SirenPause = 0;
+            // A warning that outlasts the checks up to Stop all.
+            Engine.Start(plan, warning: 60);
             int most = 0, voices = 0, steps = 0, last = 0;
             float loudest = 0f;
             for (float t = 0f; t < 30f; t += Time.deltaTime)
@@ -718,6 +721,13 @@ namespace DisastersSelfTest
             yield return Until(() => Sirens.Voices == 0, 50f, quiet);
             Info($"DATA B198 quiet {Time.time - stopped:F0} s after Stop all");
             Check("B198 and quiet within 50 s", quiet.Ok, Sirens.Debug());
+            Tuning.SirenPause = 1;
+            Engine.Start(Standing(TornadoKind.Normal, 78), warning: 20);
+            yield return Wait(8f);
+            Check("B219 in the pause: a warning without sirens", !Sirens.Sounding && Sirens.Voices == 0 && Engine.WarningLevel > 0.1,
+                  $"level {Engine.WarningLevel:F2}; {Sirens.Debug()}");
+            Engine.StopAll();
+            yield return Wait(8f);
         }
 
         // ------------------------------------------------------------------ B199
@@ -729,6 +739,7 @@ namespace DisastersSelfTest
             yield return Wait(5f);
             Sky.Off = false;
             Tuning.Warning = 1;
+            Tuning.SirenPause = 0;
             var spot = Character().GetPlayerPosition();
             var view = Flat(ClearYaw(spot, 150f));
             var props = new List<Tracked>();
@@ -753,7 +764,7 @@ namespace DisastersSelfTest
             float rainAt = -1f, wind = 0f, litter = 0f;
             float sirenAt = -1f, skyAt = -1f, thunderAt = -1f, gustAt = -1f, lateGust = 0f, cloudAt = -1f, downAt = -1f;
             int thunders = StormBolts.Thunders, warnShot = 0;
-            float[] shotAt = { 1f, 7.5f, 13.5f };
+            float[] shotAt = { 2f, 20f, 37f };
             string[] shotName = { "warn-0-start", "warn-1-middle", "warn-2-before" };
             void Times(float t)
             {
@@ -764,11 +775,11 @@ namespace DisastersSelfTest
                 if (rainAt < 0f && weather.IsStorm()) rainAt = t;
                 if (thunderAt < 0f && StormBolts.Thunders > thunders) thunderAt = t;
                 if (gustAt < 0f && gust > 0.2) gustAt = t;
-                if (t >= 9f && t < 16f) lateGust = Mathf.Max(lateGust, (float)gust);
+                if (t >= 24f && t < 41f) lateGust = Mathf.Max(lateGust, (float)gust);
                 if (cloudAt < 0f && !v.Waiting) cloudAt = t;
                 if (downAt < 0f && v.Age >= 0) downAt = t;
             }
-            yield return Watching(15f, () =>
+            yield return Watching(40f, () =>
             {
                 float t = Time.time - began;
                 seen.Look(player, 0, start);
@@ -790,7 +801,7 @@ namespace DisastersSelfTest
             Unpin();
             Check("B199 the sirens sound", siren, Sirens.Debug());
             Check("B199 nothing of the tornado to see", unseen);
-            Check("B199 the rain comes about a third of the way in", rainAt > 3f && rainAt < 9f, $"at {rainAt:F1} s");
+            Check("B199 the rain comes about a third of the way in", rainAt > 10f && rainAt < 17f, $"at {rainAt:F1} s");
             Check("B199 the wind is heard", wind > 0.03f, $"loudest {wind:F3}");
             Check("B199 litter blows", litter > 0f, $"{litter:F0} at most");
             // How far they get is only logged: under half of the short warnings have a gust that beats the ground's grip.
@@ -801,10 +812,11 @@ namespace DisastersSelfTest
             yield return Watching(2f, () => Times(Time.time - began));
             Check("B199 it forms with no drop in the wind", !vortex.Vortex.Waiting && vortex.View.Model != null && TornadoSound.Level >= 0.9f * before,
                   $"wind {TornadoSound.Level:F3} after {before:F3}");
+            Check("B199 the sirens wind down as it forms", !Sirens.Sounding, Sirens.Debug());
             StartCoroutine(Shot("warn-3-forming"));
             yield return Watching(60f, () => Times(Time.time - began), () => downAt >= 0f);
             Info($"DATA B199 timeline, s after the press: sirens {sirenAt:F1}, sky {skyAt:F1}, rain {rainAt:F1}, thunder {thunderAt:F1}, first gust {gustAt:F1}, " +
-                 $"first cloud {cloudAt:F1}, touchdown {downAt:F1}; strongest gust from 9 to 16 s {lateGust:F2}; moved " +
+                 $"first cloud {cloudAt:F1}, touchdown {downAt:F1}; strongest gust from 24 to 41 s {lateGust:F2}; moved " +
                  string.Join(", ", all.Select(x => $"{x.Name} {x.Moved:F1} m")));
             Check("B199 a real gust late in the warning", lateGust >= 0.8f, $"{lateGust:F2}");
             Engine.StopAll();
@@ -821,6 +833,7 @@ namespace DisastersSelfTest
             yield return Wait(12f);
             Check("B199 and the weather is back", !weather.IsStorm() && Disasters.Storm.State == StormState.None);
             Tuning.Warning = 0;
+            Tuning.SirenPause = 1;
         }
 
         // ------------------------------------------------------------------ B137, B166
