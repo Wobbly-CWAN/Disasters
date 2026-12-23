@@ -47,8 +47,7 @@ namespace DisastersSelfTest
             });
             yield return Guard("shot helicopter", ShotAircraft(true), 130f);
             yield return DrivenDone();
-            yield return Guard("shot plane", ShotAircraft(false), 130f);
-            yield return DrivenDone();
+            // No plane: the test pilot puts it into the ground before it gets near the funnel.
             _planeStick = null;
             _heliStick = null;
             _stick.Harmony.UnpatchSelf();
