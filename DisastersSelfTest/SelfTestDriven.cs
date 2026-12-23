@@ -74,6 +74,7 @@ namespace DisastersSelfTest
             var character = Character();
             character.SetPlayerPositionAndRotation(car.transform.position + Vector3.up * 2.5f, car.transform.rotation, true);
             yield return Wait(2f);
+            Check("B80 the car is not a tunnel to someone beside it", !Ground.InTunnel(car.GetComponent<Rigidbody>().worldCenterOfMass));
             car.GetActionEnterExitInteract().RequestEnter(LocalPc(0));
             var seated = new Outcome();
             yield return Until(() => Presser.IsSeated == true, 10f, seated);
@@ -93,6 +94,11 @@ namespace DisastersSelfTest
             yield return OpenSpot(at => spot = at);
             var plan = PlanAt(spot, 45, 16, 30f, (at, p) => Open(at) && (metres <= 0 || Clear(at, facing(p, at), metres)), out var meets);
             yield return Board(meets, facing(plan, meets));
+            if (_driven)
+            {
+                var shelter = Candidates.Shelter(_driven.GetWorldDynamicObject(), _driven.GetComponent<Rigidbody>(), Engine.Clock.Now);
+                Check("B80 the car stands in the open", shelter == null, shelter ?? "none");
+            }
             found(plan, meets);
         }
 

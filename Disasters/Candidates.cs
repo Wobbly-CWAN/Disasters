@@ -199,10 +199,10 @@ namespace Disasters
         }
 
         /// <summary>Whether whoever is aboard is under cover, by the players' own rule, taken at the vehicle's centre.</summary>
-        internal static bool Sheltered(WorldDynamicObject owner, Rigidbody main, double now)
+        internal static string Shelter(WorldDynamicObject owner, Rigidbody main, double now)
         {
             var at = main.worldCenterOfMass;
-            return PlayerRules.Sheltered(Roofed(owner, main, now) ? PlayerRules.RoofRaysNeeded : 0,
+            return PlayerRules.Signal(Roofed(owner, main, now) ? PlayerRules.RoofRaysNeeded : 0,
                                          Ground.InAmbient(at), Ground.InTunnel(at));
         }
 

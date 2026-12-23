@@ -193,8 +193,16 @@ namespace Disasters
                     var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, anyJob, now);
                     if (CatchRules.Lasting(verdict)) Ignored.Add(id);
                     if (!CatchRules.Takes(verdict)) continue;
-                    if (verdict == Verdict.Driven ? Candidates.Sheltered(item.Owner, item.Main, now)
-                                                  : Candidates.Roofed(item.Owner, item.Main, now))
+                    if (verdict == Verdict.Driven)
+                    {
+                        var why = Candidates.Shelter(item.Owner, item.Main, now);
+                        if (why != null)
+                        {
+                            Candidates.Refuse("Driven under " + why, false);
+                            continue;
+                        }
+                    }
+                    else if (Candidates.Roofed(item.Owner, item.Main, now))
                     {
                         Candidates.Refuse("Roofed", item.Vehicle);
                         continue;
@@ -266,7 +274,7 @@ namespace Disasters
             bool driven = verdict == Verdict.Driven;
             // Cover keeps a driver out; once the car is in the air it stays taken.
             if (!CatchRules.Takes(verdict)
-                || (driven && !held.Lifted && Candidates.Sheltered(held.Owner, held.Main, now)))
+                || (driven && !held.Lifted && Candidates.Shelter(held.Owner, held.Main, now) != null))
             {
                 Release(held, now);
                 return;

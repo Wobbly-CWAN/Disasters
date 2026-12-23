@@ -51,7 +51,13 @@ namespace Disasters
 
         private const int TunnelLayer = 22;
 
-        internal static bool InTunnel(Vector3 head) => Physics.CheckSphere(head, 0.5f, 1 << TunnelLayer, QueryTriggerInteraction.Collide);
+        /// <summary>In a tunnel or a cave. A vehicle carries a box on the same layer, to notice tunnels with: not one itself.</summary>
+        internal static bool InTunnel(Vector3 head)
+        {
+            foreach (var c in Physics.OverlapSphere(head, 0.5f, 1 << TunnelLayer, QueryTriggerInteraction.Collide))
+                if (c && c.GetComponentInParent<TunnelTrigger>()) return true;
+            return false;
+        }
 
         internal static bool InAmbient(Vector3 head)
         {
