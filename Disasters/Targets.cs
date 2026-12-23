@@ -7,7 +7,7 @@ namespace Disasters
     internal struct TargetPlayer
     {
         internal int Key;
-        internal bool HasPosition, Dead, InCutscene, InSpecialScene, UnderCover, Seated;
+        internal bool HasPosition, Dead, InCutscene, UnderCover, Seated;
         internal double X, Y, Z;
         /// <summary>The terrain under them, or NaN where none is loaded.</summary>
         internal double Ground;
@@ -25,7 +25,7 @@ namespace Disasters
 
         internal static TargetTier Tier(TargetPlayer p)
         {
-            if (!p.HasPosition || p.Dead || p.InCutscene || p.InSpecialScene || p.Y < Lowest
+            if (!p.HasPosition || p.Dead || p.InCutscene || p.Y < Lowest
                 || Math.Abs(p.X) > PathBuilder.Edge || Math.Abs(p.Z) > PathBuilder.Edge) return TargetTier.None;
             bool sea = p.Ground < PathBuilder.SeaLevel;
             bool flying = p.Seated && p.Y - Math.Max(p.Ground, PathBuilder.SeaLevel) > FlyingHeight;

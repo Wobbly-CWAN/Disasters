@@ -358,12 +358,9 @@ internal static class PlayerTests
             _check($"B74 {name} in mid-air: let go that step", move.Act == PlayerAct.Nothing && one.State == PlayerState.Free,
                 $"{move.Act}, {one.State}");
         }
-        var special = Up(t, near, out var aloft);
-        special.Read(true, true);
-        _check("B74 a special scene in mid-air: let go",
-            PlayerRules.Step(special, aloft, One(t), 0.5, () => true).Act == PlayerAct.Nothing && special.State == PlayerState.Free, "");
-        var bridge = Up(t, near, out aloft);
-        bridge.Read(true, false);
+        B75Open(t, near);
+        var bridge = Up(t, near, out var aloft);
+        bridge.Read("a roof");
         _check("B74 a roof in mid-air doesn't drop them", PlayerRules.Step(bridge, aloft, One(t), 0.5, () => true).Act == PlayerAct.Lift, "");
         var ended = Up(t, near, out aloft);
         _check("B74 the tornado ends: let go, no throw",
@@ -400,27 +397,50 @@ internal static class PlayerTests
         return e;
     }
 
+    // A loading zone around a building says nothing: in the open beside one a player is taken. Under cover they are
+    // skipped, and the entry says why.
+    private static void B75Open(Twister t, PlayerFacts near)
+    {
+        var open = new PlayerEntry(75);
+        open.Read(PlayerRules.Signal(0, false, false));
+        var taken = PlayerRules.Step(open, near, One(t), 0, () => true);
+        _check("B75 in the open: lifted, whatever scene is loading", taken.Act == PlayerAct.Lift && !taken.Skipped, $"{taken.Act}");
+
+        foreach (var (rays, ambient, tunnel, says) in new[] { (5, false, false, "roof (5"), (1, true, false, "ambient box"), (0, false, true, "tunnel") })
+        {
+            var under = new PlayerEntry(75);
+            under.Read(PlayerRules.Signal(rays, ambient, tunnel));
+            var kept = PlayerRules.Step(under, near, One(t), 0, () => true);
+            _check($"B75 skipped for {says}", kept.Act == PlayerAct.Nothing && kept.Skipped && under.Why.Contains(says), $"{kept.Act}, {under.Why}");
+        }
+
+        var far = near;
+        far.Position = new V3(500, near.Position.Y, 0);
+        var away = new PlayerEntry(75);
+        away.Read("a tunnel");
+        _check("B75 out of reach isn't a skip", !PlayerRules.Step(away, far, One(t), 0, () => true).Skipped, "");
+    }
+
     private static void B75()
     {
         int wrong = 0, all = 0;
-        foreach (bool special in new[] { false, true })
-            foreach (bool ambient in new[] { false, true })
-                foreach (bool tunnel in new[] { false, true })
-                    for (int rays = 0; rays <= 5; rays++, all++)
-                        if (PlayerRules.Sheltered(special, rays, ambient, tunnel) != (special || tunnel || rays >= 3 || (ambient && rays >= 1)))
-                            wrong++;
+        foreach (bool ambient in new[] { false, true })
+            foreach (bool tunnel in new[] { false, true })
+                for (int rays = 0; rays <= 5; rays++, all++)
+                    if (PlayerRules.Sheltered(rays, ambient, tunnel) != (tunnel || rays >= 3 || (ambient && rays >= 1)))
+                        wrong++;
         _check("B75 shelter", wrong == 0, $"{wrong} of {all} wrong");
 
         var e = new PlayerEntry(75);
-        e.Read(true, false);
+        e.Read("a roof");
         bool held = true;
         for (int i = 0; i < 40; i++)
         {
-            e.Read(i % 2 == 1, false);
+            e.Read(i % 2 == 1 ? "a roof" : null);
             held &= e.Sheltered;
         }
-        e.Read(false, false);
-        e.Read(false, false);
+        e.Read(null);
+        e.Read(null);
         _check("B75 a doorway flicker never flips to unsheltered", held && !e.Sheltered, $"held {held}, gone after two readings {!e.Sheltered}");
     }
 
@@ -436,7 +456,7 @@ internal static class PlayerTests
             string Run(bool turned)
             {
                 var entries = new[] { new PlayerEntry(11), new PlayerEntry(12) };
-                entries[1].Read(cover, false);
+                entries[1].Read(cover ? "a roof" : null);
                 var facts = new[]
                 {
                     new PlayerFacts { Position = new V3(5, 1, 0), Grounded = true },

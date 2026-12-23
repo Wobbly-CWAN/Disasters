@@ -99,12 +99,11 @@ internal static partial class Tests
         var away = new List<TargetPlayer> { open, open, open, open, open, open };
         var dead = away[0]; dead.Dead = true;
         var cut = away[1]; cut.InCutscene = true;
-        var special = away[2]; special.InSpecialScene = true;
         var lost = away[3]; lost.HasPosition = false;
         var low = away[4]; low.Y = -16;
         var far = away[5]; far.X = 1301;
-        var left = new[] { dead, cut, special, lost, low, far };
-        Check("B4 left out", left.All(p => Targets.Tier(p) == TargetTier.None), "dead, cutscene, special scene, none, low, edge");
+        var left = new[] { dead, cut, lost, low, far };
+        Check("B4 left out", left.All(p => Targets.Tier(p) == TargetTier.None), "dead, cutscene, none, low, edge");
         Check("B4 best tier only", Targets.Best(new[] { sea, cover, open }).Single().Key == 1
             && Targets.Best(new[] { sea, cover }).Single().Key == 2 && Targets.Best(new[] { flying, dead }).Single().Key == 4, "A, then B, then C");
         bool two = Enumerable.Range(1, 200).All(seed =>

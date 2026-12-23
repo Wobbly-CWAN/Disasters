@@ -21,7 +21,7 @@ namespace Disasters
     internal static class Engine
     {
         internal static int MostAtOnce => Settings.MostAtOnce.Value;
-        private const float LinecastRise = 15f, AreaRefresh = 2f;
+        private const float LinecastRise = 15f;
 
         internal static readonly EventClock Clock = new EventClock();
 
@@ -39,8 +39,7 @@ namespace Disasters
         private static bool _loadFailed;
         private static int _nextId = 1;
         private static uint _nextSeed;
-        private static double _nextGate, _nextAreas = -1;
-        private static SpecialSceneArea[] _areas = new SpecialSceneArea[0];
+        private static double _nextGate;
         private static string _info, _refusal;
         private static double _nextRefresh;
 
@@ -384,26 +383,9 @@ namespace Disasters
             var character = controller != null ? controller.GetPlayerCharacter() : null;
             if (character)
             {
-                read.InSpecialScene = InSpecialScene(character);
                 read.UnderCover = Ground.UnderRoof(at + Vector3.up, character.transform);
             }
             return read;
-        }
-
-        internal static bool InSpecialScene(PlayerCharacter character)
-        {
-            if (Clock.Now >= _nextAreas)
-            {
-                _nextAreas = Clock.Now + AreaRefresh;
-                _areas = Object.FindObjectsOfType<SpecialSceneArea>();
-            }
-            foreach (var area in _areas)
-            {
-                if (!area) continue;
-                foreach (var c in ModInterop.Items<PlayerCharacter>(area.GetOverlappingPlayers()))
-                    if (c && c.GetInstanceID() == character.GetInstanceID()) return true;
-            }
-            return false;
         }
 
         // ------------------------------------------------------------------ text

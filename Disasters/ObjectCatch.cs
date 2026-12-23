@@ -262,10 +262,9 @@ namespace Disasters
             if (!held.Owner || !held.Main || !held.Owner.gameObject.activeInHierarchy) { Release(held, now); return; }
             var verdict = Candidates.Judge(held.Owner, held.Main, held.Vehicle, anyJob, now);
             bool driven = verdict == Verdict.Driven;
-            // Cover keeps a driver out; once the car is in the air only a special scene lets it go.
+            // Cover keeps a driver out; once the car is in the air it stays taken.
             if (!CatchRules.Takes(verdict)
-                || (driven && (held.Lifted ? Ground.InSpecialArea(held.Main.worldCenterOfMass)
-                                           : Candidates.Sheltered(held.Owner, held.Main, now))))
+                || (driven && !held.Lifted && Candidates.Sheltered(held.Owner, held.Main, now)))
             {
                 Release(held, now);
                 return;
@@ -281,7 +280,7 @@ namespace Disasters
             foreach (var player in Net.LocalPlayers)
             {
                 var read = Engine.Read(player);
-                if (read.HasPosition && (read.UnderCover || read.InSpecialScene)) Sheltered.Add(new V3(read.X, read.Y, read.Z));
+                if (read.HasPosition && read.UnderCover) Sheltered.Add(new V3(read.X, read.Y, read.Z));
             }
         }
 

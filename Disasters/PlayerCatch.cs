@@ -122,6 +122,11 @@ namespace Disasters
                 ragdoll.Knockout();
                 return ragdoll.IsKnockedout();
             });
+            if (move.Skipped && !local.State.Told)
+            {
+                local.State.Told = true;
+                Plugin.Write.LogInfo($"the tornado skips player {id}: sheltered by {local.State.Why}");
+            }
             if (move.Act == PlayerAct.Nothing) return;
 
             var t = move.Twister;
@@ -172,9 +177,7 @@ namespace Disasters
         private static void ReadShelter(PlayerEntry entry, PlayerCharacter character, Vector3 hip)
         {
             var head = hip + Vector3.up;
-            bool special = Engine.InSpecialScene(character);
-            entry.Read(PlayerRules.Sheltered(special, Ground.RoofRays(head, character.transform), Ground.InAmbient(head),
-                                             Ground.InTunnel(head)), special);
+            entry.Read(PlayerRules.Signal(Ground.RoofRays(head, character.transform), Ground.InAmbient(head), Ground.InTunnel(head)));
         }
 
         private static void Push(PlayerCharacter character, Vector3 force, ForceMode mode)

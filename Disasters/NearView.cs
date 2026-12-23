@@ -101,7 +101,7 @@ namespace Disasters
             {
                 view.NextShelter = Time.unscaledTime + ShelterEvery;
                 var read = Engine.Read(player);
-                view.Sheltered = read.InSpecialScene || read.UnderCover;
+                view.Sheltered = read.UnderCover;
             }
             if (view.Sheltered || camera.InAmbientTrigger) close = 0;
             view.Closeness = Mathf.MoveTowards(view.Closeness, (float)close, seconds / (float)NearMath.CloseEaseSeconds);

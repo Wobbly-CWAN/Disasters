@@ -53,14 +53,6 @@ namespace Disasters
 
         internal static bool InTunnel(Vector3 head) => Physics.CheckSphere(head, 0.5f, 1 << TunnelLayer, QueryTriggerInteraction.Collide);
 
-        /// <summary>Inside the trigger of a special scene (a house, the mine), for what has no player character to ask by.</summary>
-        internal static bool InSpecialArea(Vector3 at)
-        {
-            foreach (var c in Physics.OverlapSphere(at, 0.2f, ~0, QueryTriggerInteraction.Collide))
-                if (c && c.GetComponentInParent<SpecialSceneArea>()) return true;
-            return false;
-        }
-
         internal static bool InAmbient(Vector3 head)
         {
             foreach (var c in Physics.OverlapSphere(head, 0.2f, ~0, QueryTriggerInteraction.Collide))

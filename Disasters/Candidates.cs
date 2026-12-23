@@ -202,7 +202,7 @@ namespace Disasters
         internal static bool Sheltered(WorldDynamicObject owner, Rigidbody main, double now)
         {
             var at = main.worldCenterOfMass;
-            return PlayerRules.Sheltered(Ground.InSpecialArea(at), Roofed(owner, main, now) ? PlayerRules.RoofRaysNeeded : 0,
+            return PlayerRules.Sheltered(Roofed(owner, main, now) ? PlayerRules.RoofRaysNeeded : 0,
                                          Ground.InAmbient(at), Ground.InTunnel(at));
         }
 

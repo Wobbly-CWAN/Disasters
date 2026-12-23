@@ -32,6 +32,8 @@ namespace Disasters
         internal Twister Twister;
         /// <summary>Picked up in this step.</summary>
         internal bool Grabbed;
+        /// <summary>A tornado would have reached them, but they are sheltered.</summary>
+        internal bool Skipped;
     }
 
     /// <summary>One local player's state. Nothing is shared between players.</summary>
@@ -40,7 +42,9 @@ namespace Disasters
         internal PlayerState State;
         internal int Owner;
         internal double LiftedAt, RetryAt, RefusedUntil, RestUntil, ThrowAt, ThrowAfter, Spread;
-        internal bool Sheltered, SpecialScene;
+        internal bool Sheltered, Told;
+        /// <summary>The signal that last said "sheltered"; null once they are out.</summary>
+        internal string Why;
         internal readonly Rng Luck;
         private int _uncovered;
 
@@ -52,11 +56,10 @@ namespace Disasters
 
         /// <summary>One reading of the shelter. Cover counts at once, losing it after two readings in a row, so a
         /// doorway doesn't flicker.</summary>
-        internal void Read(bool sheltered, bool specialScene)
+        internal void Read(string signal)
         {
-            SpecialScene = specialScene;
-            if (sheltered) { Sheltered = true; _uncovered = 0; }
-            else if (++_uncovered >= 2) Sheltered = false;
+            if (signal != null) { Sheltered = true; Why = signal; _uncovered = 0; }
+            else if (++_uncovered >= 2) { Sheltered = Told = false; Why = null; }
         }
     }
 
@@ -67,8 +70,15 @@ namespace Disasters
         private const double Retry = 0.6, RefusedFor = 5, Under = 3;
 
         /// <summary>An ambient trigger alone only sets light and fog, so it needs one ray of roof with it.</summary>
-        internal static bool Sheltered(bool specialScene, int roofRays, bool ambient, bool tunnel) =>
-            specialScene || tunnel || roofRays >= RoofRaysNeeded || (ambient && roofRays >= 1);
+        /// A special scene's trigger is a loading zone that reaches far outside, so it says nothing about being inside.
+        internal static bool Sheltered(int roofRays, bool ambient, bool tunnel) => Signal(roofRays, ambient, tunnel) != null;
+
+        /// <summary>What says they are sheltered, for the log; null in the open.</summary>
+        internal static string Signal(int roofRays, bool ambient, bool tunnel) =>
+            tunnel ? "a tunnel"
+            : roofRays >= RoofRaysNeeded ? $"a roof ({roofRays} of 5 rays)"
+            : ambient && roofRays >= 1 ? $"an ambient box with a roof ({roofRays} of 5 rays)"
+            : null;
 
         /// <param name="knockout">Tries to knock the player out; true when they are knocked out afterwards.</param>
         internal static PlayerMove Step(PlayerEntry e, PlayerFacts f, IReadOnlyList<Pulling> running, double now, Func<bool> knockout)
@@ -87,8 +97,8 @@ namespace Disasters
             }
             if (e.State == PlayerState.Lifted) return Carried(e, f, running, now);
 
-            // In the air only a special scene lets go; on the ground any cover keeps them out.
-            if (f.Seated || f.Dead || f.InCutscene || f.Locked || e.Sheltered || Catch.NearEdge(f.Position)) return move;
+            // Cover keeps them out on the ground; once in the air it doesn't let them go.
+            if (f.Seated || f.Dead || f.InCutscene || f.Locked || Catch.NearEdge(f.Position)) return move;
             double deepest = 0, lift = 0, distance = 0;
             int owner = -1;
             for (int i = 0; i < running.Count; i++)
@@ -104,6 +114,11 @@ namespace Disasters
                 distance = d;
             }
             if (owner < 0) return move;
+            if (e.Sheltered)
+            {
+                move.Skipped = true;
+                return move;
+            }
             move.Twister = running[owner].Twister;
             if (distance <= lift)
             {
@@ -134,7 +149,7 @@ namespace Disasters
             int owner = -1;
             for (int i = 0; i < running.Count; i++)
                 if (running[i].Id == e.Owner) owner = i;
-            if (owner < 0 || !f.KnockedOut || f.Dead || f.Seated || f.InCutscene || e.SpecialScene || Catch.NearEdge(f.Position))
+            if (owner < 0 || !f.KnockedOut || f.Dead || f.Seated || f.InCutscene || Catch.NearEdge(f.Position))
             {
                 e.State = PlayerState.Free;
                 return move;
