@@ -103,7 +103,10 @@ namespace Disasters
         internal static readonly Dictionary<int, GameObject> Copies = new Dictionary<int, GameObject>();
 
         /// <summary>Something is still held or looked after.</summary>
-        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || Falls.Count > 0 || TrafficCare.Count > 0 || Aircraft.Busy || PlayerCatch.Busy || Jobs.Waits(Engine.Clock.Now);
+        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || Falls.Count > 0 || TrafficCare.Count > 0 || Aircraft.Busy || PlayerCatch.Busy || Jobs.Waits();
+
+        /// <summary>A tornado has it, or it is still falling from there. By the ID of the loose thing's or vehicle's script.</summary>
+        internal static bool Holding(int id) => Entries.ContainsKey(id) || Falls.ContainsKey(id);
 
         /// <summary>A copy of the world's save, once each time a world is loaded, before the first tornado in it.</summary>
         internal static void BackupOnce()

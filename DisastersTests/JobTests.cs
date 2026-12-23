@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using Disasters;
 
-/// <summary>Tornados during jobs (B301 to B305): which jobs, what they take in each, and goods left out of reach.</summary>
+/// <summary>Tornados during jobs (B301 to B308): which jobs, what they take in each, and that each still ends, with
+/// its clock or without, wherever a tornado leaves what it needs.</summary>
 internal static class JobTests
 {
     private static Action<string, bool, string> _check;
@@ -101,44 +102,166 @@ internal static class JobTests
         Is("bricks of the recycling job", new ObjectFacts { Name = "Bricks_1_Dynamic(Clone)", Job = JobKind.Partly }, Verdict.Job);
     }
 
+    private const double Up = 5, Down = 15, Gone = 20;
+
+    private struct Outcome { internal Fetch What; internal double At; internal bool Home, Waits; }
+
+    // On the road, up for ten seconds, then somewhere for two minutes. What was asked for first and when, and whether the watch
+    // still waits at the end.
+    private static Outcome Follow(JobLook end, bool tornado = true, bool rescue = false, double within = 3, bool holds = true, bool home = true,
+                                  Func<double, JobLook, JobLook> change = null)
+    {
+        var watch = new JobWatch(within, rescue);
+        var got = new Outcome { What = Fetch.Leave, At = -1 };
+        bool back = false;
+        for (double now = 0; now < 140; now += 0.25)
+        {
+            var look = back && holds ? new JobLook { At = watch.Home, Supported = true, OverGround = 0.5 } : now < Up ? new JobLook { At = new V3(1, 20, 2), Supported = home, OverGround = 0.5 }
+                     : now < Down ? new JobLook { At = new V3(30 + now * 20, 60, 2), Speed = 30, OverGround = 40, Held = tornado } : end;
+            look.Now = now;
+            look.Tornado = tornado && now < Gone;
+            if (change != null && !(back && holds)) look = change(now, look);
+            var what = watch.Look(look);
+            if (what == Fetch.Leave) continue;
+            if (got.What == Fetch.Leave) got = new Outcome { What = what, At = now, Home = watch.Home.X == 1 && watch.Home.Y == 20 };
+            if (what == Fetch.Lost) { got.What = what; got.At = now; watch.GiveUp(); break; }
+            watch.Returned(now);
+            back = true;
+        }
+        got.Waits = watch.Flew;
+        return got;
+    }
+
+    private static JobLook Lies(double x, double y, double over, bool solid = true) => new JobLook { At = new V3(x, y, 2), Supported = solid, OverGround = over };
+
     private static void Watch()
     {
-        // On the road, up for ten seconds, then at rest somewhere for a minute; when it is put back, or -1.
-        double PutBack(CargoLook end, bool tornado = true, Func<CargoWatch, CargoLook, CargoLook> change = null)
-        {
-            var watch = new CargoWatch();
-            for (double now = 0; now < 80; now += 0.25)
-            {
-                var look = now < 5 ? new CargoLook { At = new V3(1, 20, 2), Supported = true, OverGround = 0.5 }
-                         : now < 15 ? new CargoLook { At = new V3(30, 60, 2), Speed = 30, OverGround = 40 } : end;
-                look.Now = now;
-                look.Tornado = tornado && now < 20;
-                if (change != null) look = change(watch, look);
-                if (!watch.Look(look)) continue;
-                bool home = watch.Home.X == 1 && watch.Home.Y == 20;
-                return home ? now : -2;
-            }
-            return -1;
-        }
-        void Is(string what, double got, bool back) => _check($"B305 {what}: {(back ? "put back" : "stays")}", back ? got >= 15 && got < 25 : got == -1, $"{got:F1} s");
-        var roof = new CargoLook { At = new V3(50, 40, 2), Supported = true, OverGround = 15 };
-        Is("on a roof", PutBack(roof), true);
-        Is("in a tree", PutBack(new CargoLook { At = new V3(50, 30, 2), OverGround = 6 }), true);
-        Is("under the ground", PutBack(new CargoLook { At = new V3(50, 5, 2), Supported = true, OverGround = -10 }), true);
-        Is("falling out of the world", PutBack(new CargoLook { At = new V3(50, -80, 2), Speed = 50, OverGround = -90 }), true);
-        Is("behind the wall", PutBack(new CargoLook { At = new V3(1600, 6, 2), Supported = true, OverGround = 0.5, OutsideWalls = true }), true);
-        Is("on a road", PutBack(new CargoLook { At = new V3(50, 20, 2), Supported = true, OverGround = 0.5 }), false);
+        void Back(string what, Outcome got, double from = Down + 20, double to = Down + 22) =>
+            _check($"B305 {what}: put back", got.What == Fetch.Back && got.Home && got.At >= from && got.At <= to, $"{got.What} at {got.At:F1} s");
+        void Stays(string what, Outcome got, bool waits = false) =>
+            _check($"B305 {what}: stays", got.What == Fetch.Leave && got.Waits == waits, $"{got.What} at {got.At:F1} s, waits {got.Waits}");
+        var roof = Lies(50, 40, 15);
+        Back("on a roof", Follow(roof));
+        Back("in a tree", Follow(Lies(50, 30, 6, solid: false)));
+        Back("under the ground", Follow(Lies(50, 5, -10)));
+        var falling = Lies(50, -80, -90, solid: false);
+        falling.Speed = 50;
+        Back("falling out of the world", Follow(falling), Down, Down + 1);
+        var outside = Lies(1600, 20, 0.5);
+        outside.OutsideWalls = true;
+        Back("behind the wall", Follow(outside));
+        Back("hanging where no ground is loaded", Follow(Lies(50, 60, double.NaN, solid: false)));
+        Back("on a roof where no ground is loaded", Follow(Lies(50, 40, double.NaN)));
+        var shut = Lies(50, 20, 0.5);
+        shut.Shut = () => true;
+        Back("in a closed room", Follow(shut));
+        Stays("on a road", Follow(Lies(50, 20, 0.5)));
+        var bridge = roof;
+        bridge.OnRoad = true;
+        Stays("on a bridge", Follow(bridge));
+        Stays("on a roof without a tornado", Follow(roof, tornado: false));
         var near = roof;
         near.PlayerNear = true;
-        Is("on a roof with a player there", PutBack(near), false);
-        var inside = roof;
-        inside.InVehicle = true;
-        Is("in a helicopter on a roof", PutBack(inside), false);
-        Is("carried to a roof by a player", PutBack(roof, change: (w, l) => { l.Grabbed = l.Now >= 14 && l.Now < 16; return l; }), false);
-        Is("on a roof without a tornado", PutBack(roof, tornado: false), false);
-        var waits = new CargoWatch();
-        waits.Look(new CargoLook { Now = 0, Supported = true, Tornado = true });
-        waits.Look(new CargoLook { Now = 1, OverGround = 40, Speed = 20, Tornado = true });
-        _check("B305 the end of the last tornado waits for it, not for ever", waits.Waits(2) && waits.Waits(20) && !waits.Waits(22), "");
+        Stays("on a roof with a player up there", Follow(near), waits: true);
+        Back("on a roof, once the player has left it", Follow(roof, change: (now, l) => { l.PlayerNear = now >= Down && now < 60; return l; }), 60, 61);
+        Back("shifted a little by a player and left on the roof",
+             Follow(roof, change: (now, l) => { l.Carried = now >= 20 && now < 24; return l; }), Down + 20, 45);
+        Stays("carried across the roofs by a player", Follow(roof, change: (now, l) =>
+        {
+            if (now < 20) return l;
+            l.At = new V3(50 + 4 * Math.Min(now - 20, 12), 40, 2);
+            l.Carried = now < 32;
+            l.Speed = now < 32 ? 4 : 0;
+            return l;
+        }));
+        Stays("held by a tornado all the time", Follow(roof, change: (now, l) => { l.Held = now >= Up; return l; }), waits: true);
+        Back("thrown out of a hand just after the tornado", Follow(roof, change: (now, l) =>
+        {
+            if (now < 25) return new JobLook { Now = now, At = new V3(1, 20, 2), Supported = true, OverGround = 0.5, Carried = true, Tornado = now < Gone };
+            if (now < 27) { l.Supported = false; l.Speed = 10; }
+            return l;
+        }), 45, 50);
+
+        // A delivery's goods that float; whatever sinks the game takes away after six seconds, and the job fails.
+        var sea = Lies(50, 6, 20, solid: false);
+        sea.InSea = true;
+        Back("floating in the sea", Follow(sea));
+        Back("a bag, a plank or a tool in the sea, before it sinks", Follow(sea, rescue: true), Down + 2, Down + 4);
+
+        // Vehicles.
+        var side = Lies(50, 20, 0.5);
+        side.Helpless = true;
+        Back("a taxi on its side", Follow(side, within: 8));
+        var driven = roof;
+        driven.Driven = true;
+        Back("a taxi driven to and fro on a roof", Follow(driven, within: 8, change: (now, l) =>
+        {
+            if (now >= Down) { l.At = new V3(50 + 3 * Math.Sin(now), 40, 2); l.Speed = 3; }
+            return l;
+        }));
+        Stays("a taxi that drives on", Follow(driven, within: 8, change: (now, l) =>
+        {
+            if (now >= Down) { l.At = new V3(50 + 10 * now, 20, 2); l.Speed = 10; l.OverGround = 0.5; }
+            return l;
+        }));
+
+        // Never for ever: what can't be got back ends the job, but not at the first go.
+        var lost = Follow(roof, home: false);
+        _check("B306 without a place to go back to the job fails", lost.What == Fetch.Lost && lost.At >= Down + 20, $"{lost.What} at {lost.At:F1} s");
+        lost = Follow(falling, holds: false, change: (now, l) => { if (now >= Down) l.At = new V3(50, -80 - now, 2); return l; });
+        _check("B306 back and lost again: the job fails after three times", lost.What == Fetch.Lost, $"{lost.What} at {lost.At:F1} s");
+        var asks = new JobWatch();
+        int times = 0;
+        for (double now = 0; now < 100; now += 0.25)
+        {
+            var look = now < 5 ? Lies(1, 20, 0.5) : now < 10 ? Lies(30, 60, 40, solid: false) : roof;
+            look.Now = now;
+            look.Tornado = now < 12;
+            if (asks.Look(look) == Fetch.Back) times++;
+        }
+        _check("B306 it goes on asking until there is a place for it", times > 100 && asks.Flew, $"{times}");
+        var high = new JobWatch();
+        high.Look(new JobLook { Now = 0, At = new V3(9, 45, 9), Supported = true, OverGround = 30 });
+        _check("B306 goods that were high up before have a home there", high.HasHome && high.Home.Y == 45, "");
+
+        var wood = new NothingLeft();
+        bool early = false;
+        for (double now = 0; now < 200; now++) early |= wood.Look(now, 0);
+        _check("B307 no wood left, none lost to a tornado: the game's business", !early, "");
+        wood.Lost = true;
+        for (double now = 200; now < 280; now++) early |= wood.Look(now, now < 210 ? 1 : 0);
+        _check("B307 wood lost: not while some is left or in the saw", !early, "");
+        _check("B307 wood lost and none left: the job ends", wood.Look(301, 0), "");
+        States();
+    }
+
+    // B308: how each job ends for each thing a tornado can do to what it needs, with its clock running and with it stopped.
+    private static void States()
+    {
+        const double clockAt = 130, sinks = 6;
+        var sea = Lies(50, 6, 20, solid: false);
+        sea.InSea = true;
+        var outside = Lies(1600, 20, 0.5);
+        outside.OutsideWalls = true;
+        var places = new[] { ("on a roof", Lies(50, 40, 15)), ("under the ground", Lies(50, 5, -10)), ("outside the walls", outside),
+                             ("in a tree", Lies(50, 30, 6, solid: false)), ("in the sea", sea), ("on a road", Lies(50, 20, 0.5)) };
+        foreach (var name in Good.Concat(Partly))
+        {
+            bool delivery = name.Contains("Delivery"), own = name == "TaxiJobMission" || name == "RaceJobMission", partly = Partly.Contains(name);
+            // Fire, plowing and seeding: nothing of theirs moves, and any vehicle of the kind will do.
+            if (!delivery && !own && !partly) continue;
+            foreach (var (where, look) in places)
+                foreach (bool clock in new[] { true, false })
+                {
+                    var got = Follow(look, rescue: partly, within: own ? 8 : 3);
+                    // The game takes away what is in deep water that long, and with it goes a delivery, a taxi job or a race.
+                    double gone = look.InSea ? Down + sinks : double.PositiveInfinity;
+                    string how = got.What == Fetch.Back && got.At < gone ? "goes on" : gone < clockAt ? partly ? "stuck" : "fails"
+                               : got.What == Fetch.Leave && !got.Waits ? "goes on" : clock ? "late" : "stuck";
+                    string want = look.InSea && !partly ? "fails" : "goes on";
+                    _check($"B308 {name}, its {(own ? "vehicle" : "goods")} {where}, clock {(clock ? "running" : "stopped")}: {want}", how == want,
+                           $"{how}, {got.What} at {got.At:F1} s");
+                }
+        }
     }
 }

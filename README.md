@@ -50,7 +50,7 @@ Tornados also come by themselves, in free roam and during many jobs.
 | Garbage, harvesting, wood cutting, all building jobs | Vehicles and players fly, loose things stay |
 | All other jobs, and any job a story task asks for | None come by themselves. A summoned one takes only traffic and players |
 
-You can lose a pizza in the sea or run out of time. Then the job fails and you can start it again. Goods that land where nobody gets to come back to where the tornado took them.
+You can lose a pizza in the sea or run out of time. Then the job fails and you can start it again. What lands where nobody gets to it comes back after 20 seconds to where the tornado took it: goods, tools, and your taxi or race vehicle when it's stuck on a roof or on its side. So every job can still be finished or fails by itself, also with its clock stopped by a cheat. A wrecked ambulance or tractor stands at its place again once you have been a few hundred metres away.
 
 With several players on different jobs, the strictest one counts for everyone. You can turn all this off with the setting "Tornados during jobs".
 

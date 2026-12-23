@@ -1,5 +1,6 @@
-// Mode = jobs: pizza delivery, the hospital job and taxi, each started by the game's own start, a tornado over its vehicle and goods, then
-// given up and started again. Ten minutes at most: what doesn't fit is skipped and says so. Test copies only.
+// Mode = jobs: pizza delivery, the hospital job and taxi, each started by the game's own start, a tornado over its vehicle and
+// goods, then something it needs lost for good with its clock stopped, as a cheat stops it, and started again. Fourteen minutes at
+// most: what doesn't fit is skipped and says so. Test copies only.
 using System;
 using System.Collections;
 using System.Linq;
@@ -13,7 +14,7 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        private const float JobsMost = 600f, JobNeeds = 170f;
+        private const float JobsMost = 840f, JobNeeds = 250f;
 
         private static JobMission JobNow()
         {
@@ -26,7 +27,7 @@ namespace DisastersSelfTest
             yield return Ready();
             HookLog(null);
             float began = Time.time;
-            // Its clock runs out while the tornado is still on its way.
+            // An expired clock then ends nothing, as with the cheat for it: every job here has to end without.
             _jobTimer = ModPatches.Group(this, "test job timer", g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(StopTheTimer))));
             Check("B300 the timer patch applies", _jobTimer.Active, _jobTimer.Error);
@@ -39,7 +40,7 @@ namespace DisastersSelfTest
             };
             foreach (var job in jobs)
             {
-                if (Time.time - began + JobNeeds > JobsMost) { Skip("B300 " + job.Name, "no time left in the ten minutes"); continue; }
+                if (Time.time - began + JobNeeds > JobsMost) { Skip("B300 " + job.Name, "no time left in the fourteen minutes"); continue; }
                 yield return Guard("B300 " + job.Name, OneJob("B300 " + job.Name, job.Dispenser, job.At, job.Name == "taxi"), JobNeeds);
                 if (JobNow()) JobNow().QuitJob(LocalPc(0));
                 yield return DrivenDone();
@@ -74,6 +75,84 @@ namespace DisastersSelfTest
             return $"{away.Count} of {name}" + (away.Count > 0 ? $", the nearest {away[0]:F0} m from where the first one stood" : "");
         }
 
+        // 400 m from the hospital: further than the game keeps loaded.
+        private static readonly Vector3 Far = new Vector3(-11.84f, 41.63f, -336.25f);
+
+        private static bool StandsAt(Vector3 at) =>
+            ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Any(v => v && v.gameObject.activeInHierarchy && v.name.Contains("Ambulance") && (v.transform.position - at).magnitude < 6f);
+
+        // A flat roof near the player that is too high to reach, or null.
+        private static Vector3? HighRoof(Vector3 near)
+        {
+            for (float far = 20f; far <= 90f; far += 5f)
+                for (int turn = 0; turn < 24; turn++)
+                {
+                    var at = near + Quaternion.Euler(0f, turn * 15f, 0f) * Vector3.forward * far;
+                    if (!Ground.Terrain(at.x, at.z, out var h)) continue;
+                    float? level = null;
+                    bool flat = true;
+                    foreach (var side in new[] { Vector3.zero, Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
+                    {
+                        if (!Physics.Raycast(new Vector3(at.x, (float)h + 80f, at.z) + side * 2.5f, Vector3.down, out var hit, 76f, LayerMask.GetMask("Building"),
+                                             QueryTriggerInteraction.Ignore) || (level.HasValue && Mathf.Abs(hit.point.y - level.Value) > 0.1f)) { flat = false; break; }
+                        level = hit.point.y;
+                    }
+                    if (flat && level.Value > h + 5) return new Vector3(at.x, level.Value, at.z);
+                }
+            return null;
+        }
+
+        private IEnumerator SunkGoods(string id, GameObject goods)
+        {
+            // With the player, so that part of the sea is there and the goods sink.
+            yield return Teleport(Whole(OpenSea));
+            if (!goods) { Info($"DATA {id}: the goods went on the way"); yield break; }
+            goods.transform.position = Whole(OpenSea) + Vector3.right * 10f;
+            var over = new Outcome();
+            yield return Until(() => !JobNow(), 25f, over);
+            Check($"{id}: goods in the sea end the job without its clock", over.Ok, goods ? $"goods at {goods.transform.position}" : "goods gone");
+        }
+
+        private IEnumerator StuckGoods(string id, GameObject goods)
+        {
+            var roof = HighRoof(Character().GetPlayerPosition());
+            if (roof == null) { Skip($"{id}: goods on a roof", "no flat roof near"); yield break; }
+            int put = Jobs.PutBack;
+            // From a little above it, as thrown there: the look round has to see it in the air.
+            goods.transform.position = roof.Value + Vector3.up * 5f;
+            var back = new Outcome();
+            yield return Until(() => Jobs.PutBack > put || !JobNow(), 45f, back);
+            yield return Wait(3f);
+            Check($"{id}: goods on a roof come back without its clock", back.Ok && JobNow() && goods && !Ground.Underground(new V3(goods.transform.position.x,
+                  goods.transform.position.y + 1, goods.transform.position.z)), $"from {roof} to {(goods ? goods.transform.position.ToString() : "nowhere")}, {Jobs.Debug()}");
+        }
+
+        private IEnumerator StuckTaxi(string id)
+        {
+            var roof = HighRoof(Character().GetPlayerPosition());
+            if (roof == null || !_driven) Skip($"{id}: a taxi on a roof", "no flat roof near");
+            else
+            {
+                int put = Jobs.PutBack;
+                Shift(_driven, roof.Value + Vector3.up * 5f);
+                var back = new Outcome();
+                yield return Until(() => Jobs.PutBack > put || !JobNow(), 45f, back);
+                yield return Wait(3f);
+                Check($"{id}: a taxi on a roof comes back with its driver, without the clock", back.Ok && JobNow() && Candidates.Occupied(_driven)
+                      && Presser.IsSeated == true && (Character().GetPlayerPosition() - _driven.transform.position).magnitude < 6f && _driven.transform.position.y < roof.Value.y,
+                      $"from {roof} to {_driven.transform.position}, player at {Character().GetPlayerPosition()}, {Jobs.Debug()}");
+            }
+            if (!JobNow() || !_driven) yield break;
+            _driven.DestroyGameObject();
+            var over = new Outcome();
+            yield return Until(() => !JobNow(), 10f, over);
+            Check($"{id}: a wrecked taxi ends the job without its clock", over.Ok);
+        }
+
+        private static void Shift(PlayerVehicle vehicle, Vector3 to) =>
+            Jobs.Move(vehicle.gameObject, vehicle.GetComponent<Rigidbody>(), to, Quaternion.identity, vehicle);
+
         private IEnumerator OneJob(string id, Type type, Vector3 at, bool taxi)
         {
             yield return Teleport(at);
@@ -89,6 +168,7 @@ namespace DisastersSelfTest
             _driven = NearestCar(Character().GetPlayerPosition(), taxi);
             Check($"{id}: it has a vehicle", _driven, _driven ? $"{_driven.name}, {(_driven.transform.position - Character().GetPlayerPosition()).magnitude:F0} m" : "none");
             if (!_driven) yield break;
+            var stood = _driven.transform.position;
             if (!AimOpen(id, _driven.transform.position, 70, 21, 14, new[] { Vector3.right * 5f }, out var plan, out var meets)) yield break;
             if (!taxi)
             {
@@ -99,6 +179,8 @@ namespace DisastersSelfTest
                 yield return Until(() => Presser.IsSeated == true, 8f, seated);
                 Check($"{id}: the player sits in it", seated.Ok);
                 if (!seated.Ok) yield break;
+                // The game swaps the vehicle for its own copy when the driver gets in.
+                yield return Wait(3f);
                 _driven = NearestCar(Character().GetPlayerPosition(), true);
             }
             if (!_driven) { Check($"{id}: the vehicle with the player in it", false); yield break; }
@@ -125,11 +207,16 @@ namespace DisastersSelfTest
                 if (!goods) return;
                 goodsTop = Mathf.Max(goodsTop, goods.transform.position.y - goodsFrom);
                 known |= Jobs.IsGoods(goods.GetComponent<WorldDynamicObject>());
-            }, () => lifted && HeldCar() == null && (!body || body.velocity.magnitude < 2f) && !Jobs.Waits(Engine.Clock.Now));
+            }, () => lifted && HeldCar() == null && (!body || body.velocity.magnitude < 2f) && !Jobs.Waits());
             int back = Jobs.PutBack - put;
             Check($"{id}: the vehicle is lifted", lifted && top >= 8f, $"{top:F1} m");
             Engine.StopAll();
-            yield return Wait(10f);
+            bool world = type == typeof(HospitalJobDispensor);
+            if (JobNow() && taxi) yield return StuckTaxi(id);
+            else if (JobNow() && goods && world) yield return StuckGoods(id, goods.gameObject);
+            else if (JobNow() && goods) yield return SunkGoods(id, goods.gameObject);
+            else Info($"DATA {id}: nothing left to lose, the tornado did it");
+            yield return Wait(3f);
             Info($"DATA {id}: vehicle up {top:F1} m, {(Gone(_driven) ? "gone" : "there")}; goods up {goodsTop:F1} m, {(goods ? $"at {goods.transform.position}" : "gone")}, "
                  + $"put back {back} times; job {(JobNow() ? "running" : "over")}");
             if (!taxi) Check($"{id}: the goods are known and fly", known && goodsTop >= 5f, $"known {known}, {goodsTop:F1} m");
@@ -146,7 +233,6 @@ namespace DisastersSelfTest
             Check($"{id}: the job is over", !JobNow());
             Engine.End();
             // The world's ambulance, wrecked as the mod blows a vehicle up (by hand if the tornado left it whole).
-            bool world = type == typeof(HospitalJobDispensor);
             if (world)
             {
                 Info($"DATA {id}: before the wreck {Cars(car, home)}; the tornado {(Gone(_driven) ? "wrecked it" : "left it whole")}");
@@ -154,6 +240,13 @@ namespace DisastersSelfTest
                 yield return Wait(5f);
                 Check($"{id}: the vehicle is wrecked", Gone(_driven));
                 Info($"DATA {id}: after the wreck {Cars(car, home)}");
+                // The game takes its part of the island away behind the player and brings it again, with all that stands there.
+                yield return Teleport(Far);
+                yield return Wait(10f);
+                yield return Teleport(at);
+                var there = new Outcome();
+                yield return Until(() => StandsAt(stood), 20f, there);
+                Check($"{id}: an ambulance stands at its place again after the player was away", there.Ok, $"{stood}, {Cars(car, home)}");
             }
             yield return Teleport(at);
             yield return TakeJob(id + " again", type, at);

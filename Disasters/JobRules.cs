@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Disasters
@@ -56,7 +57,7 @@ namespace Disasters
 
         internal static JobKind Of(JobFacts job)
         {
-            // Without a clock nothing ends a job that can't be finished any more.
+            // The game gives every job that a tornado may meet a clock. A cheat can stop it: nothing here counts on it.
             if (!job.Allowed || !job.Timed || !job.MayQuit || job.Story || job.Name == null) return JobKind.Alone;
             return Kinds.TryGetValue(job.Name, out var kind) ? kind : JobKind.Alone;
         }
@@ -73,68 +74,164 @@ namespace Disasters
             : kind == JobKind.Partly ? "On this job: vehicles and players, loose things stay" : null;
     }
 
-    /// <summary>One look at something a delivery job wants delivered.</summary>
-    internal struct CargoLook
+    /// <summary>What to do with something a job needs.</summary>
+    internal enum Fetch
+    {
+        Leave,
+        /// <summary>Put it back where the tornado took it.</summary>
+        Back,
+        /// <summary>That doesn't help either: the job fails.</summary>
+        Lost,
+    }
+
+    /// <summary>One look at something a job needs: goods, a tool, or the vehicle it can't be done without.</summary>
+    internal struct JobLook
     {
         internal double Now;
         internal V3 At;
         internal double Speed;
-        /// <summary>Something solid is close below, or below the vehicle it lies in.</summary>
-        internal bool Supported, InVehicle;
-        /// <summary>A player holds it, or is near enough to fetch it.</summary>
-        internal bool Grabbed, PlayerNear;
+        /// <summary>Something solid is close below, or below the vehicle it lies in. A boat: it floats.</summary>
+        internal bool Supported;
+        /// <summary>A tornado has it or its vehicle, or it is still falling from there.</summary>
+        internal bool Held;
+        /// <summary>A player holds it, or sits in the vehicle it lies in.</summary>
+        internal bool Carried;
+        /// <summary>It is a vehicle with its driver in it.</summary>
+        internal bool Driven;
+        /// <summary>A player is near enough to fetch it, at the same height.</summary>
+        internal bool PlayerNear;
         /// <summary>How far it is over the island's ground; negative under it. NaN when there is none.</summary>
         internal double OverGround;
+        /// <summary>It lies on a road: a bridge isn't a roof.</summary>
+        internal bool OnRoad;
         internal bool OutsideWalls;
+        /// <summary>In deep water.</summary>
+        internal bool InSea;
+        /// <summary>A vehicle that can't drive on: on its side or roof, or a boat on land.</summary>
+        internal bool Helpless;
         /// <summary>A tornado can move things now.</summary>
         internal bool Tornado;
+        /// <summary>Whether it is in a closed room. Asked once it lies still; may be null.</summary>
+        internal Func<bool> Shut;
     }
 
-    /// <summary>Follows one of a job's goods. What a tornado leaves where nobody gets to goes back to where it was; what falls
-    /// in the sea is the game's: it takes the thing away and fails the job.</summary>
-    internal sealed class CargoWatch
+    /// <summary>Follows one thing a job needs. Where a tornado leaves it out of reach it goes back to where it was, so the job
+    /// can still be finished; a job must never hang on its clock, which a cheat can stop.</summary>
+    internal sealed class JobWatch
     {
-        internal const double RestFor = 4, Still = 0.5, HighUp = 3, Under = -3, FarDown = -30, Near = 12, GiveUp = 20;
+        internal const double RestFor = 4, Still = 0.5, HighUp = 3, Under = -3, FarDown = -30, Near = 12, NearUp = 3,
+                              StuckFor = 20, After = 20, SinksIn = 2, CarriedFor = 8;
+        internal const int Tries = 3;
+
+        /// <summary>Goods stay within this of one spot when they lie; a driver on a roof goes to and fro.</summary>
+        private readonly double _within;
+        /// <summary>The game takes away what sinks. A delivery then fails, which is fair; other jobs would miss it for good.</summary>
+        private readonly bool _rescue;
+
+        internal JobWatch(double within = 3, bool rescue = false) { _within = within; _rescue = rescue; }
 
         /// <summary>Where it last was before a tornado had it.</summary>
         internal V3 Home;
         internal bool HasHome;
-        /// <summary>A tornado has had it off the ground, and it hasn't come back to anyone yet.</summary>
-        internal bool Flew;
-        private double _restsFrom = double.NaN, _until;
+        /// <summary>A tornado has had it off the ground, and it isn't back yet where a player gets to it.</summary>
+        internal bool Flew { get; private set; }
+        private V3 _spot;
+        private double _spotFrom = double.NaN, _stillFrom = double.NaN, _seaFrom = double.NaN, _last = double.NaN, _until = double.NegativeInfinity, _carried;
+        private bool? _shut;
+        private int _returns;
 
-        /// <summary>Still to be looked after, also when the last tornado is gone.</summary>
-        internal bool Waits(double now) => Flew && now < _until;
-
-        /// <summary>True when it must be put back to <see cref="Home"/>.</summary>
-        internal bool Look(CargoLook look)
+        internal Fetch Look(JobLook look)
         {
-            if (look.Tornado) _until = look.Now + GiveUp;
-            if (look.Grabbed) Flew = false;
-            else if (look.Tornado && !look.Supported && HasHome) Flew = true;
+            double passed = double.IsNaN(_last) ? 0 : look.Now - _last;
+            _last = look.Now;
+            if (look.Tornado) _until = look.Now + After;
+            if (!Flew && look.Now < _until && HasHome && !look.Carried && !look.Supported) Fly();
+            // With its driver in it too, once the tornado has it.
+            if (!Flew && look.Held && !look.Supported) Fly();
+            bool high = look.OverGround > HighUp && !look.OnRoad, under = look.OverGround < Under;
+            // No ground known: only something solid under it, near the sea's level, is a place to walk to.
+            bool nowhere = double.IsNaN(look.OverGround) && !look.OnRoad && (!look.Supported || look.At.Y > PathBuilder.SeaLevel + HighUp);
+            bool bad = high || under || nowhere || look.OutsideWalls || look.InSea || look.Helpless;
             if (!Flew)
             {
-                _restsFrom = double.NaN;
-                if (!HasHome || (look.Supported && !look.OutsideWalls)) { Home = look.At; HasHome = true; }
-                return false;
+                // However high or deep: nobody but a player has brought it there.
+                if (look.Supported && !look.InSea && !look.OutsideWalls && !look.Helpless) { Home = look.At; HasHome = true; }
+                return Fetch.Leave;
             }
+            if (look.Held) { Moves(); _seaFrom = double.NaN; _carried = 0; return Fetch.Leave; }
             // Falling out of the world: it never comes to rest.
             if (look.OverGround < FarDown) return Back();
-            if (look.Speed > Still) { _restsFrom = double.NaN; return false; }
-            if (double.IsNaN(_restsFrom)) _restsFrom = look.Now;
-            if (look.Now - _restsFrom < RestFor) return false;
-            bool high = look.OverGround > HighUp && !look.InVehicle, under = look.OverGround < Under;
-            if (look.OutsideWalls || ((high || under) && !look.PlayerNear)) return Back();
-            // Down where a player gets to it.
-            if (look.Supported && !high && !under) Flew = false;
-            return false;
+            if (!look.InSea || look.Carried) _seaFrom = double.NaN;
+            else if (double.IsNaN(_seaFrom)) _seaFrom = look.Now;
+            if (look.Now - _seaFrom >= (_rescue ? SinksIn : StuckFor)) return Back();
+
+            if (double.IsNaN(_spotFrom) || (look.At - _spot).Length > _within)
+            {
+                Moves();
+                _spot = look.At;
+                _spotFrom = look.Now;
+            }
+            // Taken along by a player, not only to and fro on the roof it lies on.
+            if ((look.Carried || look.Driven) && look.Supported && look.Speed > 2 && look.Now - _spotFrom < 5) _carried += passed;
+            if (_carried >= CarriedFor) { Flew = false; return Fetch.Leave; }
+            if (look.Speed > Still) _stillFrom = double.NaN;
+            else if (double.IsNaN(_stillFrom)) _stillFrom = look.Now;
+            bool still = look.Now - _stillFrom >= RestFor;
+            if (!bad && still)
+            {
+                if (!_shut.HasValue) _shut = look.Shut != null && look.Shut();
+                // Down where a player gets to it.
+                if (!_shut.Value && look.Supported) { Flew = false; _returns = 0; return Fetch.Leave; }
+            }
+            // In a tree, or in a closed room: solid ground under it doesn't help.
+            bool stuck = bad || (still && (!look.Supported || _shut == true));
+            if (!stuck || look.PlayerNear || look.Carried || look.Now - _spotFrom < StuckFor) return Fetch.Leave;
+            return Back();
         }
 
-        private bool Back()
+        private void Fly()
         {
+            Flew = true;
+            _carried = 0;
+            Moves();
+        }
+
+        private void Moves()
+        {
+            _spotFrom = _stillFrom = double.NaN;
+            _shut = null;
+        }
+
+        private Fetch Back() => !HasHome || _returns >= Tries ? Fetch.Lost : Fetch.Back;
+
+        /// <summary>It was put back. Until this is called <see cref="Look"/> goes on asking.</summary>
+        internal void Returned(double now)
+        {
+            _returns++;
             Flew = false;
-            _restsFrom = double.NaN;
-            return true;
+            _seaFrom = double.NaN;
+            Moves();
+            // Should it not hold there, it is noticed.
+            _until = Math.Max(_until, now + After);
+        }
+
+        internal void GiveUp() => Flew = false;
+    }
+
+    /// <summary>Wood cutting counts planks, and a tree the game took away is missing for good: once one is lost and none of the
+    /// job's trees, logs or planks is left, only its clock would end it.</summary>
+    internal sealed class NothingLeft
+    {
+        // Longer than the saw has a log inside, where it can't be seen.
+        internal const double For = 90;
+        internal bool Lost;
+        private double _from = double.NaN;
+
+        internal bool Look(double now, int left)
+        {
+            if (!Lost || left > 0) { _from = double.NaN; return false; }
+            if (double.IsNaN(_from)) _from = now;
+            return now - _from >= For;
         }
     }
 }

@@ -11,20 +11,40 @@ namespace Disasters
         private const double FindEvery = 1, LookEvery = 0.25;
         private const float Below = 3f;
 
+        private const float Fitting = 60f;
+
+        // Goods, or a tool. Job is what fails should there be no way to get it back; a tool has none.
         private sealed class Cargo
         {
             internal WorldDynamicObject Owner;
             internal Rigidbody Main;
-            internal readonly CargoWatch Watch = new CargoWatch();
+            internal JobMission Job;
+            /// <summary>A delivery's goods fly by themselves, everything else only with a vehicle or out of a hand.</summary>
+            internal bool Delivery;
+            internal JobWatch Watch;
+        }
+
+        // The vehicle of a taxi or race driver: these jobs can't be done with another one.
+        private sealed class Ride
+        {
+            internal PlayerVehicle Vehicle;
+            internal Rigidbody Main;
+            internal JobMission Job;
+            internal PlayerController Player;
+            internal Quaternion Facing;
+            internal readonly JobWatch Watch = new JobWatch(8);
         }
 
         private static readonly Dictionary<int, Cargo> Goods = new Dictionary<int, Cargo>();
+        private static readonly Dictionary<int, Ride> Rides = new Dictionary<int, Ride>();
         private static readonly List<int> Gone = new List<int>();
         private static readonly List<JobMission> Active = new List<JobMission>();
+        private static NothingLeft _wood = new NothingLeft();
         private static double _nextFind, _nextLook;
 
-        /// <summary>For the self-test: how often something was put back.</summary>
+        /// <summary>For the self-test: how often something was put back, and how often a job was ended for want of it.</summary>
         internal static int PutBack { get; private set; }
+        internal static int Failed { get; private set; }
 
         private static void Read()
         {
@@ -66,17 +86,19 @@ namespace Disasters
         internal static string Debug()
         {
             var kind = Now();
-            return $"jobs: {kind}" + (Active.Count == 0 ? "" : $" ({string.Join(", ", Active.ConvertAll(j => Candidates.TypeName(j)))})") + $", goods {Goods.Count}, put back {PutBack}";
+            return $"jobs: {kind}" + (Active.Count == 0 ? "" : $" ({string.Join(", ", Active.ConvertAll(j => Candidates.TypeName(j)))})") + $", goods {Goods.Count}, vehicles {Rides.Count}, put back {PutBack}, failed {Failed}";
         }
 
-        internal static bool IsGoods(WorldDynamicObject owner) => Goods.ContainsKey(owner.GetInstanceID());
+        internal static bool IsGoods(WorldDynamicObject owner) => Goods.TryGetValue(owner.GetInstanceID(), out var goods) && goods.Delivery;
 
         /// <summary>A delivery job marks its goods with this, some of them before they are known here.</summary>
         internal static bool MayBeGoods(WorldDynamicObject owner) => owner.GetComponent<GrabStat>();
 
         /// <summary>It lies in or on a vehicle, which carries it.</summary>
-        internal static bool InVehicle(Rigidbody body) =>
-            Under(body, LayerMask.GetMask("Vehicle"), Below, out var hit) && hit.collider.GetComponentInParent<PlayerVehicle>();
+        internal static bool InVehicle(Rigidbody body) => VehicleOf(body);
+
+        private static PlayerVehicle VehicleOf(Rigidbody body) =>
+            Under(body, LayerMask.GetMask("Vehicle"), Below, out var hit) ? hit.collider.GetComponentInParent<PlayerVehicle>() : null;
 
         // The closest thing below that isn't the body itself.
         private static bool Under(Rigidbody body, int mask, float reach, out RaycastHit closest)
@@ -92,98 +114,297 @@ namespace Disasters
             return any;
         }
 
-        private static bool Delivering()
-        {
-            Read();
-            foreach (var job in Active)
-                if (ModInterop.As<DeliveryJobMission>(job) != null && Of(job) == JobKind.Good) return true;
-            return false;
-        }
-
-        // The game gives each of a delivery's goods a grab counter and an icon in the world. Nothing else loose has both.
+        // The game gives each of a delivery's goods a grab counter and an icon in the world. Nothing else loose has both. What the
+        // other jobs want brought in has an arrow over it.
         private static void Find()
         {
-            if (!Delivering()) return;
-            foreach (var mark in Object.FindObjectsOfType<GrabStat>())
+            JobMission delivery = null, bringing = null;
+            foreach (var job in Active)
             {
-                if (!mark.GetComponent<WorldIcon>()) continue;
-                var owner = mark.GetComponent<WorldDynamicObject>();
-                var main = mark.GetComponent<Rigidbody>();
-                if (owner && main && !Goods.ContainsKey(owner.GetInstanceID())) Goods[owner.GetInstanceID()] = new Cargo { Owner = owner, Main = main };
+                var kind = Of(job);
+                if (kind == JobKind.Good && ModInterop.As<DeliveryJobMission>(job) != null) delivery = job;
+                else if (kind == JobKind.Partly) bringing = job;
+                if (kind == JobKind.Good && OwnVehicle(job)) FindRides(job);
+            }
+            if (delivery)
+                foreach (var mark in Object.FindObjectsOfType<GrabStat>())
+                    if (mark.GetComponent<WorldIcon>()) Add(mark.GetComponent<WorldDynamicObject>(), mark.GetComponent<Rigidbody>(), delivery, true, false);
+            if (!bringing) return;
+            foreach (var arrow in Object.FindObjectsOfType<PointingArrow>())
+            {
+                var owner = arrow.GetComponentInParent<WorldDynamicObject>();
+                if (owner && !owner.GetComponent<PlayerVehicle>()) Add(owner, owner.GetComponentInChildren<Rigidbody>(), bringing, false, true);
+            }
+            foreach (var tool in Object.FindObjectsOfType<HandTool>())
+                if (AnyoneNear(tool.transform.position, Fitting, Fitting))
+                    Add(tool.GetComponentInParent<WorldDynamicObject>(), tool.GetComponentInParent<Rigidbody>(), null, false, true);
+        }
+
+        private static void Add(WorldDynamicObject owner, Rigidbody main, JobMission job, bool delivery, bool rescue)
+        {
+            if (!owner || !main || Goods.ContainsKey(owner.GetInstanceID())) return;
+            Goods[owner.GetInstanceID()] = new Cargo { Owner = owner, Main = main, Job = job, Delivery = delivery, Watch = new JobWatch(rescue: rescue) };
+        }
+
+        private static bool OwnVehicle(JobMission job) => ModInterop.As<TaxiJobMission>(job) != null || ModInterop.As<RaceJobMission>(job) != null;
+
+        private static void FindRides(JobMission job)
+        {
+            var players = ModInterop.Items<PlayerController>(job.GetControllersOnJob());
+            foreach (var vehicle in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
+            {
+                if (!vehicle || Rides.ContainsKey(vehicle.GetInstanceID())) continue;
+                var driver = vehicle.GetDriverPlayerController();
+                var main = vehicle.GetComponent<Rigidbody>();
+                if (!driver || !main) continue;
+                foreach (var player in players)
+                    if (player == driver) Rides[vehicle.GetInstanceID()] = new Ride { Vehicle = vehicle, Main = main, Job = job, Player = driver, Facing = vehicle.transform.rotation };
             }
         }
 
-        /// <summary>In the physics step, while a tornado is there or something is still coming down.</summary>
+        /// <summary>In the physics step, while a tornado is there or something is still out of reach.</summary>
         internal static void Step(double now, bool tornado)
         {
-            if (tornado && now >= _nextFind)
+            if (now >= _nextFind)
             {
                 _nextFind = now + FindEvery;
-                Find();
+                Read();
+                if (Active.Count == 0)
+                {
+                    Goods.Clear();
+                    Rides.Clear();
+                    _wood = new NothingLeft();
+                }
+                else
+                {
+                    if (tornado) Find();
+                    Wood(now);
+                }
             }
-            if (Goods.Count == 0 || now < _nextLook) return;
+            if ((Goods.Count == 0 && Rides.Count == 0) || now < _nextLook) return;
             _nextLook = now + LookEvery;
             Gone.Clear();
             foreach (var pair in Goods)
             {
                 var goods = pair.Value;
-                // Delivered, eaten by the sea, or its job is over.
-                if (!goods.Owner || !goods.Main || !goods.Owner.gameObject.activeInHierarchy) { Gone.Add(pair.Key); continue; }
-                Look(goods, now, tornado);
+                // Delivered, eaten by the sea, in a pocket, or its job is over.
+                if (!goods.Owner || !goods.Main || !goods.Owner.gameObject.activeInHierarchy)
+                {
+                    _wood.Lost |= goods.Watch.Flew;
+                    Gone.Add(pair.Key);
+                }
+                else Look(goods, now, tornado);
             }
             foreach (int id in Gone) Goods.Remove(id);
+            Gone.Clear();
+            foreach (var pair in Rides)
+            {
+                var ride = pair.Value;
+                // Wrecked, sunk or left: the game itself ends the job.
+                if (!ride.Vehicle || !ride.Main || !ride.Vehicle.gameObject.activeInHierarchy || !ride.Job || !OnJob(ride)) Gone.Add(pair.Key);
+                else Look(ride, now, tornado);
+            }
+            foreach (int id in Gone) Rides.Remove(id);
         }
+
+        private static bool OnJob(Ride ride)
+        {
+            var employment = ride.Player ? ride.Player.GetPlayerControllerEmployment() : null;
+            return employment && employment.GetActiveJob() == ride.Job;
+        }
+
+        private static double Height(Vector3 at) => Ground.Terrain(at.x, at.z, out var ground) ? at.y - ground : double.NaN;
+
+        private static bool OnRoad(bool solid, RaycastHit below) => solid && below.collider.gameObject.layer == LayerMask.NameToLayer("Road");
+
+        private static bool Fell(WorldDynamicObject owner) => owner && ObjectCatch.Holding(owner.GetInstanceID());
+
+        private static V3 Plain(Vector3 v) => new V3(v.x, v.y, v.z);
+        private static Vector3 Unity(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
 
         private static void Look(Cargo goods, double now, bool tornado)
         {
             var body = goods.Main;
             var com = body.worldCenterOfMass;
-            var at = new V3(com.x, com.y, com.z);
+            var at = Plain(com);
             var loose = goods.Owner.GetComponentInChildren<DynamicObject>();
-            bool inside = InVehicle(body);
-            if (!goods.Watch.Look(new CargoLook
+            var vehicle = VehicleOf(body);
+            bool solid = Under(body, Ground.Solid, vehicle ? Below * 2 : Below, out var below);
+            double height = Height(com);
+            var self = goods.Owner.transform;
+            var what = goods.Watch.Look(new JobLook
             {
                 Now = now, At = at, Speed = body.velocity.magnitude, Tornado = tornado,
-                InVehicle = inside, Supported = Under(body, Ground.Solid, inside ? Below * 2 : Below, out _),
-                Grabbed = loose && loose.HasGrabbers(),
-                PlayerNear = AnyoneNear(com),
-                OverGround = Ground.Terrain(com.x, com.z, out var ground) ? com.y - ground : double.NaN,
+                Supported = solid, OnRoad = OnRoad(solid, below), OverGround = height,
+                Held = Fell(goods.Owner) || (vehicle && Fell(vehicle.GetWorldDynamicObject())),
+                Carried = (loose && loose.HasGrabbers()) || (vehicle && Candidates.Occupied(vehicle)),
+                PlayerNear = AnyoneNear(com, (float)JobWatch.Near, (float)JobWatch.NearUp),
                 OutsideWalls = Borders.Outside(at),
-            })) return;
-            var home = goods.Watch.Home;
-            var move = new Vector3((float)home.X, (float)home.Y + 0.5f, (float)home.Z) - com;
-            body.velocity = body.angularVelocity = Vector3.zero;
-            // All of it by the same way: jelly is two bodies on a joint.
-            foreach (var part in goods.Owner.GetComponentsInChildren<Rigidbody>())
+                InSea = com.y < PathBuilder.SeaLevel + 1 && !(com.y - height > PathBuilder.SeaLevel - 1),
+                Shut = () => Ground.PlaceOf(com + Vector3.up * 0.5f, self) != Place.Open,
+            });
+            if (what == Fetch.Lost)
             {
-                part.velocity = part.angularVelocity = Vector3.zero;
-                if (part != body && !part.transform.IsChildOf(body.transform)) part.transform.position += move;
+                goods.Watch.GiveUp();
+                if (goods.Job) Fail(goods.Job, goods.Owner.gameObject.name + " can't be got back");
+                return;
             }
-            body.transform.position += move;
+            if (what != Fetch.Back || !Spot(Unity(goods.Watch.Home), out var to)) return;
+            Move(goods.Owner.gameObject, body, to + Vector3.up * 0.5f, Quaternion.identity, null);
+            goods.Watch.Returned(now);
             PutBack++;
-            Plugin.Write.LogInfo($"{goods.Owner.gameObject.name} was out of reach at {com}, put back to {home.X:F0}, {home.Y:F0}, {home.Z:F0}");
+            Plugin.Write.LogInfo($"{goods.Owner.gameObject.name} was out of reach at {com}, put back to {to}");
         }
 
-        private static bool AnyoneNear(Vector3 at)
+        private static void Look(Ride ride, double now, bool tornado)
         {
+            var vehicle = ride.Vehicle;
+            var body = ride.Main;
+            var com = body.worldCenterOfMass;
+            var at = Plain(com);
+            bool boat = ModInterop.As<PlayerVehicleSea>(vehicle) != null, held = Fell(vehicle.GetWorldDynamicObject());
+            bool driven = vehicle.GetDriverPlayerController(), upright = vehicle.transform.up.y > 0.3f;
+            bool solid = Under(body, Ground.Solid, Below, out var below);
+            double height = Height(com);
+            bool wet = com.y < PathBuilder.SeaLevel + 2 && !(com.y - height > PathBuilder.SeaLevel);
+            // Up in the air is where it belongs.
+            if (ModInterop.As<PlayerHelicopter>(vehicle) != null && driven && !held && upright && !solid) { ride.Watch.GiveUp(); return; }
+            bool helicopter = ModInterop.As<PlayerHelicopter>(vehicle) != null;
+            var what = ride.Watch.Look(new JobLook
+            {
+                Now = now, At = at, Speed = body.velocity.magnitude, Tornado = tornado, Held = held, Driven = driven,
+                Supported = boat ? wet : solid,
+                // Neither a boat over the sea's floor nor a helicopter on a roof is out of reach.
+                OnRoad = boat ? wet : helicopter || OnRoad(solid, below),
+                OverGround = height, OutsideWalls = Borders.Outside(at),
+                Helpless = !upright || (boat && !wet),
+            });
+            if (!ride.Watch.Flew && upright) ride.Facing = Quaternion.Euler(0f, vehicle.transform.eulerAngles.y, 0f);
+            if (what == Fetch.Leave) return;
+            var home = Unity(ride.Watch.Home);
+            // The way home isn't loaded: it is when someone gets nearer, and a driver never does.
+            if (what == Fetch.Lost || (!boat && !Floor(home, out _)))
+            {
+                ride.Watch.GiveUp();
+                Fail(ride.Job, vehicle.name + " can't be got back", ride.Player);
+                return;
+            }
+            Move(vehicle.gameObject, body, home + Vector3.up * 0.5f, ride.Facing * Quaternion.Inverse(vehicle.transform.rotation), vehicle);
+            ride.Watch.Returned(now);
+            PutBack++;
+            Plugin.Write.LogInfo($"{vehicle.name} was stuck at {com}, put back to {home}");
+        }
+
+        // The thing with every body of it (jelly is two on a joint), and whoever sits in it: each on a joint too.
+        internal static void Move(GameObject thing, Rigidbody main, Vector3 to, Quaternion turn, PlayerVehicle vehicle)
+        {
+            var bodies = new List<Rigidbody>(thing.GetComponentsInChildren<Rigidbody>());
+            if (vehicle)
+                foreach (var player in Net.LocalPlayers)
+                {
+                    var controller = ModInterop.As<PlayerController>(player.GameController);
+                    var character = controller ? controller.GetPlayerCharacter() : null;
+                    var interactor = controller ? controller.GetPlayerControllerInteractor() : null;
+                    if (!character || !interactor || !interactor.HasEnteredAction()) continue;
+                    var hip = character.GetHipRigidbody();
+                    if (hip && Vector3.Distance(hip.position, main.position) < 8f) bodies.AddRange(character.GetComponentsInChildren<Rigidbody>());
+                }
+            var from = main.worldCenterOfMass;
+            var places = new List<(Vector3 At, Quaternion Facing)>();
+            foreach (var body in bodies) places.Add((to + turn * (body.transform.position - from), turn * body.transform.rotation));
+            // Parents come before their children, whose places are set again after them.
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                bodies[i].transform.SetPositionAndRotation(places[i].At, places[i].Facing);
+                if (!bodies[i].isKinematic) bodies[i].velocity = bodies[i].angularVelocity = Vector3.zero;
+            }
+        }
+
+        private static bool Floor(Vector3 at, out Vector3 floor)
+        {
+            bool any = Physics.Raycast(at + Vector3.up, Vector3.down, out var hit, 6f, Ground.Solid, QueryTriggerInteraction.Ignore);
+            floor = any ? hit.point : at;
+            return any;
+        }
+
+        // Where it was, or, when that part of the island isn't loaded, on open ground beside a player.
+        private static bool Spot(Vector3 home, out Vector3 to)
+        {
+            to = home;
+            if (Floor(home, out _)) return true;
             foreach (var player in Net.LocalPlayers)
-                if (player.Position is Vector3 p && Vector3.Distance(p, at) <= CargoWatch.Near) return true;
+            {
+                if (!(player.Position is Vector3 p)) continue;
+                for (int i = 0; i < 8; i++)
+                {
+                    var beside = p + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * 2.5f;
+                    if (!Floor(beside, out to) || Mathf.Abs(to.y - p.y) > 2.5f || to.y < PathBuilder.SeaLevel || !(Height(to) > -1 && Height(to) < 1)
+                        || Physics.CheckSphere(to + Vector3.up, 0.6f, Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
+                    return true;
+                }
+            }
             return false;
         }
 
-        /// <summary>Something thrown isn't down yet where a player gets to it.</summary>
-        internal static bool Waits(double now)
+        // The game's own ends, as its clock would do it.
+        private static void Fail(JobMission job, string why, PlayerController only = null)
         {
+            Failed++;
+            Plugin.Write.LogInfo($"{Candidates.TypeName(job)} ended: {why}");
+            if (only) job.ServerJobFailed(only, "Ran out of time");
+            else job.ServerJobFailed("Items were destroyed");
+        }
+
+        private static void Wood(double now)
+        {
+            if (!_wood.Lost) return;
+            JobMission wood = null;
+            foreach (var job in Active)
+                if (ModInterop.As<WoodCutterJobMission>(job) != null) wood = job;
+            if (!wood) { _wood.Lost = false; return; }
+            int left = 0;
             foreach (var goods in Goods.Values)
-                if (goods.Owner && goods.Watch.Waits(now)) return true;
+                if (goods.Job == wood && goods.Owner) left++;
+            foreach (var tree in Object.FindObjectsOfType<LumberTree>())
+                if (tree.enabled) left++;
+            foreach (var arrow in Object.FindObjectsOfType<PointingArrow>())
+                if (arrow.GetComponentInParent<WorldDynamicObject>()) left++;
+            if (!_wood.Look(now, left)) return;
+            _wood = new NothingLeft();
+            var timer = wood.GetComponent<JobMissionTimer>();
+            var enough = timer ? timer.onTimerFinishedShouldJobSuccess : null;
+            foreach (var player in new List<PlayerController>(ModInterop.Items<PlayerController>(wood.GetControllersOnJob())))
+            {
+                if (enough != null && enough.Invoke(player)) wood.ServerJobCompleted(player);
+                else Fail(wood, "no wood is left", player);
+            }
+        }
+
+        private static bool AnyoneNear(Vector3 at, float within, float up)
+        {
+            foreach (var player in Net.LocalPlayers)
+                if (player.Position is Vector3 p && Mathf.Abs(p.y - at.y) <= up && Vector3.Distance(p, at) <= within) return true;
+            return false;
+        }
+
+        /// <summary>Something a job needs isn't back yet where a player gets to it.</summary>
+        internal static bool Waits()
+        {
+            if (_wood.Lost) return true;
+            foreach (var goods in Goods.Values)
+                if (goods.Owner && goods.Watch.Flew) return true;
+            foreach (var ride in Rides.Values)
+                if (ride.Vehicle && ride.Watch.Flew) return true;
             return false;
         }
 
         internal static void Forget()
         {
             Goods.Clear();
+            Rides.Clear();
             Active.Clear();
-            PutBack = 0;
+            _wood = new NothingLeft();
+            PutBack = Failed = 0;
             _nextFind = _nextLook = 0;
         }
     }
