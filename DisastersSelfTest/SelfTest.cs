@@ -170,6 +170,7 @@ namespace DisastersSelfTest
             RestoreLook();
             RestoreSky();
             RestorePlayers();
+            RestoreJobTimer();
             _fogBefore?.Dispose();
             _fogAfter?.Dispose();
             _moo?.Harmony.UnpatchSelf();

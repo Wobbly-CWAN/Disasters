@@ -6,6 +6,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using Disasters;
+using HarmonyLib;
 using HawkNetworking;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
@@ -614,12 +615,27 @@ namespace DisastersSelfTest
             Check($"M15 {name}: the slot is copied", into[name] != null, into[name] ?? "");
         }
 
+        private PatchGroup _jobTimer;
+
+        private static bool StopTheTimer() => false;
+
+        private void RestoreJobTimer()
+        {
+            _jobTimer?.Harmony.UnpatchSelf();
+            _jobTimer = null;
+        }
+
         private IEnumerator Saves()
         {
             yield return Ready();
             var copies = new Dictionary<string, string>();
             yield return Guard("M15 city", Compare("city", copies, () => Teleport(City)), 400f);
+            // The pizza job has a timer that runs out within the 90 s control, so it stands still for this case.
+            _jobTimer = ModPatches.Group(this, "test job timer", g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
+                prefix: new HarmonyMethod(typeof(SelfTest), nameof(StopTheTimer))));
+            Check("M15 job: the timer patch applies", _jobTimer.Active, _jobTimer.Error);
             yield return Guard("M15 job", Compare("job", copies, StartAJob), 420f);
+            RestoreJobTimer();
             var job = LocalPc(0).GetPlayerControllerEmployment();
             if (job.GetActiveJob()) job.RequestQuitJob(false);
             yield return Wait(3f);
@@ -687,6 +703,8 @@ namespace DisastersSelfTest
         {
             yield return setUp();
             if (place == "job" && !OnAJob(place)) yield break;
+            var atStart = place == "job" ? LocalPc(0).GetPlayerControllerEmployment().GetActiveJob() : null;
+            if (atStart) Info($"DATA M15 job at the start: {atStart.name} ({atStart.GetType().Name})");
             if (hold) yield return Hold();
             yield return Snapshot(place + " a", copies);
             yield return Wait(reload ? 30f : 90f);
@@ -741,6 +759,12 @@ namespace DisastersSelfTest
                 yield return Reload(place, setUp);
             }
             yield return Snapshot(place + " c", copies);
+            if (place == "job")
+            {
+                var atEnd = LocalPc(0).GetPlayerControllerEmployment().GetActiveJob();
+                Check("M15 job: the same job is still active after the last snapshot", atStart && atEnd == atStart,
+                      atEnd ? $"{atEnd.name} ({atEnd.GetType().Name})" : "no job");
+            }
             Info($"DATA M15 {place}: lifted {lifts} times");
             foreach (var one in lifted.Values.OrderByDescending(f => f.Up))
                 Info($"DATA M15 {place} lifted {one.Name} ({one.Kind}{(one.Traffic ? ", traffic" : "")}), up {one.Up:F1} m");
