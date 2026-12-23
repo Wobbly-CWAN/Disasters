@@ -566,7 +566,7 @@ namespace DisastersSelfTest
                 if (way.Out != null)
                 {
                     way.Out();
-                    yield return Wait(1f);
+                    yield return Wait(way.Name == "mod off" ? 2f : 1f);
                     if (way.Name != "its own end") Check($"B61 {way.Name}: nothing is pulled", ObjectCatch.Entries.Count == 0,
                                                          $"{ObjectCatch.Entries.Count}");
                     yield return LetGo("B61 " + way.Name, way.Name == "its own end" ? 200f : 100f);

@@ -71,6 +71,9 @@ namespace DisastersSelfTest
             yield return BigDone();
             yield return Guard("B132 a mix of five", Mix(), 100f);
             yield return BigDone();
+            yield return Guard("B170 switched off mid-tornado", SwitchedOffAloft(), 120f);
+            Settings.Active.Value = true;
+            yield return BigDone();
             if (!_costDone)
             {
                 yield return Guard("B133 frame times", FiveCost(), 270f);
@@ -375,6 +378,32 @@ namespace DisastersSelfTest
             }, () => seen.Throws > 0);
             Check("B169 beside a building the player is lifted", seen.Lifts > 0, seen.ToString());
             Check("B169 and never ends up inside it", within == 0, $"{within} frames inside");
+        }
+
+        // ------------------------------------------------------------------ B170
+
+        private IEnumerator SwitchedOffAloft()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 78, 10, 30f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            var from = Hip();
+            Engine.Start(plan, _lead);
+            var high = new Outcome();
+            yield return Until(() => Hip().y - from.y >= 8f, 40f, high);
+            Check("B170 the player is up", high.Ok, $"{Hip().y - from.y:F1} m");
+            Settings.Active.Value = false;
+            yield return Wait(1.5f);
+            Check("B170 switched off: every tornado is ending and nothing is held", SwitchedOff(), Held());
+            var gone = new Outcome();
+            yield return Until(() => Engine.Vortexes.Count == 0, 12f, gone);
+            Check("B170 and gone soon after", gone.Ok, $"{Engine.Vortexes.Count} left");
+            yield return StandsUp("B170");
+            Settings.Active.Value = true;
+            var back = new Outcome();
+            yield return Until(() => Settings.ActiveHere, 10f, back);
+            Check("B170 the mod is on again", back.Ok);
         }
 
         // ------------------------------------------------------------------ B132

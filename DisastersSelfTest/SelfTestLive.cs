@@ -281,7 +281,7 @@ namespace DisastersSelfTest
             gusts = Engine.Vortexes[0].View.Sound.Gusts;
             roar = Engine.Vortexes[0].View.Sound.Roar;
             Settings.Active.Value = false;
-            yield return Gone("mod off", 0.6f);
+            yield return Gone("mod off", super ? 10f : 7f);
             CheckStopped("mod off", gusts, roar);
             Settings.Active.Value = true;
             yield return WaitFor(() => Settings.ActiveHere, 10f);

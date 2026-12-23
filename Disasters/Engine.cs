@@ -120,8 +120,9 @@ namespace Disasters
             if (Clock.Now >= _nextGate)
             {
                 _nextGate = Clock.Now + 1;
-                // A friend without the mod can't see what would throw them, so it ends.
-                if (!OnlineGate.Allows(out _)) StopAll();
+                // A friend without the mod can't see what would throw them, so it ends; so it does when Disasters is switched
+                // off. Over a few seconds, not at once: the fall cap has to stay for someone high up.
+                if (!OnlineGate.Allows(out _) || !Settings.ActiveHere) StopAll();
             }
             bool over = false;
             RankByCamera();

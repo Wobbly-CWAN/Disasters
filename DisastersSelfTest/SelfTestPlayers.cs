@@ -914,6 +914,12 @@ namespace DisastersSelfTest
             yield return StandsUp("B79");
         }
 
+        private static bool SwitchedOff() => Engine.Vortexes.All(v => v.Vortex.Entry.EndedAt.HasValue)
+            && PlayerCatch.Entries.Values.All(p => p.State.State != PlayerState.Lifted) && ObjectCatch.Entries.Count == 0;
+
+        private static string Held() =>
+            $"{Engine.Vortexes.Count(v => !v.Vortex.Entry.EndedAt.HasValue)} not ending, {PlayerCatch.Entries.Values.Count(p => p.State.State == PlayerState.Lifted)} players lifted, {ObjectCatch.Entries.Count} things held";
+
         private IEnumerator ModOffAloft()
         {
             var spot = Vector3.zero;
@@ -926,17 +932,15 @@ namespace DisastersSelfTest
             yield return Until(() => Hip().y - from.y >= 10f, 30f, high);
             Check("B81 the player is 10 m up", high.Ok, $"{Hip().y - from.y:F1} m");
             Settings.Active.Value = false;
-            // The toolkit looks at a world's switch four times a second.
-            float off = Time.fixedTime;
-            do yield return new WaitForFixedUpdate();
-            while (Engine.Vortexes.Count > 0 && Time.fixedTime - off < 0.5f);
-            Info($"DATA B81 tornados {Engine.Vortexes.Count} after {Time.fixedTime - off:F2} s");
+            // The switch is looked at once a second; the tornado then ends over a few seconds, holding nothing.
+            yield return Wait(1.5f);
+            Info($"DATA B81 tornados {Engine.Vortexes.Count}, held {Held()}");
+            Check("B81 1.5 s after the switch every tornado is ending and nobody is held", SwitchedOff(), Held());
             var parts = ModInterop.Items<RagdollPart>(Character().GetPlayerBody().GetRagdollParts()).Select(p => p.GetRigidbody()).ToList();
             float before = parts.Average(b => b.velocity.y), time = Time.fixedTime;
             for (int i = 0; i < 8; i++) yield return new WaitForFixedUpdate();
             float falls = (parts.Average(b => b.velocity.y) - before) / Mathf.Max(0.001f, Time.fixedTime - time);
-            Check("B81 no force once the mod is off", PlayerCatch.Entries.Count == 0 && Engine.Vortexes.Count == 0 && falls < -12f,
-                  $"entries {PlayerCatch.Entries.Count}, tornados {Engine.Vortexes.Count}, falling at {falls:F1} m/s2");
+            Check("B81 no force once the mod is off", falls < -12f, $"falling at {falls:F1} m/s2");
             yield return StandsUp("B81");
             Settings.Active.Value = true;
             var back = new Outcome();
