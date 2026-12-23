@@ -40,12 +40,12 @@ namespace Disasters
         internal static KindSpec Of(TornadoKind kind) => kind == TornadoKind.Super ? Super : Normal;
 
         // Peak height: HeightMin + HeightRange * u^HeightPower.
-        internal double HeightMin = 50, HeightRange = 70, HeightPower = 1.3, Slim = 0.82;
+        internal double HeightMin = 80, HeightRange = 100, HeightPower = 1.3, Slim = 0.82;
         /// <summary>Seconds it takes to form, however it was started.</summary>
         internal double Buildup = 60;
 
         // The start's distance from the target, and the speed.
-        internal double StartMinRandom = 170, StartMaxRandom = 300, StartMinSummoned = 110, StartMaxSummoned = 170;
+        internal double StartMinRandom = 170, StartMaxRandom = 300, StartMinSummoned = 110, StartMaxSummoned = 200;
         internal double SpeedMinRandom = 3.5, SpeedMaxRandom = 5.5, SpeedMinSummoned = 3.5, SpeedMaxSummoned = 5;
         internal double StartPerHeight = 1.1;
         internal double SummonYaw = 180;

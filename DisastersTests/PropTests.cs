@@ -101,7 +101,7 @@ internal static partial class Tests
         var count = new PropCount();
         for (int seed = from; seed <= to; seed++)
         {
-            var plan = LookPlan(seed, super, seed <= 4 ? (super ? 520 : 120) : (double?)null);
+            var plan = LookPlan(seed, super, seed <= 4 ? (super ? 520 : 180) : (double?)null);
             double? stop = seed % 5 == 0 ? 20 + seed % 60 : (double?)null;
             // Level ground, and every third one over a slope of 17 degrees either way.
             TerrainProbe terrain = null;
@@ -110,7 +110,7 @@ internal static partial class Tests
                 double slope = seed % 2 == 0 ? 0.3 : -0.3;
                 terrain = (double x, double z, out double h) => { h = slope * (x - 10); return true; };
             }
-            Fly(plan, terrain, stop, super ? 2.5 : 1.3, ref count.Worst, ref count.Pops, ref count.Inside, ref count.Samples);
+            Fly(plan, terrain, stop, super ? 2.5 : 1.3 * 180 / 120, ref count.Worst, ref count.Pops, ref count.Inside, ref count.Samples);
         }
         return count;
     }

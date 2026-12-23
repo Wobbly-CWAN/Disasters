@@ -20,7 +20,7 @@ The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). Nobody has
 3. It comes across the island. A summoned one reaches you about two and a quarter minutes after you press the button. A supertornado takes about three and a half. Then it travels on, for about six minutes in all. It fades once nobody can see it, or out over the sea.
 4. In the open, you are dragged in, lifted and thrown. Press jump after you land to get up. Falls do not hurt.
 
-A normal tornado is 50 to 120 m tall and throws you from 45 m up at most. A supertornado is 360 to 520 m tall and throws people from 100 to 140 m.
+A normal tornado is 80 to 180 m tall and throws you from 45 m up at most. A supertornado is 360 to 520 m tall and throws people from 100 to 140 m.
 
 **Hiding:** go indoors, into a tunnel, or at least two metres in under a real roof. A doorway or a shop ledge is not enough.
 
