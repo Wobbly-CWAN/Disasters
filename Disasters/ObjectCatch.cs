@@ -619,7 +619,7 @@ namespace Disasters
                 var spin = Catch.Row(held.Kind);
                 held.Main.AddTorque(axis.normalized * (float)Luck.Range(spin.SpinFrom, spin.SpinTo), ForceMode.VelocityChange);
             }
-            if (held.Lifted && t.Super && held.Vehicle)
+            if (held.Lifted && held.Vehicle)
                 Falls[held.Id] = new Fall { Main = held.Main, Bodies = held.Bodies, Until = now + FallCare };
             var velocity = Plain(held.Main.velocity);
             var a = held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity)

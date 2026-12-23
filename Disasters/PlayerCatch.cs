@@ -138,7 +138,7 @@ namespace Disasters
             if (move.Act == PlayerAct.Nothing) return;
 
             var t = move.Twister;
-            if (t.Super && (move.Act == PlayerAct.Lift || move.Act == PlayerAct.Throw)) local.FallUntil = now + FallCare;
+            if (move.Act == PlayerAct.Lift || move.Act == PlayerAct.Throw) local.FallUntil = now + FallCare;
             var velocity = Plain(hip.velocity);
             double gravity = -Physics.gravity.y;
             if (move.Grabbed)
