@@ -14,6 +14,9 @@ namespace Disasters
         internal static int Rays { get; private set; }
         internal static int Looks { get; private set; }
 
+        /// <summary>For the self-test: the next look may come at once.</summary>
+        internal static void Reset() => _next = 0;
+
         /// <summary>Looks at the next one that needs it. One that is seen gets the time noted.</summary>
         internal static void Tick(double now)
         {

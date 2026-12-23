@@ -31,7 +31,12 @@ internal static partial class Tests
     private static int Main()
     {
         WarmRules();
-        if (Environment.GetEnvironmentVariable("LONGER") != null) { LongerTests.Run(Check); return _failed; }
+        if (Environment.GetEnvironmentVariable("LONGER") != null) 
+        {
+            LongerTests.Run(Check);
+            foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super }) { Kind = kind; B1B2(); Summoned(); B5(); }
+            return _failed;
+        }
         if (Environment.GetEnvironmentVariable("TRIS") != null) { ClimbTests.Run(Check); return _failed; }
         SpawnTests.Run(Check);
         Rolls();
@@ -162,11 +167,12 @@ internal static partial class Tests
         return TornadoPlan.Summon(seed, Kind, Target(seed), yaw);
     }
 
-    // Closest approach of the path to a point, sampled every 0.1 s of its life.
+    // Closest approach of the path to a point, sampled every 0.1 s until it leaves the map: someone out there on the
+    // sea may meet it again while it dies.
     private static (double distance, double age) Closest(TornadoPlan plan, Point2 p)
     {
         double best = double.MaxValue, age = 0;
-        for (double t = 0; t <= plan.Life; t += 0.1)
+        for (double t = 0; t <= plan.Path.OutAge; t += 0.1)
         {
             double d = plan.Path.At(t).DistanceTo(p);
             if (d < best) { best = d; age = t; }

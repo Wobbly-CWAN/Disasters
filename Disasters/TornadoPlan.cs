@@ -160,7 +160,8 @@ namespace Disasters
         // Until its end is decided it lives to where its path leaves the map.
         private void TimeFromPath()
         {
-            Growth = Spec.GrowthOfArrival * Path.ArrivalAge;
+            // Aimed again at someone close by it may arrive within seconds: it never grows in less than 8.
+            Growth = Math.Max(8, Spec.GrowthOfArrival * Path.ArrivalAge);
             Last = Math.Max(KindSpec.StayMost * Tuning.Lifetime, Path.ArrivalAge + LeastStay);
             Stay = Math.Min(Math.Max(Stay, Path.ArrivalAge + LeastStay), Math.Min(Path.OutAge, Last));
             Life = Math.Min(Path.OutAge, Last) + EaseOut + Dissipation;

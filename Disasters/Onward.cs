@@ -56,7 +56,7 @@ namespace Disasters
                 // The turn it takes to head out is worth up to a few bends.
                 if (!leaving && arc + Island.OutsideIn(at) + 2 * radius >= leave)
                 {
-                    var exit = Exit(at, heading, radius, out double cost);
+                    var exit = Exit(at, heading, radius, passed, away, out double cost);
                     if (arc + cost >= leave) { leaving = true; to = exit; }
                 }
                 if (!leaving && (at.DistanceTo(to) < 0.8 * radius || since > reach))
@@ -105,7 +105,7 @@ namespace Disasters
         }
 
         // The nearest way out, counting the turn it takes.
-        private static Point2 Exit(Point2 at, double heading, double radius, out double cost)
+        private static Point2 Exit(Point2 at, double heading, double radius, Point2 passed, double away, out double cost)
         {
             var best = at;
             cost = double.MaxValue;
@@ -114,6 +114,8 @@ namespace Disasters
                 double d = at.DistanceTo(p);
                 if (d >= cost) continue;
                 double all = d + 0.6 * radius * Math.Abs(Wrap(Math.Atan2(p.Z - at.Z, p.X - at.X) - heading));
+                // Not back over the player, unless there is no other way.
+                if (FromLine(passed, at, p) < away) all += 800;
                 if (all >= cost) continue;
                 cost = all;
                 best = p;
