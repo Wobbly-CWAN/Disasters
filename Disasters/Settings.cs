@@ -34,7 +34,7 @@ namespace Disasters
                 "Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. Off: only when you summon one.";
             const string mostHelp = "How many tornados there can be together, supertornados included.";
             const string superHelp = "Huge ones: from the supertornado button, and now and then by themselves.";
-            const string sirensHelp = "Air raid sirens all over the island while a tornado is about. Off: no sirens; the tornados stay the same.";
+            const string sirensHelp = "Air raid sirens warn before a tornado forms and sound while it is about. Off: no sirens and no warning time.";
             Frequency = File.Bind("Tornados", "Frequency", Disasters.Frequency.Sometimes, frequencyHelp);
             Tornados = File.Bind("Tornados", "Tornados", true, tornadosHelp);
             Supertornados = File.Bind("Tornados", "Supertornados", true, superHelp);

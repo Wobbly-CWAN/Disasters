@@ -30,7 +30,7 @@ namespace Disasters
             Add(mod, "warning", 0f, 4f, "How long the sirens sound, with wind and weather rising, before a tornado starts to form. 1 is 15 s when you summon one and 40 s when one comes by itself; 0 is none." + Next, v => Tuning.Warning = v);
             Add(mod, "bangs", 0f, 3f, "How often it bangs and crashes. 1 is about every 5 s close by; 0 is never." + Live, v => Tuning.Bangs = v);
             Add(mod, "shake", 0f, 3f, "Strength of the camera shakes. 0 is none, and no rumble from them either." + Live, v => Tuning.Shake = v);
-            Add(mod, "buildup", 0.2f, 4f, "Time it takes to form. 1 is 26 to 38 s, twice that for a super." + Next, v => Tuning.Buildup = v);
+            Add(mod, "buildup", 0.2f, 4f, "Time it takes to form, after the warning. 1 is 26 to 38 s, twice that for a super." + Next, v => Tuning.Buildup = v);
             Add(mod, "ending", 0.3f, 4f, "Time it takes to die. 1 is 60 s, 90 s for a super." + Next, v => Tuning.Ending = v);
             Add(mod, "speed", 0.3f, 3f, "How fast it travels. 1 is 3.5 to 5 m/s, 6.5 to 7.8 for a super." + Next, v => Tuning.Speed = v);
             Add(mod, "distance", 0.5f, 2f, "How far off a summoned one starts. 1 is 110 to 170 m, 420 to 500 for a super." + Next, v => Tuning.Distance = v);
