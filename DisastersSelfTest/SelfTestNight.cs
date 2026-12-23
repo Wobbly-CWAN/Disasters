@@ -114,6 +114,17 @@ namespace DisastersSelfTest
             Teleport(Character(), OnGround(_stage - _view * 40f));
             Teleport(Character(1), OnGround(_stage - _view * 350f));
             yield return Wait(5f);
+            // A roof keeps the fog away by rule: turn the stage until the near player is in the open.
+            for (int turn = 1; turn < 12 && Ground.RoofRays(Hip() + Vector3.up, Character().transform) > 0; turn++)
+            {
+                _view = Quaternion.Euler(0, 30, 0) * _view;
+                _stage = OnGround(home + _view * 100f);
+                Teleport(Character(), OnGround(_stage - _view * 40f));
+                Teleport(Character(1), OnGround(_stage - _view * 350f));
+                yield return Wait(5f);
+            }
+            int rays = Ground.RoofRays(Hip() + Vector3.up, Character().transform);
+            Check("B39 the near player stands in the open", rays == 0, $"{rays} roof rays at {Hip()}");
             Engine.Start(Standing(TornadoKind.Normal, 45), 45);
             yield return Wait(4f);
             var near = CameraOf(0);

@@ -18,19 +18,20 @@ namespace DisastersSelfTest
         {
             internal string Name, Scene;
             internal Vector3 Area, Inside;
-            internal Vector3? Door;
+            // Where to stand first, when the scene has to be there before the player goes in.
+            internal Vector3? Entrance;
         }
 
         // Area is the SpecialSceneArea's own position, by its door; Inside is a point a little over the floor in there, taken
-        // from the scene's lamps and things. Only the Ice Cave's door is known by itself.
+        // from the scene's lamps and things.
         private static readonly ShelterPlace[] ShelterPlaces =
         {
             new ShelterPlace { Name = "Bank", Scene = "City_Bank", Area = new Vector3(-288.5f, 42.4f, -167.8f), Inside = new Vector3(-289f, 42.5f, -164f) },
             new ShelterPlace { Name = "VillageMall", Scene = "Mall", Area = new Vector3(275.5f, 46.7f, -208f), Inside = new Vector3(281f, 43f, -230f) },
             new ShelterPlace { Name = "Museum", Scene = "Museum", Area = new Vector3(-615.5f, 61.2f, -286.8f), Inside = new Vector3(-628f, 64f, -286f) },
-            new ShelterPlace { Name = "IceCave", Scene = "IceCave", Area = new Vector3(-106.9f, 359.5f, 877.3f), Inside = new Vector3(-139.5f, 360.5f, 853.9f),
-                        Door = new Vector3(-107f, 360.5f, 876f) },
-            new ShelterPlace { Name = "Cave_Coin", Scene = "Cave_Coin", Area = new Vector3(-491.6f, 11.9f, 268f), Inside = new Vector3(-519f, 12f, 294f) },
+            new ShelterPlace { Name = "IceCave", Scene = "IceCave", Area = new Vector3(-106.9f, 359.5f, 877.3f), Inside = new Vector3(-139.5f, 360.5f, 853.9f) },
+            new ShelterPlace { Name = "Cave_Coin", Scene = "Cave_Coin", Area = new Vector3(-491.6f, 11.9f, 268f), Inside = new Vector3(-519f, 12f, 294f),
+                        Entrance = new Vector3(-563.5f, 9.2f, 323.1f) },
         };
 
         private static int WorldSolids => LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain");
@@ -51,10 +52,11 @@ namespace DisastersSelfTest
         private IEnumerator OnePlace(ShelterPlace place)
         {
             string name = place.Name, sceneName = "WobblyIsland_Special_" + place.Scene;
-            yield return Teleport(place.Area);
+            yield return Teleport(place.Entrance ?? place.Area);
             var loaded = new Outcome();
             yield return Until(() => SceneManager.GetSceneByName(sceneName).isLoaded, 30f, loaded);
             Check($"indoors {name}: its scene is loaded", loaded.Ok, sceneName);
+            if (place.Entrance != null) yield return Wait(3f);
             if (!Physics.Raycast(place.Inside, Vector3.down, out var floor, 15f, WorldSolids, QueryTriggerInteraction.Ignore))
             {
                 Check($"indoors {name}: a floor inside", false, $"none under {place.Inside}");
@@ -94,15 +96,27 @@ namespace DisastersSelfTest
                   $"came to {nearest:F0} m, {seen}");
             Engine.End();
 
-            Vector3 door;
+            Vector3 door = default;
             bool straight = true;
-            if (place.Door is Vector3 known) door = known;
-            else if (!OpenBeside(new Vector3(place.Area.x, floor.point.y, place.Area.z), out door, out straight))
+            var from_ = place.Entrance ?? new Vector3(place.Area.x, floor.point.y, place.Area.z);
+            var tried = new System.Collections.Generic.List<Vector3>();
+            // A spot the player slides off is no good: up to four are tried.
+            for (int i = 0; i < 4; i++)
+            {
+                if (!OpenBeside(from_, tried, out var next, out var direct)) break;
+                door = next;
+                straight = direct;
+                tried.Add(next);
+                yield return Stand(door);
+                var off = Hip() - door;
+                off.y = 0f;
+                if (off.magnitude <= 2f) break;
+            }
+            if (tried.Count == 0)
             {
                 Check($"indoors {name}: open ground just outside", false, "none within 80 m");
                 yield break;
             }
-            yield return Stand(door);
             var outside = Hip();
             var there = ShelterHere();
             bool zone = Physics.OverlapSphere(outside, 0.2f, ~0, QueryTriggerInteraction.Collide)
@@ -122,8 +136,17 @@ namespace DisastersSelfTest
             return PlayerRules.Signal(Ground.RoofRays(head, Character(local).transform), Ground.InAmbient(head), Ground.InTunnel(head));
         }
 
+        private static bool Level(RaycastHit hit)
+        {
+            if (hit.normal.y <= 0.9f) return false;
+            foreach (var side in new[] { Vector3.forward, Vector3.back, Vector3.left, Vector3.right })
+                if (!Physics.Raycast(hit.point + side * 0.7f + Vector3.up * 2f, Vector3.down, out var beside, 4f, WorldSolids,
+                                     QueryTriggerInteraction.Ignore) || Mathf.Abs(beside.point.y - hit.point.y) > 0.3f) return false;
+            return true;
+        }
+
         // The nearest place to stand under open sky, taking first one with a straight way to it from the building's door area.
-        private static bool OpenBeside(Vector3 from, out Vector3 found, out bool straight)
+        private static bool OpenBeside(Vector3 from, System.Collections.Generic.List<Vector3> not, out Vector3 found, out bool straight)
         {
             found = default;
             straight = false;
@@ -135,6 +158,7 @@ namespace DisastersSelfTest
                     if (!Physics.Raycast(p + Vector3.up * 6f, Vector3.down, out var hit, 16f, WorldSolids, QueryTriggerInteraction.Ignore)
                         || Mathf.Abs(hit.point.y - from.y) > 6f) continue;
                     var at = hit.point;
+                    if (not.Any(o => Vector3.Distance(o, at) < 3f) || !Level(hit)) continue;
                     if (Ground.RoofRays(at + Vector3.up * 1.5f, null) > 0 || Ground.InTunnel(at + Vector3.up * 1.5f)
                         || Physics.CheckSphere(at + Vector3.up * 1.6f, 0.8f, LayerMask.GetMask("Building", "World", "WorldLarge"),
                                                QueryTriggerInteraction.Ignore)) continue;
