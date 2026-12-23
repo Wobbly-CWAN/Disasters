@@ -38,6 +38,8 @@ namespace Disasters
             renderer.renderMode = look.Mode;
             renderer.maxParticleSize = 10f;   // the default shrinks a puff that fills the view
             renderer.shadowCastingMode = ShadowCastingMode.Off;
+            // Drawn along its way, twice as long as wide (Unity's own default) and longer the faster it goes.
+            if (look.Mode == ParticleSystemRenderMode.Stretch) Set(renderer, "velocityScale", (float)DustField.StretchBySpeed);
             if (look.Mode == ParticleSystemRenderMode.Mesh && look.Mesh)
             {
                 renderer.mesh = look.Mesh;
@@ -63,7 +65,7 @@ namespace Disasters
         }
 
         /// <param name="clear">It shrinks away close to a camera, or one bit fills the picture.</param>
-        internal void Add(Vector3 position, double size, double alpha, Color colour, double turn, bool clear = false)
+        internal void Add(Vector3 position, double size, double alpha, Color colour, double turn, bool clear = false, Vector3 velocity = default)
         {
             if (clear)
                 foreach (var camera in ModCameras.All)
@@ -73,7 +75,7 @@ namespace Disasters
             colour.a = (float)alpha;
             var p = _particles[_count];
             p.position = position;
-            p.velocity = Vector3.zero;
+            p.velocity = velocity;   // for its direction only: nothing here moves by itself
             p.startSize = (float)size / _unit;
             p.startColor = colour;
             p.rotation3D = new Vector3(0f, 0f, (float)turn);
@@ -100,8 +102,8 @@ namespace Disasters
     internal static class SkyColours
     {
         private static readonly Color Pale = new Color(0.72f, 0.74f, 0.77f), Dark = new Color(0.28f, 0.29f, 0.33f);
-        private static readonly Color Tan = new Color(0.58f, 0.52f, 0.43f), Night = new Color(0.30f, 0.31f, 0.42f),
-                                      Spray = new Color(0.90f, 0.93f, 0.95f);
+        // What night, and a storm by day, leave of a dust colour.
+        private static readonly Color DustNight = new Color(0.46f, 0.50f, 0.72f), DustStorm = new Color(0.74f, 0.78f, 0.84f);
         private static readonly Color Bits = new Color(0.16f, 0.13f, 0.10f);
         // The puffs are unlit, so their night colour is ours to give.
         private static readonly Color NightCloud = new Color(0.50f, 0.52f, 0.72f);
@@ -122,7 +124,20 @@ namespace Disasters
             return c;
         }
 
-        internal static Color Dust(bool water) => water ? Spray : Color.Lerp(Tan, Night, NightShare());
+        /// <summary>Dust or spray by day, from what is under it.</summary>
+        internal static Color Of(DustGround ground)
+        {
+            DustField.Colour(ground, out var r, out var g, out var b);
+            return new Color((float)r, (float)g, (float)b);
+        }
+
+        /// <summary>The light on it now: the puffs are unlit, so it is multiplied in.</summary>
+        /// <param name="dark">0 to 1: how far the storm has darkened the sky.</param>
+        internal static Color DustLight(float dark)
+        {
+            float night = NightShare();
+            return Color.Lerp(Color.white, DustNight, night) * Color.Lerp(Color.white, DustStorm, dark * (1 - 0.6f * night));
+        }
 
         internal static Color Debris => Bits;
     }
@@ -160,7 +175,10 @@ namespace Disasters
     {
         private readonly Puffs _dust, _debris;
         private Vector3 _ground;
-        private bool _settled, _water;
+        private bool _settled, _coloured;
+        private Color _colour;
+        private float _nextLook;
+        private DustGround _under;
 
         internal Puffs Dust => _dust;
         internal Puffs Debris => _debris;
@@ -178,10 +196,20 @@ namespace Disasters
             if (feeding || !_settled)
             {
                 _ground = vortex.Foot;
-                _water = Ground.Terrain(_ground.x, _ground.z, out var h) && h < PathBuilder.SeaLevel;
+                if (Time.time >= _nextLook)
+                {
+                    _nextLook = Time.time + 0.5f;
+                    if (Ground.Surface(_ground.x, _ground.z, _ground.y + 4, out _, out var under)) _under = under;
+                }
                 _settled = !feeding;
             }
-            var colour = SkyColours.Dust(_water);
+            // Eased, or it would blink at every kerb.
+            var wanted = SkyColours.Of(_under);
+            _colour = _coloured ? Color.Lerp(_colour, wanted, 1.5f * Time.deltaTime) : wanted;
+            _coloured = true;
+            float dark = 0;
+            foreach (var view in NearView.Views.Values) dark = Mathf.Max(dark, view.Dark);
+            var colour = _colour * SkyColours.DustLight(dark);
             for (int i = 0; i < plan.Dusts; i++)
             {
                 var s = plan.Dust(i, vortex.Age, stopAge);

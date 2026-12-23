@@ -30,6 +30,7 @@ namespace DisastersSelfTest
                 ("indoors", "seed", 5f, IndoorsSection, 800f),
                 ("night", "free", 5f, NightSection, 700f),
                 ("rain", "free", 4f, RainSection, 450f),
+                ("dust", "free", 7f, DustSection, 700f),
                 ("engine", "seed", 2f, EngineRun, 300f),
                 ("census", "seed", 7f, Census, 1200f),
                 ("tornado", "free", 2.5f, TornadoRun, 1200f),

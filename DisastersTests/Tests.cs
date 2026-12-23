@@ -43,6 +43,7 @@ internal static partial class Tests
         B11B12();
         Spin();
         EventTests.Run(Check);
+        DustTests.Run(Check);
         StormTests.Run(Check);
         WarningTests.Run(Check);
         Loudness();

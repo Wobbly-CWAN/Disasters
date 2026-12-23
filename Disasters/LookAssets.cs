@@ -48,6 +48,53 @@ namespace Disasters
         internal static PuffLook Cloud => Refused.Contains("cloud") ? Puff : _cloud ?? Puff;
         internal static PuffLook Puff => Refused.Contains("puff") ? null : _puff;
 
+        private const string PuffTexture = "_ParticleBillboardReplacement";
+        private const int Side = 64;
+        private static PuffLook _dust;
+        private static bool _noDust;
+
+        /// <summary>A soft see-through patch for dust: the game's own blended puff with our picture on it, so it is unlit and
+        /// takes the fog as the clouds do. Null when it can't be made.</summary>
+        internal static PuffLook Dust
+        {
+            get
+            {
+                if (_dust != null || _noDust || !Done) return _dust;
+                try { _dust = SoftDust(); }
+                catch (Exception e) { Plugin.Write.LogError($"The soft dust can't be made: {e}"); }
+                _noDust = _dust == null;
+                return _dust;
+            }
+        }
+
+        private static PuffLook SoftDust()
+        {
+            var texture = new Texture2D(Side, Side, TextureFormat.RGBA32, true) { hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[Side * Side];
+            for (int y = 0; y < Side; y++)
+                for (int x = 0; x < Side; x++)
+                    pixels[y * Side + x] = new Color32(255, 255, 255, (byte)(255 * DustField.Shape((x + 0.5) * 2 / Side - 1, (y + 0.5) * 2 / Side - 1)));
+            texture.SetPixels32(pixels);
+            texture.Apply(true);
+            Material material;
+            if (_cloud != null && _cloud.Material.HasProperty(PuffTexture))
+            {
+                material = new Material(_cloud.Material);
+                material.SetTexture(PuffTexture, texture);
+                // Every lamp nearby would draw them all once more, and add nothing.
+                material.SetShaderPassEnabled("ForwardAdd", false);
+            }
+            else
+            {
+                var shader = Shader.Find("Sprites/Default");
+                if (!shader) { Plugin.Write.LogWarning("no soft dust: neither shader is there"); return null; }
+                material = new Material(shader) { mainTexture = texture };
+            }
+            material.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            Plugin.Write.LogInfo($"soft dust: shader '{material.shader.name}', queue {material.renderQueue}");
+            return new PuffLook { Material = material, Mode = ParticleSystemRenderMode.Billboard };
+        }
+
         internal static PropModel Prop(int kind) => Refused.Contains("props") ? null : Models[kind];
 
         internal static bool[] LoadedProps()

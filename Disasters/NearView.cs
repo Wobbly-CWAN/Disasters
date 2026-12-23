@@ -7,25 +7,22 @@ using Object = UnityEngine.Object;
 
 namespace Disasters
 {
-    /// <summary>What a tornado does to a view: the fog pushed out so it shows, a darker sky while its storm is on, and brown
-    /// fog, a darker warm tint and shake for the player near it. Each camera on its own, so the other half of a split screen stays as it was.</summary>
+    /// <summary>What a tornado does to a view: the fog pushed out so it shows, a darker sky while its storm is on, and
+    /// shakes for the player near it. The air near it looks as it does everywhere else in that weather. Each camera on its own, so the other half of a split screen stays as it was.</summary>
     internal static class NearView
     {
         private const float ShelterEvery = 0.25f;
-        private static readonly Color Day = new Color(0.45f, 0.36f, 0.26f), Night = new Color(0.17f, 0.18f, 0.27f);
-        private static readonly Color Tint = new Color(0.90f, 0.80f, 0.66f);
         private static readonly Color StormTint = new Color(0.74f, 0.78f, 0.86f);
 
         /// <summary>One camera's state.</summary>
         internal sealed class View
         {
-            /// <summary>0 to 1: how far the fog is pushed, and toward what.</summary>
+            /// <summary>0 to 1: how far the fog is pushed.</summary>
             internal float Push;
-            internal double Distance, Height;
+            internal double Distance;
             /// <summary>The farthest any tornado needs the fog and the far plane to reach.</summary>
             internal double FogEnd, Far;
             internal bool Super;
-            internal float Closeness;
             /// <summary>0 to 1: how far the storm has darkened the sky.</summary>
             internal float Dark;
             internal bool Sheltered;
@@ -45,15 +42,13 @@ namespace Disasters
         internal static int Shaken;
 
         internal static readonly Dictionary<int, View> Views = new Dictionary<int, View>();
-        internal static ModVolume Volume { get; private set; }
         internal static ModVolume StormVolume { get; private set; }
 
         private static ModScope _scope;
         private static ModCameraHook _farPlane, _before, _after;
-        private static PostProcessProfile _profile, _stormProfile;
+        private static PostProcessProfile _stormProfile;
         private static bool _saved, _broken;
         private static float _savedEnd;
-        private static Color _savedColour;
 
         internal static bool Active => _scope != null;
 
@@ -64,7 +59,7 @@ namespace Disasters
             catch (Exception e)
             {
                 _broken = true;
-                Plugin.Write.LogError($"The tornado's fog and tint stopped after an error: {e}");
+                Plugin.Write.LogError($"The tornado's fog and dark sky stopped after an error: {e}");
                 End();
             }
         }
@@ -94,9 +89,7 @@ namespace Disasters
                 view.Dark = Mathf.MoveTowards(view.Dark, dark, seconds / (float)(warning ? BoltPlan.DarkenSeconds / 3 : BoltPlan.DarkenSeconds));
                 StormVolume?.SetWeight(camera, camera.InAmbientTrigger ? 0f
                     : BoltPlan.StormWeight(view.Dark, SkyColours.NightShare(), StormBolts.Flashing));
-                anything |= view.Push > 0 || view.Closeness > 0 || view.Dark > 0;
-                Volume?.SetWeight(camera, view.Closeness * (GameInfo.Version >= new Version(1, 2)
-                    ? NearMath.VolumeWeight : NearMath.VolumeWeightOld));
+                anything |= view.Push > 0 || view.Dark > 0;
             }
             if (!anything) End();
         }
@@ -106,8 +99,8 @@ namespace Disasters
             var player = camera.Player;
             var position = player?.Position;
             var at = position ?? camera.Camera.transform.position;
-            double nearest = double.MaxValue, close = 0, height = 0, far = 0, fog = 0;
-            bool super = false;
+            double nearest = double.MaxValue, far = 0, fog = 0;
+            bool super = false, dusty = false;
             foreach (var live in Engine.Vortexes)
             {
                 var v = live.Vortex;
@@ -116,34 +109,31 @@ namespace Disasters
                 if (v.Life.Phase == TornadoPhase.Gone || v.Life.Unseen) continue;
                 double d = new Vector2(at.x - v.Foot.x, at.z - v.Foot.z).magnitude;
                 bool isSuper = plan.Kind == TornadoKind.Super;
-                if (d < nearest) { nearest = d; super = isSuper; height = v.Life.Height; }
+                if (d < nearest) { nearest = d; super = isSuper; }
+                dusty |= v.Life.Power > 0 && d < DustField.Edge * plan.Spec.PullFactor * v.Life.Height * Tuning.Drag;
                 far = Math.Max(far, NearMath.FarPlane(d, v.Life.Height));
                 fog = Math.Max(fog, NearMath.PushedFogEnd(0, d, isSuper, v.Life.Height));
-                close = Math.Max(close, NearMath.Closeness(d, NearMath.DustRadius(v.Life.Height, v.Life.Power, isSuper), v.Life.Power, isSuper)
-                    * NearMath.DustAt(at.y - v.Foot.y));
             }
             bool there = nearest < double.MaxValue;
             if (there)
             {
                 view.Distance = nearest;
                 view.Super = super;
-                view.Height = height;
                 view.Far = far;
                 // Eased, so that one more starting doesn't move the fog in one frame. Before Push moves.
                 view.FogEnd = view.Push <= 0 ? fog : Mathf.MoveTowards((float)view.FogEnd, (float)fog, 400f * seconds);
             }
             view.Push = Mathf.MoveTowards(view.Push, there ? 1f : 0f, seconds / (float)NearMath.PushEaseSeconds);
 
-            if (close > 0 && player != null && Time.unscaledTime >= view.NextShelter)
+            if (!dusty) view.Sheltered = false;
+            else if (player != null && Time.unscaledTime >= view.NextShelter)
             {
                 view.NextShelter = Time.unscaledTime + ShelterEvery;
                 var read = Engine.Read(player);
-                // Once in the air a roof overhead is no shelter: the lift ignores it too, and the fog would blink.
+                // Once in the air a roof overhead is no shelter: the lift ignores it too.
                 view.Sheltered = read.UnderCover
                     && !(PlayerCatch.Entries.TryGetValue(player.NetworkId, out var one) && one.State.State == PlayerState.Lifted);
             }
-            if (view.Sheltered || camera.InAmbientTrigger) close = 0;
-            view.Closeness = Mathf.MoveTowards(view.Closeness, (float)close, seconds / (float)NearMath.CloseEaseSeconds);
 
             if (player != null) Shakes(player, view, at, view.Sheltered || camera.InAmbientTrigger);
         }
@@ -225,13 +215,10 @@ namespace Disasters
                 _before?.Dispose();
                 _after?.Dispose();
                 Restore();
-                Volume?.Dispose();
-                Volume = null;
                 StormVolume?.Dispose();
                 StormVolume = null;
-                Destroy(_profile);
                 Destroy(_stormProfile);
-                _profile = _stormProfile = null;
+                _stormProfile = null;
                 Views.Clear();
             });
             // Before every graphics mod's hooks: their passes keep the far plane to work out where each pixel is.
@@ -240,13 +227,11 @@ namespace Disasters
             _before = ModCameras.OnBeforeRender(Plugin.Instance, "disasters fog", Before, 20);
             _after = ModCameras.OnAfterRender(Plugin.Instance, "disasters fog back", _ => Restore(), 20);
             try { Tinting(); }
-            catch (Exception e) { Plugin.Write.LogWarning("no tint near a tornado: " + e.Message); }
+            catch (Exception e) { Plugin.Write.LogWarning("no dark sky in a tornado's storm: " + e.Message); }
         }
 
         private static void Tinting()
         {
-            _profile = Filter(Tint);
-            Volume = ModPostFx.AddVolume(Plugin.Instance, "disasters dust", 100f, _ => _profile);
             _stormProfile = Filter(StormTint);
             StormVolume = ModPostFx.AddVolume(Plugin.Instance, "disasters storm", 99f, _ => _stormProfile);
             // A camera's weight is 1 until set.
@@ -272,17 +257,13 @@ namespace Disasters
             Object.Destroy(profile);
         }
 
-        private static void Unweighted(ModCamera camera)
-        {
-            Volume?.SetWeight(camera, 0f);
-            StormVolume?.SetWeight(camera, 0f);
-        }
+        private static void Unweighted(ModCamera camera) => StormVolume?.SetWeight(camera, 0f);
 
         // Indoors and in caves the game's view is left as it is.
         private static void FarPlane(ModCamera camera)
         {
             if (!Views.TryGetValue(camera.LocalPlayerId, out var view) || camera.InAmbientTrigger) return;
-            if (view.Push <= 0 && view.Closeness <= 0) return;
+            if (view.Push <= 0) return;
             // The game sets the far plane again every frame, so there is nothing to put back.
             camera.Camera.farClipPlane = Mathf.Max(camera.Camera.farClipPlane, (float)view.Far);
         }
@@ -297,23 +278,19 @@ namespace Disasters
                 return;
             }
             if (camera.InAmbientTrigger) return;
-            if (view.Push <= 0 && view.Closeness <= 0) return;
+            if (view.Push <= 0) return;
             _savedEnd = RenderSettings.fogEndDistance;
-            _savedColour = RenderSettings.fogColor;
             _saved = true;
             double pushed = Math.Max(_savedEnd, view.FogEnd);
-            float end = Mathf.Lerp(_savedEnd, (float)pushed, view.Push);
-            RenderSettings.fogEndDistance = Mathf.Lerp(end, (float)NearMath.NearFogEnd(view.Distance, view.Super, view.Height), view.Closeness);
-            RenderSettings.fogColor = Color.Lerp(_savedColour, Color.Lerp(Day, Night, SkyColours.NightShare()), view.Closeness);
+            RenderSettings.fogEndDistance = Mathf.Lerp(_savedEnd, (float)pushed, view.Push);
         }
 
-        // The game restores only the colour.
+        // The game doesn't.
         private static void Restore()
         {
             if (!_saved) return;
             _saved = false;
             RenderSettings.fogEndDistance = _savedEnd;
-            RenderSettings.fogColor = _savedColour;
         }
     }
 }

@@ -73,6 +73,7 @@ namespace Disasters
                 Sirens.Tick(seconds);
                 NearView.Tick(seconds);
                 WindLitter.Tick(seconds);
+                GroundDust.Tick(seconds);
                 RefreshMenu();
             }
             catch (Exception e)
@@ -475,6 +476,7 @@ namespace Disasters
             Bangs.End();
             WindPush.End();
             WindLitter.End();
+            GroundDust.End();
             _scope?.End();
             PlayerCatch.ReleaseAll();
             Phase = EnginePhase.Idle;

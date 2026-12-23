@@ -250,18 +250,6 @@ internal static class EventTests
             && Math.Abs(NearMath.PushedFogEnd(175, 200, false, 120) - 368) < 1e-9
             && Math.Abs(NearMath.PushedFogEnd(175, 300, true, 260) - 664) < 1e-9
             && NearMath.PushedFogEnd(175, 900, true, 520) == 1400, "normal and super, 120 and 260 m");
-        _check("the near fog ends farther for a farther or taller tornado",
-            NearMath.NearFogEnd(20, false, 40) == 70 && NearMath.NearFogEnd(20, false, 120) == 120
-            && NearMath.NearFogEnd(100, false, 120) == 200 && NearMath.NearFogEnd(50, true, 260) == 260
-            && NearMath.NearFogEnd(125, true, 260) == 312.5 && NearMath.NearFogEnd(50, true, 520) == 260, "70, 120, 200, 260 and 312.5 m");
-        _check("B39 closeness is full inside the pull radius and gone at three radii",
-            NearMath.Closeness(0, 30, 1, false) == 1 && NearMath.Closeness(30, 30, 1, false) == 1
-            && Math.Abs(NearMath.Closeness(60, 30, 1, false) - 0.5) < 1e-9 && NearMath.Closeness(90, 30, 1, false) == 0
-            && NearMath.Closeness(75, 30, 1, true) == 0 && NearMath.Closeness(0, 0, 0, false) == 0, "R = 30 m");
-        _check("B39 the fade past a big one's pull is at most 100 m, a super's 160 m",
-            Math.Abs(NearMath.Closeness(139, 89, 1, false) - 0.5) < 1e-9 && NearMath.Closeness(189, 89, 1, false) == 0
-            && Math.Abs(NearMath.Closeness(236, 156, 1, true) - 0.5) < 1e-9 && NearMath.Closeness(316, 156, 1, true) == 0,
-            "R = 89 and 156 m");
     }
 
     private static void Flashes()
