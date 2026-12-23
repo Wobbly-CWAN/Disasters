@@ -37,7 +37,7 @@ namespace Disasters
                 try { Test("props"); Props.Apply(); }
                 catch (Exception e) { _propsBroken = Broken("flying props", e); Quietly(Props.Hide); }
             if (!LookAssets.Done) { _late = true; return; }
-            try { if (_plan == null) _plan = new SkyPlan(entry.Plan); }
+            try { if (_plan == null) _plan = new SkyPlan(entry.Plan, entry.Order); }
             catch (Exception e) { _cloudBroken = _dustBroken = _flashBroken = Broken("sky", e); return; }
 
             if (!_cloudBroken)

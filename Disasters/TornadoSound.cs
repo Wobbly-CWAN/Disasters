@@ -18,7 +18,7 @@ namespace Disasters
         private const float MinDistance = 30f, MaxDistance = 4000f, PulledDistance = 8f, Ease = 1.5f;
         // Don't raise these: louder clips.
         private const float GustsVolume = 0.4f, RoarVolume = 2f, GustsAlone = 0.7f, RoarAlone = 2.5f;
-        private const float OtherTornado = 0.6f, Indoors = 0.6f, SplitScreen = 1.25f;
+        private const float OtherTornado = 0.6f, FurtherTornado = 0.4f, Indoors = 0.6f, SplitScreen = 1.25f;
 
         /// <summary>The events in use, or null. The spare stands in for the roar when neither can be used.</summary>
         internal static string GustsEvent { get; private set; }
@@ -113,7 +113,7 @@ namespace Disasters
                 if (!camera.IsValid || !camera.Camera.isActiveAndEnabled) continue;
                 var eye = camera.Camera.transform.position;
                 float d = new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude;
-                double g = Gain(d, h, life.Wind, _super) * (place > 0 ? OtherTornado : 1f) * (camera.InAmbientTrigger ? Indoors : 1f);
+                double g = Gain(d, h * life.Slim, life.Wind, _super) * (place == 0 ? 1f : place < 3 ? OtherTornado : FurtherTornado) * (camera.InAmbientTrigger ? Indoors : 1f);
                 if (listeners++ == 0 || g > loudest)
                 {
                     loudest = g;

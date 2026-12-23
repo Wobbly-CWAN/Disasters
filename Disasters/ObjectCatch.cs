@@ -14,7 +14,7 @@ namespace Disasters
     internal static class ObjectCatch
     {
         internal const int SwapsPerFrame = 2;
-        private const float ScanEvery = 0.2f, Beyond = 10f, Under = 10f, ShelterEvery = 0.25f;
+        private const float ScanEvery = 0.2f, MostScans = 0.1f, NormalReach = 80f, Beyond = 10f, Under = 10f, ShelterEvery = 0.25f;
         private const double SwapTimeout = 2;
 
         internal enum Stage { New, Waking, Swapping, Settling, Relocking, Ready }
@@ -88,8 +88,8 @@ namespace Disasters
             foreach (var live in Engine.Vortexes) any |= Active(live);
             if (any && now >= _nextScan)
             {
-                // One tornado a turn, so each is looked round every fifth of a second.
-                _nextScan = now + ScanEvery / Engine.Vortexes.Count;
+                // One tornado a turn, so each is looked round every fifth of a second, or every half second with five.
+                _nextScan = now + Math.Max(MostScans, ScanEvery / Engine.Vortexes.Count);
                 float began = Time.realtimeSinceStartup;
                 Scan(Engine.Vortexes[_nextVortex++ % Engine.Vortexes.Count], now);
                 LongestScan = Math.Max(LongestScan, (Time.realtimeSinceStartup - began) * 1000f);
@@ -154,7 +154,8 @@ namespace Disasters
             if (!Active(live)) return;
             var t = Twister(live);
             // A supertornado's wide pull is left for later: it takes what is close to the lift.
-            float reach = (float)(t.Super ? Catch.LiftRadius(CatchKind.Prop, t) : Catch.PullRadius(CatchKind.Prop, t)) + Beyond;
+            float reach = t.Super ? (float)Catch.LiftRadius(CatchKind.Prop, t) + Beyond
+                                  : Math.Min(NormalReach, (float)Catch.PullRadius(CatchKind.Prop, t) + Beyond);
             var foot = live.Vortex.Foot;
             var found = new List<(double Distance, WorldDynamicObject Owner, Rigidbody Main, PlayerVehicle Vehicle)>();
             var seen = new HashSet<int>();
@@ -181,9 +182,13 @@ namespace Disasters
                 found.Add((Catch.Distance(t, Plain(body.position)), owner, body, null));
             }
 
+            int running = 0, holding = 0;
+            foreach (var other in Engine.Vortexes) if (Active(other)) running++;
+            foreach (var held in Entries.Values) if (held.Pull == live) holding++;
+            int share = Catch.Share(running);
             foreach (var item in found.OrderBy(f => f.Distance))
             {
-                if (Entries.Full) break;
+                if (Entries.Full || holding >= share) break;
                 int id = item.Owner.GetInstanceID();
                 if (Entries.ContainsKey(id) || Ignored.Contains(id) || (Resting.TryGetValue(id, out var until) && now < until)) continue;
                 try
@@ -193,6 +198,8 @@ namespace Disasters
                     var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, anyJob, now);
                     if (CatchRules.Lasting(verdict)) Ignored.Add(id);
                     if (!CatchRules.Takes(verdict)) continue;
+                    var kind = verdict == Verdict.Driven ? CatchKind.Occupied : CatchKind.Prop;
+                    if (!Catch.Takes(holding, share, item.Distance <= Catch.LiftRadius(kind, t))) continue;
                     if (verdict == Verdict.Driven)
                     {
                         var why = Candidates.Shelter(item.Owner, item.Main, now);
@@ -207,7 +214,8 @@ namespace Disasters
                         Candidates.Refuse("Roofed", item.Vehicle);
                         continue;
                     }
-                    Take(item.Owner, item.Vehicle, verdict);
+                    Take(item.Owner, item.Vehicle, verdict, live);
+                    holding++;
                 }
                 catch (Exception e)
                 {
@@ -217,11 +225,13 @@ namespace Disasters
             }
         }
 
-        private static void Take(WorldDynamicObject owner, PlayerVehicle vehicle, Verdict verdict)
+        private static void Take(WorldDynamicObject owner, PlayerVehicle vehicle, Verdict verdict, Engine.Live pull)
         {
             var held = new Held
             {
                 Id = owner.GetInstanceID(),
+                // Counts against this one's share until it moves and the deepest takes over.
+                Pull = pull,
                 Spread = Luck.Range(1, 1.25),
                 ThrowAt = Luck.Next01(),
                 ThrowAfter = Luck.Next01(),

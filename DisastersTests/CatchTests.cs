@@ -13,10 +13,21 @@ internal static class CatchTests
     private const double G = 19.62, Dt = 0.02;
     private static Action<string, bool, string> _check;
 
+    private static void B104()
+    {
+        var shares = new int[5];
+        for (int n = 1; n <= 5; n++) shares[n - 1] = Catch.Share(n);
+        _check("B104 share per tornado", shares[0] == 60 && shares[1] == 37 && shares[2] == 25 && shares[3] == 18 && shares[4] == 15,
+               string.Join(",", shares));
+        _check("B104 the far ones leave room for the near", Catch.Takes(9, 15, false) && !Catch.Takes(10, 15, false)
+               && Catch.Takes(14, 15, true) && !Catch.Takes(15, 15, true), "share 15");
+    }
+
     internal static void Run(Action<string, bool, string> check)
     {
         _check = check;
         B55();
+        B104();
         Forces();
         Rules();
         Saves();

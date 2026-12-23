@@ -183,8 +183,8 @@ namespace Disasters
             if (!_cow) return;
             bool shows = state.Cow > 0.001;
             if (_cow.gameObject.activeSelf != shows) _cow.gameObject.SetActive(shows);
-            // A supertornado's cow keeps the size it has on a 70 m one.
-            float size = (float)state.Cow * (_super ? Mathf.Min(1f, CowHeight / height) : 1f);
+            // A cow on a taller one keeps the size it has on a 70 m one.
+            float size = (float)state.Cow * Mathf.Min(1f, CowHeight / height);
             _cow.localScale = _cowScale * size;
         }
 

@@ -71,6 +71,13 @@ namespace Disasters
     internal static class Catch
     {
         internal const double HeavyMass = 1400;
+
+        /// <summary>How many things one tornado may hold while this many run.</summary>
+        internal static int Share(int tornados) => tornados <= 1 ? 60 : Math.Max(15, HeldSet<object>.Most / tornados);
+
+        /// <summary>Whether a tornado holding this many takes one more. Things not yet near enough to lift may use only two
+        /// thirds of the share, so the nearest always fit.</summary>
+        internal static bool Takes(int holding, int share, bool inLift) => holding < (inLift ? share : share * 2 / 3);
         private const double Gain = 3, LiftLimit = 60;
 
         private static readonly CatchRow Prop = new CatchRow { ThrowFrom = 0.45, ThrowTo = 0.72, SuperThrowFrom = 0.28, SuperThrowTo = 0.55 };
