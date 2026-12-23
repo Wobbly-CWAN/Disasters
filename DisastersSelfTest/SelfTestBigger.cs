@@ -68,6 +68,8 @@ namespace DisastersSelfTest
             yield return Guard("rooms", RoomsSection(), 1100f);
             yield return CleanUp(start);
             HookLog(null);
+            // The clean-ups switch Disasters off again; without this the tornado is stopped after a second.
+            yield return Ready();
             _aimKind = TornadoKind.Super;
             try
             {
@@ -1043,8 +1045,9 @@ namespace DisastersSelfTest
             ShowUi(true);
             ModMenu.Open(Presser);
             yield return Wait(0.7f);
-            KitProbe.OpenEntry(Presser, "Disasters");
-            yield return Wait(0.3f);
+            bool opened = KitProbe.OpenEntry(Presser, "Disasters");
+            yield return Wait(1f);
+            Info($"DATA B138 open entry returned {opened}, page '{KitProbe.Title(Presser)}', menu open {ModMenu.IsOpen(Presser)}");
             var rows = KitProbe.Rows(Presser).Where(r => r.Kind != "back").ToList();
             string shown = string.Join(" | ", rows.Select(r => $"{r.Kind}:{r.Label}"));
             yield return Shot("bigger-menu");
