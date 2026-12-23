@@ -600,6 +600,8 @@ namespace DisastersSelfTest
             // Two spots 4.8 m apart where a lift was seen, so both are open; the tornados are moved onto their middle.
             yield return Teleport(City);
             var spots = new[] { Floor(new Vector3(-343.8f, 42f, -161.2f)), Floor(new Vector3(-345.2f, 42f, -165.8f)) };
+            // The first is against the Bank's front: the same 4.8 m from the second, in the first direction that is open.
+            for (int turn = 0; turn < 360 && !Open(spots[0]); turn += 30) spots[0] = Floor(spots[1] + Quaternion.Euler(0, turn, 0) * Vector3.forward * 4.8f);
             var meets = Floor((spots[0] + spots[1]) * 0.5f);
             var plans = new List<TornadoPlan>();
             var leads = new List<double>();
