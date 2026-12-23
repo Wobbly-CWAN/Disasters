@@ -39,6 +39,16 @@ namespace DisastersSelfTest
             yield return PlayerDone();
             yield return Guard("B19 runs away", RunsAway(), 120f);
             yield return PlayerDone();
+            yield return Guard("B147 drag changes a running tornado", DragSetting(), 90f);
+            yield return PlayerDone();
+            yield return Guard("B148 indoors, 30 m beside", IndoorsBeside(), 120f);
+            yield return PlayerDone();
+            yield return Guard("B149 lifted beside a building", BesideABuilding(), 120f);
+            yield return PlayerDone();
+            _aimKind = TornadoKind.Super;
+            try { yield return Guard("B151 a super throws a player high", SuperThrow(), 200f); }
+            finally { _aimKind = TornadoKind.Normal; }
+            yield return PlayerDone();
             yield return Guard("B20 two players", TwoPlayers(), 220f);
             yield return PlayerDone();
             yield return Guard("B79 holding a prop", HoldingAProp(), 150f);
@@ -528,7 +538,11 @@ namespace DisastersSelfTest
             double axis = double.MaxValue;
             var last = Vector3.zero;
             bool steering = false;
-            double until = plan.Path.ArrivalAge + 15;
+            double until = plan.Path.ArrivalAge + 30;
+            // Where the first drag and the first lift were, and where the plan's table puts them at that size and power.
+            double dragged = -1, dragWant = 0, lifted = -1, liftWant = 0;
+            bool inside = false, first = true;
+            int pushes = 0;
             yield return Watching(70f, () =>
             {
                 seen.Look(id, 0, from);
@@ -538,6 +552,24 @@ namespace DisastersSelfTest
                 var at = Hip();
                 double distance = Catch.Distance(twister, new V3(at.x, at.y, at.z));
                 double pull = Catch.PullRadius(CatchKind.Player, twister);
+                if (ObjectCatch.Active(live))
+                {
+                    double size = twister.Height * twister.Power;
+                    if (first) inside = distance <= pull;
+                    first = false;
+                    // Beyond the drag a gust pushes too: that isn't the drag.
+                    if (dragged < 0 && seen.Pushes > pushes && (live.Vortex.Gust <= 0 || distance <= pull))
+                    {
+                        dragged = distance;
+                        dragWant = (twister.Super ? 0.70 : 1.5) * size;
+                    }
+                    if (lifted < 0 && seen.Lifts > 0)
+                    {
+                        lifted = distance;
+                        liftWant = (twister.Super ? 0.30 : 0.50) * size;
+                    }
+                }
+                pushes = seen.Pushes;
                 var went = at - last;
                 went.y = 0;
                 last = at;
@@ -568,19 +600,22 @@ namespace DisastersSelfTest
                     Info($"DATA B19 {height:F0} m at age {live.Vortex.Age:F0}: {distance:F0} m from the axis, lift {Catch.LiftRadius(CatchKind.Player, twister):F0}, " +
                          $"pull {pull:F0}, {speed.magnitude:F1} m/s, steering {steering}, lifts {seen.Lifts}");
                 }
-            }, () => Engine.Vortexes.Count == 0 || Engine.Vortexes[0].Vortex.Age > until);
+            }, () => seen.Throws > 0 || Engine.Vortexes.Count == 0 || Engine.Vortexes[0].Vortex.Age > until);
             _steered = null;
             float pace = ranFor > 0 ? ran / ranFor : 0;
             Info($"DATA B19 ran {ran:F1} m in {ranFor:F1} s ({pace:F1} m/s) before any lift, " +
                  $"{(axis < double.MaxValue ? axis : -1):F1} m from the axis at the end of it");
-            if (ranFor > 0 && pace < 4.5f)
-            {
-                Skip($"B19 running from a {height:F0} m tornado", $"blocked by the town: {pace:F1} m/s");
-                yield break;
-            }
-            Check("B19 the player ran", ran >= 25f, $"{ran:F1} m");
-            Check($"B19 running from a {height:F0} m tornado: gets away", seen.Lifts == 0 && !seen.Knocked, seen.ToString());
+            Info($"DATA B19 {height:F0} m: first dragged {dragged:F0} m from the axis (table {dragWant:F0}), first lifted {lifted:F0} m (table {liftWant:F0}); {seen}");
+            // The drag takes speed off a runner, so how far they got says nothing: only that they were running.
+            Check("B19 the player ran", ranFor >= 2f, $"{ranFor:F1} s");
+            Check($"B19 running from a {height:F0} m tornado: dragged and then lifted",
+                  dragged >= 0 && lifted >= 0 && dragged >= lifted, seen.ToString());
+            if (inside) Skip($"B19 where a {height:F0} m tornado first drags", "it began inside the drag");
+            else Check($"B19 a {height:F0} m tornado first drags within 15% of the table", Near(dragged, dragWant), $"{dragged:F0} m, table {dragWant:F0}");
+            Check($"B19 a {height:F0} m tornado lifts within 15% of the table", Near(lifted, liftWant), $"{lifted:F0} m, table {liftWant:F0}");
         }
+
+        private static bool Near(double measured, double want) => measured >= 0 && Math.Abs(measured - want) <= 0.15 * want;
 
         // Straight away from the foot, or the nearest way to it with nothing in the next 12 m.
         private static Vector3 RunFrom(Vector3 at, Vector3 foot)
@@ -594,6 +629,133 @@ namespace DisastersSelfTest
                 if (Clear(Floor(at), way, 12f)) return way;
             }
             return away;
+        }
+
+        // ------------------------------------------------------------------ B147 to B149
+
+        // The setting a player changes with "config disasters drag 2", on a tornado that is already running.
+        private IEnumerator DragSetting()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot + Vector3.right * 250f, 78, 10, 120f, null, out _);
+            bool there = Plugin.Instance.Config.TryGetEntry<float>(new BepInEx.Configuration.ConfigDefinition("Fine-tuning", "drag"), out var drag);
+            Check("B147 the drag setting is there", there);
+            if (!there) yield break;
+            Engine.Start(plan, _lead);
+            var active = new Outcome();
+            yield return Until(() => Engine.Vortexes.Count > 0 && ObjectCatch.Active(Engine.Vortexes[0]), 30f, active);
+            Check("B147 a tornado is running", active.Ok);
+            if (!active.Ok) yield break;
+            // Radius for each metre of height at full power, so its growing doesn't count.
+            Func<double> share = () =>
+            {
+                var t = ObjectCatch.Twister(Engine.Vortexes[0]);
+                return Catch.PullRadius(CatchKind.Player, t) / (t.Height * t.Power);
+            };
+            float before = drag.Value;
+            double one = share(), two;
+            try
+            {
+                drag.Value = 2f * before;
+                two = share();
+            }
+            finally { drag.Value = before; }
+            Check("B147 drag 2 doubles a running tornado's drag radius", Math.Abs(two / one - 2) < 0.01, $"{one:F2} to {two:F2} heights");
+        }
+
+        // Under a roof well inside the lift radius: the tornado goes by and nothing happens.
+        private IEnumerator IndoorsBeside()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var side = Vector3.zero;
+            var plan = PlanAt(spot, 78, 15, 30f, (at, p) =>
+            {
+                side = Floor(at + Vector3.Cross(Vector3.up, Heading(p)) * 30f);
+                return Open(side);
+            }, out _);
+            yield return Stand(side);
+            Roof(Floor(side));
+            yield return Wait(1f);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            double nearest = double.MaxValue;
+            Engine.Start(plan, _lead);
+            yield return Watching(30f, () =>
+            {
+                seen.Look(id, 0, from);
+                if (Engine.Vortexes.Count == 0) return;
+                var at = Hip();
+                nearest = Math.Min(nearest, Catch.Distance(ObjectCatch.Twister(Engine.Vortexes[0]), new V3(at.x, at.y, at.z)));
+            });
+            Check("B148 the tornado came within 35 m", nearest <= 35, $"{nearest:F0} m");
+            Check("B148 indoors 30 m away: nothing moves you", seen.Lifts == 0 && seen.Pushes == 0 && !seen.Knocked && seen.Moved < 1.5f, seen.ToString());
+        }
+
+        // A block of the buildings' layer between the player and the tornado's path: the lift goes over or round it.
+        private IEnumerator BesideABuilding()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            Vector3 side = Vector3.zero, inward = Vector3.zero;
+            var plan = PlanAt(spot, 78, 15, 30f, (at, p) =>
+            {
+                inward = -Vector3.Cross(Vector3.up, Heading(p));
+                side = Floor(at - inward * 30f);
+                return Open(side);
+            }, out _);
+            yield return Stand(side);
+            _roof = new GameObject("DisastersSelfTest building") { layer = LayerMask.NameToLayer("Building") };
+            _roof.transform.position = Floor(side + inward * 9f) + Vector3.up * 5f;
+            var box = ModInterop.AddComponent<BoxCollider>(_roof);
+            box.size = new Vector3(10f, 10f, 10f);
+            yield return Wait(1f);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            int within = 0;
+            Engine.Start(plan, _lead);
+            yield return Watching(45f, () =>
+            {
+                seen.Look(id, 0, from);
+                var bounds = box.bounds;
+                bounds.Expand(-0.6f);
+                if (bounds.Contains(Hip())) within++;
+            }, () => seen.Throws > 0);
+            Check("B149 the player beside the building is lifted", seen.Lifts > 0, seen.ToString());
+            Check("B149 and never ends up inside it", within == 0, $"{within} frames inside");
+        }
+
+        // ------------------------------------------------------------------ B151
+
+        private IEnumerator SuperThrow()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 440, 45, 30f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            float top = 0f, fastest = 0f, thrown = -1f;
+            Engine.Start(plan, _lead);
+            yield return Watching(100f, () =>
+            {
+                seen.Look(id, 0, from);
+                var at = Hip();
+                top = Mathf.Max(top, at.y - Floor(at).y);
+                fastest = Mathf.Max(fastest, -Character().GetHipRigidbody().velocity.y);
+                var one = Caught(id);
+                if (one != null && one.Throws > 0 && thrown < 0f) thrown = (float)one.ThrownHeight;
+            }, () => seen.Throws > 0 && Caught(id) != null && Caught(id).FallUntil == 0);
+            Info($"DATA B151 thrown at {thrown:F0} m, highest {top:F0} m over the ground, fastest fall {fastest:F1} m/s; {seen}");
+            Check("B151 a 440 m super throws a player 100 m up or higher", thrown >= 100f, $"{thrown:F0} m");
+            Check("B151 and they never fall faster than 37 m/s", fastest <= 37f, $"{fastest:F1} m/s");
+            var here = Hip();
+            Check("B151 down inside the map", !Catch.NearEdge(new V3(here.x, here.y, here.z)), $"{here}");
+            yield return StandsUp("B151");
         }
 
         // ------------------------------------------------------------------ B20, B79, B81

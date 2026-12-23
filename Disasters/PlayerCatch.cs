@@ -10,7 +10,8 @@ namespace Disasters
     /// step. It holds no lock, joint or hook on anyone, so letting go is forgetting them.</summary>
     internal static class PlayerCatch
     {
-        private const double ShelterEvery = 0.25, Half = 1;
+        private const double ShelterEvery = 0.25, Half = 1, FallCare = 20;
+        private const float Down = 2.5f;
 
         internal sealed class Local
         {
@@ -19,6 +20,8 @@ namespace Disasters
             /// <summary>For the self-test: when last picked up and thrown, and how high over the foot.</summary>
             internal double ThrownAt = -1, ThrownHeight;
             internal int Lifts, Throws, Pushes;
+            /// <summary>A super had them in the air: until then, or until they are down, their fall is held back.</summary>
+            internal double FallUntil;
         }
 
         /// <summary>For the self-test: how many pick-ups and throws were logged.</summary>
@@ -41,13 +44,13 @@ namespace Disasters
         // Players an error was about: left alone until everyone is let go.
         private static readonly HashSet<uint> Bad = new HashSet<uint>();
 
-        /// <summary>Someone is in the air.</summary>
+        /// <summary>Someone is in the air, or still falling from a super.</summary>
         internal static bool Busy
         {
             get
             {
                 foreach (var one in Entries.Values)
-                    if (one.State.State == PlayerState.Lifted) return true;
+                    if (one.State.State == PlayerState.Lifted || one.FallUntil > 0) return true;
                 return false;
             }
         }
@@ -100,6 +103,10 @@ namespace Disasters
             var ragdoll = character.GetRagdollController();
             if (!hip || !ragdoll) { Entries.Remove(id); return; }
             var at = hip.position;
+            bool seated = player.IsSeated == true;
+            // A driver can leave the seat high up, so theirs is held back too.
+            if (seated && ObjectCatch.FallingAt(at)) local.FallUntil = now + FallCare;
+            if (local.FallUntil > 0) Soften(local, character, hip, now);
             if (now >= local.NextShelter)
             {
                 local.NextShelter = now + ShelterEvery;
@@ -109,7 +116,7 @@ namespace Disasters
             var facts = new PlayerFacts
             {
                 Position = Plain(at),
-                Seated = player.IsSeated == true,
+                Seated = seated,
                 Dead = player.IsDead == true,
                 InCutscene = player.InCutscene == true,
                 Locked = IsLocked(ragdoll),
@@ -131,6 +138,7 @@ namespace Disasters
             if (move.Act == PlayerAct.Nothing) return;
 
             var t = move.Twister;
+            if (t.Super && (move.Act == PlayerAct.Lift || move.Act == PlayerAct.Throw)) local.FallUntil = now + FallCare;
             var velocity = Plain(hip.velocity);
             double gravity = -Physics.gravity.y;
             if (move.Grabbed)
@@ -143,7 +151,8 @@ namespace Disasters
             if (move.Act == PlayerAct.Throw)
             {
                 var thrown = Catch.Throw(CatchKind.Player, t.Strength, Catch.Outward(t, facts.Position));
-                thrown = Catch.Landing(facts.Position, velocity, thrown, gravity, Ground.Terrain);
+                thrown = Catch.Landing(facts.Position, velocity, thrown, gravity, Ground.Terrain,
+                                       t.Super ? Catch.FallMost : double.PositiveInfinity);
                 Push(character, Unity(thrown), ForceMode.VelocityChange);
                 local.Throws++;
                 Threw++;
@@ -164,6 +173,29 @@ namespace Disasters
                 : Catch.Outer(CatchKind.Player, t, facts.Position, velocity, gravity, move.Gust);
             if (move.Act == PlayerAct.Outer) local.Pushes++;
             Push(character, Unity(a), ForceMode.Acceleration);
+        }
+
+        // The game has no fall damage, but from a super's height a body could go through the ground.
+        private static void Soften(Local local, PlayerCharacter character, Rigidbody hip, double now)
+        {
+            if (local.State.State != PlayerState.Lifted
+                && (now > local.FallUntil || (hip.velocity.y <= 0.5f
+                    && Physics.Raycast(hip.position, Vector3.down, Down, Ground.Solid, QueryTriggerInteraction.Ignore))))
+            {
+                local.FallUntil = 0;
+                return;
+            }
+            foreach (var part in ModInterop.Items<RagdollPart>(character.GetPlayerBody().GetRagdollParts()))
+                Slow(part ? part.GetRigidbody() : null);
+        }
+
+        internal static void Slow(Rigidbody body)
+        {
+            if (!body || body.isKinematic) return;
+            var v = body.velocity;
+            if (v.y >= -(float)Catch.FallMost) return;
+            v.y = -(float)Catch.FallMost;
+            body.velocity = v;
         }
 
         // Game 0.9.6.5 can't be asked; there a Knockout() it refuses counts as "No knockout". Kept out of line, so that only

@@ -264,6 +264,7 @@ namespace DisastersSelfTest
             HookLog(null);
             yield return Guard("B56 lifts", Lifts(45, "B56", 4, 2, 8f), 180f);
             yield return Guard("B58 a small one", Lifts(25, "B58", 3, 1, 5f), 180f);
+            yield return Guard("B150 wind zone", WindZone(), 120f);
             yield return Guard("B59 M13 M17 left alone", LeftAlone(), 180f);
             yield return Guard("B57 traffic", Traffic(), 420f);
             yield return Guard("B60 bus", Bus(), 180f);
@@ -287,6 +288,28 @@ namespace DisastersSelfTest
             Check("a car to copy", car != null);
             for (int i = 0; car != null && i < 2; i++)
                 yield return Spawn(car, OnGround(meets + CarSpots[i], 1f), cars, "car " + i);
+        }
+
+        // A tornado passing 100 m away: too far to lift or take, near enough for its gusts to shove what stands loose.
+        private IEnumerator WindZone()
+        {
+            yield return Teleport(City);
+            var at = Character().GetPlayerPosition();
+            var props = new List<Tracked>();
+            var cars = new List<Tracked>();
+            yield return Place(props, cars, at + Vector3.forward * 10f);
+            var plan = Aim(at + Vector3.right * 100f, 78, 4242, 25, out _);
+            int before = WindPush.Shoved;
+            WindPush.LongestMs = 0;
+            Engine.Start(plan, _lead);
+            yield return Watching(40f, () => { }, () => WindPush.Shoved > before);
+            yield return Wait(2f);
+            Info($"DATA B150 shoved {WindPush.Shoved - before}, longest {WindPush.LongestMs:F2} ms");
+            Check("B150 the wind shoves loose things", WindPush.Shoved > before, $"{WindPush.Shoved - before}");
+            Check("B150 a wind step under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms");
+            Engine.End();
+            CleanSpawned();
+            yield return Wait(3f);
         }
 
         private IEnumerator Lifts(double height, string id, int wantProps, int wantCars, float up)

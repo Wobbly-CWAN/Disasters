@@ -124,6 +124,7 @@ namespace Disasters
                 if (!OnlineGate.Allows(out _)) StopAll();
             }
             bool over = false;
+            RankByCamera();
             for (int i = 0; i < Vortexes.Count; i++)
             {
                 var live = Vortexes[i];
@@ -131,8 +132,8 @@ namespace Disasters
                 double before = vortex.Age;
                 vortex.Update(Clock.Now, seconds);
                 if (before < 0 && vortex.Age >= 0 && !vortex.Entry.EndedAt.HasValue) ReAim(vortex.Entry);
-                if (live.View == null) live.View = new VortexView(vortex, i);
-                else live.View.Update(Clock.Now, i);
+                if (live.View == null) live.View = new VortexView(vortex, i, SoundPlaces[i]);
+                else live.View.Update(Clock.Now, i, SoundPlaces[i]);
                 over |= vortex.Over;
             }
             if (over)
@@ -146,6 +147,37 @@ namespace Disasters
             Phase = Vortexes.Count == 0 ? EnginePhase.Idle
                   : Vortexes.All(v => v.Vortex.Entry.EndedAt.HasValue) ? EnginePhase.Ending : EnginePhase.Running;
             if (Vortexes.Count == 0 && !ObjectCatch.Busy) End();
+        }
+
+        // By list index: each one's distance to the nearest camera, and its place in that order (nearest is 0).
+        private static readonly List<float> CameraDistances = new List<float>();
+        private static readonly List<int> SoundPlaces = new List<int>();
+
+        private static void RankByCamera()
+        {
+            CameraDistances.Clear();
+            SoundPlaces.Clear();
+            var cameras = ModCameras.All;
+            foreach (var live in Vortexes)
+            {
+                var foot = live.Vortex.Foot;
+                float nearest = float.MaxValue;
+                for (int i = 0; i < cameras.Count; i++)
+                {
+                    var camera = cameras[i];
+                    if (!camera.IsValid || !camera.Camera.isActiveAndEnabled) continue;
+                    var eye = camera.Camera.transform.position;
+                    nearest = Math.Min(nearest, new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude);
+                }
+                CameraDistances.Add(nearest);
+            }
+            for (int i = 0; i < CameraDistances.Count; i++)
+            {
+                int place = 0;
+                for (int j = 0; j < CameraDistances.Count; j++)
+                    if (CameraDistances[j] < CameraDistances[i] || (CameraDistances[j] == CameraDistances[i] && j < i)) place++;
+                SoundPlaces.Add(place);
+            }
         }
 
         private static void ReAim(VortexEntry entry)

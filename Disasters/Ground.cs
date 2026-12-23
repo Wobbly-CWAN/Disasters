@@ -9,6 +9,9 @@ namespace Disasters
     {
         private const float From = 600f, Depth = 900f, EaseSpeed = 14f, HeadRadius = 0.7f, RoofReach = 60f;
 
+        /// <summary>What something falling comes to rest on.</summary>
+        internal static int Solid => LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain");
+
         internal static bool Terrain(double x, double z, out double height)
         {
             var hit = Physics.Raycast(new Vector3((float)x, From, (float)z), Vector3.down, out var info, Depth,

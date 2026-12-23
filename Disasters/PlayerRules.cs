@@ -171,7 +171,7 @@ namespace Disasters
             var row = Catch.Row(CatchKind.Player);
             move.Twister = t;
             move.Act = PlayerAct.Lift;
-            if (!Catch.HighEnough(CatchKind.Player, t, f.Position, e.ThrowAt) && now - e.LiftedAt < LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, e.ThrowAfter)) return move;
+            if (!Catch.HighEnough(CatchKind.Player, t, f.Position, e.ThrowAt) && now - e.LiftedAt < Catch.HoldFor(CatchKind.Player, t, e.ThrowAfter)) return move;
             e.State = PlayerState.Thrown;
             e.RestUntil = now + Math.Min(LongestRest, row.Rest * Math.Pow(2, e.Throws++));
             move.Act = PlayerAct.Throw;

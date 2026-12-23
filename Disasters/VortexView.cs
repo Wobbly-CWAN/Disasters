@@ -21,7 +21,7 @@ namespace Disasters
         internal TornadoSound Sound => _sound;
         internal Scenery Scenery => _scenery;
 
-        internal VortexView(Vortex vortex, int place)
+        internal VortexView(Vortex vortex, int order, int soundPlace)
         {
             _vortex = vortex;
             var plan = vortex.Entry.Plan;
@@ -40,7 +40,7 @@ namespace Disasters
                 }
                 _sound = new TornadoSound(plan);
                 _scenery = new Scenery(vortex, _model.Holder);
-                Update(vortex.Entry.Born, place);
+                Update(vortex.Entry.Born, order, soundPlace);
             }
             catch
             {
@@ -49,13 +49,14 @@ namespace Disasters
             }
         }
 
-        /// <param name="place">Its place in the live list now: all but the first are quieter.</param>
-        internal void Update(double now, int place)
+        /// <param name="order">Its place in the live list now, for what is seen.</param>
+        /// <param name="soundPlace">Its place by distance to the nearest camera: all but the nearest are quieter.</param>
+        internal void Update(double now, int order, int soundPlace)
         {
             var life = _vortex.Life;
             _model.Apply(_vortex.Foot, life);
             _scenery.Apply();
-            _sound.Update(_vortex.Foot, life, place, _vortex.Gust);
+            _sound.Update(_vortex.Foot, life, soundPlace, _vortex.Gust);
             Moo(life);
         }
 

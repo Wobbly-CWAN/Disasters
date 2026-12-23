@@ -34,6 +34,10 @@ namespace DisastersSelfTest
             yield return DrivenDone();
             yield return Guard("B80 a driver under no knockout", KeptDriver(), 120f);
             yield return DrivenDone();
+            _aimKind = TornadoKind.Super;
+            try { yield return Guard("B152 a super throws a car with its driver", SuperThrownDriver(), 220f); }
+            finally { _aimKind = TornadoKind.Normal; }
+            yield return DrivenDone();
             UnhookLog();
             Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
         }
@@ -88,11 +92,12 @@ namespace DisastersSelfTest
         }
 
         // The plan and, after Board, the player at the wheel where its path will pass.
-        private IEnumerator InThePath(Func<TornadoPlan, Vector3, Vector3> facing, Action<TornadoPlan, Vector3> found, float metres)
+        private IEnumerator InThePath(Func<TornadoPlan, Vector3, Vector3> facing, Action<TornadoPlan, Vector3> found, float metres,
+                                      double height = 45, double lead = 16)
         {
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
-            var plan = PlanAt(spot, 45, 16, 30f, (at, p) => Open(at) && (metres <= 0 || Clear(at, facing(p, at), metres)), out var meets);
+            var plan = PlanAt(spot, height, lead, 30f, (at, p) => Open(at) && (metres <= 0 || Clear(at, facing(p, at), metres)), out var meets);
             yield return BoardInOpen(meets, facing(plan, meets));
             found(plan, meets);
         }
@@ -126,21 +131,30 @@ namespace DisastersSelfTest
             return damage ? damage.GetHealth() : -1;
         }
 
-        private IEnumerator StoppedDriver()
+        private IEnumerator StoppedDriver(double height = 45, double lead = 16)
         {
             TornadoPlan plan = null;
-            yield return InThePath(Across, (p, at) => plan = p, 0f);
+            yield return InThePath(Across, (p, at) => plan = p, 0f, height, lead);
             if (!_driven) yield break;
             var from = _driven.transform.position;
             int health = Health(_driven);
             bool driven = false, lifted = false, out_ = false;
             float up = 0f;
             int pictures = 0;
+            double draggedAt = -1, dragWant = 0, liftedAt = -1, liftWant = 0;
             Engine.Start(plan, _lead);
-            yield return Watching(35f, () =>
+            yield return Watching((float)lead + 19f, () =>
             {
                 if (!_driven) return;
                 var held = HeldCar();
+                if (held != null && held.Pull != null && held.Main && ObjectCatch.Active(held.Pull))
+                {
+                    var twister = ObjectCatch.Twister(held.Pull);
+                    var com = held.Main.worldCenterOfMass;
+                    double distance = Catch.Distance(twister, new V3(com.x, com.y, com.z)), size = twister.Height * twister.Power;
+                    if (draggedAt < 0 && held.Pushed) { draggedAt = distance; dragWant = (twister.Super ? 0.60 : 1.2) * size; }
+                    if (liftedAt < 0 && held.Lifted) { liftedAt = distance; liftWant = (twister.Super ? 0.27 : 0.45) * size; }
+                }
                 driven |= held != null && held.Kind == CatchKind.Occupied;
                 lifted |= held != null && held.Lifted;
                 out_ |= Presser.IsSeated != true;
@@ -148,6 +162,10 @@ namespace DisastersSelfTest
                 if (pictures == 0 && up >= 3f || pictures == 1 && up >= 10f) StartCoroutine(Shot($"driven-{++pictures}"));
             }, () => lifted && HeldCar() == null);
             Check("B80 the car is taken with its driver", driven && lifted, $"as occupied {driven}, lifted {lifted}");
+            Info($"DATA B80 {height:F0} m: first dragged {draggedAt:F0} m from the axis (table {dragWant:F0}), lifted {liftedAt:F0} m (table {liftWant:F0})");
+            // A super takes cars only near its lift ring, so its drag on one begins well inside the table's.
+            if (height <= 120) Check("B80 first dragged within 15% of the table", Near(draggedAt, dragWant), $"{draggedAt:F0} m, table {dragWant:F0}");
+            Check("B80 lifted within 15% of the table", Near(liftedAt, liftWant), $"{liftedAt:F0} m, table {liftWant:F0}");
             Check("B80 up 8 m or more", up >= 8f, $"{up:F1} m");
             Info($"DATA B80 left the seat in the air: {out_}");
             var body = _driven ? _driven.GetComponent<Rigidbody>() : null;
@@ -156,6 +174,38 @@ namespace DisastersSelfTest
             yield return Wait(10f);
             Info($"DATA B80 health {health} -> {Health(_driven)}, car {(_driven ? "there" : "gone")}, seated {Presser.IsSeated}");
             Check("B80 the driver is alive 10 s after landing", !Character().IsDead(), $"came to rest {landed.Ok}");
+        }
+
+        private IEnumerator SuperThrownDriver()
+        {
+            TornadoPlan plan = null;
+            yield return InThePath(Across, (p, at) => plan = p, 0f, 440, 45);
+            if (!_driven) yield break;
+            float top = 0f, fastest = 0f;
+            bool lifted = false;
+            var body = _driven.GetComponent<Rigidbody>();
+            Engine.Start(plan, _lead);
+            yield return Watching(100f, () =>
+            {
+                if (!_driven || !body) return;
+                var held = HeldCar();
+                lifted |= held != null && held.Lifted;
+                var at = body.worldCenterOfMass;
+                top = Mathf.Max(top, at.y - Floor(at).y);
+                fastest = Mathf.Max(fastest, -body.velocity.y);
+            }, () => lifted && HeldCar() == null && body && !ObjectCatch.FallingAt(body.worldCenterOfMass) && body.velocity.magnitude < 2f);
+            Info($"DATA B152 highest {top:F0} m over the ground, fastest fall {fastest:F1} m/s, seated {Presser.IsSeated}, health {Health(_driven)}");
+            Check("B152 a 440 m super lifts the car 70 m up or higher", lifted && top >= 70f, $"lifted {lifted}, {top:F0} m");
+            Check("B152 and it never falls faster than 37 m/s", fastest <= 37f, $"{fastest:F1} m/s");
+            Check("B152 the driver is alive", !Character().IsDead());
+            if (_driven)
+            {
+                var here = body.worldCenterOfMass;
+                Check("B152 down inside the map and on the ground", !Catch.NearEdge(new V3(here.x, here.y, here.z)) && here.y - Floor(here).y < 20f, $"{here}");
+                _driven.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+                yield return Wait(3f);
+            }
+            yield return StandsUp("B152");
         }
 
         private static void Pedal(ref VehicleRoadInput input)
@@ -226,7 +276,8 @@ namespace DisastersSelfTest
             return false;
         }
 
-        // Real wheels and a real engine: what the offline run (B73) can only guess. Logged, not passed or failed.
+        // Real wheels and a real engine: what the offline run (B143) can only guess. Dragged and then lifted; a strong
+        // engine may still get away, which is logged, not failed.
         private IEnumerator MovingDriver(double height = 45, double lead = 16)
         {
             TornadoPlan plan = null;
@@ -242,13 +293,14 @@ namespace DisastersSelfTest
             Check("B80 the drive patch applies", _pedal.Active, _pedal.Error);
             var body = _driven.GetComponent<Rigidbody>();
             var from = _driven.transform.position;
-            bool lifted = false, away = false;
+            bool dragged = false, lifted = false, away = false;
             float fastest = 0f, driving = 0f, farthest = 0f, logged = 0f;
             Engine.Start(plan, _lead);
             yield return Watching(60f, () =>
             {
                 if (!_driven || Engine.Vortexes.Count == 0) return;
                 var held = HeldCar();
+                dragged |= held != null && held.Pushed && !lifted;
                 lifted |= held != null && held.Lifted;
                 var twister = ObjectCatch.Twister(Engine.Vortexes[0]);
                 var at = _driven.transform.position;
@@ -267,8 +319,9 @@ namespace DisastersSelfTest
             _floor = false;
             float went = _driven ? Vector3.Distance(_driven.transform.position, from) : -1f;
             Info($"DATA B80 driving away: got away {away}, lifted {lifted}, went {went:F0} m, farthest {farthest:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");
-            // Against a supertornado it is a pass or a fail: a driver who keeps going gets away.
-            if (height > 120) Check("B135 a driver who keeps going gets away from a super", away && !lifted, $"got away {away}, lifted {lifted}, drove {driving:F1} s");
+            string id = height > 120 ? "B135" : "B80";
+            if (away && !lifted) Info($"DATA {id} the car's engine got it away");
+            else Check($"{id} a driver who drives off is dragged and then lifted", dragged && lifted, $"dragged {dragged}, lifted {lifted}, drove {driving:F1} s");
         }
 
         private IEnumerator KeptDriver()
