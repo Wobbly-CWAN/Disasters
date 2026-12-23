@@ -23,6 +23,8 @@ namespace Disasters
         internal bool Seated, Dead, InCutscene, Locked, KnockedOut, Grounded;
         /// <summary>The Cheats Menu's "No knockout" is on: nothing ever moves them.</summary>
         internal bool NoKnockout;
+        /// <summary>They are walking or running by their own input.</summary>
+        internal bool Moving;
     }
 
     internal struct PlayerMove
@@ -139,7 +141,7 @@ namespace Disasters
                 move.Grabbed = true;
                 return move;
             }
-            if (now >= e.RefusedUntil && f.Grounded && !f.KnockedOut) move.Act = PlayerAct.Outer;
+            if (now >= e.RefusedUntil && f.Grounded && !f.KnockedOut && !f.Moving) move.Act = PlayerAct.Outer;
             return move;
         }
 

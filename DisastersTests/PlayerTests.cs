@@ -16,6 +16,7 @@ internal static class PlayerTests
         B70();
         B71();
         B72();
+        B72Ring();
         B74();
         B75();
         B76();
@@ -305,12 +306,24 @@ internal static class PlayerTests
                 var t = Twisting(height, axis);
                 moving |= Catch.Distance(t, p) <= Catch.PullRadius(CatchKind.Player, t);
                 if (moving) p.Z += 5 * Dt;
-                var move = PlayerRules.Step(e, new PlayerFacts { Position = p, Grounded = true }, One(t), step * Dt, () => true);
+                var move = PlayerRules.Step(e, new PlayerFacts { Position = p, Grounded = true, Moving = moving }, One(t), step * Dt, () => true);
                 lifted |= move.Grabbed;
                 nearest = Math.Min(nearest, Catch.Distance(t, p) - Catch.LiftRadius(CatchKind.Player, t));
             }
             _check($"B72 {height} m walks away", moving && !lifted, $"closest {nearest:F1} m outside the lift radius");
         }
+    }
+
+    // The push of the outer ring is for someone who stands; the lift takes a runner too.
+    private static void B72Ring()
+    {
+        var t = Twisting(45);
+        double inner = Catch.LiftRadius(CatchKind.Player, t), outer = (inner + Catch.PullRadius(CatchKind.Player, t)) / 2;
+        PlayerAct Act(double d, bool moving) => PlayerRules.Step(new PlayerEntry(72),
+            new PlayerFacts { Position = new V3(d, 1, 0), Grounded = true, Moving = moving }, One(t), 0, () => true).Act;
+        _check("B72 standing in the outer ring is pushed", Act(outer, false) == PlayerAct.Outer, $"{Act(outer, false)} at {outer:F0} m");
+        _check("B72 moving in the outer ring is not", Act(outer, true) == PlayerAct.Nothing, $"{Act(outer, true)}");
+        _check("B72 moving inside the lift radius is still lifted", Act(inner / 2, true) == PlayerAct.Lift, $"{Act(inner / 2, true)}");
     }
 
     private static void B74()

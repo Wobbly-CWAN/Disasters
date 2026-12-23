@@ -465,7 +465,9 @@ namespace DisastersSelfTest
             var from = Hip();
             var seen = new Touched();
             Engine.Start(plan, _lead);
-            float running = 0f;
+            float running = 0f, ran = 0f, ranFor = 0f;
+            double axis = double.MaxValue;
+            var start = Vector3.zero;
             yield return Watching(40f, () =>
             {
                 seen.Look(id, 0, from);
@@ -477,10 +479,22 @@ namespace DisastersSelfTest
                 {
                     _steered = Character().GetPlayerCharacterMovement();
                     _steer = away * 8f;
+                    start = at;
+                }
+                // Measured up to the first lift only: what the throw moves them says nothing about running.
+                if (_steered && seen.Lifts == 0)
+                {
+                    var flat = at - start;
+                    flat.y = 0;
+                    ran = flat.magnitude;
+                    ranFor = running;
+                    axis = Catch.Distance(twister, new V3(at.x, at.y, at.z));
                 }
                 if (_steered && (running += Time.deltaTime) > 9f) _steered = null;
             });
-            Check("B19 the player ran", seen.Moved >= 25f, $"{seen.Moved:F1} m");
+            Info($"DATA B19 ran {ran:F1} m in {ranFor:F1} s ({(ranFor > 0 ? ran / ranFor : 0):F1} m/s) before any lift, " +
+                 $"{(axis < double.MaxValue ? axis : -1):F1} m from the axis at the end of it");
+            Check("B19 the player ran", ran >= 25f, $"{ran:F1} m");
             Check("B19 running from a 70 m tornado: gets away", seen.Lifts == 0 && !seen.Knocked, seen.ToString());
         }
 

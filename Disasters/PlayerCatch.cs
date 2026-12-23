@@ -116,6 +116,8 @@ namespace Disasters
                 KnockedOut = ragdoll.IsKnockedout(),
                 Grounded = movement && movement.IsGrounded(),
                 NoKnockout = NoKnockout.On(now),
+                // No push while they move: it goes on every part, and those would drag a runner in through the joints.
+                Moving = movement && movement.bPlayerMoved,
             };
             var move = PlayerRules.Step(local.State, facts, Running, now, () =>
             {
