@@ -93,13 +93,18 @@ namespace DisastersSelfTest
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
             var plan = PlanAt(spot, 45, 16, 30f, (at, p) => Open(at) && (metres <= 0 || Clear(at, facing(p, at), metres)), out var meets);
-            yield return Board(meets, facing(plan, meets));
+            yield return BoardInOpen(meets, facing(plan, meets));
+            found(plan, meets);
+        }
+
+        private IEnumerator BoardInOpen(Vector3 at, Vector3 along)
+        {
+            yield return Board(at, along);
             if (_driven)
             {
                 var shelter = Candidates.Shelter(_driven.GetWorldDynamicObject(), _driven.GetComponent<Rigidbody>(), Engine.Clock.Now);
                 Check("B80 the car stands in the open", shelter == null, shelter ?? "none");
             }
-            found(plan, meets);
         }
 
         private static Vector3 Across(TornadoPlan plan, Vector3 at)
@@ -161,11 +166,53 @@ namespace DisastersSelfTest
             input.bHandbrake = false;
         }
 
+        // A box as wide as a car from 0.5 to 2 m over the ground for 60 m, with no ground step of 0.5 m or more.
+        private static bool Lane(Vector3 from, Vector3 along)
+        {
+            float last = Floor(from).y;
+            for (float d = 1f; d <= 60f; d += 1f)
+            {
+                var at = Floor(from + along * d);
+                if (Mathf.Abs(at.y - last) >= 0.5f) return false;
+                last = at.y;
+                foreach (var c in Physics.OverlapBox(at + Vector3.up * 1.25f, new Vector3(1.25f, 0.75f, 0.5f), Quaternion.LookRotation(along),
+                                                     ~0, QueryTriggerInteraction.Ignore))
+                    if (!c.GetComponentInParent<PlayerCharacter>()) return false;
+            }
+            return true;
+        }
+
+        // An open spot with a free lane across the path of a tornado moved onto it.
+        private IEnumerator FreeLane(Action<TornadoPlan, Vector3, Vector3> found)
+        {
+            yield return Teleport(City);
+            var centre = Character().GetPlayerPosition();
+            for (float r = 0f; r <= 120f; r += 15f)
+                for (int a = 0; a < 360; a += 30)
+                {
+                    var spot = Floor(centre + Quaternion.Euler(0, a, 0) * Vector3.forward * r);
+                    if (!Open(spot)) continue;
+                    for (uint seed = 1; seed <= 8; seed++)
+                    {
+                        var plan = PlanOn(spot, 45, 16, seed);
+                        if (plan == null) continue;
+                        var side = Vector3.Cross(Vector3.up, Heading(plan));
+                        if (!Lane(spot, side) && !Lane(spot, side = -side)) continue;
+                        found(plan, spot, side);
+                        yield break;
+                    }
+                }
+        }
+
         // Real wheels and a real engine: what the offline run (B73) can only guess. Logged, not passed or failed.
         private IEnumerator MovingDriver()
         {
             TornadoPlan plan = null;
-            yield return InThePath(Across, (p, at) => plan = p, 72f);
+            Vector3 start = default, along = default;
+            yield return FreeLane((p, at, side) => { plan = p; start = at; along = side; });
+            if (plan == null) { Skip("B80 keeps going", "no free lane"); yield break; }
+            // _lead is that of the last plan tried, which is this one.
+            yield return BoardInOpen(start, along);
             if (!_driven) yield break;
             _pedal = ModPatches.Group(this, "test pedal", g => g.Patch(
                 g.Method(typeof(PlayerVehicleRoadMovement), "SimulateVehicleInput", typeof(VehicleRoadInput)),
@@ -174,7 +221,7 @@ namespace DisastersSelfTest
             var body = _driven.GetComponent<Rigidbody>();
             var from = _driven.transform.position;
             bool lifted = false;
-            float fastest = 0f, driving = 0f;
+            float fastest = 0f, driving = 0f, farthest = 0f, logged = 0f;
             Engine.Start(plan, _lead);
             yield return Watching(40f, () =>
             {
@@ -187,9 +234,11 @@ namespace DisastersSelfTest
                     && Catch.Distance(twister, new V3(at.x, at.y, at.z)) <= Catch.PullRadius(CatchKind.Occupied, twister)) _floor = true;
                 if (_floor && (driving += Time.deltaTime) > 8f) _floor = false;
                 if (body) fastest = Mathf.Max(fastest, body.velocity.magnitude);
+                farthest = Mathf.Max(farthest, Vector3.Distance(at, from));
+                if (_floor && driving >= logged) { logged += 1f; Info($"DATA B80 driving: {driving:F0} s at {at}"); }
             });
             float went = _driven ? Vector3.Distance(_driven.transform.position, from) : -1f;
-            Info($"DATA B80 driving away: lifted {lifted}, went {went:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");
+            Info($"DATA B80 driving away: lifted {lifted}, went {went:F0} m, farthest {farthest:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");
         }
 
         private IEnumerator KeptDriver()
