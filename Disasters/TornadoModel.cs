@@ -98,6 +98,9 @@ namespace Disasters
             internal Vector3 Position;
             internal Color Colour;
             internal float Wobble, WidthFactor = 1f;
+            /// <summary>Which of <see cref="PartReach"/>'s it is, or none, and how far it is lifted over rooms.</summary>
+            internal int Reach = -1;
+            internal Raise Raised;
         }
 
         private readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
@@ -120,12 +123,44 @@ namespace Disasters
             _rings[1] = Find("Tornado Rings", "_BaseColour");
             _rings[2] = Find("Tornado Rings Top", "_BaseColour");
             _rings[3] = Find("Tornado Rings 3", "_BaseColour");
+            // The top ring is far over any room.
+            Reach(_funnel, PartReach.Funnel);
+            Reach(_rings[0], PartReach.Rings2);
+            Reach(_rings[1], PartReach.Rings);
+            Reach(_rings[3], PartReach.Rings3);
             _cow = Child("Cow");
             if (_cow) _cowScale = _cow.localScale;
             if (_rings[2] != null) _rings[2].WidthFactor = 0.85f;
             if (!_super) return;
             if (_rings[3] != null) _rings[3].WidthFactor = 0.7f;
             foreach (var animator in Root.GetComponentsInChildren<Animator>(true)) animator.speed = SuperSpin;
+        }
+
+        private static void Reach(Part part, int reach)
+        {
+            if (part != null) part.Reach = reach;
+        }
+
+        /// <summary>For the self-test: the lowest point of each part that is lifted now, as the metres it was lifted to and the
+        /// metres over the foot its length leaves it.</summary>
+        internal IEnumerable<(string Name, double Raised, double Bottom)> RaisedParts(double height)
+        {
+            foreach (var part in new[] { _funnel, _rings[0], _rings[1], _rings[3] })
+            {
+                if (part == null || part.Reach < 0 || part.Raised.Height <= 0 || !part.Renderer || !part.Renderer.enabled) continue;
+                double length = part.Transform.localScale.y, unit = height / PartReach.Units;
+                yield return (part.Transform.name, part.Raised.Height, (LifeState.MeshTop - length * (LifeState.MeshTop - PartReach.Bottom(part.Reach))) * unit);
+            }
+        }
+
+        // Shortened from below while it crosses a room near a camera, so that it ends over the ceiling.
+        private float Lifted(Part part, Vector3 foot, double height, float width, float length)
+        {
+            if (part == null || part.Reach < 0) return length;
+            double unit = height / PartReach.Units;
+            if (!Rooms.On) part.Raised = default;
+            else part.Raised.Step(Rooms.Lift(part.Reach, foot, unit, width), Rooms.Seconds);
+            return part.Raised.Height > 0 ? (float)PartReach.Length(part.Reach, length, part.Raised.Height, unit) : length;
         }
 
         private Transform Child(string name)
@@ -171,13 +206,15 @@ namespace Disasters
             // The funnel turns the cloud's colour as it lifts into it.
             _tint = (float)state.Tint;
             _cloudColour = SkyColours.Cloud(state.Cloud, _super);
-            Shape(_funnel, (float)state.Width, (float)state.Length, state.FunnelVisible, "_Colour", -1f, (float)state.Wobble);
+            float wide = (float)state.Width;
+            Shape(_funnel, wide, Lifted(_funnel, ground, height, wide, (float)state.Length), state.FunnelVisible, "_Colour", -1f, (float)state.Wobble);
             double[] rings = { state.Rings2, state.Rings, state.RingsTop, state.Rings3 };
             for (int i = 0; i < _rings.Length; i++)
             {
                 if (_rings[i] == null) continue;
                 double r = rings[i];
-                Shape(_rings[i], (float)state.RingWidth(r) * _rings[i].WidthFactor, (float)LifeState.RingLength(r),
+                float ringWide = (float)state.RingWidth(r) * _rings[i].WidthFactor;
+                Shape(_rings[i], ringWide, Lifted(_rings[i], ground, height, ringWide, (float)LifeState.RingLength(r)),
                       LifeState.RingVisible(r), "_BaseColour", (float)LifeState.RingCutoff(r), 1f);
             }
             if (!_cow) return;
