@@ -72,7 +72,7 @@ namespace Disasters
 
         private static GameObject _handle;
         private static long _step;
-        private static int _swapFrame, _swaps, _nextVortex, _backedUpWorld;
+        private static int _swapFrame, _swaps, _nextVortex;
         private static double _nextScan, _nextShelter, _nextSweep;
 
         // A look round is spread over physics steps: one stage a step, and judging stops after JudgeMs.
@@ -108,14 +108,45 @@ namespace Disasters
         /// <summary>A tornado has it, or it is still falling from there. By the ID of the loose thing's or vehicle's script.</summary>
         internal static bool Holding(int id) => Entries.ContainsKey(id) || Falls.ContainsKey(id);
 
+        private const double SaveEvery = 2;
+        private static readonly BackupRule Backups = new BackupRule();
+        private static double _nextSave;
+
         /// <summary>A copy of the world's save, once each time a world is loaded, before the first tornado in it.</summary>
         internal static void BackupOnce()
         {
             var world = UnitySingleton<WorldManager>.Instance;
             int id = world ? world.GetInstanceID() : 0;
-            if (id == _backedUpWorld) return;
-            if (ModSaves.BackupMyWorld(Plugin.Instance, "before the first tornado") != null) _backedUpWorld = id;
-            else Plugin.Write.LogWarning("The world wasn't backed up before this tornado.");
+            switch (Backups.Starting(id, NeverSaved()))
+            {
+                case BackupRule.Step.Make:
+                    if (ModSaves.BackupMyWorld(Plugin.Instance, "before the first tornado") != null) Backups.Made(id);
+                    else Plugin.Write.LogWarning("The world wasn't backed up before this tornado.");
+                    break;
+                case BackupRule.Step.Say:
+                    Plugin.Write.LogInfo("This world was never saved, so there is nothing to back up yet: that is done at its first save.");
+                    break;
+            }
+        }
+
+        /// <summary>Every frame, also without a tornado: the backup of a world that had no save when its first one came.</summary>
+        internal static void BackupFirstSave(double now)
+        {
+            if (!Backups.Waits || now < _nextSave) return;
+            _nextSave = now + SaveEvery;
+            var world = UnitySingleton<WorldManager>.GetRawInstance();
+            int id = world ? world.GetInstanceID() : 0;
+            // The game writes a save in one go, so between two frames it is whole.
+            if (!Backups.FirstSave(id, NeverSaved())) return;
+            if (ModSaves.BackupMyWorld(Plugin.Instance, "the world's first save") != null) Backups.Made(id);
+            else Plugin.Write.LogWarning("The world's first save wasn't backed up.");
+        }
+
+        private static bool NeverSaved()
+        {
+            try { return BackupRule.NeverSaved(SaveGameManager.InstanceExists ? SaveGameManager.InstanceRaw.GetFullSavePath() : null, ModWorld.SaveSlot); }
+            // The backup runs into the same and says so.
+            catch (Exception) { return false; }
         }
 
         // ------------------------------------------------------------------ the physics step

@@ -26,7 +26,7 @@ A normal tornado is about 145 to 325 m tall and throws you from 45 m up at most.
 
 **Driving:** a car or boat with someone in it is pulled less. Keep driving and you can get away. Stop close to the tornado and it takes the car with you in it. A boat gets away only from the edge: near the funnel it goes up, however fast it is, and comes down on the water if it can.
 
-**Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot, and you survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
+**Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot. A plane whose pilot does nothing usually crashes. You survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
 
 ## Summon and stop
 
@@ -92,7 +92,7 @@ These are for all your worlds on this PC. Each one is a multiplier, and 1 is the
 
 ## Your save
 
-The mod backs up your world before the first tornado each time you load it. The backup goes to `CWAN-backups`, next to your saves.
+The mod backs up your world before the first tornado each time you load it. The backup goes to `CWAN-backups`, next to your saves. A new world that was never saved has nothing to back up yet, so that happens at its first save.
 
 ## Known limits
 

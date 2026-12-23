@@ -145,7 +145,7 @@ internal static class FlyingTests
         var ride = new Flying.Ride(super, seed * 7919);
         V3 spin = default;
         var fall = default(Flying.Descent);
-        bool control = false, wreck = false;
+        bool control = false, flies = false, wreck = false;
         var trip = new Trip { ThrownAt = -1 };
         for (double now = 0; now < 200; now += Dt)
         {
@@ -181,10 +181,11 @@ internal static class FlyingTests
             else
             {
                 double since = now - thrownAt;
+                bool gave = false;
                 if (fall.BurstsAfter > 0 && since >= fall.BurstsAfter) { trip.End = End.Wrecked; trip.Burst = true; break; }
                 if (!control && pilot != Pilot.None && since >= fall.ControlAfter)
                 {
-                    control = true;
+                    control = gave = true;
                     heading = v.Flat * (1 / Math.Max(0.1, v.Flat.Length));
                     // The game takes the plane's speed from its body, along its nose: that points anywhere on one that tumbles.
                     speed = fall.Tumbles ? nose * v.Length : v.Flat.Length;
@@ -194,7 +195,10 @@ internal static class FlyingTests
                 // Levelling: a pendulum with the shipped spring and damping.
                 turning += (-7 * Math.Sin(tilt) - 3.5 * turning) * Dt;
                 if (!fall.Tumbles) tilt += turning * Dt;
-                if (!control || speed < 21) a += Flying.Air(fall, v, Math.Cos(tilt), G, since);
+                // As the mod does it: once it flies the air's hold is gone for good, also if it slows down again.
+                double lean = pitch * Math.PI / 180;
+                flies |= control && (!plane || (gave ? speed : Dot(v, heading * Math.Cos(lean) + new V3(0, Math.Sin(lean), 0))) > 21);
+                if (!flies) a += Flying.Air(fall, v, Math.Cos(tilt), G, since);
                 if (control)
                 {
                     double reacted = since - fall.ControlAfter - 0.5;
@@ -206,7 +210,8 @@ internal static class FlyingTests
                     double up = speed >= 20 ? Math.Sin(r) * speed + 2 : v.Y;
                     v = heading * (speed * Math.Cos(r)) + new V3(0, up, 0);
                     if (speed >= 20) a = default;
-                    if (p.Y > 60 && speed > 30 && since > 1.4) { trip.End = End.Flying; break; }
+                    // Whoever does nothing is followed to the ground: gliding on without power is no landing.
+                    if (pilot == Pilot.Trying && p.Y > 60 && speed > 30 && since > 1.4) { trip.End = End.Flying; break; }
                 }
             }
             v += a * Dt;
@@ -306,6 +311,8 @@ internal static class FlyingTests
             try { check($"B262 {height:F0} m: aircraft 0 leaves them alone", Flying.Pull(t, new V3(reach / 2, 20, 0), default).Length + Flying.Drift(t, new V3(reach / 2, 20, 0)).Length + Flying.Blows(t, new V3(reach / 2, 20, 0)) == 0, ""); }
             finally { Tuning.Aircraft = 1; }
         }
+        check("B340 the fall is held back at 35 m/s, but not once a pilot flies it",
+              Catch.Fall(-60, false) == -35 && Catch.Fall(-20, false) == -20 && Catch.Fall(9, false) == 9 && Catch.Fall(-60, true) == -60, "");
         Forming(check);
         Forced(check);
         Free(check);
@@ -340,6 +347,7 @@ internal static class FlyingTests
                 {
                     double parked = shares[(place, plane, Pilot.None)], idle = shares[(place, plane, Pilot.Idle)];
                     check($"B264 {height:F0} m {place} {(plane ? "plane" : "helicopter")}: some wrecked, most not", parked >= low && parked <= high, $"{parked:P0}");
+                    if (plane) check($"B264 {height:F0} m {place} plane: without a hand on the controls it mostly crashes", idle >= 0.6, $"{idle:P0}");
                     check($"B264 {height:F0} m {place} {(plane ? "plane" : "helicopter")}: fewer when it is flown", (plane ? shares[(place, true, Pilot.Trying)] : idle) < parked, "");
                 }
         }

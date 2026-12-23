@@ -30,8 +30,6 @@ namespace Disasters
             internal float PushedAt;
             internal Vector3 Before, Pushed;
             internal Flying.Knocks Knocks;
-            /// <summary>Its camera turns with it by itself; not while it tumbles.</summary>
-            internal CameraFocusVehicle View;
         }
 
         private static readonly Dictionary<int, Craft> All = new Dictionary<int, Craft>();
@@ -64,6 +62,14 @@ namespace Disasters
 
         /// <summary>Someone is at its controls and they work.</summary>
         internal static bool Flown(PlayerVehicle vehicle) => Is(vehicle) && vehicle.IsVehicleEnabled() && vehicle.GetDriverPlayerController();
+
+        /// <summary>Whether this player sits in one that is being flown, as its pilot or not.</summary>
+        internal static bool FlownWith(PlayerController controller)
+        {
+            var interactor = controller ? controller.GetPlayerControllerInteractor() : null;
+            var seat = interactor ? ModInterop.As<ActionEnterExitInteract>(interactor.GetEnteredAction()) : null;
+            return seat && Flown(seat.GetComponentInParent<PlayerVehicle>());
+        }
 
         private static Craft Of(PlayerVehicle vehicle, Rigidbody body)
         {
@@ -177,7 +183,6 @@ namespace Disasters
             if (!vehicle.IsVehicleEnabled() || (!c.Plane && HeightHere == null)) return;
             vehicle.SetVehicleEnabled(false);
             c.Off = true;
-            Steady(c);
         }
 
         /// <summary>One step of its ride in the funnel, after <see cref="Hold"/>.</summary>
@@ -205,36 +210,6 @@ namespace Disasters
         internal static bool Coming(PlayerVehicle vehicle) =>
             All.TryGetValue(vehicle.GetInstanceID(), out var c) && (c.Off || c.Falling);
 
-        private static bool _steadies = true;
-
-        // The game's camera swings round behind a vehicle that has driven on for a second. Behind one that tumbles it would
-        // spin with it, so until the controls are back only the player turns it.
-        private static void Steady(Craft c)
-        {
-            if (!_steadies || c.View) return;
-            try { StopTurning(c); }
-            catch (Exception e)
-            {
-                _steadies = false;
-                Plugin.Write.LogWarning("the view may spin with a thrown aircraft: " + e.Message);
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void StopTurning(Craft c)
-        {
-            var view = c.Vehicle.GetComponentInChildren<CameraFocusVehicle>();
-            if (!view || !view.bCameraLockSystem) return;
-            view.SetUseLockSystem(false);
-            c.View = view;
-        }
-
-        private static void Unsteady(Craft c)
-        {
-            if (c.View) c.View.SetUseLockSystem(true);
-            c.View = null;
-        }
-
         private static MethodInfo _heightHere;
         private static bool _looked;
 
@@ -260,7 +235,6 @@ namespace Disasters
 
         private static void GiveBack(Craft c)
         {
-            Unsteady(c);
             if (!c.Off) return;
             c.Off = false;
             // Nobody at the controls: the game has it switched off itself.

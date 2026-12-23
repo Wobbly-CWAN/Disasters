@@ -126,6 +126,8 @@ namespace Disasters
         private const double SmallestSuper = 360, TallestSuper = 520;
         /// <summary>Nobody thrown by a super falls faster than this, m/s.</summary>
         internal const double FallMost = 35;
+        /// <summary>The speed upward a falling body may keep: all of it once a pilot flies what it belongs to.</summary>
+        internal static double Fall(double up, bool flown) => flown ? up : Math.Max(up, -FallMost);
 
         private static bool ThrowsHigh(CatchRow row, Twister t) => t.Super && row.SuperThrowMetresTo > 0;
 

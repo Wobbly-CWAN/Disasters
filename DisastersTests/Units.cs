@@ -50,6 +50,7 @@ internal static partial class Tests
         Add("tall", 5, () => TallTests.Run(Check));
         Add("coast", 30, () => CoastTests.Run(Check));
         Add("jobs", 2, () => JobTests.Run(Check));
+        Add("backup", 1, () => BackupTests.Run(Check));
         Add("longer", 25, () => LongerTests.Run(Check));
         Add("sound", 2, () => { IconTests.Run(Check); Loudness(); });
         Add("unchanged", 8, Unchanged);

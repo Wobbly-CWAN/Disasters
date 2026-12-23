@@ -74,6 +74,7 @@ namespace Disasters
                     if (!ObjectCatch.Busy) End();
                 }
                 Storm.Tick();
+                ObjectCatch.BackupFirstSave(Clock.Now);
                 RandomEvents.Tick(seconds);
                 Sirens.Tick(seconds);
                 NearView.Tick(seconds);

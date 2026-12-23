@@ -82,7 +82,7 @@ namespace Disasters
                     var character = controller != null ? controller.GetPlayerCharacter() : null;
                     if (!character) continue;
                     Here.Add(id);
-                    Step(id, player, character, now);
+                    Step(id, player, controller, character, now);
                 }
                 catch (Exception e)
                 {
@@ -101,7 +101,7 @@ namespace Disasters
         private static V3 Plain(Vector3 v) => new V3(v.x, v.y, v.z);
         private static Vector3 Unity(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
 
-        private static void Step(uint id, ModPlayer player, PlayerCharacter character, double now)
+        private static void Step(uint id, ModPlayer player, PlayerController controller, PlayerCharacter character, double now)
         {
             if (!Entries.TryGetValue(id, out var local))
             {
@@ -115,7 +115,7 @@ namespace Disasters
             bool seated = player.IsSeated == true;
             // A driver can leave the seat high up, so theirs is held back too.
             if (seated && ObjectCatch.FallingAt(at)) local.FallUntil = now + FallCare;
-            if (local.FallUntil > 0) Soften(local, character, hip, now);
+            if (local.FallUntil > 0) Soften(local, controller, character, hip, now);
             if (now >= local.NextShelter)
             {
                 local.NextShelter = now + ShelterEvery;
@@ -196,7 +196,7 @@ namespace Disasters
         }
 
         // The game has no fall damage, but from a super's height a body could go through the ground.
-        private static void Soften(Local local, PlayerCharacter character, Rigidbody hip, double now)
+        private static void Soften(Local local, PlayerController controller, PlayerCharacter character, Rigidbody hip, double now)
         {
             if (local.State.State != PlayerState.Lifted
                 && (now > local.FallUntil || (hip.velocity.y <= 0.5f
@@ -205,16 +205,20 @@ namespace Disasters
                 local.FallUntil = 0;
                 return;
             }
+            // In the seat they hang on the vehicle's body, so holding them back would hold back what a pilot flies.
+            bool flown = Aircraft.FlownWith(controller);
             foreach (var part in ModInterop.Items<RagdollPart>(character.GetPlayerBody().GetRagdollParts()))
-                Slow(part ? part.GetRigidbody() : null);
+                Slow(part ? part.GetRigidbody() : null, flown);
         }
 
-        internal static void Slow(Rigidbody body)
+        /// <param name="flown">It hangs on an aircraft whose pilot has the controls.</param>
+        internal static void Slow(Rigidbody body, bool flown = false)
         {
             if (!body || body.isKinematic) return;
             var v = body.velocity;
-            if (v.y >= -(float)Catch.FallMost) return;
-            v.y = -(float)Catch.FallMost;
+            float up = (float)Catch.Fall(v.y, flown);
+            if (up == v.y) return;
+            v.y = up;
             body.velocity = v;
         }
 
