@@ -60,6 +60,8 @@ namespace DisastersSelfTest
             // Slices 5 and 6 turn these on in their own sections; anywhere else they would change what is measured.
             Sky.Off = true;
             RandomEvents.Off = true;
+            // The other sections time their tornados from the press: only B199 warns.
+            Tuning.Warning = 0;
             if (_mode.Value == "storm" || _mode.Value == "events" || _mode.Value == "night" || _mode.Value == "rain")
             {
                 yield return _mode.Value == "storm" ? StormSection() : _mode.Value == "events" ? EventsSection()

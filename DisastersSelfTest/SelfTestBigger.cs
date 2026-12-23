@@ -60,6 +60,9 @@ namespace DisastersSelfTest
             yield return BigDone();
             yield return Guard("B195 sirens", SirensSection(), 200f);
             yield return BigDone();
+            yield return Guard("B199 the warning", WarningSection(), 150f);
+            Tuning.Warning = 0;
+            yield return BigDone();
             // First, as the newest and riskiest: a super's high throw of a player and of a car with its driver.
             _aimKind = TornadoKind.Super;
             try
@@ -671,6 +674,81 @@ namespace DisastersSelfTest
             yield return Until(() => Sirens.Voices == 0, 50f, quiet);
             Info($"DATA B198 quiet {Time.time - stopped:F0} s after Stop all");
             Check("B198 and quiet within 50 s", quiet.Ok, Sirens.Debug());
+        }
+
+        // ------------------------------------------------------------------ B199
+
+        // A summoned one with its warning: what rises in it, what moves, and that nothing is taken. Then one stopped in it.
+        private IEnumerator WarningSection()
+        {
+            yield return Teleport(City);
+            yield return Wait(5f);
+            Sky.Off = false;
+            Tuning.Warning = 1;
+            var spot = Character().GetPlayerPosition();
+            var view = Flat(ClearYaw(spot, 150f));
+            var props = new List<Tracked>();
+            var cars = new List<Tracked>();
+            yield return NearThings(spot + view * 10f, props, cars);
+            yield return Wait(3f);
+            var all = props.Concat(cars).ToList();
+            foreach (var thing in all) thing.Look();
+            uint player = IdOfPlayer(0);
+            var start = Hip();
+            var seen = new Touched();
+            WindPush.Shoved = WindPush.Rocked = WindPush.Swung = 0;
+            var weather = Disasters.Storm.Find();
+            yield return Pin(spot - view * 9f + Vector3.up * 5f, spot + view * 12f + Vector3.up);
+            var plan = DisasterMenu.Summon(Presser, 4242u, TornadoKind.Normal);
+            Check("B199 summoned", plan != null, Engine.LastRefusal ?? "");
+            if (plan == null) { Unpin(); yield break; }
+            var vortex = Engine.Vortexes[0];
+            float began = Time.time, next = 0f;
+            bool unseen = true, siren = false, taken = false;
+            float rainAt = -1f, wind = 0f, litter = 0f;
+            yield return Watching(15f, () =>
+            {
+                float t = Time.time - began;
+                seen.Look(player, 0, start);
+                foreach (var thing in all) thing.Look();
+                if (vortex.Vortex.Waiting) unseen &= vortex.View == null || vortex.View.Model == null;
+                taken |= ObjectCatch.Entries.Count > 0;
+                siren |= Sirens.Heard > 0;
+                if (rainAt < 0f && weather.IsStorm()) rainAt = t;
+                wind = Mathf.Max(wind, TornadoSound.Level);
+                litter = Mathf.Max(litter, WindLitter.Shown);
+                if (t < next) return;
+                next += 1f;
+                Info($"DATA B199 {t:F0} s: level {Engine.WarningLevel:F2}, wind {TornadoSound.Level:F3}, breeze {vortex.Vortex.Life.Breeze:F2}, " +
+                     $"storm {Disasters.Storm.State} (raining {weather.IsStorm()}), thunders {StormBolts.Thunders}, {WindPush.Shoved} shoved {WindPush.Rocked} rocked " +
+                     $"{WindPush.Swung} swung, litter {WindLitter.Shown}, player {(Hip() - start).magnitude:F1} m; " +
+                     string.Join(", ", all.Select(x => $"{x.Name} {x.Moved:F1} m")));
+            });
+            Unpin();
+            Check("B199 the sirens sound", siren, Sirens.Debug());
+            Check("B199 nothing of the tornado to see", unseen);
+            Check("B199 the rain comes about a third of the way in", rainAt > 3f && rainAt < 9f, $"at {rainAt:F1} s");
+            Check("B199 the wind is heard", wind > 0.03f, $"loudest {wind:F3}");
+            Check("B199 litter blows", litter > 0f, $"{litter:F0} at most");
+            Check("B199 nothing is taken or lifted", !taken && all.All(x => !x.Lifted) && seen.Lifts == 0 && !seen.Knocked, seen.ToString());
+            float before = wind;
+            yield return Wait(2f);
+            Check("B199 it forms with no drop in the wind", !vortex.Vortex.Waiting && vortex.View.Model != null && TornadoSound.Level >= 0.9f * before,
+                  $"wind {TornadoSound.Level:F3} after {before:F3}");
+            Engine.StopAll();
+            yield return Wait(15f);
+            Check("B199 cleared", Engine.Vortexes.Count == 0 && !weather.IsStorm(), string.Join("; ", Engine.Debug()));
+
+            plan = DisasterMenu.Summon(Presser, 4243u, TornadoKind.Normal);
+            yield return Wait(8f);
+            Check("B199 a second warning is on", plan != null && Engine.Vortexes.Count == 1 && Engine.Vortexes[0].Vortex.Waiting);
+            Engine.StopAll();
+            yield return Wait(8f);
+            Check("B199 stopped in the warning: gone, sirens running down", Engine.Vortexes.Count == 0 && !Sirens.Sounding && TornadoSound.Level == 0f,
+                  Sirens.Debug());
+            yield return Wait(12f);
+            Check("B199 and the weather is back", !weather.IsStorm() && Disasters.Storm.State == StormState.None);
+            Tuning.Warning = 0;
         }
 
         // ------------------------------------------------------------------ B137, B166
