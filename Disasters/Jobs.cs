@@ -24,7 +24,8 @@ namespace Disasters
             internal JobWatch Watch;
         }
 
-        // The vehicle of a taxi or race driver: these jobs can't be done with another one.
+        // The vehicle of a taxi or race driver, as these jobs can't be done with another one; or, without a job, one that stands
+        // in the world for the jobs.
         private sealed class Ride
         {
             internal PlayerVehicle Vehicle;
@@ -32,11 +33,14 @@ namespace Disasters
             internal JobMission Job;
             internal PlayerController Player;
             internal Quaternion Facing;
+            internal bool ForWork;
             internal readonly JobWatch Watch = new JobWatch(8);
         }
 
         private static readonly Dictionary<int, Cargo> Goods = new Dictionary<int, Cargo>();
         private static readonly Dictionary<int, Ride> Rides = new Dictionary<int, Ride>();
+        // By the vehicle's ID, asked once: whether it stands there for the jobs.
+        private static readonly Dictionary<int, bool> Works = new Dictionary<int, bool>();
         private static readonly List<int> Gone = new List<int>();
         private static readonly List<JobMission> Active = new List<JobMission>();
         private static NothingLeft _wood = new NothingLeft();
@@ -153,13 +157,62 @@ namespace Disasters
             var players = ModInterop.Items<PlayerController>(job.GetControllersOnJob());
             foreach (var vehicle in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
             {
-                if (!vehicle || Rides.ContainsKey(vehicle.GetInstanceID())) continue;
+                if (!vehicle) continue;
                 var driver = vehicle.GetDriverPlayerController();
                 var main = vehicle.GetComponent<Rigidbody>();
                 if (!driver || !main) continue;
                 foreach (var player in players)
-                    if (player == driver) Rides[vehicle.GetInstanceID()] = new Ride { Vehicle = vehicle, Main = main, Job = job, Player = driver, Facing = vehicle.transform.rotation };
+                    if (player == driver)
+                    {
+                        var ride = Add(vehicle, main);
+                        ride.Job = job;
+                        ride.Player = driver;
+                    }
             }
+        }
+
+        private static Ride Add(PlayerVehicle vehicle, Rigidbody main)
+        {
+            if (!Rides.TryGetValue(vehicle.GetInstanceID(), out var ride))
+                Rides[vehicle.GetInstanceID()] = ride = new Ride { Vehicle = vehicle, Main = main, Facing = Yaw(vehicle) };
+            return ride;
+        }
+
+        private static Quaternion Yaw(PlayerVehicle vehicle) => Quaternion.Euler(0f, vehicle.transform.eulerAngles.y, 0f);
+
+        // Also with nobody on a job. One in the traffic is brought back by TrafficCare.
+        private static void FindForWork()
+        {
+            foreach (var vehicle in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
+            {
+                if (!vehicle || !vehicle.gameObject.activeInHierarchy) continue;
+                int id = vehicle.GetInstanceID();
+                if (!Works.TryGetValue(id, out bool works)) Works[id] = works = ForWork(vehicle);
+                if (!works || (Rides.TryGetValue(id, out var known) && known.ForWork) || Candidates.TrafficDriver(vehicle)) continue;
+                var main = vehicle.GetComponent<Rigidbody>();
+                if (main) Add(vehicle, main).ForWork = true;
+            }
+        }
+
+        private static bool ForWork(PlayerVehicle vehicle)
+        {
+            var scripts = new List<string>();
+            foreach (var script in vehicle.GetComponentsInChildren<MonoBehaviour>(true))
+                if (script) scripts.Add(Candidates.TypeName(script));
+            return JobRules.ForWork(vehicle.name, scripts);
+        }
+
+        /// <summary>The game put a copy in a vehicle's place: it is the same one to us, with the place it goes back to.</summary>
+        internal static void Replaced(WorldDynamicObject before, GameObject copy)
+        {
+            var old = before ? before.GetComponent<PlayerVehicle>() : null;
+            var vehicle = copy.GetComponent<PlayerVehicle>();
+            var main = copy.GetComponent<Rigidbody>();
+            if (!old || !vehicle || !main || !Rides.TryGetValue(old.GetInstanceID(), out var ride)) return;
+            Rides.Remove(old.GetInstanceID());
+            ride.Vehicle = vehicle;
+            ride.Main = main;
+            Rides[vehicle.GetInstanceID()] = ride;
         }
 
         /// <summary>In the physics step, while a tornado is there or something is still out of reach.</summary>
@@ -172,7 +225,6 @@ namespace Disasters
                 if (Active.Count == 0)
                 {
                     Goods.Clear();
-                    Rides.Clear();
                     _wood = new NothingLeft();
                 }
                 else
@@ -180,6 +232,7 @@ namespace Disasters
                     if (tornado) Find();
                     Wood(now);
                 }
+                if (tornado) FindForWork();
             }
             if ((Goods.Count == 0 && Rides.Count == 0) || now < _nextLook) return;
             _nextLook = now + LookEvery;
@@ -200,8 +253,9 @@ namespace Disasters
             foreach (var pair in Rides)
             {
                 var ride = pair.Value;
-                // Wrecked, sunk or left: the game itself ends the job.
-                if (!ride.Vehicle || !ride.Main || !ride.Vehicle.gameObject.activeInHierarchy || !ride.Job || !OnJob(ride)) Gone.Add(pair.Key);
+                if (ride.Job is object && (!ride.Job || !OnJob(ride))) { ride.Job = null; ride.Player = null; }
+                // Wrecked, sunk or left: the game itself ends the job, and brings the world's own back.
+                if (!ride.Vehicle || !ride.Main || !ride.Vehicle.gameObject.activeInHierarchy || !(ride.ForWork || ride.Job)) Gone.Add(pair.Key);
                 else Look(ride, now, tornado);
             }
             foreach (int id in Gone) Rides.Remove(id);
@@ -237,7 +291,7 @@ namespace Disasters
                 Now = now, At = at, Speed = body.velocity.magnitude, Tornado = tornado,
                 Supported = solid, OnRoad = OnRoad(solid, below), OverGround = height,
                 Held = Fell(goods.Owner) || (vehicle && Fell(vehicle.GetWorldDynamicObject())),
-                Carried = (loose && loose.HasGrabbers()) || (vehicle && Candidates.Occupied(vehicle)),
+                Carried = loose && loose.HasGrabbers(), Aboard = vehicle && Candidates.Occupied(vehicle),
                 PlayerNear = AnyoneNear(com, (float)JobWatch.Near, (float)JobWatch.NearUp),
                 OutsideWalls = Borders.Outside(at),
                 InSea = com.y < PathBuilder.SeaLevel + 1 && !(com.y - height > PathBuilder.SeaLevel - 1),
@@ -267,9 +321,9 @@ namespace Disasters
             bool solid = Under(body, Ground.Solid, Below, out var below);
             double height = Height(com);
             bool wet = com.y < PathBuilder.SeaLevel + 2 && !(com.y - height > PathBuilder.SeaLevel);
-            // Up in the air is where it belongs.
-            if (ModInterop.As<PlayerHelicopter>(vehicle) != null && driven && !held && upright && !solid) { ride.Watch.GiveUp(); return; }
             bool helicopter = ModInterop.As<PlayerHelicopter>(vehicle) != null;
+            // Up in the air is where it belongs.
+            if (helicopter && driven && !held && upright && !solid) { ride.Watch.GiveUp(); return; }
             var what = ride.Watch.Look(new JobLook
             {
                 Now = now, At = at, Speed = body.velocity.magnitude, Tornado = tornado, Held = held, Driven = driven,
@@ -277,22 +331,77 @@ namespace Disasters
                 // Neither a boat over the sea's floor nor a helicopter on a roof is out of reach.
                 OnRoad = boat ? wet : helicopter || OnRoad(solid, below),
                 OverGround = height, OutsideWalls = Borders.Outside(at),
+                PlayerNear = !driven && AnyoneNear(com, (float)JobWatch.Near, (float)JobWatch.NearUp),
+                // The game takes away what sinks; what doesn't can't drive out either.
+                InSea = !boat && com.y < PathBuilder.SeaLevel + 1 && !(com.y - height > PathBuilder.SeaLevel - 1),
                 Helpless = !upright || (boat && !wet),
             });
-            if (!ride.Watch.Flew && upright) ride.Facing = Quaternion.Euler(0f, vehicle.transform.eulerAngles.y, 0f);
+            if (!ride.Watch.Flew && upright) ride.Facing = Yaw(vehicle);
             if (what == Fetch.Leave) return;
             var home = Unity(ride.Watch.Home);
-            // The way home isn't loaded: it is when someone gets nearer, and a driver never does.
-            if (what == Fetch.Lost || (!boat && !Floor(home, out _)))
+            bool loaded = boat || Floor(home, out _);
+            // Where the way home isn't loaded a driver never gets nearer to it; one nobody needs right now waits for that.
+            if (what == Fetch.Lost || (!loaded && ride.Job))
             {
                 ride.Watch.GiveUp();
-                Fail(ride.Job, vehicle.name + " can't be got back", ride.Player);
+                if (ride.Job) Fail(ride.Job, vehicle.name + " can't be got back", ride.Player);
+                else Plugin.Write.LogInfo($"{vehicle.name} stays at {com}: it can't be got back");
                 return;
             }
+            if (!loaded || !Room(vehicle, home, boat, out home)) return;
             Move(vehicle.gameObject, body, home + Vector3.up * 0.5f, ride.Facing * Quaternion.Inverse(vehicle.transform.rotation), vehicle);
             ride.Watch.Returned(now);
             PutBack++;
             Plugin.Write.LogInfo($"{vehicle.name} was stuck at {com}, put back to {home}");
+        }
+
+        // Another vehicle can stand there by now, also the one the game brought in its place.
+        private static bool Room(PlayerVehicle vehicle, Vector3 home, bool boat, out Vector3 to)
+        {
+            to = home;
+            if (Free(vehicle, home)) return true;
+            foreach (float far in new[] { 7f, 12f })
+                for (int i = 0; i < 8; i++)
+                {
+                    to = home + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * far;
+                    if (boat ? Ground.Terrain(to.x, to.z, out var bed) && bed > PathBuilder.SeaLevel - 1.5 : !Floor(to, out var floor) || !Floor(home, out var was) || Mathf.Abs(floor.y - was.y) > 1f
+                        || Physics.CheckSphere(floor + Vector3.up * 2.6f, 2f, Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
+                    if (Free(vehicle, to)) return true;
+                }
+            return false;
+        }
+
+        private static bool Free(PlayerVehicle vehicle, Vector3 at)
+        {
+            foreach (var hit in Physics.OverlapSphere(at, 3.5f, LayerMask.GetMask("Vehicle"), QueryTriggerInteraction.Ignore))
+            {
+                var other = hit ? hit.GetComponentInParent<PlayerVehicle>() : null;
+                if (other && other != vehicle) return false;
+            }
+            // Nor on top of somebody. Whoever sits in it is where it is.
+            return Vector3.Distance(vehicle.transform.position, at) < 8f || !AnyoneNear(at, 4f, 4f);
+        }
+
+        // A trailer hangs on its tractor by a joint and has to come along.
+        private static void Coupled(List<Rigidbody> bodies)
+        {
+            var joints = Object.FindObjectsOfType<Joint>();
+            var known = new HashSet<int>();
+            foreach (var body in bodies) known.Add(body.GetInstanceID());
+            for (int before = 0; before != bodies.Count;)
+            {
+                before = bodies.Count;
+                foreach (var joint in joints)
+                {
+                    var one = joint.GetComponent<Rigidbody>();
+                    var other = joint.connectedBody;
+                    if (!one || !other || known.Contains(one.GetInstanceID()) == known.Contains(other.GetInstanceID())) continue;
+                    var next = (known.Contains(one.GetInstanceID()) ? other : one).GetComponentInParent<PlayerVehicle>();
+                    if (!next) continue;
+                    foreach (var body in next.GetComponentsInChildren<Rigidbody>())
+                        if (known.Add(body.GetInstanceID())) bodies.Add(body);
+                }
+            }
         }
 
         // The thing with every body of it (jelly is two on a joint), and whoever sits in it: each on a joint too.
@@ -309,6 +418,7 @@ namespace Disasters
                     var hip = character.GetHipRigidbody();
                     if (hip && Vector3.Distance(hip.position, main.position) < 8f) bodies.AddRange(character.GetComponentsInChildren<Rigidbody>());
                 }
+            if (vehicle) Coupled(bodies);
             var from = main.worldCenterOfMass;
             var places = new List<(Vector3 At, Quaternion Facing)>();
             foreach (var body in bodies) places.Add((to + turn * (body.transform.position - from), turn * body.transform.rotation));
@@ -402,6 +512,7 @@ namespace Disasters
         {
             Goods.Clear();
             Rides.Clear();
+            Works.Clear();
             Active.Clear();
             _wood = new NothingLeft();
             PutBack = Failed = 0;

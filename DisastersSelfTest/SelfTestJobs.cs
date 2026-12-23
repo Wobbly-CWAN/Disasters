@@ -1,4 +1,4 @@
-// Mode = jobs: pizza delivery, the hospital job and taxi, each started by the game's own start, a tornado over its vehicle and
+// Mode = jobs: pizza delivery, the hospital job, taxi and the fire brigade, each started by the game's own start, a tornado over its vehicle and
 // goods, then something it needs lost for good with its clock stopped, as a cheat stops it, and started again. Fourteen minutes at
 // most: what doesn't fit is skipped and says so. Test copies only.
 using System;
@@ -14,7 +14,7 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        private const float JobsMost = 840f, JobNeeds = 250f;
+        private const float JobsMost = 840f, JobNeeds = 250f, FireNeeds = 110f;
 
         private static JobMission JobNow()
         {
@@ -45,6 +45,10 @@ namespace DisastersSelfTest
                 if (JobNow()) JobNow().QuitJob(LocalPc(0));
                 yield return DrivenDone();
             }
+            if (Time.time - began + FireNeeds > JobsMost) Skip("B300 fire engine", "no time left in the fourteen minutes");
+            else yield return Guard("B300 fire engine", StuckFireEngine("B300 fire engine"), FireNeeds);
+            if (JobNow()) JobNow().QuitJob(LocalPc(0));
+            Engine.End();
             RestoreJobTimer();
             UnhookLog();
             Check("B300 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
@@ -148,6 +152,38 @@ namespace DisastersSelfTest
             var over = new Outcome();
             yield return Until(() => !JobNow(), 10f, over);
             Check($"{id}: a wrecked taxi ends the job without its clock", over.Ok);
+        }
+
+        // The world's fire engine, whole and with nobody in it, on a roof during a fire job.
+        private IEnumerator StuckFireEngine(string id)
+        {
+            var station = new Vector3(-30.7f, 39.6f, -226.3f);
+            yield return Teleport(station + Vector3.right * 6f);
+            yield return TakeJob(id, typeof(FireFighterJobDispensor), station);
+            Check($"{id}: the job starts", JobNow(), JobNow() ? JobNow().name : "none");
+            PlayerVehicle Nearest() => ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Where(v => v && v.gameObject.activeInHierarchy && v.GetComponentInChildren<FireTruckHose>())
+                .OrderBy(v => (v.transform.position - station).sqrMagnitude).FirstOrDefault();
+            var truck = Nearest();
+            Check($"{id}: it stands at the station", truck && (truck.transform.position - station).magnitude < 8f, truck ? $"{truck.name} at {truck.transform.position}" : "none");
+            var roof = HighRoof(Character().GetPlayerPosition());
+            if (!truck || roof == null) { Skip($"{id}: on a roof", "no engine or no flat roof near"); yield break; }
+            var stood = truck.transform.position;
+            // One that is still some way off: it only has to be there.
+            var plan = Aim(stood, 70, 21, 14, out _);
+            Engine.Start(plan, _lead);
+            yield return Wait(3f);
+            Engine.StopAll();
+            yield return Wait(0.3f);
+            truck = Nearest();
+            int put = Jobs.PutBack;
+            Shift(truck, roof.Value + Vector3.up * 5f);
+            var back = new Outcome();
+            yield return Until(() => Jobs.PutBack > put, 45f, back);
+            yield return Wait(3f);
+            Check($"{id}: from a roof it comes back to its place, without the clock", back.Ok && truck && (truck.transform.position - stood).magnitude < 15f
+                  && truck.transform.up.y > 0.7f, $"from {roof} to {(truck ? truck.transform.position.ToString() : "nowhere")}, stood at {stood}, {Jobs.Debug()}");
+            Check($"{id}: the job still runs and can be done", JobNow());
         }
 
         private static void Shift(PlayerVehicle vehicle, Vector3 to) =>

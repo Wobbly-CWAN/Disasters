@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Disasters;
 
-/// <summary>Tornados during jobs (B301 to B308): which jobs, what they take in each, and that each still ends, with
+/// <summary>Tornados during jobs (B301 to B309): which jobs, what they take in each, and that each still ends, with
 /// its clock or without, wherever a tornado leaves what it needs.</summary>
 internal static class JobTests
 {
@@ -162,7 +162,13 @@ internal static class JobTests
         Stays("on a roof without a tornado", Follow(roof, tornado: false));
         var near = roof;
         near.PlayerNear = true;
-        Stays("on a roof with a player up there", Follow(near), waits: true);
+        Back("on a roof with a player beside it, after a minute", Follow(near), Down + 60, Down + 62);
+        var aboard = roof;
+        aboard.Aboard = true;
+        Back("in a car on a roof with someone in it, after a minute", Follow(aboard), Down + 60, Down + 62);
+        var inHand = near;
+        inHand.Carried = true;
+        Stays("on a roof in a player's hands", Follow(inHand), waits: true);
         Back("on a roof, once the player has left it", Follow(roof, change: (now, l) => { l.PlayerNear = now >= Down && now < 60; return l; }), 60, 61);
         Back("shifted a little by a player and left on the roof",
              Follow(roof, change: (now, l) => { l.Carried = now >= 20 && now < 24; return l; }), Down + 20, 45);
@@ -204,6 +210,34 @@ internal static class JobTests
             if (now >= Down) { l.At = new V3(50 + 10 * now, 20, 2); l.Speed = 10; l.OverGround = 0.5; }
             return l;
         }));
+
+        // The world's own vehicles for the jobs, whole but where nobody can drive them from.
+        Is("a fire engine", "Vehicle_FireTruck_1", true, "PlayerVehicleRoad", "FireTruckHose");
+        Is("an ambulance", "Vehicle_Ambulance (1)", true, "PlayerVehicleRoad", "PlayerVehicleAmbulance");
+        Is("a garbage truck", "Vehicle_GarbageTruck", true, "GarbageTruck");
+        Is("a combine harvester", "Vehicle_CombineHarvester", true, "PlayerVehicleRoad", "PlayerVehicleHarvester");
+        Is("a tractor", "Vehicle_Tractor (2)", true, "PlayerVehicleRoad", "PlayerVehicleTrailerConnector");
+        Is("a plow", "Vehicle_Trailer_Tractor_Plow", true, "PlayerVehicleRoad", "PlayerVehicleTrailerConnectorPart");
+        Is("a furniture truck", "Vehicle_DeliveryTruck (3)", true, "PlayerVehicleRoad");
+        Is("the rescue helicopter", "Vehicle_RescueHelicopter(Clone)", true, "PlayerHelicopter");
+        Is("a parked car", "Vehicle_FlatBedTruck (1)", false, "PlayerVehicleRoad", "PlayerVehicleSensors");
+        Is("an ice cream truck", "Vehicle_IceCream_Truck", false, "PlayerVehicleRoad");
+        Is("the space ship", "Vehicle_SpaceShip_DeliveryTruck", false, "PlayerVehicle");
+        void Is(string what, string name, bool want, params string[] scripts) =>
+            _check($"B309 {what} {(want ? "comes back" : "stays where it lands")}", JobRules.ForWork(name, scripts) == want, name);
+        var wet = Lies(50, 6, 2);
+        wet.InSea = true;
+        foreach (var (where, look) in new[] { ("on a roof", roof), ("in a tree", Lies(50, 30, 6, solid: false)), ("under the ground", Lies(50, 5, -10)),
+                                              ("outside the walls", outside), ("on its side", side), ("in water it doesn't sink in", wet) })
+        {
+            Back($"a fire engine {where}, empty", Follow(look, within: 8));
+            var beside = look;
+            beside.PlayerNear = true;
+            Back($"a fire engine {where}, a player beside it", Follow(beside, within: 8), Down + 20, Down + 62);
+            var manned = look;
+            manned.Driven = true;
+            Back($"a fire engine {where}, its driver in it", Follow(manned, within: 8));
+        }
 
         // Never for ever: what can't be got back ends the job, but not at the first go.
         var lost = Follow(roof, home: false);

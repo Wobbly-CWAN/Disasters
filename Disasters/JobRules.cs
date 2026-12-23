@@ -55,6 +55,22 @@ namespace Disasters
             { "ConstructionRecycleResourcesJobMission", JobKind.Partly },
         };
 
+        // Fire engine, ambulance, garbage truck, combine harvester, tractor, and what it pulls.
+        private static readonly HashSet<string> WorkScripts = new HashSet<string>
+        {
+            "FireTruckHose", "PlayerVehicleAmbulance", "GarbageTruck", "PlayerVehicleHarvester", "PlayerVehicleTrailerConnector", "PlayerVehicleTrailerConnectorPart",
+        };
+
+        /// <summary>A vehicle that stands in the world for the jobs: the next one needs it too. Every other parked car stays
+        /// where it lands. The furniture truck and the rescue helicopter have only their names.</summary>
+        internal static bool ForWork(string name, IEnumerable<string> scripts)
+        {
+            if (name.StartsWith("Vehicle_DeliveryTruck", StringComparison.Ordinal) || name.StartsWith("Vehicle_RescueHelicopter", StringComparison.Ordinal)) return true;
+            foreach (var script in scripts)
+                if (WorkScripts.Contains(script)) return true;
+            return false;
+        }
+
         internal static JobKind Of(JobFacts job)
         {
             // The game gives every job that a tornado may meet a clock. A cheat can stop it: nothing here counts on it.
@@ -94,11 +110,13 @@ namespace Disasters
         internal bool Supported;
         /// <summary>A tornado has it or its vehicle, or it is still falling from there.</summary>
         internal bool Held;
-        /// <summary>A player holds it, or sits in the vehicle it lies in.</summary>
+        /// <summary>A player holds it.</summary>
         internal bool Carried;
         /// <summary>It is a vehicle with its driver in it.</summary>
         internal bool Driven;
-        /// <summary>A player is near enough to fetch it, at the same height.</summary>
+        /// <summary>It lies in a vehicle with someone in it.</summary>
+        internal bool Aboard;
+        /// <summary>A player is near enough to fetch it, at the same height. That only gives them longer.</summary>
         internal bool PlayerNear;
         /// <summary>How far it is over the island's ground; negative under it. NaN when there is none.</summary>
         internal double OverGround;
@@ -120,7 +138,7 @@ namespace Disasters
     internal sealed class JobWatch
     {
         internal const double RestFor = 4, Still = 0.5, HighUp = 3, Under = -3, FarDown = -30, Near = 12, NearUp = 3,
-                              StuckFor = 20, After = 20, SinksIn = 2, CarriedFor = 8;
+                              StuckFor = 20, StuckNear = 60, After = 20, SinksIn = 2, CarriedFor = 8;
         internal const int Tries = 3;
 
         /// <summary>Goods stay within this of one spot when they lie; a driver on a roof goes to and fro.</summary>
@@ -145,7 +163,7 @@ namespace Disasters
             double passed = double.IsNaN(_last) ? 0 : look.Now - _last;
             _last = look.Now;
             if (look.Tornado) _until = look.Now + After;
-            if (!Flew && look.Now < _until && HasHome && !look.Carried && !look.Supported) Fly();
+            if (!Flew && look.Now < _until && HasHome && !look.Carried && !look.Aboard && !look.Supported) Fly();
             // With its driver in it too, once the tornado has it.
             if (!Flew && look.Held && !look.Supported) Fly();
             bool high = look.OverGround > HighUp && !look.OnRoad, under = look.OverGround < Under;
@@ -172,7 +190,7 @@ namespace Disasters
                 _spotFrom = look.Now;
             }
             // Taken along by a player, not only to and fro on the roof it lies on.
-            if ((look.Carried || look.Driven) && look.Supported && look.Speed > 2 && look.Now - _spotFrom < 5) _carried += passed;
+            if ((look.Carried || look.Driven || look.Aboard) && look.Supported && look.Speed > 2 && look.Now - _spotFrom < 5) _carried += passed;
             if (_carried >= CarriedFor) { Flew = false; return Fetch.Leave; }
             if (look.Speed > Still) _stillFrom = double.NaN;
             else if (double.IsNaN(_stillFrom)) _stillFrom = look.Now;
@@ -185,7 +203,7 @@ namespace Disasters
             }
             // In a tree, or in a closed room: solid ground under it doesn't help.
             bool stuck = bad || (still && (!look.Supported || _shut == true));
-            if (!stuck || look.PlayerNear || look.Carried || look.Now - _spotFrom < StuckFor) return Fetch.Leave;
+            if (!stuck || look.Carried || look.Now - _spotFrom < (look.PlayerNear || look.Aboard ? StuckNear : StuckFor)) return Fetch.Leave;
             return Back();
         }
 

@@ -678,6 +678,7 @@ namespace Disasters
             held.Id = owner.GetInstanceID();
             held.Copy = copy;
             Entries[held.Id] = held;
+            Jobs.Replaced(held.Owner, copy);
             Swapped++;
         }
 
