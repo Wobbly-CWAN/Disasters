@@ -9,7 +9,7 @@ namespace Disasters
     internal static class Flying
     {
         /// <summary>It flies over the funnel's top: nothing reaches it there.</summary>
-        internal static bool Above(Twister t, V3 at) => at.Y > t.Foot.Y + t.Height;
+        internal static bool Above(Twister t, V3 at) => at.Y > t.Foot.Y + t.Top;
 
         // So far under the tip of one still forming the lift already takes it.
         private const double TipReach = 6;
@@ -28,7 +28,7 @@ namespace Disasters
         internal static double BodyRadius(Twister t, V3 at)
         {
             if (t.Power <= 0 || Under(t, at)) return 0;
-            double share = Math.Min(1, Math.Max(0, (at.Y - t.Foot.Y - t.Tip) / Math.Max(1, t.Height - t.Tip)));
+            double share = Math.Min(1, Math.Max(0, (at.Y - t.Foot.Y - t.Tip) / Math.Max(1, t.Top - t.Tip)));
             return 1.1 * t.Width * t.Height * Catch.Funnel(share) + 8;
         }
 
@@ -169,7 +169,7 @@ namespace Disasters
             private double Goal(Twister t, double cameInAt)
             {
                 double goal = _super ? LifeCurve.Lerp(65, 120, _rise) : LifeCurve.Lerp(0.36, 0.58, _rise) * t.Height;
-                return Math.Min(0.92 * t.Height, Math.Max(Math.Max(goal, cameInAt), t.Tip + 12));
+                return Math.Min(0.92 * t.Top, Math.Max(Math.Max(goal, cameInAt), t.Tip + 12));
             }
 
             internal bool Over(Twister t, V3 at, double cameInAt, double held) =>
@@ -202,7 +202,7 @@ namespace Disasters
                     hit = new V3(Math.Cos(a), _luck.Range(-0.5, 0.8), Math.Sin(a)) * (_luck.Range(9, 16) * wild);
                     Hits++;
                 }
-                double body = 1.1 * t.Width * t.Height * Catch.Funnel(Math.Min(1, Math.Max(0, Catch.Share(t, at))));
+                double body = 1.1 * t.Width * t.Height * Catch.Funnel(Math.Min(1, Math.Max(0, height / Math.Max(1, t.Top))));
                 double orbit = Math.Max(half + 5, Math.Min(_super ? 42 : 27, body + half) * _wide);
                 double speed = (_super ? 40 : 32) * wild * _fast * LifeCurve.Lerp(0.45, 1, low);
                 // Taken far out: in toward the middle first.

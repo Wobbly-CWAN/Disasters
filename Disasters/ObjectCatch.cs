@@ -340,7 +340,7 @@ namespace Disasters
                 if (!v || !v.gameObject.activeInHierarchy) continue;
                 var p = v.transform.position;
                 double d = Catch.Distance(t, Plain(p));
-                if (p.y < foot.y - Math.Max(Under, Catch.Below(d)) || p.y > foot.y + (float)t.Height) continue;
+                if (p.y < foot.y - Math.Max(Under, Catch.Below(d)) || p.y > foot.y + (float)t.Top) continue;
                 if (!dry && d <= Flying.Reach(air, Plain(p)) + Beyond && Aircraft.Is(v)) { if (Tuning.Aircraft <= 0) continue; }
                 else if (!ground || (d > reach && (d > drivenReach || !Candidates.Occupied(v))) || p.y > foot.y + height || (!dry && Aircraft.Is(v))) continue;
                 var owner = v.GetWorldDynamicObject();

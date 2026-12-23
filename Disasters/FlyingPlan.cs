@@ -220,14 +220,15 @@ namespace Disasters
                 double omega = super ? rng.Range(0.6, 1.0) * Math.Min(1, 160 / _plan.Height)
                     : rng.Range(1.1, 1.9) * Math.Sqrt(45 / _plan.Height) * Math.Min(1, Math.Sqrt(70 / _plan.Height));
                 double turn = rng.Range(60, 260), thrown = rng.Next01(), throwAt = rng.Range(0.45, 0.8);
-                length *= super ? _plan.Height / 100 : Math.Max(1, _plan.Height / 70);
+                // As fast up a taller one.
+                length *= (super ? _plan.Height / 100 : Math.Max(1, _plan.Height / 70)) * _plan.Spec.Stretch;
                 var trip = new Trip
                 {
                     Start = start, Length = length, J = j, Phase = phase, Omega = omega, TurnRate = turn,
                     Throws = thrown < 0.25, ThrowAt = length,
                 };
                 if (trip.Throws) trip.ThrowAt = length * Math.Pow(throwAt / 0.95, 1 / 0.85);
-                double height = LifeCurve.At(_plan, start + trip.ThrowAt).Height;
+                double height = LifeCurve.At(_plan, start + trip.ThrowAt).Tall;
                 trip.FallFor = FallTime(Rise(trip.ThrowAt / length) * height + 2 * size + Deepest, 5);
                 prop.Trips.Add(trip);
                 // The same object is used again, so the next trip waits for a throw to land.
@@ -261,7 +262,7 @@ namespace Disasters
                 Radius = radius,
                 Angle = trip.Phase + Spin * trip.Omega * t,
                 Omega = trip.Omega,
-                Y = f * h + 0.02 * h * Math.Sin(2.1 * t + trip.Phase) - size * (1 - LifeCurve.S(0, Appear, t)),
+                Y = f * life.Tall + 0.02 * h * Math.Sin(2.1 * t + trip.Phase) - size * (1 - LifeCurve.S(0, Appear, t)),
                 Scale = scale,
             };
         }

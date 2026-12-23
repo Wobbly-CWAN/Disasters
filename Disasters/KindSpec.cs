@@ -22,7 +22,7 @@ namespace Disasters
 
         internal static readonly KindSpec Super = new KindSpec
         {
-            HeightMin = 360, HeightRange = 160, HeightPower = 1.5, Slim = 0.84,
+            HeightMin = 360, HeightRange = 160, HeightPower = 1.5, Slim = 0.84, Stretch = 1.55,
             Buildup = 90,
             StartMinRandom = 480, StartMaxRandom = 600, StartMinSummoned = 420, StartMaxSummoned = 500, StartPerHeight = 0.95,
             SpeedMinRandom = 6, SpeedMaxRandom = 7.5, SpeedMinSummoned = 6.5, SpeedMaxSummoned = 7.8,
@@ -39,8 +39,10 @@ namespace Disasters
 
         internal static KindSpec Of(TornadoKind kind) => kind == TornadoKind.Super ? Super : Normal;
 
-        // Peak height: HeightMin + HeightRange * u^HeightPower.
+        // Peak size: HeightMin + HeightRange * u^HeightPower. Its reach, strength, width, throws and distances follow this.
         internal double HeightMin = 80, HeightRange = 100, HeightPower = 1.3, Slim = 0.82;
+        /// <summary>How tall it stands for its size: for the eye, and for aircraft. Nothing else follows it.</summary>
+        internal double Stretch = 1.8;
         /// <summary>Seconds it takes to form, however it was started.</summary>
         internal double Buildup = 60;
 

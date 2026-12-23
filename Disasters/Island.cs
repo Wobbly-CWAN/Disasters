@@ -96,6 +96,60 @@ namespace Disasters
             return b > 0 && b < Outer ? 2 * (b - 1) : 0;
         }
 
+        // How fast the reach of high ground falls off with distance: hills up to 80 m over the sea far, mountains steeply and
+        // only 40 m more, so that one doesn't lift the cloud of every tornado on the island.
+        private const double Hill = 80, HillSlope = 0.12, PeakSlope = 0.4, PeakMore = 40;
+        private static readonly float[] Rounds = AroundAll();
+
+        /// <summary>How high the land round there reaches, the less the farther off it is: a tornado's cloud stays up over
+        /// that. It changes by 0.4 m a metre at most, and by 0.12 at the coast.</summary>
+        internal static double Around(double x, double z)
+        {
+            double i = Math.Max(0, Math.Min(Side - 1.001, (x - Least) / Spacing)), j = Math.Max(0, Math.Min(Side - 1.001, (z - Least) / Spacing));
+            int a = (int)i, b = (int)j;
+            double u = i - a, v = j - b;
+            return PathBuilder.SeaLevel + LifeCurve.Lerp(LifeCurve.Lerp(Rounds[a * Side + b], Rounds[a * Side + b + 1], v),
+                                                         LifeCurve.Lerp(Rounds[(a + 1) * Side + b], Rounds[(a + 1) * Side + b + 1], v), u);
+        }
+
+        private static float[] AroundAll()
+        {
+            var hills = new float[Side * Side];
+            var peaks = new float[Side * Side];
+            for (int n = 0; n < hills.Length; n++)
+            {
+                peaks[n] = (float)Over(Least + n / Side * Spacing, Least + n % Side * Spacing);
+                hills[n] = Math.Min((float)Hill, peaks[n]);
+            }
+            Spread(hills, HillSlope);
+            Spread(peaks, PeakSlope);
+            for (int n = 0; n < hills.Length; n++) hills[n] = Math.Max(hills[n], Math.Min(peaks[n], hills[n] + (float)PeakMore));
+            return hills;
+        }
+
+        // Two sweeps, as for the distances: each point is at least as high as a neighbour less the fall between them.
+        private static void Spread(float[] all, double slope)
+        {
+            float straight = (float)(slope * Spacing), across = straight * 1.4142f;
+            for (int sweep = 0; sweep < 2; sweep++)
+            {
+                int way = sweep == 0 ? 1 : -1;
+                for (int n = 0; n < all.Length; n++)
+                {
+                    int at = way > 0 ? n : all.Length - 1 - n, i = at / Side, j = at % Side;
+                    Raise(all, at, i - way, j, straight);
+                    Raise(all, at, i, j - way, straight);
+                    Raise(all, at, i - way, j - way, across);
+                    Raise(all, at, i - way, j + way, across);
+                }
+            }
+        }
+
+        private static void Raise(float[] all, int at, int i, int j, float fall)
+        {
+            if (i >= 0 && j >= 0 && i < Side && j < Side) all[at] = Math.Max(all[at], all[i * Side + j] - fall);
+        }
+
         /// <summary>Metres to the nearest place outside; 0 there.</summary>
         internal static double OutsideIn(Point2 p) => Look(ToOutside, p);
 

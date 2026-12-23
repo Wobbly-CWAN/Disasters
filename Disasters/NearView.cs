@@ -133,8 +133,8 @@ namespace Disasters
                 if (d < nearest) { nearest = d; super = isSuper; }
                 dusty |= v.Life.Power > 0 && d < DustField.Edge * plan.Spec.PullFactor * v.Life.Height * Tuning.Drag;
                 // One the fog hides needs no far plane of its own.
-                if (d < NearMath.Shown(0, isSuper, v.Life.Height)) far = Math.Max(far, NearMath.FarPlane(d, v.Life.Height));
-                fog = Math.Max(fog, NearMath.PushedFogEnd(0, d, isSuper, v.Life.Height));
+                if (d < NearMath.Shown(0, isSuper, v.Life.Height, v.Life.Tall)) far = Math.Max(far, NearMath.FarPlane(d, v.Life.Height, v.Life.Tall));
+                fog = Math.Max(fog, NearMath.PushedFogEnd(0, d, isSuper, v.Life.Height, v.Life.Tall));
             }
             bool there = nearest < double.MaxValue;
             if (there)

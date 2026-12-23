@@ -186,7 +186,7 @@ namespace Disasters
         // No camera at all is no reason to hide it.
         private static bool Hidden(Vortex vortex, float distance) =>
             distance < 1e6f && distance > NearMath.Shown(RenderSettings.fog ? RenderSettings.fogEndDistance : 1e6,
-                                                         vortex.Entry.Plan.Kind == TornadoKind.Super, vortex.Life.Height);
+                                                         vortex.Entry.Plan.Kind == TornadoKind.Super, vortex.Life.Height, vortex.Life.Tall);
 
         // By list index: each one's distance to the nearest camera, and its place in that order (nearest is 0).
         private static readonly List<float> CameraDistances = new List<float>();
@@ -457,7 +457,7 @@ namespace Disasters
             Phase = EnginePhase.Running;
             if (Vortexes.Count == 1 && Net.IsAuthority) ObjectCatch.Warm(Vortexes[0]);
             Plugin.Write.LogInfo($"tornado {entry.Id}: {plan.Kind}{(plan.Summoned ? " summoned" : "")}, seed {plan.Seed}, " +
-                $"{plan.Height:F0} m, starts at ({plan.Path.Start.X:F0}, {plan.Path.Start.Z:F0}), {plan.Path.Speed:F1} m/s, " +
+                $"{plan.Tall:F0} m tall, size {plan.Height:F0}, starts at ({plan.Path.Start.X:F0}, {plan.Path.Start.Z:F0}), {plan.Path.Speed:F1} m/s, " +
                 $"arrives {plan.Path.ArrivalAge:F0} s after touchdown, may die unseen from {plan.Stay:F0} s, leaves the map at {plan.Path.OutAge:F0} s; " +
                 $"warning {warning:F0} s{(entry.Siren ? " with sirens" : "")}, then forms for {plan.Buildup:F0} s");
             return true;
@@ -605,7 +605,7 @@ namespace Disasters
             foreach (var live in Vortexes)
             {
                 var v = live.Vortex;
-                yield return $"{v.Entry.Id} {v.Entry.Plan.Kind} {v.Life.Phase} age {v.Age:F1}/{v.Entry.Plan.Life:F0} {(v.Entry.DiesAt.HasValue ? v.Entry.Cause.ToString() : $"stays to {v.Entry.Plan.Stay:F0}")} h {v.Life.Height:F0} " +
+                yield return $"{v.Entry.Id} {v.Entry.Plan.Kind} {v.Life.Phase} age {v.Age:F1}/{v.Entry.Plan.Life:F0} {(v.Entry.DiesAt.HasValue ? v.Entry.Cause.ToString() : $"stays to {v.Entry.Plan.Stay:F0}")} {v.Life.Tall:F0} m tall, size {v.Life.Height:F0} " +
                              $"wind {v.Life.Wind:F2} breeze {v.Life.Breeze:F2} " +
                              $"w {v.Life.Width:F2} l {v.Life.Length:F2} power {v.Life.Power:F2} at ({v.Foot.x:F0}, {v.Foot.y:F0}, {v.Foot.z:F0})";
             }

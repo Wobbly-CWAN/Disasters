@@ -139,7 +139,7 @@ namespace DisastersSelfTest
         }
 
         private static string Raises() => string.Join(" ", Engine.Vortexes.Where(v => v.View?.Model != null)
-            .SelectMany(v => v.View.Model.RaisedParts(v.Vortex.Life.Height))
+            .SelectMany(v => v.View.Model.RaisedParts(v.Vortex.Life))
             .Select(p => $"[{p.Name} {p.Raised:F1} m, ends at {p.Bottom:F1}]"));
 
         // No puff's middle in a room, and no lifted part's lowest point under what it was lifted over.
@@ -159,7 +159,7 @@ namespace DisastersSelfTest
             }
             Check($"B257 {name}: no puff's middle is in a room", inside == 0, $"{inside} of {puffs}");
             var low = Engine.Vortexes.Where(v => v.View?.Model != null)
-                .SelectMany(v => v.View.Model.RaisedParts(v.Vortex.Life.Height)).Where(p => p.Bottom < p.Raised - 0.1).ToList();
+                .SelectMany(v => v.View.Model.RaisedParts(v.Vortex.Life)).Where(p => p.Bottom < p.Raised - 0.1).ToList();
             Check($"B257 {name}: every lifted part ends over its rooms", low.Count == 0, Raises());
         }
 
@@ -194,7 +194,7 @@ namespace DisastersSelfTest
             way.Normalize();
             yield return Held(OnGround(eye + way * 60f), eye, eye + way * 10f + Vector3.up);
             yield return Pair("R3-window");
-            var funnel = Engine.Vortexes.FirstOrDefault()?.View?.Model?.RaisedParts(78).Any(p => p.Name == "Tornado") ?? false;
+            var funnel = Engine.Vortexes.FirstOrDefault()?.View?.Model?.RaisedParts(Engine.Vortexes[0].Vortex.Life).Any(p => p.Name == "Tornado") ?? false;
             Check("B257 R3-window: the funnel seen from inside is all there", !funnel, Raises());
         }
 

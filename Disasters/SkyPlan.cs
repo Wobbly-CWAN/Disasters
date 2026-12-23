@@ -26,6 +26,9 @@ namespace Disasters
         private readonly double[] _flashU, _flashA;
         private readonly bool _super;
 
+        /// <summary>Times its own height: how far the land round it keeps its top up now (<see cref="Footing.Raise"/>).</summary>
+        internal double Raised = 1;
+
         internal int Clouds => _cloud.Length;
         internal int Dusts => _dust.Length;
         internal int Debris => _debris.Length;
@@ -107,7 +110,7 @@ namespace Disasters
         {
             var s = _cloud[i];
             var life = Life(age, stopAge);
-            double h = life.Height, disc = CloudRadius(age, stopAge) * h;
+            double h = life.Height, top = life.Tall * Raised, disc = CloudRadius(age, stopAge) * h;
             double size = (0.35 + 0.25 * s.Size) * h * _plan.Spec.Slim;
             // The first puff fills the middle; the rest are denser there.
             double r = i < 2 ? 0 : Math.Max(0, disc - size / 2) * Math.Pow(s.U, 0.7);
@@ -116,7 +119,7 @@ namespace Disasters
             var at = _plan.Path.At(age);
             // Gathering: they come one after another, the middle ones first.
             double offset = i < 2 ? 0 : 0.35 * s.V;
-            double y = (i % 3 == 1 ? 1.1 : 1.0) * h + 0.03 * h * (s.V - 0.5);
+            double y = top + (i % 3 == 1 ? 0.1 : 0) * h + 0.03 * h * (s.V - 0.5);
             // A ring of eight hides the funnel's flat top: only puffs on the near side can cover it.
             if (i >= 2 && i < 10)
             {
@@ -124,7 +127,7 @@ namespace Disasters
                 double shared = 10 * Math.PI / 180 * (_super ? 0.6 : 1);
                 angle = (i - 2) * Math.PI / 4 + FlyingPlan.Spin * shared * age;
                 size = (0.42 + 0.10 * s.Size) * h * _plan.Spec.Slim;
-                y = 0.98 * h;
+                y = top - 0.02 * h;
                 offset = 0;
             }
             return new Speck
@@ -197,7 +200,7 @@ namespace Disasters
             {
                 X = at.X + r * Math.Cos(angle),
                 Z = at.Z + r * Math.Sin(angle),
-                Y = Math.Max(0, 0.6 * h * f - 9.81 * since * since),
+                Y = Math.Max(0, 0.6 * life.Tall * Raised * f - 9.81 * since * since),
                 Size = size,
                 Alpha = size > 0 ? 1 : 0,
                 Shade = s.Shade,
@@ -224,8 +227,8 @@ namespace Disasters
             {
                 X = centre.X + r * Math.Cos(_flashA[i]),
                 Z = centre.Z + r * Math.Sin(_flashA[i]),
-                Y = (inFunnel ? 0.4 : 0.97) * life.Height,
-                Size = 1.5 * life.Height,
+                Y = (inFunnel ? 0.4 : 0.97) * life.Tall * Raised,
+                Size = Math.Max(1.5 * life.Height, 1.1 * life.Tall * Raised),
                 Alpha = 1,
             };
             return true;

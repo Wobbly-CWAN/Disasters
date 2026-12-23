@@ -56,7 +56,7 @@ internal static class FlyingTests
         var pass = new Pass { Nearest = 1e9 };
         for (double now = 0; now < 40; now += Dt)
         {
-            double d = Catch.Distance(t, p), share = (p.Y - t.Tip) / Math.Max(1, t.Height - t.Tip);
+            double d = Catch.Distance(t, p), share = (p.Y - t.Tip) / Math.Max(1, t.Top - t.Tip);
             pass.Nearest = Math.Min(pass.Nearest, d);
             if (d <= Flying.LiftRadius(t, p)) { pass.Lifted = true; break; }
             pass.InBody |= share >= 0 && share < 1 && d <= t.Width * t.Height * Catch.Funnel(share);
@@ -109,7 +109,7 @@ internal static class FlyingTests
                 for (double share = 0.04; share < 1; share += 0.08)
                     foreach (double aside in new[] { 0, 0.3, 0.6, 0.9, 0.98 })
                     {
-                        double h = t.Tip + share * (t.Height - t.Tip), body = t.Width * t.Height * Catch.Funnel(share);
+                        double h = t.Tip + share * (t.Top - t.Tip), body = t.Width * t.Height * Catch.Funnel(share);
                         // Held to its line: the wind only helps the tornado.
                         bool lifted = false, inside = false;
                         for (double z = -400; z < 400 && !lifted; z += speed * Dt)

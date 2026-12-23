@@ -69,6 +69,9 @@ namespace Disasters
     {
         internal V3 Foot, Velocity;
         internal double Height, Width, Power, Strength;
+        /// <summary>How high its funnel really stands, for what flies; 0 is as high as its size.</summary>
+        internal double Tall;
+        internal double Top => Tall > 0 ? Tall : Height;
         /// <summary>The share of the drag that is missing, and of the lift, while it forms or dies; 0 for a full one.</summary>
         internal double Weak, NoLift;
         /// <summary>For aircraft: how far over the foot the funnel's tip hangs.</summary>

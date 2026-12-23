@@ -9,7 +9,8 @@ namespace Disasters
     {
         private const string SummonHelp = "A 40 s warning, then it forms near you. With you in about two and a quarter minutes";
         private const string SuperHelp = "Huge, far off. With you in about three and a half minutes";
-        private const float MostHeight = 260f, LeastSuper = 180f, MostSuper = 520f;
+        // Metres of size; asked for and told as the height it stands.
+        private const double LeastHeight = 10, MostHeight = 260, LeastSuper = 180, MostSuper = 520;
 
         internal static void Bind(ToolkitMod mod)
         {
@@ -73,16 +74,17 @@ namespace Disasters
             }
             if (args.Count > next + 1)
             {
-                float least = super ? LeastSuper : 10f, most = super ? MostSuper : MostHeight;
+                double stretch = KindSpec.Of(super ? TornadoKind.Super : TornadoKind.Normal).Stretch;
+                double least = (super ? LeastSuper : LeastHeight) * stretch, most = (super ? MostSuper : MostHeight) * stretch;
                 if (!call.TryFloat(next + 1, out var h) || h < least || h > most) { call.Error($"height: {least:F0} to {most:F0}"); return; }
-                height = h;
+                height = h / stretch;
             }
             var player = call.Player;
             if (player == null) { call.Error("no player"); return; }
             var kind = super ? TornadoKind.Super : TornadoKind.Normal;
             var plan = Summon(player, seed, kind, height);
             if (plan == null) call.Error(Engine.LastRefusal ?? "no tornado");
-            else call.Reply($"{plan.Kind} tornado, seed {plan.Seed}, {plan.Height:F0} m");
+            else call.Reply($"{plan.Kind} tornado, seed {plan.Seed}, {plan.Tall:F0} m");
         }
     }
 }

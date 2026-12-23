@@ -8,7 +8,7 @@ namespace Disasters
     /// across the sea at its level.</summary>
     internal static class Ground
     {
-        private const float From = 600f, Depth = 900f, EaseSpeed = 14f, HeadRadius = 0.7f, RoofReach = 60f;
+        private const float From = 600f, Depth = 900f, HeadRadius = 0.7f, RoofReach = 60f;
 
         /// <summary>What something falling comes to rest on.</summary>
         internal static int Solid => LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain");
@@ -21,6 +21,22 @@ namespace Disasters
             return hit;
         }
 
+        private static int _water;
+
+        /// <summary>The surface of the lake, river or pool there, over what lies on its bed; NaN for none. The game gives each a
+        /// flat trigger box with its top at the surface.</summary>
+        private static double Water(double x, double z)
+        {
+            if (_water == 0) _water = LayerMask.GetMask("Water");
+            return Physics.Raycast(new Vector3((float)x, From, (float)z), Vector3.down, out var hit, From - (float)PathBuilder.SeaLevel, _water,
+                                   QueryTriggerInteraction.Collide) && hit.collider.GetComponentInParent<Water>() ? hit.point.y : double.NaN;
+        }
+
+        /// <summary>The ground there, or the surface of the water over it. Where no terrain is loaded the coarse map says how
+        /// high.</summary>
+        internal static double Level(double x, double z) =>
+            Footing.On(Terrain(x, z, out var h) ? h : Island.Height(x, z), Water(x, z));
+
         private const float NewTileEvery = 1f;
         private static readonly HashSet<int> Tiles = new HashSet<int>();
         private static float _nextTile;
@@ -31,7 +47,8 @@ namespace Disasters
             height = PathBuilder.SeaLevel;
             ground = DustGround.Water;
             if (!Physics.Raycast(new Vector3((float)x, (float)from, (float)z), Vector3.down, out var hit, 90f, Solid, QueryTriggerInteraction.Ignore)) return false;
-            if (hit.point.y < PathBuilder.SeaLevel) return true;
+            double level = Footing.On(hit.point.y, Water(x, z));
+            if (level > hit.point.y) { height = level; return true; }
             height = hit.point.y;
             ground = hit.collider.gameObject.layer == LayerMask.NameToLayer("Road") ? DustGround.Road : Painted(hit);
             return true;
@@ -64,13 +81,12 @@ namespace Disasters
             }
         }
 
-        /// <summary>The height the funnel stands at, moving toward the ground at up to 14 m/s; snapped with
-        /// <paramref name="snap"/>. Where no terrain is loaded the coarse map says how high.</summary>
+        /// <summary>The height the funnel stands at, eased toward the ground or the water; snapped with
+        /// <paramref name="snap"/>.</summary>
         internal static float Base(Point2 at, float last, bool snap, float seconds)
         {
-            if (!Terrain(at.X, at.Z, out var h)) h = Island.Height(at.X, at.Z);
-            float want = (float)Math.Max(h, PathBuilder.SeaLevel);
-            return snap ? want : Mathf.MoveTowards(last, want, EaseSpeed * seconds);
+            double want = Level(at.X, at.Z);
+            return (float)(snap ? want : Footing.Step(last, want, seconds));
         }
 
         /// <summary>A roof over at least 3 of 5 points, and not only its edge. Trees (terrain colliders) and loose things

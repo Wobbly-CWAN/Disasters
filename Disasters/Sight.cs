@@ -18,8 +18,8 @@ namespace Disasters
         private const double Loaded = 500, Coarse = 15, Between = 75;
 
         /// <param name="gameFog">Where the game's own fog ends.</param>
-        internal static bool Near(double distance, double gameFog, bool super, double height) =>
-            distance < Clear * NearMath.PushedFogEnd(gameFog, distance, super, height);
+        internal static bool Near(double distance, double gameFog, bool super, double height, double tall = 0) =>
+            distance < Clear * NearMath.PushedFogEnd(gameFog, distance, super, height, tall);
 
         /// <summary>Whether a point is in the picture, or within 12 degrees of its edge.</summary>
         /// <param name="x">Metres right, up and ahead of the camera.</param>

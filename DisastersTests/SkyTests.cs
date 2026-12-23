@@ -33,7 +33,7 @@ internal static partial class Tests
                         var middle = sky.Cloud(0, age, stop);
                         var at = plan.Path.At(age);
                         top &= Math.Sqrt((middle.X - at.X) * (middle.X - at.X) + (middle.Z - at.Z) * (middle.Z - at.Z))
-                               <= middle.Size / 2 && middle.Y >= 0.969 * life.Height - middle.Size / 2 && middle.Alpha > 0.7;
+                               <= middle.Size / 2 && middle.Y >= life.Tall - 0.031 * life.Height - middle.Size / 2 && middle.Alpha > 0.7;
                     }
                 }
                 double end = stop.HasValue ? stop.Value + LifeCurve.EndSeconds(plan) + 0.1 : plan.Life + 5;

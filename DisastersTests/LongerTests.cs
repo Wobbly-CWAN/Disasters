@@ -133,10 +133,10 @@ internal static class LongerTests
                 var life = LifeCurve.At(plan, age);
                 bool sees = d < LifeCurve.PullRadius(plan, life);
                 double ground = Island.Height(x, z) + 3, foothold = Island.Height(foot.X, foot.Z);
-                if (!sees && who != Who.Indoors && Sight.Near(d, 150, plan.Kind == TornadoKind.Super, life.Height))
+                if (!sees && who != Who.Indoors && Sight.Near(d, 150, plan.Kind == TornadoKind.Super, life.Height, life.Tall))
                     foreach (double part in Sight.Parts)
                     {
-                        double top = foothold + part * life.Height, off = Math.IEEERemainder(to - yaw, 2 * Math.PI);
+                        double top = foothold + part * life.Tall, off = Math.IEEERemainder(to - yaw, 2 * Math.PI);
                         if (!Sight.InView(d * Math.Sin(off), top - ground, d * Math.Cos(off), wide, high, 0.3 * life.Height)) continue;
                         bool hidden = false;
                         for (double s = 50; s < d - 50 && !hidden; s += 25)

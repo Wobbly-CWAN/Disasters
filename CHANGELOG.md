@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Tornados are much taller: normal ones 145 to 325 m (they were 80 to 180), supertornados 560 to 805 m (they were 360 to 520). They reach as far, pull as hard, throw as high and move as fast as before. Only planes and helicopters notice: the funnel takes them right up to the new top.
+- A tornado no longer sinks when it goes out over the sea or down into a valley: its cloud stays up while its foot goes down.
+- Over lakes and rivers it stands on the water, not on the bed, and throws up spray there.
+- `tornado [seed] [height]` takes the height it really stands at.
 - Tornados during jobs. They come by themselves and take the vehicle, with you in it, and the goods during pizza, jelly and furniture deliveries, the hospital and air rescue, taxi, races, the fire brigade, plowing and seeding. Being late or losing the pizza fails the job, and you can start it again.
 - During garbage collection, harvesting, wood cutting and building they come too, but loose things stay where they are.
 - All other jobs, and any job a story task asks for, are left alone as before.

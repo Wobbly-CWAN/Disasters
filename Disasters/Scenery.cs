@@ -40,6 +40,9 @@ namespace Disasters
             try { if (_plan == null) _plan = new SkyPlan(entry.Plan, entry.Order); }
             catch (Exception e) { _cloudBroken = _dustBroken = _flashBroken = Broken("sky", e); return; }
 
+            var life = _vortex.Life;
+            _plan.Raised = life.Tall / Math.Max(1e-6, life.Height * entry.Plan.Spec.Stretch);
+
             if (!_cloudBroken)
                 try
                 {

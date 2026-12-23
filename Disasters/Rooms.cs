@@ -164,7 +164,7 @@ namespace Disasters
 
         /// <summary>How high over its foot, in metres, a part has to end to be over the rooms it crosses; 0 when it crosses
         /// none near a camera.</summary>
-        internal static double Lift(int part, Vector3 foot, double unit, double width)
+        internal static double Lift(int part, Vector3 foot, double unit, double up, double width)
         {
             if (_field == null || !On || NoLift) return 0;
             if (Forced.HasValue) return Forced.Value;
@@ -174,7 +174,7 @@ namespace Disasters
                 _field.Cells(Eyes, Lifting);
                 _cellsRead = true;
             }
-            double highest = PartReach.Crossed(part, Lifting, foot.x, foot.y, foot.z, unit, width);
+            double highest = PartReach.Crossed(part, Lifting, foot.x, foot.y, foot.z, unit, width, up);
             Watch.Stop();
             return highest;
         }

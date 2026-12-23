@@ -39,7 +39,7 @@ namespace Disasters
         {
             var plan = Entry.Plan;
             Age = Entry.Age(now);
-            Life = Entry.EndedAt.HasValue ? LifeCurve.EndEarly(plan, Entry.EndFrom, now - Entry.EndedAt.Value)
+            var life = Entry.EndedAt.HasValue ? LifeCurve.EndEarly(plan, Entry.EndFrom, now - Entry.EndedAt.Value)
                                           : Warning.Shape(LifeCurve.At(plan, Age), plan, Age, Entry.Warning);
             var at = plan.Path.At(Age);
             if (double.IsNaN(SeenAt) && Age >= plan.Stay - Sight.Delay) SeenAt = now;
@@ -48,6 +48,9 @@ namespace Disasters
             _base = Ground.Base(at, _base, snap, seconds);
             _grounded = true;
             Foot = new Vector3((float)at.X, _base, (float)at.Z);
+            double tall = life.Height * plan.Spec.Stretch;
+            life.Tall = tall + Footing.Raise(at.X, at.Z, _base, tall);
+            Life = life;
         }
     }
 }

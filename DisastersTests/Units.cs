@@ -47,6 +47,7 @@ internal static partial class Tests
         Add("storm", 2, () => StormTests.Run(Check));
         Add("warning", 10, () => WarningTests.Run(Check));
         Add("sirens", 35, () => SirenWarningTests.Check(Check));
+        Add("tall", 5, () => TallTests.Run(Check));
         Add("coast", 30, () => CoastTests.Run(Check));
         Add("jobs", 2, () => JobTests.Run(Check));
         Add("longer", 25, () => LongerTests.Run(Check));
