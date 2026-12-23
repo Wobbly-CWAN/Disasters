@@ -23,6 +23,7 @@ internal static class ReachTests
         _check = check;
         Radii();
         FogForAll();
+        ShortDistance();
         Finding();
         OnFoot();
         Driving();
@@ -39,6 +40,22 @@ internal static class ReachTests
         double near = NearMath.PushedFogEnd(0, 100, false, 120), far = NearMath.PushedFogEnd(0, 450, true, 440);
         _check("B171 the nearest tornado's fog alone would hide a super behind it", near < 450 && far > 450 && NearMath.FarPlane(450, 440) > 450,
                $"fog end {near:F0} m for the near one, {far:F0} m for the super 450 m off");
+    }
+
+    // The start is scaled by "distance", so the clearance from players is too.
+    private static void ShortDistance()
+    {
+        int refused = 0;
+        var players = new[] { new Point2(0, 0) };
+        Tuning.Distance = 0.5;
+        try
+        {
+            for (uint seed = 1; seed <= 60; seed++)
+                if (TornadoPlan.Summon(seed, TornadoKind.Super, players[0], seed * 37, null, null, 440, players).Path.Faults
+                    >= PathBuilder.TooCloseFault) refused++;
+        }
+        finally { Tuning.Distance = 1; }
+        _check("B172 supers still start at distance 0.5", refused == 0, $"{refused} of 60 too close");
     }
 
     private static Twister Still(TornadoKind kind, double height) => new Twister

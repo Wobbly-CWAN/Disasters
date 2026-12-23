@@ -138,7 +138,8 @@ namespace Disasters
                 double a = (yaw + directions.Range(-k.SummonYaw, k.SummonYaw)) * Math.PI / 180;
                 // the direction from the presser to the start, as an angle from +x toward +z
                 return shape.Build(presser, arc, Math.Atan2(Math.Cos(a), Math.Sin(a)), speed, length);
-            }, terrain, clear, players, k.PlayerClearSummoned, avoid, avoidHeights, plan.Height);
+            }, terrain, clear, players, k.PlayerClearSummoned * Math.Min(1, Tuning.Distance), avoid,
+                        avoidHeights, plan.Height);
         }
 
         /// <summary>The same start aimed at a new position; false to keep the old path.</summary>
