@@ -16,8 +16,8 @@ namespace Disasters
 
         internal static void Bind(ToolkitMod mod)
         {
-            Add(mod, "size", 0.3f, 2f, "Height of normal tornados. 1 is 80 to 180 m." + Next, v => Tuning.Size = v);
-            Add(mod, "supersize", 0.3f, 1.5f, "Height of supertornados. 1 is 360 to 520 m." + Next, v => Tuning.SuperSize = v);
+            Add(mod, "size", 0.3f, 2f, "Height of normal tornados. 1 is 145 to 325 m." + Next, v => Tuning.Size = v);
+            Add(mod, "supersize", 0.3f, 1.5f, "Height of supertornados. 1 is 560 to 805 m." + Next, v => Tuning.SuperSize = v);
             Add(mod, "width", 0.3f, 2f, "Width of the funnel for its height. 1: a 78 m one is about 51 m wide at the top." + Live, v => Tuning.Width = v);
             Add(mod, "lift", 0.2f, 3f, "How far out it lifts you. 1 is 39 m for a 78 m one, 132 m for a 440 m super." + Live, v => Tuning.Lift = v);
             Add(mod, "drag", 0.2f, 3f, "How far out it drags you. 1 is 117 m for a 78 m one, 308 m for a 440 m super." + Live, v => Tuning.Drag = v);

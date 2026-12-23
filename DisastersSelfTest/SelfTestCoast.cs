@@ -44,12 +44,12 @@ namespace DisastersSelfTest
             _coastBegan = Time.time;
             foreach (var beach in FarBeaches)
             {
-                if (Skipped("B291 " + beach.Name, 55f)) continue;
+                if (NoTime("B291 " + beach.Name, 55f)) continue;
                 yield return Calm("B291 " + beach.Name);
                 yield return Guard("B291 the outermost beach, " + beach.Name, OnBeach(beach.Name, beach.At), 75f);
                 yield return PlayerDone();
             }
-            if (!Skipped("B293 in the sea", 50f))
+            if (!NoTime("B293 in the sea", 50f))
             {
                 yield return Calm("B293");
                 yield return Guard("B293 someone in the sea", InTheSea(), 60f);
@@ -65,7 +65,7 @@ namespace DisastersSelfTest
 
         private IEnumerator AtSea(string what, Vector3 at, string driven, string empty, float throttle)
         {
-            if (Skipped("B292 " + what, 90f)) yield break;
+            if (NoTime("B292 " + what, 90f)) yield break;
             yield return Calm("B292 " + what);
             yield return Guard("B292 " + what, OnBoats(what, at, driven, empty, throttle), 110f);
             _throttle = 0f;
@@ -73,7 +73,7 @@ namespace DisastersSelfTest
             Check($"B292 {what}: the player is out of the boat", Presser.IsSeated != true);
         }
 
-        private new bool Skipped(string what, float needs)
+        private bool NoTime(string what, float needs)
         {
             if (_intruder != null) { Skip(what, $"{Intruder}: {_intruder}"); return true; }
             if (Time.time - _coastBegan + needs <= CoastMost) return false;

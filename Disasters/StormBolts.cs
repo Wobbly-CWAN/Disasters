@@ -88,7 +88,7 @@ namespace Disasters
                 if (position.HasValue) players.Add(new Point2(position.Value.x, position.Value.z));
             }
             if (!BoltPlan.Place(_rng, players, out var at, out var nearest)) return;
-            double ground = Ground.Terrain(at.X, at.Z, out var h) ? Math.Max(h, PathBuilder.SeaLevel) : PathBuilder.SeaLevel;
+            double ground = Ground.Level(at.X, at.Z);
             _at = new Vector3((float)at.X, (float)ground, (float)at.Z);
             Strikes++;
             Closest = Math.Min(Closest, nearest);
@@ -115,7 +115,7 @@ namespace Disasters
             }
             // From the tallest tornado's cloud down.
             float height = LowestCloud;
-            foreach (var live in Engine.Vortexes) height = Mathf.Max(height, (float)live.Vortex.Entry.Plan.Height);
+            foreach (var live in Engine.Vortexes) height = Mathf.Max(height, (float)live.Vortex.Entry.Plan.Tall);
             var top = bottom + new Vector3(Spread(Lean), height, Spread(Lean));
             for (int i = 0; i < Points; i++)
             {

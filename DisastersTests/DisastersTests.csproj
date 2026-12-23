@@ -6,7 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Disasters/Rng.cs;../Disasters/KindSpec.cs;../Disasters/TornadoPlan.cs;../Disasters/PathBuilder.cs;../Disasters/LifeCurve.cs;../Disasters/Targets.cs;../Disasters/EventClock.cs;../Disasters/WindGain.cs;../Disasters/FlyingPlan.cs;../Disasters/SkyPlan.cs;../Disasters/EventPlan.cs;../Disasters/NearMath.cs;../Disasters/Tuning.cs;../Disasters/Gusts.cs;../Disasters/BangPlan.cs;../Disasters/DustField.cs;../Disasters/RoomField.cs;../Disasters/PartReach.cs;../Disasters/Island.cs;../Disasters/Onward.cs;../Disasters/Sight.cs" />
+    <Compile Include="../Disasters/Rng.cs;../Disasters/KindSpec.cs;../Disasters/TornadoPlan.cs;../Disasters/PathBuilder.cs;../Disasters/LifeCurve.cs;../Disasters/Targets.cs;../Disasters/EventClock.cs;../Disasters/WindGain.cs;../Disasters/FlyingPlan.cs;../Disasters/SkyPlan.cs;../Disasters/EventPlan.cs;../Disasters/NearMath.cs;../Disasters/Tuning.cs;../Disasters/Gusts.cs;../Disasters/BangPlan.cs;../Disasters/DustField.cs;../Disasters/RoomField.cs;../Disasters/PartReach.cs;../Disasters/Island.cs;../Disasters/Onward.cs;../Disasters/Sight.cs;../Disasters/Footing.cs" />
     <Compile Include="../Disasters/BoltPlan.cs;../Disasters/SirenPlan.cs;../Disasters/RumbleGain.cs;../Disasters/Warning.cs" />
     <Compile Include="../Disasters/Catch.cs;../Disasters/Borders.cs;../Disasters/Enclosure.cs;../Disasters/Refusals.cs;../Disasters/Flying.cs;../Disasters/Climb.cs;../Disasters/CatchRules.cs;../Disasters/JobRules.cs;../Disasters/PlayerRules.cs;../Disasters/NoKnockoutRule.cs;../DisastersSelfTest/SaveDiff.cs;../DisastersSelfTest/SaveDump.cs" />
   </ItemGroup>

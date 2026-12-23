@@ -10,15 +10,22 @@ namespace Disasters
         internal struct Jolt { internal double Strength, Hold, Fade; internal double Seconds => Hold + Fade; }
         internal const double ThunderReach = 200, FlybyReach = 14, FlybyEvery = 6;
 
-        /// <summary>Where the fog ends for a player this far from the nearest tornado, so that it shows.</summary>
-        internal static double PushedFogEnd(double gameEnd, double distance, bool super, double height) =>
-            Math.Max(gameEnd, Math.Min(distance + Math.Max(120, 1.4 * height), super ? 1400 : 550));
+        /// <summary>Where the fog ends for a player this far from the nearest tornado, so that it shows, up to its top.</summary>
+        /// <param name="tall">How high it stands, if that is more than its size.</param>
+        internal static double PushedFogEnd(double gameEnd, double distance, bool super, double height, double tall = 0) =>
+            Math.Max(gameEnd, Math.Min(distance + Math.Max(120, 1.4 * height), super ? 1400 : 550) + Farther(distance, height, tall));
+
+        // How much farther off its top is than one no taller than its size would have it.
+        private static double Farther(double distance, double height, double tall) =>
+            tall <= height ? 0 : Math.Sqrt(distance * distance + tall * tall) - Math.Sqrt(distance * distance + height * height);
 
         /// <summary>Farther off than this the fog hides all of it.</summary>
-        internal static double Shown(double gameEnd, bool super, double height) => Math.Max(gameEnd, super ? 1400 : 550) + 0.6 * height;
+        internal static double Shown(double gameEnd, bool super, double height, double tall = 0) =>
+            Math.Max(gameEnd, super ? 1400 : 550) + 0.6 * Math.Max(height, tall);
 
         /// <summary>The far plane a view needs for the whole tornado to be drawn.</summary>
-        internal static double FarPlane(double distance, double height) => distance + 2 * height + 100;
+        internal static double FarPlane(double distance, double height, double tall = 0) =>
+            Math.Max(distance + 2 * height, Math.Sqrt((distance + 1.4 * height) * (distance + 1.4 * height) + 1.2 * tall * tall)) + 100;
 
         /// <summary>1 at the axis to 0 a little outside the drag ring.</summary>
         internal static double Nearness(double distance, double drag, double power) =>

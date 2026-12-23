@@ -271,8 +271,8 @@ internal static class EventTests
                     var life = LifeCurve.At(plan, age);
                     var centre = plan.Path.At(age);
                     double off = Math.Sqrt(Math.Pow(at.X - centre.X, 2) + Math.Pow(at.Z - centre.Z, 2));
-                    if (age >= 0) inside &= off < 1e-6 && Math.Abs(at.Y - 0.4 * life.Height) < 1e-6 && Math.Abs(at.Size - 1.5 * life.Height) < 1e-6;
-                    else cloud &= Math.Abs(at.Y - 0.97 * life.Height) < 1e-6;
+                    if (age >= 0) inside &= off < 1e-6 && Math.Abs(at.Y - 0.4 * life.Tall) < 1e-6 && Math.Abs(at.Size - Math.Max(1.5 * life.Height, 1.1 * life.Tall)) < 1e-6;
+                    else cloud &= Math.Abs(at.Y - 0.97 * life.Tall) < 1e-6;
                     if (!double.IsNaN(last)) gaps.Add(age - last);
                     last = age;
                 }

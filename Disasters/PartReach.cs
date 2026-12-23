@@ -4,7 +4,8 @@ using System.Collections.Generic;
 namespace Disasters
 {
     /// <summary>Where the tornado model's parts are, measured from its meshes, and how far one has to be shortened from
-    /// below to end over a ceiling. A unit is height / 74.86 metres. No Unity here.</summary>
+    /// below to end over a ceiling. A unit is height / 74.86 metres; one up is that
+    /// times how far it is stretched. No Unity here.</summary>
     internal static class PartReach
     {
         internal const int Funnel = 0, Rings2 = 1, Rings = 2, Rings3 = 3, Parts = 4;
@@ -46,8 +47,9 @@ namespace Disasters
         }
 
         /// <summary>The highest ceiling, in metres over the foot, of the rooms the part crosses; 0 when it crosses none.</summary>
-        internal static double Crossed(int part, List<RoomCell> cells, double footX, double footY, double footZ, double unit, double width)
+        internal static double Crossed(int part, List<RoomCell> cells, double footX, double footY, double footZ, double unit, double width, double up = 0)
         {
+            if (up <= 0) up = unit;
             double widest = 0, highest = 0;
             foreach (var r in Outer[part]) widest = Math.Max(widest, r);
             widest = widest * unit * width + Margin;
@@ -58,13 +60,13 @@ namespace Disasters
                 if (over <= highest) continue;
                 double dx = c.X - footX, dz = c.Z - footZ, square = dx * dx + dz * dz;
                 if (square > widest * widest) continue;
-                if (Crosses(part, Math.Sqrt(square), (c.Floor - footY) / unit, over / unit, unit, width)) highest = over;
+                if (Crosses(part, Math.Sqrt(square), (c.Floor - footY) / up, over / up, unit, width)) highest = over;
             }
             return highest;
         }
 
         /// <summary>The y scale at which the part ends just over the ceiling (metres over the foot), never longer than it is
-        /// and never under a half.</summary>
+        /// and never under a half. The unit is the one up.</summary>
         internal static double Length(int part, double length, double ceiling, double unit) =>
             Math.Min(length, Math.Max(Least, (LifeState.MeshTop - (ceiling + Clear) / unit) / (LifeState.MeshTop - Lowest[part])));
     }

@@ -8,8 +8,10 @@ namespace Disasters
     internal struct LifeState
     {
         internal TornadoPhase Phase;
-        /// <summary>Height of the cloud base and the full funnel, metres.</summary>
+        /// <summary>Its size in metres: the forces, the widths and the distances follow it.</summary>
         internal double Height;
+        /// <summary>How high the cloud base and the full funnel really stand over the foot, metres.</summary>
+        internal double Tall;
         /// <summary>Funnel length, 0 to 1, measured down from the cloud.</summary>
         internal double Length;
         /// <summary>Funnel width, 0 to 1 (breathing a little over 1).</summary>
@@ -78,7 +80,7 @@ namespace Disasters
         /// <summary>A tornado as the forces see it. Things on the ground meet nothing of it before its tip is nearly down.</summary>
         internal static Twister Forces(LifeState s, V3 foot, V3 velocity, bool super) => new Twister
         {
-            Foot = foot, Velocity = velocity, Height = s.Height, Width = s.Width, Super = super,
+            Foot = foot, Velocity = velocity, Height = s.Height, Tall = s.Tall, Width = s.Width, Super = super,
             Power = s.Force > 0 ? s.Reach : 0, Strength = Math.Sqrt(s.Slim * s.Height / 70) * s.Force,
             Weak = 1 - s.Force, NoLift = 1 - s.Lifts,
         };
@@ -86,9 +88,9 @@ namespace Disasters
         /// <summary>The same as aircraft meet it: whatever hangs down of the funnel counts, from its tip up.</summary>
         internal static Twister AirForces(LifeState s, V3 foot, V3 velocity, bool super) => new Twister
         {
-            Foot = foot, Velocity = velocity, Height = s.Height, Width = s.Width, Super = super,
+            Foot = foot, Velocity = velocity, Height = s.Height, Tall = s.Tall, Width = s.Width, Super = super,
             Power = s.Air > 0 ? s.Reach : 0, Strength = Math.Sqrt(s.Slim * s.Height / 70) * s.Air,
-            Weak = 1 - s.Air, Tip = s.Height * (1 - s.Length),
+            Weak = 1 - s.Air, Tip = s.Tall * (1 - s.Length),
         };
 
         internal const double RopePower = 0.15;
@@ -108,7 +110,7 @@ namespace Disasters
         internal static LifeState At(TornadoPlan plan, double age)
         {
             var spec = plan.Spec;
-            var state = new LifeState { Height = 0.6 * plan.Height, Width = 0.08, Wobble = 1, FullWidth = spec.FullWidth * Tuning.Width, Slim = spec.Slim };
+            var state = new LifeState { Height = 0.6 * plan.Height, Tall = 0.6 * plan.Tall, Width = 0.08, Wobble = 1, FullWidth = spec.FullWidth * Tuning.Width, Slim = spec.Slim };
             if (age < -plan.Buildup) return state;
 
             if (age < 0)
@@ -134,6 +136,7 @@ namespace Disasters
             double q = age / plan.Growth;
             double grown = S(0, 1, q);
             state.Height = plan.Height * Lerp(0.6, 1, grown);
+            state.Tall = plan.Tall * Lerp(0.6, 1, grown);
             state.Length = 1;
             state.Width = Lerp(0.30, spec.FullWidth, S(spec.GrowWidthFrom, 1, q));
             state.Power = Lerp(RopePower, 1, grown);

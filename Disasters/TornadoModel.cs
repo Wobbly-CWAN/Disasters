@@ -109,7 +109,7 @@ namespace Disasters
         private Transform _cow;
         private Vector3 _cowScale;
         private bool _super;
-        private float _tint;
+        private float _tint, _stretch = 1f;
         private Color _cloudColour;
         private const float SuperColour = 0.6f, SuperSpin = 0.6f, CowHeight = 70f, NightColour = 1.5f;
 
@@ -143,24 +143,24 @@ namespace Disasters
 
         /// <summary>For the self-test: the lowest point of each part that is lifted now, as the metres it was lifted to and the
         /// metres over the foot its length leaves it.</summary>
-        internal IEnumerable<(string Name, double Raised, double Bottom)> RaisedParts(double height)
+        internal IEnumerable<(string Name, double Raised, double Bottom)> RaisedParts(LifeState life)
         {
             foreach (var part in new[] { _funnel, _rings[0], _rings[1], _rings[3] })
             {
                 if (part == null || part.Reach < 0 || part.Raised.Height <= 0 || !part.Renderer || !part.Renderer.enabled) continue;
-                double length = part.Transform.localScale.y, unit = height / PartReach.Units;
+                double length = part.Transform.localScale.y * life.Height / life.Tall, unit = life.Tall / PartReach.Units;
                 yield return (part.Transform.name, part.Raised.Height, (LifeState.MeshTop - length * (LifeState.MeshTop - PartReach.Bottom(part.Reach))) * unit);
             }
         }
 
         // Shortened from below while it crosses a room near a camera, so that it ends over the ceiling.
-        private float Lifted(Part part, Vector3 foot, double height, float width, float length)
+        private float Lifted(Part part, Vector3 foot, LifeState state, float width, float length)
         {
             if (part == null || part.Reach < 0) return length;
-            double unit = height / PartReach.Units;
+            double up = state.Tall / PartReach.Units;
             if (!Rooms.On) part.Raised = default;
-            else part.Raised.Step(Rooms.Lift(part.Reach, foot, unit, width), Rooms.Seconds);
-            return part.Raised.Height > 0 ? (float)PartReach.Length(part.Reach, length, part.Raised.Height, unit) : length;
+            else part.Raised.Step(Rooms.Lift(part.Reach, foot, state.Height / PartReach.Units, up, width), Rooms.Seconds);
+            return part.Raised.Height > 0 ? (float)PartReach.Length(part.Reach, length, part.Raised.Height, up) : length;
         }
 
         private Transform Child(string name)
@@ -191,15 +191,17 @@ namespace Disasters
         internal void Apply(Vector3 ground, LifeState state)
         {
             if (!Root) return;
-            float height = (float)state.Height;
+            // Its parts are as wide as its size makes them, and stretched to the height it stands.
+            float height = (float)state.Height, stretch = (float)(state.Tall / state.Height);
+            _stretch = stretch;
             var scale = Prefab.transform.localScale * (height / FullHeight);
             var position = ground;
             if (_funnel == null)
             {
                 // No funnel part to shape: the whole model takes its width and length, hanging from the top.
                 float length = (float)state.Length;
-                position.y += (float)LifeState.MeshTop * scale.y * (1f - length);
-                scale = Vector3.Scale(scale, new Vector3((float)state.Width, length, (float)state.Width));
+                position.y += (float)LifeState.MeshTop * scale.y * stretch * (1f - length);
+                scale = Vector3.Scale(scale, new Vector3((float)state.Width, length * stretch, (float)state.Width));
             }
             Root.transform.localScale = Mirrored(scale);
             Root.transform.position = position;
@@ -207,14 +209,14 @@ namespace Disasters
             _tint = (float)state.Tint;
             _cloudColour = SkyColours.Cloud(state.Cloud, _super);
             float wide = (float)state.Width;
-            Shape(_funnel, wide, Lifted(_funnel, ground, height, wide, (float)state.Length), state.FunnelVisible, "_Colour", -1f, (float)state.Wobble);
+            Shape(_funnel, wide, Lifted(_funnel, ground, state, wide, (float)state.Length), state.FunnelVisible, "_Colour", -1f, (float)state.Wobble);
             double[] rings = { state.Rings2, state.Rings, state.RingsTop, state.Rings3 };
             for (int i = 0; i < _rings.Length; i++)
             {
                 if (_rings[i] == null) continue;
                 double r = rings[i];
                 float ringWide = (float)state.RingWidth(r) * _rings[i].WidthFactor;
-                Shape(_rings[i], ringWide, Lifted(_rings[i], ground, height, ringWide, (float)LifeState.RingLength(r)),
+                Shape(_rings[i], ringWide, Lifted(_rings[i], ground, state, ringWide, (float)LifeState.RingLength(r)),
                       LifeState.RingVisible(r), "_BaseColour", (float)LifeState.RingCutoff(r), 1f);
             }
             if (!_cow) return;
@@ -228,9 +230,9 @@ namespace Disasters
         private void Shape(Part part, float width, float length, bool visible, string colour, float cutoff, float wobble)
         {
             if (part == null || !part.Renderer) return;
-            part.Transform.localScale = new Vector3(width, length, width);
+            part.Transform.localScale = new Vector3(width, length * _stretch, width);
             var position = part.Position;
-            position.y += (float)LifeState.MeshTop * (1f - length);
+            position.y = _stretch * (position.y + (float)LifeState.MeshTop * (1f - length));
             part.Transform.localPosition = position;
             part.Renderer.enabled = visible;
             var material = part.Renderer.sharedMaterial;

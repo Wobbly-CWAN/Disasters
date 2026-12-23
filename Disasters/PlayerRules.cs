@@ -126,7 +126,7 @@ namespace Disasters
                 double drag = Math.Max(inner, Catch.PullRadius(CatchKind.Player, t)), reach = Math.Max(drag, Catch.WindRadius(t));
                 double d = Catch.Distance(t, f.Position), hold = Catch.Hold(d, inner, drag);
                 // Farther down a hillside the farther off, or it would reach nobody below it.
-                if (f.Position.Y < t.Foot.Y - Catch.Below(d) || f.Position.Y > t.Foot.Y + t.Height) continue;
+                if (f.Position.Y < t.Foot.Y - Catch.Below(d) || f.Position.Y > t.Foot.Y + t.Top) continue;
                 // The wind counts only where nothing drags.
                 if (hold <= 0 && d <= reach && running[i].Gust > 0) hold = 1e-3 * (1 - d / reach);
                 if (hold <= deepest) continue;

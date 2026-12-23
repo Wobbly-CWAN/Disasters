@@ -25,7 +25,10 @@ namespace Disasters
         internal TornadoKind Kind { get; private set; }
         internal KindSpec Spec => KindSpec.Of(Kind);
         internal bool Summoned { get; private set; }
+        /// <summary>Its size: see <see cref="KindSpec.Stretch"/>.</summary>
         internal double Height { get; private set; }
+        /// <summary>How tall it stands, metres.</summary>
+        internal double Tall => Height * Spec.Stretch;
         /// <summary>How far the path passes from the target.</summary>
         internal double Miss { get; private set; }
         /// <summary>Which side of the path the target is on: -1 or 1.</summary>

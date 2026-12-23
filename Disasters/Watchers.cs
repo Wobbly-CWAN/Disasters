@@ -60,11 +60,11 @@ namespace Disasters
             if (d < LifeCurve.PullRadius(plan, life)) return true;
             // A cave's fog, or a hall's, hides everything outside.
             if (NearView.Views.TryGetValue(player.LocalPlayerId, out var view) && view.Held) return false;
-            if (!Sight.Near(d, RenderSettings.fog ? RenderSettings.fogEndDistance : 1e6, plan.Kind == TornadoKind.Super, life.Height)) return false;
+            if (!Sight.Near(d, RenderSettings.fog ? RenderSettings.fogEndDistance : 1e6, plan.Kind == TornadoKind.Super, life.Height, life.Tall)) return false;
             double high = Mathf.Tan(0.5f * camera.fieldOfView * Mathf.Deg2Rad), wide = high * camera.aspect;
             foreach (double part in Sight.Parts)
             {
-                var at = foot + Vector3.up * (float)(part * life.Height);
+                var at = foot + Vector3.up * (float)(part * life.Tall);
                 var local = camera.transform.InverseTransformPoint(at);
                 if (!Sight.InView(local.x, local.y, local.z, wide, high, life.Width * life.Height * FlyingPlan.Funnel(part))) continue;
                 Rays++;
