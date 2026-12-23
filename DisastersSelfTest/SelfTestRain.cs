@@ -76,7 +76,7 @@ namespace DisastersSelfTest
             if (!borrowed) yield return Snapshot("rain before", copies);
 
             // Every strike the game makes goes through here, whoever asked for it.
-            var strikes = ModPatches.Group(this, "test count strikes", g => g.Patch(
+            var strikes = ModPatches.Group(this, "test count strikes " + (++_groups), g => g.Patch(
                 g.Method(typeof(WeatherSystem), "OnLighting", typeof(ThunderLightingType), typeof(Vector3)),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(BeforeLighting))));
             Check($"{id} the strike count patch applies", strikes.Active, strikes.Error);

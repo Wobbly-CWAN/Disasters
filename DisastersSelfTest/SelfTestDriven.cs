@@ -214,7 +214,7 @@ namespace DisastersSelfTest
             // _lead is that of the last plan tried, which is this one.
             yield return BoardInOpen(start, along);
             if (!_driven) yield break;
-            _pedal = ModPatches.Group(this, "test pedal", g => g.Patch(
+            _pedal = ModPatches.Group(this, "test pedal " + (++_groups), g => g.Patch(
                 g.Method(typeof(PlayerVehicleRoadMovement), "SimulateVehicleInput", typeof(VehicleRoadInput)),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(Pedal))));
             Check("B80 the drive patch applies", _pedal.Active, _pedal.Error);
@@ -235,7 +235,8 @@ namespace DisastersSelfTest
                 if (_floor && (driving += Time.deltaTime) > 8f) _floor = false;
                 if (body) fastest = Mathf.Max(fastest, body.velocity.magnitude);
                 farthest = Mathf.Max(farthest, Vector3.Distance(at, from));
-                if (_floor && driving >= logged) { logged += 1f; Info($"DATA B80 driving: {driving:F0} s at {at}"); }
+                if (_floor && driving >= logged) { logged += 1f; Info($"DATA B80 driving: {driving:F0} s at {at}, tornado at {Engine.Vortexes[0].Vortex.Foot}, " +
+                    $"{Vector3.Distance(at, Engine.Vortexes[0].Vortex.Foot):F0} m away"); }
             });
             float went = _driven ? Vector3.Distance(_driven.transform.position, from) : -1f;
             Info($"DATA B80 driving away: lifted {lifted}, went {went:F0} m, farthest {farthest:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");

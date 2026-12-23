@@ -330,6 +330,8 @@ namespace DisastersSelfTest
                 Check("B133 five cost at most 3 ms more than none", median - none <= 3f, $"{median - none:F2} ms");
                 Check("B133 no look round over 3 ms", ObjectCatch.LongestScan < 3f, $"{ObjectCatch.LongestScan:F1} ms");
                 int playing = Engine.Vortexes.Sum(v => Playing(v.View.Sound.Gusts) + Playing(v.View.Sound.Roar));
+                foreach (var v in Engine.Vortexes)
+                    Info($"DATA B133 wind of {v.Vortex.Entry.Id}: gusts {State(v.View.Sound.Gusts)}, roar {State(v.View.Sound.Roar)}");
                 Check("B133 all ten wind events play", playing == 10, $"{playing}");
             }
             finally
@@ -346,6 +348,14 @@ namespace DisastersSelfTest
             if (!instance.isValid()) return 0;
             instance.getPlaybackState(out var state);
             return state == PLAYBACK_STATE.PLAYING ? 1 : 0;
+        }
+
+        private static string State(EventInstance instance)
+        {
+            if (!instance.isValid()) return "invalid";
+            instance.getPlaybackState(out var state);
+            instance.isVirtual(out var silent);
+            return silent ? state + " (virtual)" : state.ToString();
         }
 
         // Every frame of 20 seconds, sorted.

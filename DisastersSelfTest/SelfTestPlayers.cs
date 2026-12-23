@@ -16,6 +16,7 @@ namespace DisastersSelfTest
     public partial class SelfTest
     {
         private PatchGroup _noKnockout, _steering;
+        private int _groups;   // a patch group's name can't be used twice in one launch
         private Func<Type> _cheats;
         private GameObject _roof;
         private static PlayerCharacterMovement _steered;
@@ -506,7 +507,7 @@ namespace DisastersSelfTest
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
             var away = Vector3.zero;
-            var plan = PlanAt(spot, height, lead, 30f, (at, p) =>
+            var plan = PlanAt(spot, height, lead, 90f, (at, p) =>
             {
                 if (!Open(at)) return false;
                 away = Vector3.Cross(Vector3.up, Heading(p));
@@ -514,7 +515,7 @@ namespace DisastersSelfTest
                 return Clear(at, away, 72f);
             }, out var meets);
             yield return Stand(meets);
-            _steering = ModPatches.Group(this, "test steering", g => g.Patch(
+            _steering = ModPatches.Group(this, "test steering " + (++_groups), g => g.Patch(
                 g.Method(typeof(PlayerCharacterMovement), "GetMovement", typeof(float), typeof(float)),
                 postfix: new HarmonyMethod(typeof(SelfTest), nameof(Steer))));
             Check("B19 the movement patch applies", _steering.Active, _steering.Error);
