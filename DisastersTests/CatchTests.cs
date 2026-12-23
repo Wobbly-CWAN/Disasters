@@ -248,10 +248,10 @@ internal static class CatchTests
         Is("a fixed body", frozen, Verdict.Fixed);
         Is("a car a player hangs on to", new ObjectFacts { Vehicle = true, Above = Road, HeldByPlayer = true }, Verdict.Occupied);
         var onJob = Prop();
-        onJob.AnyJob = true;
+        onJob.Job = JobKind.Alone;
         Is("M16 a prop during a job", onJob, Verdict.Job);
-        Is("M16 a parked car during a job", new ObjectFacts { Vehicle = true, Above = Road, AnyJob = true }, Verdict.Job);
-        Is("M16 traffic during a job", new ObjectFacts { Vehicle = true, Above = Road, AnyJob = true, Traffic = true }, Verdict.Traffic);
+        Is("M16 a parked car during a job", new ObjectFacts { Vehicle = true, Above = Road, Job = JobKind.Alone }, Verdict.Job);
+        Is("M16 traffic during a job", new ObjectFacts { Vehicle = true, Above = Road, Job = JobKind.Alone, Traffic = true }, Verdict.Traffic);
         Is("a parked car with a hose", new ObjectFacts { Vehicle = true, Above = Road, Below = new[] { "PortableHosePipe", "GUIDComponent" } }, Verdict.Car);
         Is("a ride that isn't a road or sea vehicle", new ObjectFacts { Vehicle = true, Above = new[] { "PlayerVehicle" } }, Verdict.Ride);
         Is("a car's own GUIDComponent", new ObjectFacts { Vehicle = true, Above = Road.Append("GUIDComponent").ToArray() }, Verdict.Car);
@@ -274,11 +274,11 @@ internal static class CatchTests
         {
             Is("B78 a flown " + air, Aboard(air, "PlayerVehicleAir"), Verdict.Driven);
             var working = Aboard(air, "PlayerVehicleAir");
-            working.AnyJob = true;
+            working.Job = JobKind.Alone;
             Is("B78 a flown " + air + " during a job", working, Verdict.Job);
         }
         var onJob = Car();
-        onJob.AnyJob = true;
+        onJob.Job = JobKind.Alone;
         Is("B78 a driver during a job", onJob, Verdict.Job);
         onJob.Traffic = true;
         Is("B78 a passenger in traffic during a job", onJob, Verdict.Job);

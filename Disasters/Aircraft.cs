@@ -194,6 +194,8 @@ namespace Disasters
         /// <summary>It blows up, by the game's own crash: whoever sits in it gets out alive.</summary>
         internal static void BlowUp(PlayerVehicle vehicle)
         {
+            // A racer's plane: the game lets nothing destroy it.
+            if (vehicle.IsIndestructable()) return;
             Burst++;
             Plugin.Write.LogInfo($"an aircraft blew up in the tornado: {vehicle.name}");
             vehicle.DestroyGameObject();

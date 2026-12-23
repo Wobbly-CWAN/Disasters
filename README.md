@@ -40,7 +40,19 @@ If a button is greyed out, the text under it says why. It works anywhere on the 
 
 In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`.
 
-Tornados also come by themselves in free roam, never while someone is on a job.
+Tornados also come by themselves, in free roam and during many jobs.
+
+## Tornados during jobs
+
+| Jobs | What happens |
+|---|---|
+| Pizza, jelly and furniture delivery, hospital, air rescue, taxi, races, fire brigade, plowing, seeding | As in free roam. Your vehicle flies with you in it, and so do pizzas and patients |
+| Garbage, harvesting, wood cutting, all building jobs | Vehicles and players fly, loose things stay |
+| All other jobs, and any job a story task asks for | None come by themselves. A summoned one takes only traffic and players |
+
+You can lose a pizza in the sea or run out of time. Then the job fails and you can start it again. Goods that land where nobody gets to come back to where the tornado took them.
+
+With several players on different jobs, the strictest one counts for everyone. You can turn all this off with the setting "Tornados during jobs".
 
 ## Settings for each world
 
@@ -51,6 +63,7 @@ Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
 | Disasters on in this world | on | Off: the mod does nothing in this world |
 | Tornados | on | Off: no tornados, not even from the buttons |
 | How often by themselves | Sometimes | Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. Off: only when you summon one |
+| Tornados during jobs | on | Off: none come during a job, and a summoned one takes only traffic and players |
 | Most tornados at once | 5 | 1 to 5, supertornados included |
 | Supertornados | on | The supertornado button, and now and then one by itself |
 | Air raid sirens | on | Off: the warning comes without sirens |
@@ -87,7 +100,7 @@ The mod backs up your world before the first tornado each time you load it. The 
 - Island only. Nothing happens in Space.
 - People and animals in the game are not picked up.
 - Hot air balloons, UFOs, space ships, hovercraft and bumper boats stay where they are.
-- Some things are left alone on purpose, such as anything a job or puzzle may need.
+- Some things are left alone on purpose, such as puzzle pieces, money and finds.
 - Buildings are not damaged.
 - You can still see the storm from inside, through windows and doors.
 - With the Cheats Menu's "No knockout" on, a tornado never moves you.

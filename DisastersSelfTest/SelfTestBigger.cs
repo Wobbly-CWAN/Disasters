@@ -430,7 +430,7 @@ namespace DisastersSelfTest
                 var body = v.GetComponent<Rigidbody>();
                 if (!owner || !body) continue;
                 Info($"DATA B174 car {v.name} {Vector3.Distance(v.transform.position, spot):F0} m off: " +
-                     $"{Candidates.Judge(owner, body, v, Candidates.AnyJob(), Engine.Clock.Now)}, roofed {Candidates.Roofed(owner, body, Engine.Clock.Now)}, kinematic {body.isKinematic}");
+                     $"{Candidates.Judge(owner, body, v, Jobs.Now(), Engine.Clock.Now)}, roofed {Candidates.Roofed(owner, body, Engine.Clock.Now)}, kinematic {body.isKinematic}");
             }
             var from = Flat(ClearYaw(spot, 150f));
             var plan = Approach(TornadoKind.Normal, 78, spot, from, 150, Still);

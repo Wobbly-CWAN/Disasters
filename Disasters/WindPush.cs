@@ -46,7 +46,8 @@ namespace Disasters
         private static readonly List<Thing> Found = new List<Thing>();
         private static readonly HashSet<int> Seen = new HashSet<int>();
         private static double _nextLook;
-        private static bool _warned, _job;
+        private static bool _warned;
+        private static JobKind _job;
 
         // One look round one player, in two steps: loose things, then cars.
         private sealed class Search
@@ -188,7 +189,7 @@ namespace Disasters
             Seen.Clear();
             Found.Clear();
             Searches.Clear();
-            _job = Candidates.AnyJob();
+            _job = Jobs.Now();
             foreach (var player in Net.LocalPlayers)
                 if (player.Position is Vector3 at) Searches.Enqueue(new Search { Live = live, Gust = gust, At = at });
         }
@@ -248,7 +249,7 @@ namespace Disasters
                 && Catch.Distance(ObjectCatch.Twister(held.Pull), Plain(thing.Body.position)) <= Catch.PullRadius(held.Kind, ObjectCatch.Twister(held.Pull)));
         }
 
-        private static void Take(Thing thing, bool job, double now)
+        private static void Take(Thing thing, JobKind job, double now)
         {
             var body = thing.Body;
             var took = thing.Took;

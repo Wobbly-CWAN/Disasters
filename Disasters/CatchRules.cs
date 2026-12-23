@@ -11,7 +11,10 @@ namespace Disasters
         Prop, Car, Traffic,
         /// <summary>A road vehicle, boat, plane or helicopter with someone in it.</summary>
         Driven,
-        Player, NotLoose, Fixed, Ride, Person, Puzzle, Precious, Occupied, Locked, Job, Held, Protected, Attached, UnknownScript, UnknownProp,
+        Player, NotLoose, Fixed, Ride, Person, Puzzle, Precious, Occupied, Locked, Job, Held, Protected, Attached,
+        /// <summary>A job's goods in or on a vehicle: that carries them.</summary>
+        Carried,
+        UnknownScript, UnknownProp,
     }
 
     /// <summary>The facts about one object that the rules judge.</summary>
@@ -24,8 +27,10 @@ namespace Disasters
         /// <summary>The world came with it, or it is our swap of one that did.</summary>
         internal bool WorldsOwn = true;
         internal bool Vehicle, Occupied, Locked, Traffic;
-        /// <summary>Some local player is on a job.</summary>
-        internal bool AnyJob;
+        /// <summary>The strictest of the jobs the players are on.</summary>
+        internal JobKind Job;
+        /// <summary>A delivery job wants it delivered; it lies in or on a vehicle.</summary>
+        internal bool Goods, InVehicle;
         internal bool Grabbed, SceneChangeAllowed = true;
         /// <summary>The Cheats Menu's "No knockout" is on.</summary>
         internal bool NoKnockout;
@@ -183,17 +188,18 @@ namespace Disasters
                 if (f.HeldByPlayer) return Verdict.Occupied;
                 if (f.Occupied)
                 {
-                    // Losing a taxi or a delivery truck fails the job.
-                    if (f.AnyJob) return Verdict.Job;
+                    if (f.Job == JobKind.Alone) return Verdict.Job;
                     if (f.Locked) return Verdict.Locked;
                     return f.NoKnockout ? Verdict.Occupied : Verdict.Driven;
                 }
                 if (f.Locked) return Verdict.Locked;
                 if (f.Traffic) return Verdict.Traffic;
-                return f.AnyJob ? Verdict.Job : Verdict.Car;
+                return f.Job == JobKind.Alone ? Verdict.Job : Verdict.Car;
             }
             if (f.Grabbed || f.HeldByPlayer) return Verdict.Held;
-            if (f.AnyJob) return Verdict.Job;
+            if (f.Job > JobKind.Good) return Verdict.Job;
+            // The game keeps a job's goods out of its chunks, and only the job itself knows their names.
+            if (f.Goods) return f.JointOut || f.JointIn ? Verdict.Attached : f.InVehicle ? Verdict.Carried : Verdict.Prop;
             if (!f.SceneChangeAllowed) return Verdict.Protected;
             if (f.JointOut || f.JointIn) return Verdict.Attached;
             foreach (var name in f.Own)

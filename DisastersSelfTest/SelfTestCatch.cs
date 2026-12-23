@@ -280,7 +280,10 @@ namespace DisastersSelfTest
             yield return Guard("B57 traffic", Traffic(), 420f);
             yield return Guard("B60 bus", Bus(), 180f);
             yield return Guard("B61 ways out", WaysOut(), 420f);
+            // What the setting keeps when it is off. Mode = jobs has the rest.
+            Settings.DuringJobs.Value = false;
             yield return Guard("M16 job", OnJob(), 240f);
+            Settings.DuringJobs.Value = true;
             UnhookLog();
             Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
         }
@@ -684,7 +687,9 @@ namespace DisastersSelfTest
             _jobTimer = ModPatches.Group(this, "test job timer", g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(StopTheTimer))));
             Check("M15 job: the timer patch applies", _jobTimer.Active, _jobTimer.Error);
+            Settings.DuringJobs.Value = false;
             yield return Guard("M15 job", Compare("job", copies, StartAJob), 420f);
+            Settings.DuringJobs.Value = true;
             RestoreJobTimer();
             var job = LocalPc(0).GetPlayerControllerEmployment();
             if (job.GetActiveJob()) job.RequestQuitJob(false);

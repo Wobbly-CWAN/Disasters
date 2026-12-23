@@ -51,7 +51,7 @@ namespace Disasters
             _nextJoints = 0;
         }
 
-        private static string TypeName(Component c)
+        internal static string TypeName(Component c)
         {
 #if NET6_0_OR_GREATER
             return c.GetIl2CppType().Name;
@@ -137,22 +137,9 @@ namespace Disasters
             return seats && seats.GetControllersInVehicleCount() > 0;
         }
 
-        internal static bool AnyJob()
-        {
-            var players = Net.Players;
-            for (int i = 0; i < players.Count; i++)
-            {
-                var controller = ModInterop.As<PlayerController>(players[i].GameController);
-                if (!controller) continue;
-                var employment = controller.GetPlayerControllerEmployment();
-                if (employment && employment.GetActiveJob()) return true;
-            }
-            return false;
-        }
-
         /// <param name="main">The object's main body.</param>
         /// <param name="vehicle">The vehicle it is, or null.</param>
-        internal static Verdict Judge(WorldDynamicObject owner, Rigidbody main, PlayerVehicle vehicle, bool anyJob, double now)
+        internal static Verdict Judge(WorldDynamicObject owner, Rigidbody main, PlayerVehicle vehicle, JobKind job, double now)
         {
             var scripts = ScriptsOf(owner);
             int id = owner.GetInstanceID();
@@ -165,7 +152,7 @@ namespace Disasters
                 Above = scripts.Above,
                 Below = scripts.Below,
                 Own = scripts.Own,
-                AnyJob = anyJob,
+                Job = job,
             };
             if (vehicle)
             {
@@ -182,6 +169,8 @@ namespace Disasters
                 facts.Grabbed = loose && loose.HasGrabbers();
                 facts.SceneChangeAllowed = owner.IsAllowedSceneChange();
                 facts.JointOut = JointOut(owner);
+                facts.Goods = Jobs.IsGoods(owner);
+                facts.InVehicle = facts.Goods && Jobs.InVehicle(main);
                 facts.JointIn = HeldByJoint.Contains(main.GetInstanceID());
             }
             facts.HeldByPlayer = CatchRules.PlayerHolds(HeldByPlayer.Contains(main.GetInstanceID()),

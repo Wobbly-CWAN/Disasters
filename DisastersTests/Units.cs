@@ -48,6 +48,7 @@ internal static partial class Tests
         Add("warning", 10, () => WarningTests.Run(Check));
         Add("sirens", 35, () => SirenWarningTests.Check(Check));
         Add("coast", 30, () => CoastTests.Run(Check));
+        Add("jobs", 2, () => JobTests.Run(Check));
         Add("longer", 25, () => LongerTests.Run(Check));
         Add("sound", 2, () => { IconTests.Run(Check); Loudness(); });
         Add("unchanged", 8, Unchanged);

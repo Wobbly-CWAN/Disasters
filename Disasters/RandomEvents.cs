@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Disasters
 {
-    /// <summary>Tornados that come by themselves, in free roam, never while a player is on a job.</summary>
+    /// <summary>Tornados that come by themselves, in free roam, and during the jobs that go together with them.</summary>
     internal static class RandomEvents
     {
         private const double Every = 1;
@@ -39,7 +39,7 @@ namespace Disasters
         }
 
         internal static string Debug() => Off ? "random: off (test)"
-            : $"random: {Settings.Frequency.Value}, next in {Schedule.Left(Settings.Frequency.Value):F0} s of free roam, storm {Storm.State}";
+            : $"random: {Settings.Frequency.Value}, next in {Schedule.Left(Settings.Frequency.Value):F0} s of play, storm {Storm.State}; {Jobs.Debug()}";
 
         /// <summary>For the self-test: a fresh schedule.</summary>
         internal static void Reset(uint seed)
@@ -52,15 +52,7 @@ namespace Disasters
         {
             if (!Settings.ActiveHere || !Settings.Tornados.Value || ModWorld.Kind != WorldKind.Island || !ModWorld.IsFreeRoam
                 || !OnlineGate.Allows(out _)) return false;
-            bool anyone = false;
-            foreach (var player in Net.LocalPlayers)
-            {
-                anyone = true;
-                var controller = ModInterop.As<PlayerController>(player.GameController);
-                var employment = controller != null ? controller.GetPlayerControllerEmployment() : null;
-                if (employment != null && employment.GetActiveJob() != null) return false;
-            }
-            return anyone;
+            return Net.LocalPlayers.Count > 0 && JobRules.Comes(Jobs.Now());
         }
 
         private static void Step(double seconds)

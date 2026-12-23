@@ -40,7 +40,7 @@ namespace Disasters
             });
             if (kind == TornadoKind.Normal) Engine.Greyed(page.Player, refusal);
             button.Enabled = refusal == null;
-            button.Help = refusal ?? (Candidates.AnyJob() ? "On a job: only traffic and players" : help);
+            button.Help = refusal ?? JobRules.Help(Jobs.Now()) ?? help;
         }
 
         internal static TornadoPlan Summon(ModPlayer player, uint? seed = null, TornadoKind? kind = null, double? height = null)

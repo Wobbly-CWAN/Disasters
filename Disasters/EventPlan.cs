@@ -32,7 +32,7 @@ namespace Disasters
 
         /// <summary>One step. Anything but None means: start an event now, then call <see cref="Started"/> or
         /// <see cref="Nobody"/>.</summary>
-        /// <param name="eligible">Free roam on the island, offline, nobody on a job.</param>
+        /// <param name="eligible">Free roam on the island, offline, nobody on a job that tornados leave alone.</param>
         /// <param name="busy">A disaster is live.</param>
         /// <param name="naturalStorm">The weather is a storm that isn't the mod's.</param>
         internal EventTrigger Tick(double seconds, Frequency f, bool eligible, bool busy, bool naturalStorm)

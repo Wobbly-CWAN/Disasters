@@ -86,7 +86,8 @@ namespace Disasters
         internal static bool Looked { get; private set; }
         private static Engine.Live _lookingRound;
         private static int _judged, _takenNow, _rounds;
-        private static bool _anyJob, _warmed;
+        private static JobKind _job;
+        private static bool _warmed;
 
         /// <summary>For the self-test and the log, since the last release of everything.</summary>
         internal static int Lifts { get; private set; }
@@ -102,7 +103,7 @@ namespace Disasters
         internal static readonly Dictionary<int, GameObject> Copies = new Dictionary<int, GameObject>();
 
         /// <summary>Something is still held or looked after.</summary>
-        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || Falls.Count > 0 || TrafficCare.Count > 0 || Aircraft.Busy || PlayerCatch.Busy;
+        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || Falls.Count > 0 || TrafficCare.Count > 0 || Aircraft.Busy || PlayerCatch.Busy || Jobs.Waits(Engine.Clock.Now);
 
         /// <summary>A copy of the world's save, once each time a world is loaded, before the first tornado in it.</summary>
         internal static void BackupOnce()
@@ -146,7 +147,7 @@ namespace Disasters
                     {
                         if ((turn++ + _step) % Turns == 0)
                         {
-                            Rejudge(held, _anyJob, now);
+                            Rejudge(held, _job, now);
                             if (!Entries.TryGetValue(held.Id, out current) || current != held) continue;
                         }
                         Move(held, now);
@@ -164,6 +165,7 @@ namespace Disasters
             if (Holds.Count > 0 && now >= _nextSweep) Sweep(now);
             Aircraft.Step(now);
             TrafficCare.Step(now);
+            Jobs.Step(now, any);
             StepMs += (Time.realtimeSinceStartup - started) * 1000.0;
             Steps++;
         }
@@ -209,7 +211,7 @@ namespace Disasters
                     if (d > Flying.Reach(t, at) + AirBeyond || at.Y < t.Foot.Y - Math.Max(Under, Catch.Below(d)) || Flying.Above(t, at)) continue;
                     try
                     {
-                        if (Candidates.Judge(owner, body, v, _anyJob = Candidates.AnyJob(), now) == Verdict.Driven && Candidates.Shelter(owner, body, now) == null)
+                        if (Candidates.Judge(owner, body, v, _job = Jobs.Now(), now) == Verdict.Driven && Candidates.Shelter(owner, body, now) == null)
                             Take(owner, v, Verdict.Driven, live);
                     }
                     catch (Exception e)
@@ -262,7 +264,7 @@ namespace Disasters
                     _look = Look.Revalidate;
                     break;
                 case Look.Revalidate:
-                    _anyJob = Candidates.AnyJob();
+                    _job = Jobs.Now();
                     _look = Look.Find;
                     break;
                 case Look.Find:
@@ -302,7 +304,7 @@ namespace Disasters
             {
                 Forget();
                 Candidates.Joints(Engine.Clock.Now);
-                _anyJob = Candidates.AnyJob();
+                _job = Jobs.Now();
                 Find(live, true);
                 Judge(live, Engine.Clock.Now, true);
             }
@@ -388,14 +390,15 @@ namespace Disasters
                 {
                     // Its scene is still loading: its marks aren't set yet. Asked again at the next look round.
                     if (item.Owner.networkObject == null) { Candidates.Refuse("NotReady", item.Vehicle); continue; }
-                    var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, _anyJob, now);
+                    var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, _job, now);
                     if (dry)
                     {
                         Candidates.Roofed(item.Owner, item.Main, now);
                         if (!bound) { bound = true; Bind(new Held(), item.Owner, item.Vehicle); }
                         continue;
                     }
-                    if (CatchRules.Lasting(verdict)) Ignored.Add(id);
+                    // A job's goods can lie there a moment before they are known for what they are.
+                    if (CatchRules.Lasting(verdict) && !(_job == JobKind.Good && Jobs.MayBeGoods(item.Owner))) Ignored.Add(id);
                     if (!CatchRules.Takes(verdict)) continue;
                     var kind = verdict == Verdict.Driven ? CatchKind.Occupied : CatchKind.Prop;
                     // A driver may use the whole share: a super's drag reaches them past many loose things nearer by.
@@ -481,10 +484,10 @@ namespace Disasters
         private const int Turns = 12;
 
         // Someone getting in or out changes the row it is moved by; anything that may not be taken now is let go.
-        private static void Rejudge(Held held, bool anyJob, double now)
+        private static void Rejudge(Held held, JobKind job, double now)
         {
             if (!held.Owner || !held.Main || !held.Owner.gameObject.activeInHierarchy) { Release(held, now); return; }
-            var verdict = Candidates.Judge(held.Owner, held.Main, held.Vehicle, anyJob, now);
+            var verdict = Candidates.Judge(held.Owner, held.Main, held.Vehicle, job, now);
             bool driven = verdict == Verdict.Driven;
             // Cover keeps a driver out; once the car is in the air it stays taken.
             if (!CatchRules.Takes(verdict)
@@ -636,7 +639,7 @@ namespace Disasters
         {
             var owner = held.Owner;
             // The game replaced a vehicle itself when the driver got in.
-            if ((held.Vehicle && Candidates.Occupied(held.Vehicle)) || !owner.IsAllowedToBeReplaced() || (held.Vehicle && held.Vehicle.IsPersonalVehicle()))
+            if ((held.Vehicle && Candidates.Occupied(held.Vehicle)) || !owner.IsAllowedToBeReplaced() || Jobs.IsGoods(owner) || (held.Vehicle && held.Vehicle.IsPersonalVehicle()))
             {
                 held.Stage = Stage.Ready;
                 return;
@@ -683,7 +686,7 @@ namespace Disasters
             // Got in or out since the last look round: judged now, so no force lands on someone who must be left alone.
             if (held.Vehicle && Candidates.Occupied(held.Vehicle) != held.Aboard)
             {
-                Rejudge(held, Candidates.AnyJob(), now);
+                Rejudge(held, Jobs.Now(), now);
                 if (!Entries.TryGetValue(held.Id, out var still) || still != held) return;
             }
             var position = Plain(held.Main.worldCenterOfMass);
@@ -811,6 +814,9 @@ namespace Disasters
             if (held.Air) thrown = Flying.Landing(position, velocity, thrown, gravity, Ground.Terrain);
             else if (held.Kind == CatchKind.Occupied)
                 thrown = Catch.Landing(position, velocity, thrown, gravity, Ground.Terrain, t.Super ? Catch.FallMost : double.PositiveInfinity, held.Boat);
+            else if ((_job == JobKind.Good || _job == JobKind.Partly) && (held.Vehicle || Jobs.IsGoods(held.Owner)))
+                // A job may need it, and in the sea it is gone.
+                thrown = Catch.Landing(position, velocity, thrown, gravity, Ground.Terrain, Catch.FallMost, held.Boat);
             else thrown = Catch.Inside(position, velocity, thrown, gravity);
             if (!held.Air) Push(held, Unity(thrown), ForceMode.VelocityChange);
             if (held.Boat) Plugin.Write.LogInfo($"the tornado threw {held.Vehicle.name} at {position.Y - PathBuilder.SeaLevel:F0} m over the sea after {now - held.LiftedAt:F1} s");
@@ -943,6 +949,7 @@ namespace Disasters
             _discs.Clear();
             Sheltered.Clear();
             Candidates.Forget();
+            Jobs.Forget();
             Copies.Clear();
             Forget();
             _rounds = 0;

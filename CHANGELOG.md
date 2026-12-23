@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Tornados during jobs. They come by themselves and take the vehicle, with you in it, and the goods during pizza, jelly and furniture deliveries, the hospital and air rescue, taxi, races, the fire brigade, plowing and seeding. Being late or losing the pizza fails the job, and you can start it again.
+- During garbage collection, harvesting, wood cutting and building they come too, but loose things stay where they are.
+- All other jobs, and any job a story task asks for, are left alone as before.
+- Goods that end up on a roof, under the ground or behind the edge of the world come back to where the tornado took them. What falls in the sea is lost.
+- A new setting for each world, "Tornados during jobs". Off is how it was: none by themselves during a job, and a summoned one takes only traffic and players.
+
 ## 0.1.1 (unreleased)
 
 - Tornados work everywhere on and around the island: on every beach, at sea, in a boat, on a roof, in the air. Only caves and closed rooms are left out. In 0.1.0 the outer beaches said "Go outside first" (about a tenth of the shore), and people there were dragged but not lifted.
