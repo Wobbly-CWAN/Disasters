@@ -110,11 +110,22 @@ namespace Disasters
             var at = _plan.Path.At(age);
             // Gathering: they come one after another, the middle ones first.
             double offset = i < 2 ? 0 : 0.35 * s.V;
+            double y = (i % 3 == 1 ? 1.1 : 1.0) * h + 0.03 * h * (s.V - 0.5);
+            // A ring of eight hides the funnel's flat top: only puffs on the near side can cover it.
+            if (i >= 2 && i < 10)
+            {
+                r = Math.Min(disc, (life.Width * FlyingPlan.Funnel(1) + 0.08) * h);
+                double shared = 10 * Math.PI / 180 * (_super ? 0.6 : 1);
+                angle = (i - 2) * Math.PI / 4 + FlyingPlan.Spin * shared * age;
+                size = (0.42 + 0.10 * s.Size) * h;
+                y = 0.98 * h;
+                offset = 0;
+            }
             return new Speck
             {
                 X = at.X + r * Math.Cos(angle),
                 Z = at.Z + r * Math.Sin(angle),
-                Y = (i % 3 == 1 ? 1.1 : 1.0) * h + 0.03 * h * (s.V - 0.5),
+                Y = y,
                 Size = size,
                 Alpha = 0.92 * LifeCurve.S(offset, offset + 0.4, life.Cloud),
                 Shade = s.Shade,
