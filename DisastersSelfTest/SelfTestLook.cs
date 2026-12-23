@@ -26,6 +26,9 @@ namespace DisastersSelfTest
             Scenery.Fault = null;
             LookAssets.Refused.Clear();
             TornadoModel.Missing.Clear();
+            // The storm strips' weather, if they stopped half way.
+            _skyBack?.Invoke();
+            _skyBack = null;
             if (!_lookPinned) return;
             Engine.End();
             UnhookLog();
@@ -125,6 +128,7 @@ namespace DisastersSelfTest
                 yield return SetTimeAndWait(DayTime);
                 yield return Guard("strip props", PropPictures(), 200f);
                 yield return Guard("B12 the end", AfterStop(), 60f);
+                yield return Guard("strips in a storm", StormStrips(), 500f);
             }
             // Also after a section that failed half way.
             CheckShaders(cost ? "J1 cost:" : "J1 look:");
@@ -132,6 +136,23 @@ namespace DisastersSelfTest
             RestoreLook();
             if (cost) yield return DropJoinedPlayers();
             Settings.Active.Value = wasActive;
+        }
+
+        // As the owner will see it: every tornado brings a storm. The mod's own storm stays off here.
+        private IEnumerator StormStrips()
+        {
+            var w = ReadWeathers();
+            Check("B11 a storm weather for the strips", w != null);
+            if (w == null) yield break;
+            w.Set(w.Storm);
+            yield return Wait(10f);
+            yield return SetTimeAndWait(DayTime);
+            yield return Guard("strip storm day", Strips("stormday", TornadoKind.Normal, 45, 100f, true), 220f);
+            yield return SetTimeAndWait(NightTime);
+            yield return Guard("strip storm night", Strips("stormnight", TornadoKind.Normal, 45, 100f, true), 220f);
+            yield return SetTimeAndWait(DayTime);
+            _skyBack?.Invoke();
+            _skyBack = null;
         }
 
         private IEnumerator Props()
