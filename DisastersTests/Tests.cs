@@ -46,6 +46,7 @@ internal static partial class Tests
         Spin();
         EventTests.Run(Check);
         DustTests.Run(Check);
+        RoomTests.Run(Check);
         StormTests.Run(Check);
         WarningTests.Run(Check);
         SirenWarningTests.Check(Check);

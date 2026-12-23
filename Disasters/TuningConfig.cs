@@ -37,6 +37,7 @@ namespace Disasters
             Add(mod, "distance", 0.5f, 2f, "How far off a summoned one starts. 1 is 110 to 170 m, 420 to 500 for a super." + Next, v => Tuning.Distance = v);
             Add(mod, "props", 0f, 3f, "How much junk flies round it (look only). 1 is 18 to 30 pieces, 60 for a super." + Next, v => Tuning.Props = v);
             Add(mod, "debris", 0f, 3f, "How much dust and small bits, and dust along the ground. 1 is 180 puffs, 360 for a super, and 200 along the ground for all of them." + Next, v => Tuning.Debris = v);
+            Add(mod, "rooms", 0f, 1f, "Keep the storm out of buildings. 0 shows it everywhere." + Live, v => Tuning.Rooms = v);
             Add(mod, "objects", 0.3f, 2f, "How many real things all tornados hold together. 1 is 100. More costs frame time." + Live, v => Tuning.Objects = v);
             ModSettings.AddPage(mod, "Disasters", page =>
             {

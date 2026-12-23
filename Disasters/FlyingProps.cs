@@ -64,13 +64,19 @@ namespace Disasters
                 }
                 if (item.Waits && (!show || pose.Scale < 0.05)) item.Waits = false;
                 show &= !item.Waits;
+                var model = item.Model;
+                var scale = model.Scale * (float)pose.Scale;
+                var centre = new Vector3((float)pose.X, (float)y, (float)pose.Z);
+                // Gone while it is in a room, or mostly so.
+                if (show)
+                {
+                    var half = Vector3.Scale(model.Mesh.bounds.extents, scale);
+                    show = Rooms.Fit(centre, Mathf.Max(Mathf.Abs(half.x), Mathf.Abs(half.y), Mathf.Abs(half.z))) > 0.5f;
+                }
                 if (item.Renderer.enabled != show) item.Renderer.enabled = show;
                 if (!show) continue;
                 Shown++;
-                var model = item.Model;
                 var rotation = Quaternion.AngleAxis((float)pose.Turn, item.Axis) * model.Rotation;
-                var scale = model.Scale * (float)pose.Scale;
-                var centre = new Vector3((float)pose.X, (float)y, (float)pose.Z);
                 var transform = item.Object.transform;
                 transform.localScale = scale;
                 // Turned round its middle.

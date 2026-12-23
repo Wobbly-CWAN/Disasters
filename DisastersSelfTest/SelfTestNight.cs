@@ -262,8 +262,10 @@ namespace DisastersSelfTest
                 .Select(t => t.GetComponent<Collider>()).Where(c => c)
                 .OrderBy(c => (c.bounds.center - from).sqrMagnitude).Take(8).ToList();
             bool inside = false;
+            Collider found = null;
             foreach (var trigger in triggers)
             {
+                found = trigger;
                 Teleport(character, trigger.bounds.center);
                 yield return Wait(4f);
                 if (inside = camera.InAmbientTrigger) break;
@@ -273,8 +275,12 @@ namespace DisastersSelfTest
             Engine.Start(Standing(TornadoKind.Normal, 45), 45);
             yield return Wait(4f);
             _seen.TryGetValue(0, out var s);
-            Check("B42 in a house: no fog, tint or shake",
-                Apart(s.Colour, s.GameColour) < 0.005f && Mathf.Abs(s.End - s.GameEnd) < 0.01f && WeightOn(camera) == 0f,
+            // Only a place with its own fog stops the fog being pushed out; a box for the light alone lets a tornado show outside.
+            var ambient = found.GetComponentInParent<AmbientTrigger>();
+            bool own = ambient.IsOverrideFogDistance() || ambient.IsOverrideFogColor();
+            Info($"DATA B42 the place sets its own fog: {own}");
+            Check("B42 in a house: its own fog is left, and no tint or shake",
+                Apart(s.Colour, s.GameColour) < 0.005f && (own ? Mathf.Abs(s.End - s.GameEnd) < 0.01f : s.End >= s.GameEnd) && WeightOn(camera) == 0f,
                 $"end {s.End:F0}, weight {WeightOn(camera):F2}");
             Engine.End();
             NearView.End();
