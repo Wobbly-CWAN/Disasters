@@ -65,9 +65,18 @@ namespace Disasters
             else
             {
                 plan.Growth = Math.Min(spec.GrowthFraction * plan.Life, spec.GrowthOfArrival * plan.PlannedArrival);
-                plan.Dissipation = spec.DissipationFraction * plan.Life;
+                plan.Dissipation = spec.DissipationFraction * plan.Life * Tuning.Ending;
+                plan.Life = plan.NaturalLife(plan.PlannedArrival);
             }
             return plan;
+        }
+
+        /// <summary>The whole life of one without a hold that came by itself, from the drawn life: longer or shorter by
+        /// what "ending" does to its dying, and never over before it has arrived.</summary>
+        internal double NaturalLife(double arrival)
+        {
+            double drawn = Spec.DissipationFraction * Life, dying = drawn * Tuning.Ending;
+            return Math.Max(Life + dying - drawn, arrival + 30 + dying);
         }
 
         /// <summary>One a player asked for: it starts where their camera looks and comes toward them.</summary>

@@ -115,7 +115,7 @@ namespace Disasters
                 speed = k.SpeedMinRandom + (k.SpeedMaxRandom - k.SpeedMinRandom) * speedShare;
             }
             speed *= Tuning.Speed;
-            double length = k.HoldMax > 0 ? arc + speed * (k.HoldMax + k.LongDissipation * Tuning.Ending) : speed * plan.Life;
+            double length = k.HoldMax > 0 ? arc + speed * (k.HoldMax + k.LongDissipation * Tuning.Ending) : speed * plan.NaturalLife(arc / speed);
             var directions = new Rng(plan.Seed ^ DirectionNoise);
             return Best(Tries, () => shape.Build(target, arc, directions.Range(0, 2 * Math.PI), speed, length),
                         terrain, null, players, k.PlayerClearRandom);

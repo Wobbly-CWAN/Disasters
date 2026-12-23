@@ -24,6 +24,7 @@ internal static class ReachTests
         Radii();
         FogForAll();
         ShortDistance();
+        Arrives();
         Finding();
         OnFoot();
         Driving();
@@ -56,6 +57,39 @@ internal static class ReachTests
         }
         finally { Tuning.Distance = 1; }
         _check("B172 supers still start at distance 0.5", refused == 0, $"{refused} of 60 too close");
+    }
+
+    // "ending" reaches the ones that come by themselves, and a slow one is not over before it arrives.
+    private static void Arrives()
+    {
+        foreach (var (ending, speed) in new[] { (1.0, 1.0), (0.3, 1.0), (4.0, 1.0), (1.0, 0.3), (4.0, 0.3) })
+        {
+            int early = 0, short_ = 0;
+            var dying = new List<double>();
+            for (uint seed = 1; seed <= 100; seed++)
+            {
+                Tuning.Ending = ending;
+                Tuning.Speed = speed;
+                try
+                {
+                    var plan = TornadoPlan.Natural(seed, TornadoKind.Normal, new Point2(0, 0));
+                    if (plan.Life < plan.PlannedArrival + 30 + plan.Dissipation - 1e-6) early++;
+                    // A path that leaves the world is cut at the edge, and may be shorter.
+                    var last = plan.Path.Points[plan.Path.Points.Length - 1];
+                    if (plan.Path.Arc[plan.Path.Arc.Length - 1] < plan.Path.Speed * plan.Life - 10
+                        && Math.Abs(last.X) < PathBuilder.Edge - 10 && Math.Abs(last.Z) < PathBuilder.Edge - 10) short_++;
+                    dying.Add(plan.Dissipation / plan.Life);
+                }
+                finally { Tuning.Ending = 1; Tuning.Speed = 1; }
+            }
+            var one = TornadoPlan.Natural(1, TornadoKind.Normal, new Point2(0, 0));
+            Tuning.Ending = ending;
+            double with = TornadoPlan.Natural(1, TornadoKind.Normal, new Point2(0, 0)).Dissipation;
+            Tuning.Ending = 1;
+            _check($"B173 ending {ending}, speed {speed}: a random one arrives before it dies, and dies as long as set",
+                   early == 0 && short_ == 0 && Math.Abs(with - ending * one.Dissipation) < 1e-6,
+                   $"{early} over too early, {short_} paths too short, dies {with:F0} s");
+        }
     }
 
     private static Twister Still(TornadoKind kind, double height) => new Twister
