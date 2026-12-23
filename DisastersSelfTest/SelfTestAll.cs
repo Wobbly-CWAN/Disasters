@@ -1,6 +1,6 @@
 // Mode = all: every section in one launch. Each cleans up after itself, so the next starts from the same place. A section has
 // a tag: "seed" ones want a copy seeded with a real save (the runner's --seed <archive> and --slot), "free" ones don't.
-// Skip takes names or tags. The minutes are estimates, about 56 for the seed sections and 49 for the free ones.
+// Skip takes names or tags. The minutes are estimates, about 70 for the seed sections and 49 for the free ones.
 using System;
 using System.Collections;
 using System.Linq;
@@ -12,7 +12,7 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        protected override float WorldLimit => 7900f;
+        protected override float WorldLimit => 8800f;
 
         private IEnumerator Everything()
         {
@@ -24,6 +24,7 @@ namespace DisastersSelfTest
                 ("bigger", "seed", 15f, Bigger, 1400f),
                 ("players", "seed", 8f, Players, 900f),
                 ("driven", "seed", 4f, Driven, 500f),
+                ("air", "seed", 14f, Air, 2100f),
                 ("several", "seed", 4f, Several, 570f),
                 ("catch", "seed", 16f, Catching, 1500f),
                 ("saves", "seed", 15f, Saves, 1300f),

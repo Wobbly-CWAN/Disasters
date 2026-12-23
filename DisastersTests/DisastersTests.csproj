@@ -8,7 +8,7 @@
   <ItemGroup>
     <Compile Include="../Disasters/Rng.cs;../Disasters/KindSpec.cs;../Disasters/TornadoPlan.cs;../Disasters/PathBuilder.cs;../Disasters/LifeCurve.cs;../Disasters/Targets.cs;../Disasters/EventClock.cs;../Disasters/WindGain.cs;../Disasters/FlyingPlan.cs;../Disasters/SkyPlan.cs;../Disasters/EventPlan.cs;../Disasters/NearMath.cs;../Disasters/Tuning.cs;../Disasters/Gusts.cs;../Disasters/BangPlan.cs;../Disasters/DustField.cs;../Disasters/RoomField.cs;../Disasters/PartReach.cs" />
     <Compile Include="../Disasters/BoltPlan.cs;../Disasters/SirenPlan.cs;../Disasters/RumbleGain.cs;../Disasters/Warning.cs" />
-    <Compile Include="../Disasters/Catch.cs;../Disasters/Climb.cs;../Disasters/CatchRules.cs;../Disasters/PlayerRules.cs;../Disasters/NoKnockoutRule.cs;../DisastersSelfTest/SaveDiff.cs;../DisastersSelfTest/SaveDump.cs" />
+    <Compile Include="../Disasters/Catch.cs;../Disasters/Flying.cs;../Disasters/Climb.cs;../Disasters/CatchRules.cs;../Disasters/PlayerRules.cs;../Disasters/NoKnockoutRule.cs;../DisastersSelfTest/SaveDiff.cs;../DisastersSelfTest/SaveDump.cs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="loose.tsv.gz" LogicalName="loose.tsv.gz" />

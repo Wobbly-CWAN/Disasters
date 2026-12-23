@@ -4,6 +4,7 @@
 
 - A tornado is warned of 40 s before it starts to form, whether you summon it or it comes by itself: the sky darkens, wind rises, rain and thunder begin and loose things start to move. It then takes about a minute to form, a minute and a half for a supertornado, so a summoned one reaches you after about two and a quarter minutes, a supertornado after about three and a half. `config disasters warning` changes the warning time; 0 is none, and then no sirens.
 - Every Disasters entry in the mods menu has an icon.
+- Tornados take planes and helicopters too, parked or flying. The wind shakes you, nearer in you are pulled toward the funnel, and right at it you lose control, spin round it and are thrown. Then the controls come back and you can try to save it. Some blow up when they come down, most do not. Fly over the top of the funnel and nothing reaches you.
 - The funnel, dust and flying bits no longer show inside buildings. You still see them through windows and doors. `config disasters rooms 0` shows them everywhere again.
 - A ledge over a shop front or the very edge of a roof no longer keeps a tornado from lifting you. Go at least two metres in under a roof, or indoors.
 - A tornado no longer turns the air round you brown, which looked like a sandstorm. It whips up dust along the ground instead: low streaks that run round it and in toward it, thick at the foot, in the colour of the grass, road, sand or snow under them, and spray over the sea.
