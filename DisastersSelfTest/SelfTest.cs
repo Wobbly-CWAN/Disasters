@@ -50,7 +50,7 @@ namespace DisastersSelfTest
         protected override IEnumerator WorldChecks()
         {
             _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind, engine or census (slice 1c), look (slices 1c-2 and 2), cost (B54), catch or saves (slice 4a; saves on a copy of a real save), players (players on foot and shelter), driven (cars with a driver), storm or events (slice 5), night (slice 6), or all of them in one launch.");
-            _skip = Config.Bind("SelfTest", "Skip", "", "Mode = all: comma list of runs to leave out (saves, tornado, live, super, wind, engine, census, look, catch, players, driven, storm, events, night, cost).");
+            _skip = Config.Bind("SelfTest", "Skip", "", "Mode = all: comma list of runs or tags (seed, free) to leave out (saves, tornado, live, super, wind, engine, census, look, catch, players, driven, storm, events, night, cost).");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
@@ -73,6 +73,11 @@ namespace DisastersSelfTest
             if (_mode.Value == "wind")
             {
                 yield return Wind();
+                yield break;
+            }
+            if (_mode.Value == "engine")
+            {
+                yield return EngineRun();
                 yield break;
             }
             if (_mode.Value == "look" || _mode.Value == "cost")
@@ -240,12 +245,15 @@ namespace DisastersSelfTest
         private Vector3 LookPoint => _spot + Vector3.up * (_height * 0.5f);
 
         private readonly List<string> _exceptions = new List<string>();
-        private int _allExceptions;
+        private int _allExceptions, _shaderErrors;
+        private string _shaderError;
 
         private void HookLog(string report)
         {
             _exceptions.Clear();
             _allExceptions = 0;
+            _shaderErrors = 0;
+            _shaderError = null;
             var names = new List<string> { "DisastersSelfTest", "Disasters", "TornadoModel" };
             // The type names in the strip report ("removed=[AxB,...]").
             if (report != null)
@@ -253,11 +261,19 @@ namespace DisastersSelfTest
                     .Select(s => s.Substring(0, s.LastIndexOf('x'))));
             _logHook = Edition.HookUnityLog((msg, stack, type) =>
             {
+                // A material asked for a property as the wrong type: Unity logs it every frame it happens.
+                if (msg.Contains("doesn't have a") && msg.Contains("property"))
+                {
+                    if (_shaderErrors++ == 0) _shaderError = msg;
+                }
                 if (type != LogType.Exception) return;
                 _allExceptions++;
                 if (names.Any(n => (msg + "\n" + stack).Contains(n))) _exceptions.Add(msg);
             });
         }
+
+        private void CheckShaders(string id) =>
+            Check(id + " no shader errors", _shaderErrors == 0, _shaderErrors == 0 ? "" : $"{_shaderErrors} lines, first: {_shaderError}");
 
         private void UnhookLog()
         {

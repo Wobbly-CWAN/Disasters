@@ -46,7 +46,7 @@ namespace DisastersSelfTest
 
         private IEnumerator Eye(float distance, float height)
         {
-            yield return Pin(_stage - _view * distance + Vector3.up * 10f, _stage + Vector3.up * (0.5f * height));
+            yield return Pin(Lifted(_stage - _view * distance + Vector3.up * 10f), _stage + Vector3.up * (0.5f * height));
         }
 
         // The tornado at one age, started fresh a moment before so the picture is of that age.
@@ -127,6 +127,7 @@ namespace DisastersSelfTest
                 yield return Guard("B12 the end", AfterStop(), 60f);
             }
             // Also after a section that failed half way.
+            CheckShaders(cost ? "J1 cost:" : "J1 look:");
             Check("B13 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             RestoreLook();
             if (cost) yield return DropJoinedPlayers();

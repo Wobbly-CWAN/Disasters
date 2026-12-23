@@ -16,7 +16,7 @@ namespace DisastersSelfTest
     public partial class SelfTest
     {
         private PatchGroup _mooLive;
-        private bool _activated;
+        private bool _activated, _left;
 
         private static readonly List<double> _mooAges = new List<double>();
         private static readonly List<LifeState> _mooStates = new List<LifeState>();
@@ -56,6 +56,13 @@ namespace DisastersSelfTest
             float sum = 0f;
             for (int i = 0; i < output.numchannels; i++) sum += output.rmslevel[i] * output.rmslevel[i];
             return output.numchannels > 0 ? Mathf.Sqrt(sum / output.numchannels) : 0f;
+        }
+
+        // A camera is put by the foot's or the player's height, which can be under the ground where it stands.
+        private static Vector3 Lifted(Vector3 eye)
+        {
+            if (Ground.Terrain(eye.x, eye.z, out var h)) eye.y = Mathf.Max(eye.y, (float)h + 8f);
+            return eye;
         }
 
         private static ModPlayer Presser => Net.LocalPlayers.First();
@@ -99,6 +106,7 @@ namespace DisastersSelfTest
             yield return Guard("B6 B8 B9 a whole life", WholeLife(super), 600f);
             yield return Guard("B10 leave", Leaves(), 120f);
             UnhookLog();
+            CheckShaders(super ? "J1 super:" : "J1 normal:");
             Check("B10 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
         }
 
@@ -263,7 +271,7 @@ namespace DisastersSelfTest
             }
             yield return Frames(2);
             CheckNoPop("a friend joining", model, shown, scales);
-            yield return Gone("a friend joining", 7f);
+            yield return Gone("a friend joining", seconds);
             CheckStopped("a friend joining", gusts, roar);
             Check("B10 none starts while they are there", DisasterMenu.Summon(Presser, 13u) == null && Engine.Vortexes.Count == 0);
             OnlineGate.Forced = null;
@@ -409,7 +417,7 @@ namespace DisastersSelfTest
                     side = player - vortex.Foot;
                     side.y = 0f;
                     var foot = vortex.Foot;
-                    yield return Pin(foot + side.normalized * 70f + Vector3.up * 20f, foot + Vector3.up * (float)(0.5 * vortex.Life.Height));
+                    yield return Pin(Lifted(foot + side.normalized * 70f + Vector3.up * 20f), foot + Vector3.up * (float)(0.5 * vortex.Life.Height));
                     yield return Shot("rope");
                 }
                 if (!listened && vortex.Life.Phase == TornadoPhase.Hold)
@@ -431,7 +439,7 @@ namespace DisastersSelfTest
                     var look = foot + Vector3.up * (float)(0.5 * vortex.Life.Height);
                     foreach (var distance in super ? new[] { 280f, 100f } : new[] { 100f })
                     {
-                        yield return Pin(foot + side.normalized * distance + Vector3.up * 12f, look);
+                        yield return Pin(Lifted(foot + side.normalized * distance + Vector3.up * 12f), look);
                         Info($"DATA B6 shot far-{distance:F0} age={vortex.Age:F1} h={vortex.Life.Height:F1} w={vortex.Life.Width:F2}");
                         yield return Shot("far-" + (int)distance);
                     }
@@ -461,6 +469,7 @@ namespace DisastersSelfTest
             var roar = Engine.Vortexes[0].View.Sound.Roar;
             Unpin();
             LeaveToMainMenu();
+            _left = true;
             yield return Gone("leaving the world", 15f);
             CheckStopped("leaving the world", gusts, roar);
         }

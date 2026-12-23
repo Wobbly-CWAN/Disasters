@@ -19,12 +19,12 @@ namespace DisastersSelfTest
         private static readonly float[] OfflineFull = { -29.3f, -25.0f, -21.6f, -18.0f, -16.8f };
         private static readonly float[] FormingDistances = { 60f, 70f, 80f, 90f, 100f, 110f, 120f };
         private static readonly float[] OfflineForming = { -23.2f, -26.2f, -26.7f, -27.7f, -28.0f, -28.4f, -28.9f };
-        private const float Within = 3f, TestHeight = 45f;
+        private const float Within = 3f, TestHeight = 45f, Steady = 3f;
 
         private struct Sound
         {
             internal float Without, With, Peak;
-            internal float Added;
+            internal float Added, Drift;
             internal float WithoutLeft, WithoutRight, WithLeft, WithRight;
             internal float Left => Root(WithLeft, WithoutLeft);
             internal float Right => Root(WithRight, WithoutRight);
@@ -79,25 +79,40 @@ namespace DisastersSelfTest
             result(Mathf.Sqrt(total / n), Mathf.Sqrt(left / n), Mathf.Sqrt(right / n), peak);
         }
 
-        // The mix with the wind silenced and then with it, so the difference is the tornado's own.
+        // The mix with the wind silenced, with it, and silenced again, so the difference is the tornado's own and a background
+        // that changed meanwhile shows as drift between the two silent passes. Read again once if it did.
         private IEnumerator Compare(string what, Action<Sound> result, Action everyFrame = null)
         {
             var sound = new Sound();
-            for (int pass = 0; pass < 2; pass++)
+            var silent = new float[2];
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                TornadoSound.Muted = pass == 0;
-                float settle = Time.time + 1f;
-                while (Time.time < settle) { everyFrame?.Invoke(); yield return null; }
-                yield return Collect(3f, (t, l, r, p) =>
+                sound = new Sound();
+                for (int pass = 0; pass < 3; pass++)
                 {
-                    if (pass == 0) { sound.Without = t; sound.WithoutLeft = l; sound.WithoutRight = r; }
-                    else { sound.With = t; sound.WithLeft = l; sound.WithRight = r; sound.Peak = p; }
-                }, everyFrame);
+                    TornadoSound.Muted = pass != 1;
+                    float settle = Time.time + 1f;
+                    while (Time.time < settle) { everyFrame?.Invoke(); yield return null; }
+                    yield return Collect(3f, (t, l, r, p) =>
+                    {
+                        if (pass == 1) { sound.With = t; sound.WithLeft = l; sound.WithRight = r; sound.Peak = p; return; }
+                        silent[pass / 2] = t;
+                        // Mean square over both silent passes.
+                        sound.Without += t * t / 2f;
+                        sound.WithoutLeft += l * l / 2f;
+                        sound.WithoutRight += r * r / 2f;
+                    }, everyFrame);
+                }
+                sound.Without = Mathf.Sqrt(sound.Without);
+                sound.WithoutLeft = Mathf.Sqrt(sound.WithoutLeft);
+                sound.WithoutRight = Mathf.Sqrt(sound.WithoutRight);
+                sound.Drift = Mathf.Abs(Db(silent[1]) - Db(silent[0]));
+                if (sound.Drift <= Steady) break;
             }
             TornadoSound.Muted = false;
             sound.Added = Sound.Root(sound.With, sound.Without);
             var cameras = string.Join(";", ModCameras.All.Select(c => $"{c.LocalPlayerId}:{c.Camera.transform.position} ambient={c.InAmbientTrigger}"));
-            Info($"DATA wind {what} without={sound.Without:F5} ({Db(sound.Without):F1} dB) with={sound.With:F5} added={sound.Added:F5} ({Db(sound.Added):F1} dB) " +
+            Info($"DATA wind {what} without={sound.Without:F5} ({Db(sound.Without):F1} dB) with={sound.With:F5} added={sound.Added:F5} ({Db(sound.Added):F1} dB) drift={sound.Drift:F1} " +
                  $"leftAdded={sound.Left:F5} rightAdded={sound.Right:F5} masterPeak={sound.Peak:F3} ({Db(sound.Peak):F1} dBFS) level={TornadoSound.Level:F3} cameras={cameras}");
             result(sound);
         }
@@ -138,14 +153,30 @@ namespace DisastersSelfTest
             if (!ready.Ok) yield break;
             HookLog(null);
             yield return Guard("B45 forming", Forming(), 90f);
-            yield return Guard("B44 B46 distance", Distances(), 120f);
-            yield return Guard("B47 split-screen", Split(), 150f);
-            yield return Guard("M19 engine and music", EngineAndMusic(), 120f);
+            yield return Guard("B44 B46 distance", Distances(), 260f);
+            yield return Guard("B47 split-screen", Split(), 200f);
+            yield return Guard("M19 engine and music", EngineAndMusic(), 240f);
             yield return Guard("B48 lone", Lone(), 60f);
             yield return Guard("B48 stop", Stops(false), 150f);
             yield return Guard("B48 leave", Leaves(), 120f);
             UnhookLog();
             Check("B10 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        // M19 alone, for a launch without the wind run.
+        private IEnumerator EngineRun()
+        {
+            Check("B0 the world is the island", ModWorld.Kind == WorldKind.Island, ModWorld.Kind.ToString());
+            Settings.Active.Value = true;
+            _activated = true;
+            var ready = new Outcome();
+            yield return Until(() => Settings.File.ActiveHere && TornadoModel.Prefab, 60f, ready);
+            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.File.ActiveHere}");
+            if (!ready.Ok) yield break;
+            HookLog(null);
+            yield return Guard("M19 engine and music", EngineAndMusic(), 240f);
+            UnhookLog();
+            Check("M19 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
         }
 
         // The one left after the first has gone is at full level.
@@ -227,11 +258,12 @@ namespace DisastersSelfTest
             yield return Pin(Above(foot + _away * WindDistances[0]), look);
             var added = new float[WindDistances.Length];
             var without = new float[WindDistances.Length];
+            var drift = new float[WindDistances.Length];
             for (int i = 0; i < WindDistances.Length; i++)
             {
                 Aim(0, Above(foot + _away * WindDistances[i]), look);
                 int at = i;
-                yield return Compare($"B44 d={WindDistances[i]:F0}", s => { added[at] = s.Added; without[at] = s.Without; });
+                yield return Compare($"B44 d={WindDistances[i]:F0}", s => { added[at] = s.Added; without[at] = s.Without; drift[at] = s.Drift; });
             }
             // A reading at M19's touchdown distance, for the record.
             Aim(0, Above(foot + _away * 180f), look);
@@ -244,12 +276,18 @@ namespace DisastersSelfTest
                 double gain = TornadoSound.Gain(d, life.Height, life.Wind, false), near = TornadoSound.Gain(WindDistances[last], life.Height, life.Wind, false);
                 float predicted = Db((float)(gain / near)), got = Db(added[i]) - Db(added[last]);
                 float offline = Meter(OfflineFull[i]);
-                if (i > 0) Check($"B44 {d:F0} m is louder than {WindDistances[i - 1]:F0} m", added[i] > added[i - 1], $"{added[i]:F5} against {added[i - 1]:F5}");
-                if (i < last) Check($"B44 {d:F0} m against 10 m within {Within:F0} dB of Gain", Mathf.Abs(got - predicted) <= Within, $"{got:F1} dB, predicted {predicted:F1}");
-                Check($"B44 {d:F0} m within {Within:F0} dB of the offline level", Mathf.Abs(Db(added[i]) - Db(offline)) <= Within,
-                    $"{Db(added[i]):F1} dB against {Db(offline):F1} dB");
+                bool steady = drift[i] <= Steady;
+                if (!steady) Skip($"B44 {d:F0} m", "the background changed");
+                if (i > 0 && steady && drift[i - 1] <= Steady)
+                    Check($"B44 {d:F0} m is louder than {WindDistances[i - 1]:F0} m", added[i] > added[i - 1], $"{added[i]:F5} against {added[i - 1]:F5}");
+                if (i < last && steady && drift[last] <= Steady)
+                    Check($"B44 {d:F0} m against 10 m within {Within:F0} dB of Gain", Mathf.Abs(got - predicted) <= Within, $"{got:F1} dB, predicted {predicted:F1}");
+                if (steady)
+                    Check($"B44 {d:F0} m within {Within:F0} dB of the offline level", Mathf.Abs(Db(added[i]) - Db(offline)) <= Within,
+                        $"{Db(added[i]):F1} dB against {Db(offline):F1} dB");
             }
-            Check("B44 at 250 m added is at least 1.5 times the mix without it", added[0] >= 1.5f * without[0], $"{added[0]:F5} added, {without[0]:F5} without");
+            if (drift[0] <= Steady)
+                Check("B44 at 250 m added is at least 1.5 times the mix without it", added[0] >= 1.5f * without[0], $"{added[0]:F5} added, {without[0]:F5} without");
 
             // B46: the camera looks along the circle, so the tornado is to one side.
             var eye = Above(foot + _away * 100f);
@@ -329,8 +367,10 @@ namespace DisastersSelfTest
         {
             var character = Character();
             var at = character.GetPlayerPosition();
+            _away = Flat(ClearYaw(at, 180f));
             var cars = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
-                .Where(v => v && v.gameObject.activeInHierarchy && v.GetComponentInChildren<PlayerVehicleRoadSound>() && v.GetActionEnterExitInteract()
+                .Where(v => v && v.gameObject.activeInHierarchy && !v.name.StartsWith("ToyCar", StringComparison.Ordinal)
+                            && v.GetComponentInChildren<PlayerVehicleRoadSound>() && v.GetActionEnterExitInteract()
                             && v.GetActionEnterExitInteract().GetControllersInVehicleCount() == 0)
                 .OrderBy(v => (v.transform.position - at).sqrMagnitude).ToList();
             if (cars.Count == 0) { Check("M19 a car to sit in", false, "none loaded"); yield break; }
@@ -346,26 +386,48 @@ namespace DisastersSelfTest
             Check("M19 the player sits in a car", seated.Ok, $"{carName}, {(car.transform.position - at).magnitude:F0} m away");
             if (!seated.Ok) yield break;
             yield return Wait(3f);
+            // The game puts a new vehicle in a parked one's place when someone gets in.
+            car = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .FirstOrDefault(v => v && v.GetActionEnterExitInteract() && v.GetActionEnterExitInteract().GetControllersInVehicleCount() > 0);
+            Check("M19 the car in use is found", car, carName);
+            if (!car) yield break;
+            carName = car.name;
+            var road = car.GetComponentInChildren<PlayerVehicleRoadSound>();
+            if (road) road.TurnEngineOn(true);
+            // The game writes the real speed too, so this is repeated every frame: a standing car then sounds like a driving one.
+            Action drive = () => { if (road) road.SetCurrentSpeedMPH(50f, true); };
+            float idle = 0f;
+            yield return Collect(3f, (t, l, r, p) => idle = t);
             float inCar = 0f;
-            yield return Collect(3f, (t, l, r, p) => inCar = t);
+            yield return Collect(3f, (t, l, r, p) => inCar = t, drive);
+            Check("M19 the engine is heard", inCar >= 1.4f * idle, $"{inCar:F5} driving, {idle:F5} idle");
             bool gameMusic = UnitySingleton<MusicManager>.Instance.IsMusicPlaying();
             var music = StartMusic();
             yield return Wait(4f);
             float withMusic = 0f;
-            yield return Collect(3f, (t, l, r, p) => withMusic = t);
-            Info($"DATA wind M19 car='{carName}' carAlive={(bool)car} seated={Presser.IsSeated == true} mixOnFoot={walking:F5} inCar={inCar:F5} inCarWithMusic={withMusic:F5} gameMusicPlaying={gameMusic} startedMusic='{_music}'");
+            yield return Collect(3f, (t, l, r, p) => withMusic = t, drive);
+            Info($"DATA wind M19 car='{carName}' carAlive={(bool)car} seated={Presser.IsSeated == true} mixOnFoot={walking:F5} idle={idle:F5} driving={inCar:F5} drivingWithMusic={withMusic:F5} gameMusicPlaying={gameMusic} startedMusic='{_music}'");
             Check("M19 music is on", music.isValid(), _music ?? "no music event");
             Check("M19 the car is still there with the player in it", car && Presser.IsSeated == true, carName);
 
             var camera = ModCameras.All.First(c => c.LocalPlayerId == Presser.LocalPlayerId).Camera.transform;
+            // For the record: engine and music at touchdown distance, then the engine alone at 100 m.
+            if (Standing(camera.position + _away * 180f) == null) { Check("M19 a standing tornado starts", false); yield break; }
+            yield return Wait(1.5f);
+            yield return Compare("M19 reading, engine and music, d=180", s => { }, drive);
+            yield return Clear();
             var live = Standing(camera.position + _away * 100f);
             if (live == null) { Check("M19 a standing tornado starts", false); yield break; }
+            if (music.isValid()) music.setPaused(true);
+            yield return Wait(1.5f);
+            yield return Compare("M19 reading, engine only, d=100", s => { }, drive);
+            if (music.isValid()) music.setPaused(false);
             yield return Wait(1.5f);
             var foot = live.Vortex.Foot;
             float d = new Vector2(camera.position.x - foot.x, camera.position.z - foot.z).magnitude;
             yield return Compare($"M19 car and music, d={d:F0}", s =>
                 Check("M19 at 100 m in a running car with music, added is at least the rest of the mix", s.Added >= s.Without && d > 90f && d < 110f,
-                    $"{Db(s.Added):F1} dB added, {Db(s.Without):F1} dB the rest, at {d:F0} m"));
+                    $"{Db(s.Added):F1} dB added, {Db(s.Without):F1} dB the rest, at {d:F0} m"), drive);
             if (music.isValid()) { music.stop(FMOD.Studio.STOP_MODE.IMMEDIATE); music.release(); }
             if (car) car.GetActionEnterExitInteract().RequestExit(LocalPc(0));
             yield return Wait(2f);

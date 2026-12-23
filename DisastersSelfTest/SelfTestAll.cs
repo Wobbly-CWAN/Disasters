@@ -1,6 +1,6 @@
-// Mode = all: every run in one launch, on a copy seeded with a real save (the runner's --seed <archive> and --slot). Each
-// run cleans up after itself, so the next starts from the same place. Everything takes well over an hour (--timeout 6600);
-// leave runs out with Skip to keep the launch short (saves, look and catch take about 40 minutes: --timeout 2700).
+// Mode = all: every section in one launch. Each cleans up after itself, so the next starts from the same place. A section has
+// a tag: "seed" ones want a copy seeded with a real save (the runner's --seed <archive> and --slot), "free" ones don't.
+// Skip takes names or tags. The minutes are estimates, about 52 for the seed sections and 40 for the free ones.
 using System;
 using System.Collections;
 using System.Linq;
@@ -20,30 +20,34 @@ namespace DisastersSelfTest
             var start = Character().GetPlayerPosition();
             // Saves first, while the world is closest to the seeded one; catch after the rest, as it reloads the world; cost last,
             // as it adds a second player.
-            var runs = new (string Name, Func<IEnumerator> Run, float Limit)[]
+            var runs = new (string Name, string Tag, float Minutes, Func<IEnumerator> Run, float Limit)[]
             {
-                ("saves", Saves, 1300f),
-                ("tornado", TornadoRun, 1200f),
-                ("live", () => Live(false), 900f),
-                ("super", () => Live(true), 900f),
-                ("wind", Wind, 900f),
-                ("census", Census, 1200f),
-                ("look", () => Look(false), 700f),
-                ("catch", Catching, 1500f),
-                ("players", Players, 900f),
-                ("driven", Driven, 500f),
-                ("storm", StormSection, 500f),
-                ("events", EventsSection, 500f),
-                ("night", NightSection, 700f),
-                ("cost", () => Look(true), 400f),
+                ("saves", "seed", 15f, Saves, 1300f),
+                ("tornado", "free", 2.5f, TornadoRun, 1200f),
+                ("live", "free", 5f, () => Live(false), 900f),
+                ("super", "free", 6f, () => Live(true), 900f),
+                ("wind", "free", 6f, Wind, 1200f),
+                ("engine", "seed", 2f, EngineRun, 300f),
+                ("census", "seed", 7f, Census, 1200f),
+                ("look", "free", 4f, () => Look(false), 700f),
+                ("catch", "seed", 16f, Catching, 1500f),
+                ("players", "seed", 8f, Players, 900f),
+                ("driven", "seed", 4f, Driven, 500f),
+                ("storm", "free", 4f, StormSection, 500f),
+                ("events", "free", 4f, EventsSection, 500f),
+                ("night", "free", 5f, NightSection, 700f),
+                ("cost", "free", 3f, () => Look(true), 400f),
             };
             var skip = _skip.Value.Split(',').Select(x => x.Trim()).ToList();
-            foreach (var run in runs)
+            var chosen = runs.Where(r => !skip.Contains(r.Name) && !skip.Contains(r.Tag)).ToList();
+            // The wind run has the engine reading in it.
+            if (chosen.Any(r => r.Name == "wind")) chosen.RemoveAll(r => r.Name == "engine");
+            Info($"DATA all: {string.Join(", ", chosen.Select(r => r.Name))}; about {chosen.Sum(r => r.Minutes):F0} minutes");
+            foreach (var run in chosen)
             {
-                if (skip.Contains(run.Name)) { Info($"DATA all: {run.Name} left out"); continue; }
-                Info($"DATA all: {run.Name} at {Time.realtimeSinceStartup:F0} s");
+                Info($"DATA all: {run.Name} [{run.Tag}, about {run.Minutes} min] at {Time.realtimeSinceStartup:F0} s");
                 yield return Guard(run.Name, run.Run(), run.Limit);
-                yield return Guard(run.Name + " cleanup", CleanUp(start), 120f);
+                yield return Guard(run.Name + " cleanup", CleanUp(start), 400f);
             }
         }
 
@@ -54,6 +58,20 @@ namespace DisastersSelfTest
             UnhookLog();
             _mooAges.Clear();
             _mooStates.Clear();
+            // The live and wind sections end by leaving the world.
+            if (_left)
+            {
+                _left = false;
+                var menu = new Outcome();
+                yield return Until(() => OnMainMenu, 120f, menu);
+                if (!menu.Ok) { Check("the main menu loads", false, "120 s"); yield break; }
+                yield return Wait(3f);
+                var back = new Outcome();
+                yield return EnterWorld(SaveSlot.Value, back);
+                if (!back.Ok) yield break;
+                _spawned.Clear();
+                yield return Wait(10f);
+            }
             ShowUi(true);
             foreach (var player in Net.LocalPlayers.ToList()) ModMenu.Close(player);
             yield return DropJoinedPlayers();
