@@ -100,7 +100,7 @@ namespace Disasters
         {
             Pull = 0.63, SuperPull = 0.46, Lift = 0.32, SuperLift = 0.23, Up = 5, UpPerStrength = 2.5,
             ThrowFrom = 0.29, ThrowTo = 0.45, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 6, SecondsTo = 8,
-            Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.3, OuterBase = 4, OuterPerStrength = 4,
+            Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.3, OuterBase = 3, OuterPerStrength = 2,
             SpinFrom = 0.5, SpinTo = 1,
         };
 
