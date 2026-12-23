@@ -12,6 +12,9 @@ namespace Disasters
         /// <summary>The ground point under the funnel.</summary>
         internal Vector3 Foot { get; private set; }
         internal bool Over => Entry.Over(Life, Age);
+        /// <summary>The clock when a player on this PC last saw it, from shortly before it may die.</summary>
+        internal double SeenAt { get; set; } = double.NaN;
+        internal bool Unseen(double now) => now - SeenAt >= Sight.Delay;
         /// <summary>Its buildup hasn't begun: nothing of it shows or pulls.</summary>
         internal bool Waiting => Age < -Entry.Plan.Buildup;
 
@@ -37,10 +40,11 @@ namespace Disasters
             Life = Entry.EndedAt.HasValue ? LifeCurve.EndEarly(plan, Entry.EndFrom, now - Entry.EndedAt.Value)
                                           : Warning.Shape(LifeCurve.At(plan, Age), plan, Age, Entry.Warning);
             var at = plan.Path.At(Age);
+            if (double.IsNaN(SeenAt) && Age >= plan.Stay - Sight.Delay) SeenAt = now;
             // Snapped to the ground until touchdown, when nothing of it reaches the ground yet.
             bool snap = !_grounded || Age < 0;
             _base = Ground.Base(at, _base, snap, seconds);
-            _grounded |= Ground.Terrain(at.X, at.Z, out _);
+            _grounded = true;
             Foot = new Vector3((float)at.X, _base, (float)at.Z);
         }
     }

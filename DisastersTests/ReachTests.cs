@@ -75,10 +75,7 @@ internal static class ReachTests
                 {
                     var plan = TornadoPlan.Natural(seed, TornadoKind.Normal, new Point2(0, 0));
                     if (plan.Life < plan.PlannedArrival + 30 + plan.Dissipation - 1e-6) early++;
-                    // A path that leaves the world is cut at the edge, and may be shorter.
-                    var last = plan.Path.Points[plan.Path.Points.Length - 1];
-                    if (plan.Path.Arc[plan.Path.Arc.Length - 1] < plan.Path.Speed * plan.Life - 10
-                        && Math.Abs(last.X) < PathBuilder.Edge - 10 && Math.Abs(last.Z) < PathBuilder.Edge - 10) short_++;
+                    if (plan.Path.Arc[plan.Path.Arc.Length - 1] < plan.Path.Speed * plan.Life - 10) short_++;
                     dying.Add(plan.Dissipation / plan.Life);
                 }
                 finally { Tuning.Ending = 1; Tuning.Speed = 1; }

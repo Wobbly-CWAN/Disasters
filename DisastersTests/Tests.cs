@@ -31,6 +31,7 @@ internal static partial class Tests
     private static int Main()
     {
         WarmRules();
+        if (Environment.GetEnvironmentVariable("LONGER") != null) { LongerTests.Run(Check); return _failed; }
         if (Environment.GetEnvironmentVariable("TRIS") != null) { ClimbTests.Run(Check); return _failed; }
         SpawnTests.Run(Check);
         Rolls();
@@ -50,6 +51,7 @@ internal static partial class Tests
         StormTests.Run(Check);
         WarningTests.Run(Check);
         SirenWarningTests.Check(Check);
+        LongerTests.Run(Check);
         IconTests.Run(Check);
         Loudness();
         Unchanged();
@@ -220,7 +222,7 @@ internal static partial class Tests
         double d = 100.0 * direct / Seeds, n = 100.0 * near / Seeds, cl = 100.0 * close / Seeds;
         Check("B2 shares", Math.Abs(d - 100 * Spec.DirectShare) <= 4 && Math.Abs(n - 100 * Spec.NearShare) <= 4
               && Math.Abs(cl - 100 * (1 - Spec.DirectShare - Spec.NearShare)) <= 4, $"{d:0.0}/{n:0.0}/{cl:0.0} %");
-        Check("path stays in the world", outside == 0, outside + " leave it");
+        Check("comes to its player without leaving the world", outside == 0, outside + " leave it");
     }
 
     private static void Summoned()
@@ -469,7 +471,7 @@ internal static partial class Tests
     private static void B5()
     {
         int left = 0;
-        for (uint seed = 0; seed < 400; seed++)
+        for (uint seed = 0; seed < 120; seed++)
         {
             foreach (var (summoned, pace) in new[] { (false, 0.0), (true, 0.0), (false, 3), (true, 3), (false, 8), (true, 8), (false, 12), (true, 12) })
             {

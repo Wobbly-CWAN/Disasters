@@ -27,7 +27,7 @@ namespace Disasters
             StartMinRandom = 480, StartMaxRandom = 600, StartMinSummoned = 420, StartMaxSummoned = 500, StartPerHeight = 0.95,
             SpeedMinRandom = 6, SpeedMaxRandom = 7.5, SpeedMinSummoned = 6.5, SpeedMaxSummoned = 7.8,
             ArrivalMin = 0, ArrivalMax = 0,
-            HoldMin = 30, HoldMax = 50, LongDissipation = 90, GrowthOfArrival = 0.5,
+            StayMin = 330, StayMax = 460, LeaveAfter = 0.92, Dissipation = 90, DissipationRandom = 90, GrowthOfArrival = 0.5,
             DirectShare = 0.30, NearShare = 0.50,
             DirectMissMax = 0.08, NearMissMin = 0.16, NearMissMax = 0.4, CloseMissMin = 0.4, CloseMissMax = 0.6,
             SummonMissMaxOfHeight = 0.6,
@@ -53,11 +53,13 @@ namespace Disasters
         // A random one's arrival age is kept in this range; 0 and 0: it is just the distance over the speed.
         internal double ArrivalMin = 40, ArrivalMax = 60;
 
-        // Life. HoldMax 0: a random one draws LifeMin to LifeMax and dissipates over a share of it; a summoned one lives
-        // for the arrival age plus SummonAfter. Else every one lives for the arrival, the hold and the dissipation.
-        internal double LifeMin = 165, LifeMax = 215, GrowthFraction = 0.30, DissipationFraction = 0.42;
-        internal double SummonAfterMin = 90, SummonAfterMax = 120, SummonDissipation = 60;
-        internal double HoldMin, HoldMax, LongDissipation;
+        // Life. It stays this long after touchdown, watched or not; from then on it dies once nobody sees it (Sight). Its path
+        // leads off the map after LeaveAfter times that, where it dies watched or not. A supertornado is seen from nearly
+        // everywhere, so its way out comes first.
+        internal double StayMin = 230, StayMax = 390, LeaveAfter = 1.5;
+        internal double Dissipation = 60, DissipationRandom = 80;
+        /// <summary>It never stays longer than this after its pass, wherever it is.</summary>
+        internal const double StayMost = 900;
 
         // Growth is over by this share of the arrival age, so it arrives at full size.
         internal double GrowthOfArrival = 0.8;

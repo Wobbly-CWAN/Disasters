@@ -29,6 +29,7 @@ namespace Disasters
             Log.LogInfo(TuningConfig.Changed());
             DisasterMenu.Bind(this);
             // Builds the rules' lists now, while the game starts: at the first tornado it is a visible hitch.
+            Island.Warm();
             CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });
         }
 

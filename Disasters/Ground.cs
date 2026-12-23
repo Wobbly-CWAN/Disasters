@@ -65,10 +65,10 @@ namespace Disasters
         }
 
         /// <summary>The height the funnel stands at, moving toward the ground at up to 14 m/s; snapped with
-        /// <paramref name="snap"/>. Where no terrain is loaded it keeps the last height.</summary>
+        /// <paramref name="snap"/>. Where no terrain is loaded the coarse map says how high.</summary>
         internal static float Base(Point2 at, float last, bool snap, float seconds)
         {
-            if (!Terrain(at.X, at.Z, out var h)) return last;
+            if (!Terrain(at.X, at.Z, out var h)) h = Island.Height(at.X, at.Z);
             float want = (float)Math.Max(h, PathBuilder.SeaLevel);
             return snap ? want : Mathf.MoveTowards(last, want, EaseSpeed * seconds);
         }

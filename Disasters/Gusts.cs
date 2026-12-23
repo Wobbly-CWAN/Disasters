@@ -9,7 +9,7 @@ namespace Disasters
     {
         internal const double Weakest = 0.35;
         internal const double MinGap = 4.5, MaxGap = 11, MinLength = 1.1, MaxLength = 2.4, PairShare = 0.3, PairGap = 0.4;
-        private const double Last = 700, Attack = 0.3;
+        private const double Last = 3200, Attack = 0.3;
 
         internal struct Gust { internal double Start, Length, Strength; }
 

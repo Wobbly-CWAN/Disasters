@@ -71,6 +71,15 @@ namespace Disasters
                 catch (Exception e) { _flashBroken = Broken("flashes", e); Quietly(() => _flash?.Hide()); }
         }
 
+        /// <summary>Nothing of it, while the fog hides it from everyone.</summary>
+        internal void Hide()
+        {
+            Quietly(Props.Hide);
+            Quietly(() => Cloud?.Puffs.Hide());
+            Quietly(() => { Ring?.Dust.Hide(); Ring?.Debris.Hide(); });
+            Quietly(() => _flash?.Hide());
+        }
+
         private CloudFlash _flash;
 
         // Loaded in the middle of a tornado: the puffs come in over a moment instead of all at once.

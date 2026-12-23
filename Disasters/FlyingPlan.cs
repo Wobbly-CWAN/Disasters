@@ -108,11 +108,15 @@ namespace Disasters
             internal int Kind;
             internal double AxisX, AxisY, AxisZ;
             internal readonly List<Trip> Trips = new List<Trip>();
+            /// <summary>Its number, the power it needs, and when its next trip may start.</summary>
+            internal int Index;
+            internal double Threshold, Next;
         }
 
         private readonly TornadoPlan _plan;
         private readonly Prop[] _props;
-        private readonly double _break;
+        // Read each time: the life's end is only decided while it is there.
+        private double Break => BreakAge(_plan);
 
         internal int Props => _props.Length;
         /// <summary>Times the props' own size: beside a supertornado they would otherwise vanish.</summary>
@@ -133,7 +137,6 @@ namespace Disasters
         internal FlyingPlan(TornadoPlan plan, int order, bool[] loaded = null)
         {
             _plan = plan;
-            _break = BreakAge(plan);
             int count = Count(plan, order);
             bool any = loaded == null || Array.IndexOf(loaded, true) >= 0;
             var used = new bool[PropKind.All.Length];
@@ -150,7 +153,9 @@ namespace Disasters
                 prop.Kind = Pick(group < 0.6, pick, used, loaded);
                 if (prop.Kind < 0) continue;
                 used[prop.Kind] = true;
-                Schedule(prop, i, count, delay);
+                prop.Index = i;
+                prop.Threshold = 0.3 + 0.6 * i / count;
+                prop.Next = Passes(prop.Threshold) + delay;
                 props.Add(prop);
             }
             _props = props.ToArray();
@@ -201,14 +206,14 @@ namespace Disasters
             return high;
         }
 
-        private void Schedule(Prop prop, int i, int count, double delay)
+        // Adds its trips up to an age.
+        private void Schedule(Prop prop, double until)
         {
-            double threshold = 0.3 + 0.6 * i / count, size = PropKind.All[prop.Kind].Size * Enlarged;
-            double start = Passes(threshold) + delay;
+            double size = PropKind.All[prop.Kind].Size * Enlarged, start = prop.Next;
+            int i = prop.Index;
             bool super = _plan.Kind == TornadoKind.Super;
-            for (int k = 0; start < _break; k++)
+            for (int k = prop.Trips.Count; start <= until; k++)
             {
-                if (start > _plan.Life - _plan.Dissipation && LifeCurve.At(_plan, start).Power < threshold) break;
                 var rng = new Rng(unchecked(_plan.Seed ^ 0x3c6ef372u ^ ((uint)i * 0x9e3779b1u) ^ ((uint)(k + 1) * 0x85ebca6bu)));
                 // Drawn in one fixed order, whether used or not.
                 double length = rng.Range(7, 12), gap = rng.Range(0.3, 1.5), j = rng.Next01(), phase = rng.Range(0, 2 * Math.PI);
@@ -228,6 +233,7 @@ namespace Disasters
                 // The same object is used again, so the next trip waits for a throw to land.
                 start += Math.Max(length, trip.Throws ? trip.ThrowAt + trip.FallFor : 0) + gap;
             }
+            prop.Next = start;
         }
 
         private static double Rise(double u) => 0.95 * Math.Pow(Math.Max(0, u), 0.85);
@@ -260,16 +266,21 @@ namespace Disasters
             };
         }
 
+        // Started by then. While it dies, only as long as the power is enough; it only falls, so one that fails is the last.
+        private bool Goes(Prop prop, Trip trip, double by) =>
+            trip.Start <= by && (trip.Start <= _plan.Life - _plan.Dissipation || LifeCurve.At(_plan, trip.Start).Power >= prop.Threshold);
+
         /// <summary>Prop <paramref name="i"/> at an age.</summary>
         /// <param name="stopAge">The age at which it was stopped early, if it was.</param>
         internal PropPose At(int i, double age, double? stopAge = null)
         {
             var prop = _props[i];
             double size = PropKind.All[prop.Kind].Size * Enlarged;
-            double release = stopAge.HasValue ? Math.Min(_break, stopAge.Value) : _break;
-            int k = -1;
+            double release = stopAge.HasValue ? Math.Min(Break, stopAge.Value) : Break;
             double starts = Math.Min(age, release);
-            while (k + 1 < prop.Trips.Count && prop.Trips[k + 1].Start <= starts) k++;
+            Schedule(prop, starts);
+            int k = prop.Trips.Count - 1;
+            while (k >= 0 && !Goes(prop, prop.Trips[k], starts)) k--;
             var pose = new PropPose { Trip = k };
             if (k < 0) return pose;
             var trip = prop.Trips[k];

@@ -31,6 +31,7 @@ namespace Disasters
             Add(mod, "sirenpause", 0f, 4f, "How long the sirens stay quiet after they've sounded; a tornado warned of in that time comes without them. 1 is 5 minutes; 0 is sirens for every tornado." + Live, v => Tuning.SirenPause = v);
             Add(mod, "bangs", 0f, 3f, "How often it bangs and crashes. 1 is about every 5 s close by; 0 is never." + Live, v => Tuning.Bangs = v);
             Add(mod, "shake", 0f, 3f, "Strength of the camera shakes. 0 is none, and no rumble from them either." + Live, v => Tuning.Shake = v);
+            Add(mod, "lifetime", 0.3f, 3f, "How long it stays. 1: about 4 to 6 1/2 minutes after touchdown, 5 to 7 1/2 for a super. After that it dies once nobody sees it, or out over the sea, and after 15 minutes at the latest." + Next, v => Tuning.Lifetime = v);
             Add(mod, "buildup", 0.2f, 4f, "Time it takes to form, after the warning. 1 is 51 to 75 s, half again for a super." + Next, v => Tuning.Buildup = v);
             Add(mod, "ending", 0.3f, 4f, "Time it takes to die. 1 is 60 s, 90 s for a super." + Next, v => Tuning.Ending = v);
             Add(mod, "speed", 0.3f, 3f, "How fast it travels. 1 is 3.5 to 5 m/s, 6.5 to 7.8 for a super." + Next, v => Tuning.Speed = v);

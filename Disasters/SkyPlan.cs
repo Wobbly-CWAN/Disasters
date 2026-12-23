@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Disasters
 {
@@ -39,19 +40,21 @@ namespace Disasters
 
             var rng = new Rng(plan.Seed ^ 0x51f15eed);
             // A supertornado flashes in its cloud; a normal one inside its funnel, shown at night only.
-            int most = 200;
-            _flashes = new double[most];
-            _flashU = new double[most];
-            _flashA = new double[most];
+            // Enough for the longest life it can have; aimed again at touchdown, that may still grow.
+            double until = plan.Life + 300;
+            List<double> flashes = new List<double>(), us = new List<double>(), angles = new List<double>();
             double at = -0.9 * plan.Buildup;
             double min = _super ? 1.5 : 3, max = _super ? 4 : 8;
-            for (int i = 0; i < most; i++)
+            while (at < until)
             {
-                _flashes[i] = at;
-                _flashU[i] = rng.Next01();
-                _flashA[i] = rng.Range(0, 2 * Math.PI);
+                flashes.Add(at);
+                us.Add(rng.Next01());
+                angles.Add(rng.Range(0, 2 * Math.PI));
                 at += rng.Range(min, max);
             }
+            _flashes = flashes.ToArray();
+            _flashU = us.ToArray();
+            _flashA = angles.ToArray();
         }
 
         // Several supertornados share the cost: the second has 0.7 of the first's, the rest half.
