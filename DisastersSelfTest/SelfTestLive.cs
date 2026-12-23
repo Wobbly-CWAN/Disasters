@@ -34,8 +34,6 @@ namespace DisastersSelfTest
 
         private void RestoreLive()
         {
-            _mooLive?.Harmony.UnpatchSelf();
-            _mooLive = null;
             OnlineGate.Forced = null;
             TornadoSound.Muted = false;
             Engine.End();
@@ -97,7 +95,8 @@ namespace DisastersSelfTest
             Check("B0 active here and the model loaded", ready.Ok, $"activeHere={file.ActiveHere}");
             if (!ready.Ok) yield break;
             HookLog(null);
-            _mooLive = ModPatches.Group(this, "moo count", g => g.Patch(g.Method(typeof(AnimationSound), "OnPlaySound", typeof(string)),
+            // Once a launch: the toolkit keeps a group's name, so a second one of it throws. AfterMoo ignores cows that aren't ours.
+            if (_mooLive == null) _mooLive = ModPatches.Group(this, "moo count", g => g.Patch(g.Method(typeof(AnimationSound), "OnPlaySound", typeof(string)),
                 postfix: new HarmonyMethod(typeof(SelfTest), nameof(AfterMoo))));
             Check("B9 the sound patch applies", _mooLive.Active, _mooLive.Error);
 
