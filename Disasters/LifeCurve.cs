@@ -32,6 +32,12 @@ namespace Disasters
         /// <summary>The funnel mesh's top in the model's local units; it stays there whatever the length.</summary>
         internal const double MeshTop = 72.5;
 
+        /// <summary>The way the game's own "Tornado Spin" clip turns the model's parts, in <see cref="FlyingPlan.Spin"/>'s
+        /// sense: +Y, clockwise from above, so against the forces.</summary>
+        internal const double ClipSpin = -1;
+        /// <summary>The model's x scale is mirrored, which turns the clip and the texture scroll the forces' way.</summary>
+        internal const double MirrorX = -1;
+
         /// <summary>localPosition.y of the funnel, whose y scale is Length.</summary>
         internal double FunnelLift => MeshTop * (1 - Length);
         internal bool FunnelVisible => Length >= 0.03;

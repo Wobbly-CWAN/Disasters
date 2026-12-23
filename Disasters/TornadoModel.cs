@@ -68,7 +68,7 @@ namespace Disasters
                 var root = Object.Instantiate(Prefab, model._holder.transform);
                 model.Root = root;
                 model.Report = Strip(root);
-                root.transform.localScale = Prefab.transform.localScale * (height / FullHeight);
+                root.transform.localScale = Mirrored(Prefab.transform.localScale * (height / FullHeight));
                 root.transform.position = ground;
                 // sea-level rings, mostly underground on land
                 var rings = root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Storm Water Rings");
@@ -81,6 +81,13 @@ namespace Disasters
                 model.Destroy();
                 throw;
             }
+        }
+
+        // Turns the model the way the forces pull (LifeState.MirrorX). Unity flips the culling for a negative scale.
+        private static Vector3 Mirrored(Vector3 scale)
+        {
+            scale.x *= (float)LifeState.MirrorX;
+            return scale;
         }
 
         // The parts Apply drives, with their own values to work from.
@@ -159,7 +166,7 @@ namespace Disasters
                 position.y += (float)LifeState.MeshTop * scale.y * (1f - length);
                 scale = Vector3.Scale(scale, new Vector3((float)state.Width, length, (float)state.Width));
             }
-            Root.transform.localScale = scale;
+            Root.transform.localScale = Mirrored(scale);
             Root.transform.position = position;
             // The funnel turns the cloud's colour as it lifts into it.
             _tint = (float)state.Tint;
