@@ -119,7 +119,7 @@ namespace Disasters
             {
                 double z = (age - gone) / plan.Dissipation;
                 double thin = S(0, BreakAt, z);
-                double y = Math.Max(0, Math.Min(1, (z - BreakAt) / 0.32));
+                double y = Math.Max(0, Math.Min(1, (z - BreakAt) / 0.22));
                 state.Phase = z < 1 ? TornadoPhase.Dissipation : TornadoPhase.Gone;
                 state.Width = Lerp(state.Width, RopeWidth, thin);
                 double power = Lerp(state.Power, RopePower, thin);
@@ -129,9 +129,9 @@ namespace Disasters
                 state.Power = power;
                 state.Wobble = Lerp(1, 2.5, thin);
                 state.Length = 1 - y * Math.Sqrt(y);
-                state.Tint = S(BreakAt, 0.92, z);
-                // Not before the funnel's stub has stopped showing (z 0.91).
-                state.Cloud = 1 - S(0.89, 1, z);
+                state.Tint = S(BreakAt, 0.80, z);
+                // Not before the funnel's stub has stopped showing (z 0.82).
+                state.Cloud = 1 - S(0.80, 1, z);
                 state.Rings3 *= 1 - S(0, 0.30, z);
                 state.RingsTop *= 1 - S(0.10, 0.35, z);
                 state.Rings *= 1 - S(0.30, 0.55, z);
