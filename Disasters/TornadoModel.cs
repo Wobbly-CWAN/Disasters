@@ -215,10 +215,7 @@ namespace Disasters
         private void Slow(Material material, string name)
         {
             if (!material.HasProperty(name)) return;
-            // A speed is a number on some shaders and a direction on others; the slot's type decides which the shader reads.
-            var vector = material.GetVector(name);
-            if (vector != Vector4.zero) _block.SetVector(name, vector * SuperSpin);
-            else _block.SetFloat(name, material.GetFloat(name) * SuperSpin);
+            _block.SetFloat(name, material.GetFloat(name) * SuperSpin);
         }
 
         internal void SetVisible(bool on)
