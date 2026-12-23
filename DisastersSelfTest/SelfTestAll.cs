@@ -18,22 +18,22 @@ namespace DisastersSelfTest
         {
             yield return Wait(5f);
             var start = Character().GetPlayerPosition();
-            // Saves first, while the world is closest to the seeded one; catch after the rest, as it reloads the world; cost last,
-            // as it adds a second player.
+            // Catch first, so a run says early whether anything lifts; then what else needs the seeded save, census last of
+            // those. Cost at the very end, as it adds a second player.
             var runs = new (string Name, string Tag, float Minutes, Func<IEnumerator> Run, float Limit)[]
             {
+                ("catch", "seed", 16f, Catching, 1500f),
                 ("saves", "seed", 15f, Saves, 1300f),
+                ("players", "seed", 8f, Players, 900f),
+                ("driven", "seed", 4f, Driven, 500f),
+                ("several", "seed", 4f, Several, 450f),
+                ("engine", "seed", 2f, EngineRun, 300f),
+                ("census", "seed", 7f, Census, 1200f),
                 ("tornado", "free", 2.5f, TornadoRun, 1200f),
                 ("live", "free", 5f, () => Live(false), 900f),
                 ("super", "free", 6f, () => Live(true), 900f),
                 ("wind", "free", 6f, Wind, 1200f),
-                ("engine", "seed", 2f, EngineRun, 300f),
-                ("census", "seed", 7f, Census, 1200f),
                 ("look", "free", 4f, () => Look(false), 700f),
-                ("catch", "seed", 16f, Catching, 1500f),
-                ("players", "seed", 8f, Players, 900f),
-                ("driven", "seed", 4f, Driven, 500f),
-                ("several", "seed", 4f, Several, 450f),
                 ("storm", "free", 4f, StormSection, 500f),
                 ("events", "free", 4f, EventsSection, 500f),
                 ("night", "free", 5f, NightSection, 700f),
