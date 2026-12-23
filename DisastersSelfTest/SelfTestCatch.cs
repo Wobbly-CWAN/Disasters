@@ -23,7 +23,7 @@ namespace DisastersSelfTest
         {
             internal string Name;
             internal GameObject Original;
-            internal Vector3 From;
+            internal Vector3 From, Last;
             internal float Up, Air, Below, Moved;
             internal bool Held, Lifted;
             private GameObject _copy;
@@ -53,6 +53,7 @@ namespace DisastersSelfTest
                 if (!now) return;
                 var body = now.GetComponentInChildren<Rigidbody>();
                 var at = body ? body.position : now.transform.position;
+                Last = at;
                 Moved = Mathf.Max(Moved, Vector3.Distance(at, From));
                 float ground = Ground.Terrain(at.x, at.z, out var h) ? (float)h : From.y;
                 float over = at.y - ground;
@@ -314,11 +315,47 @@ namespace DisastersSelfTest
             Info($"DATA {id} B63 step {ObjectCatch.StepMs / Math.Max(1, ObjectCatch.Steps):F3} ms, longest scan {ObjectCatch.LongestScan:F1} ms");
             Check($"{id} B63 cost", ObjectCatch.StepMs / Math.Max(1, ObjectCatch.Steps) < 1.0 && ObjectCatch.LongestScan < 3f);
             Engine.StopAll();
-            yield return Watch(all, 8f);
-            Check($"{id} everything lands", all.All(o => !o.Now || !Ground.Terrain(o.Now.transform.position.x, o.Now.transform.position.z, out var h)
-                  || o.Now.transform.position.y - h < 8f));
+            // Landed means slow with something under it, a roof as good as the ground.
+            yield return Watch(all, 20f, () => all.All(o => !o.Now || Landed(o, out _)));
+            var aloft = new List<string>();
+            foreach (var one in all)
+            {
+                if (!one.Now)
+                {
+                    // The game deletes ordinary things that land in a chunk nobody has loaded.
+                    if (UnitySingleton<WorldManager>.Instance.IsChunkLoaded(WorldManager.WorldToChunkSpace(one.Last)))
+                        aloft.Add($"{one.Name} is gone, last at {one.Last}");
+                    else Info($"DATA {id} {one.Name} went with an unloaded chunk, last at {one.Last}");
+                }
+                else if (!Landed(one, out var how)) aloft.Add($"{one.Name} {how}");
+            }
+            Check($"{id} everything lands", aloft.Count == 0, string.Join("; ", aloft));
+            Check($"{id} B29 nothing falls through after landing", all.All(o => o.Below > -3f), $"lowest {all.Min(o => o.Below):F1} m");
             yield return LetGo(id, 100f);
             CleanSpawned();
+        }
+
+        // Slower than 1 m/s, with something solid that isn't itself within 1 m under its bounds.
+        private static bool Landed(Tracked one, out string how)
+        {
+            var now = one.Now;
+            var body = now.GetComponentInChildren<Rigidbody>();
+            var at = body ? body.position : now.transform.position;
+            var bounds = new Bounds(at, Vector3.zero);
+            bool any = false;
+            foreach (var c in now.GetComponentsInChildren<Collider>())
+            {
+                if (!c || !c.enabled || c.isTrigger) continue;
+                if (any) bounds.Encapsulate(c.bounds);
+                else bounds = c.bounds;
+                any = true;
+            }
+            var under = Physics.RaycastAll(bounds.center, Vector3.down, bounds.extents.y + 1f, ~0, QueryTriggerInteraction.Ignore)
+                .Where(h => !h.collider.transform.IsChildOf(now.transform)).OrderBy(h => h.distance).FirstOrDefault().collider;
+            float speed = body ? body.velocity.magnitude : 0f;
+            string over = Ground.Terrain(at.x, at.z, out var ground) ? $"{at.y - ground:F1} m" : "an unknown height";
+            how = $"{over} over the terrain, {speed:F1} m/s, under it: {(under ? under.name : "nothing")}";
+            return speed < 1f && under;
         }
 
         // 30 s of watching with a picture at four moments. The frames a picture takes are left out of the frame time.
