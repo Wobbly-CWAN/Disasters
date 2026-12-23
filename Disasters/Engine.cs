@@ -361,7 +361,7 @@ namespace Disasters
             var entry = new VortexEntry
             {
                 Id = _nextId++,
-                Order = next.Vortexes.Count,
+                Order = next.Vortexes.Count(v => !v.EndedAt.HasValue),
                 Plan = plan,
                 Target = target,
                 Born = age.HasValue ? Clock.Now - plan.Buildup - age.Value : Clock.Now,
