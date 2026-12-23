@@ -94,10 +94,10 @@ internal static partial class Tests
         var dead = away[0]; dead.Dead = true;
         var cut = away[1]; cut.InCutscene = true;
         var lost = away[3]; lost.HasPosition = false;
-        var low = away[4]; low.Y = -16;
-        var far = away[5]; far.X = 1301;
-        var left = new[] { dead, cut, lost, low, far };
-        Check("B4 left out", left.All(p => Targets.Tier(p) == TargetTier.None), "dead, cutscene, none, low, edge");
+        var cave = away[4]; cave.Place = Place.Cave;
+        var closed = away[5]; closed.Place = Place.Closed;
+        var left = new[] { dead, cut, lost, cave, closed };
+        Check("B4 left out", left.All(p => Targets.Tier(p) == TargetTier.None), "dead, cutscene, none, cave, closed room");
         Check("B4 best tier only", Targets.Best(new[] { sea, cover, open }).Single().Key == 1
             && Targets.Best(new[] { sea, cover }).Single().Key == 2 && Targets.Best(new[] { flying, dead }).Single().Key == 4, "A, then B, then C");
         bool two = Enumerable.Range(1, 200).All(seed =>
@@ -388,7 +388,7 @@ internal static partial class Tests
             if (plan.Path.Start.X < 0) wet++;
             var corner = TornadoPlan.Natural(seed, Kind, new Point2(1280, 1280));
             // only the stretch past the player may be cut, so the pass itself is still there
-            if (!PathBuilder.InBounds(corner.Path)) edge++;
+            if (!PathBuilder.InBounds(corner.Path, new Point2(1280, 1280))) edge++;
             if (corner.Path.Arc[corner.Path.Arc.Length - 1] < corner.Path.ClosestArc) _failed++;
         }
         Check("starts on land by a coast", wet == 0, wet + " of 200 at sea");

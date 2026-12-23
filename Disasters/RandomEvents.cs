@@ -77,6 +77,7 @@ namespace Disasters
             foreach (var p in Net.LocalPlayers)
             {
                 var read = Engine.Read(p);
+                read.Place = Engine.PlaceOf(p);
                 players.Add(read);
                 if (read.HasPosition && !read.Dead) points.Add(read.Point);
             }

@@ -108,20 +108,20 @@ internal static class PlayerTests
         int grabs = 0, pushes = 0;
         for (int step = 0; step < 500; step++)
         {
-            var move = PlayerRules.Step(out_, new PlayerFacts { Position = new V3(1260, 1, 0), Grounded = true },
-                                        One(Twisting(45, 1260)), step * Dt, () => true);
+            var move = PlayerRules.Step(out_, new PlayerFacts { Position = new V3(1500, 1, 0), Grounded = true },
+                                        One(Twisting(45, 1470)), step * Dt, () => true);
             if (move.Grabbed) grabs++;
             if (move.Act == PlayerAct.Outer) pushes++;
         }
         _check("M1 past the edge: not grabbed, not pushed", grabs == 0 && pushes == 0, $"{grabs} grabs, {pushes} pushes");
 
         var e = new PlayerEntry(79);
-        var facts = new PlayerFacts { Position = new V3(1249, 1, 0), Grounded = true };
-        var tornado = One(Twisting(45, 1249));
+        var facts = new PlayerFacts { Position = new V3(1470, 1, 0), Grounded = true };
+        var tornado = One(Twisting(45, 1470));
         int picked = 0, freed = 0;
         if (PlayerRules.Step(e, facts, tornado, 0, () => true).Grabbed) picked++;
         facts.KnockedOut = true;
-        facts.Position = new V3(1251, 1, 0);
+        facts.Position = new V3(1496, 1, 0);
         for (int step = 1; step < 500; step++)
         {
             var before = e.State;
@@ -302,7 +302,7 @@ internal static class PlayerTests
                  {
                      ("wakes", f => { f.KnockedOut = false; return f; }), ("dies", f => { f.Dead = true; return f; }),
                      ("sits", f => { f.Seated = true; return f; }), ("enters a cutscene", f => { f.InCutscene = true; return f; }),
-                     ("is past the map edge", f => { f.Position = new V3(1260, 9, 0); return f; }),
+                     ("is behind a wall", f => { f.Position = new V3(1496, 9, 0); return f; }),
                  })
         {
             var one = Up(t, near, out var air);
@@ -484,11 +484,11 @@ internal static class PlayerTests
         _check("B77 keeps the first direction when none has land", none > 0 && kept == 0, $"{kept} of {none} turned");
 
         bool Flat(double x, double z, out double h) { h = 12; return true; }
-        var edge = new V3(1245, 20, 0);
+        var edge = new V3(Borders.Line - 5, 20, 0);
         var out_ = new V3(9, 4, 0);
         var back = Catch.Landing(edge, default, out_, G, Flat);
         // Lands 1.13 s after the throw: along the edge is the first turn that stays inside.
-        _check("B77 not past 1,250 m", edge.X + back.X * 1.13 <= 1250, $"throw turned to ({back.X:F1}, {back.Z:F1})");
+        _check("B77 not past the line before the wall", edge.X + back.X * 1.13 <= Borders.Line, $"throw turned to ({back.X:F1}, {back.Z:F1})");
     }
 }
 

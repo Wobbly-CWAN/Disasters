@@ -112,7 +112,7 @@ internal static class ThrowTests
     {
         bool inside = true;
         var said = new List<string>();
-        var from = new V3(1150, 160, 0);
+        var from = new V3(1400, 160, 0);
         foreach (var velocity in new[] { new V3(0, 0, 0), new V3(10, 8, 5), new V3(0, 14, 14) })
         {
             var thrown = Catch.Throw(CatchKind.Player, 2, new V3(1, 0, 0));
@@ -122,11 +122,11 @@ internal static class ThrowTests
             {
                 v.Y = Math.Max(v.Y - G * Dt, -Catch.FallMost);
                 p += v * Dt;
-                inside &= !Catch.NearEdge(p);
+                inside &= Math.Abs(p.X) <= Borders.Line + 1 && Math.Abs(p.Z) <= Borders.Line + 1;
             }
             said.Add($"({p.X:F0}, {p.Z:F0})");
         }
-        check("B156 thrown high by the edge: lands inside the map", inside, "from (1150, 0) 160 m up: " + string.Join(", ", said));
+        check("B156 thrown high by the edge: lands inside the map", inside, "from (1400, 0) 160 m up: " + string.Join(", ", said));
     }
 
     private static void Normal(Action<string, bool, string> check)

@@ -24,7 +24,9 @@ namespace Disasters
         private static double _nextFliers;
 
         // What a tornado had in the air, by the entry's ID, until it is down: at 70 m/s a barrel goes through the ground.
-        private struct Fall { internal Rigidbody Main; internal Rigidbody[] Bodies; internal double Until; internal bool Vehicle; internal CollisionDetectionMode[] Modes; }
+        private struct Fall { internal Rigidbody Main; internal Rigidbody[] Bodies; internal double Until; internal bool Vehicle; internal CollisionDetectionMode[] Modes;
+            /// <summary>An empty boat, and the drag the game gives it: with that it would rise slowly and sink like a leaf.</summary>
+            internal PlayerVehicle Boat; internal float Drag; }
         private static readonly Dictionary<int, Fall> Falls = new Dictionary<int, Fall>();
 
         internal enum Stage { New, Waking, Swapping, Settling, Relocking, Ready }
@@ -41,7 +43,7 @@ namespace Disasters
             /// <summary>A traffic car; whether any force has touched it.</summary>
             internal bool Traffic, Pushed, Lifted;
             /// <summary>Someone is in it; it is a plane or a helicopter.</summary>
-            internal bool Aboard, Air, Burst;
+            internal bool Aboard, Air, Burst, Boat;
             /// <summary>An aircraft inside the drag, not only near it: the wind leaves it alone then.</summary>
             internal bool Deep;
             internal Flying.Ride Ride;
@@ -456,6 +458,7 @@ namespace Disasters
             held.Bodies = owner.GetComponentsInChildren<Rigidbody>();
             held.Main = vehicle ? vehicle.GetComponent<Rigidbody>() : held.Bodies.OrderByDescending(b => b.mass).FirstOrDefault(b => !b.isKinematic);
             held.Air = Aircraft.Is(vehicle);
+            held.Boat = vehicle && ModInterop.As<PlayerVehicleSea>(vehicle) != null;
             held.Kind = KindOf(held, vehicle && Candidates.Occupied(vehicle));
             var size = new Bounds(owner.gameObject.transform.position, Vector3.one);
             foreach (var c in owner.GetComponentsInChildren<Collider>())
@@ -712,8 +715,8 @@ namespace Disasters
                 }
             }
 
-            // Nobody is carried out of the world.
-            if (held.Lifted && held.Kind == CatchKind.Occupied && Catch.NearEdge(position))
+            // Behind a wall it is let go of: from out there it could only be pressed against it.
+            if (held.Lifted && Borders.Outside(position))
             {
                 Resting[held.Id] = now + Catch.Row(held.Kind).Rest;
                 Release(held, now);
@@ -733,9 +736,9 @@ namespace Disasters
                     if (held.Deep && Aircraft.Flown(held.Vehicle) && !Aircraft.Coming(held.Vehicle)) Aircraft.Drag(held.Vehicle, held.Main, t, now, false);
                     return;
                 }
-                // Over the world's edge it is only shaken.
-                lifts &= !Catch.NearEdge(position);
             }
+            bool leaving = Borders.Leaving(t);
+            lifts &= !leaving && !Borders.Outside(position);
             if (lifts)
             {
                 held.Lifted = true;
@@ -747,6 +750,7 @@ namespace Disasters
                     held.Ride = new Flying.Ride(t.Super, (uint)(Luck.Next01() * uint.MaxValue));
                     if (held.Aboard) Plugin.Write.LogInfo($"the tornado took {held.Vehicle.name} with someone in it at {held.CameInAt:F0} m, {held.Main.velocity.magnitude:F0} m/s");
                 }
+                if (held.Boat) Plugin.Write.LogInfo($"the tornado took {held.Vehicle.name} {(held.Aboard ? "with someone in it" : "with nobody in it")} from {position.Y - PathBuilder.SeaLevel:F0} m over the sea, {held.Main.velocity.magnitude:F0} m/s");
                 var axis = new Vector3((float)Luck.Range(-1, 1), (float)Luck.Range(-1, 1), (float)Luck.Range(-1, 1));
                 var spin = Catch.Row(held.Kind);
                 held.Main.AddTorque(axis.normalized * (float)Luck.Range(spin.SpinFrom, spin.SpinTo), ForceMode.VelocityChange);
@@ -765,7 +769,16 @@ namespace Disasters
             {
                 // A small thing at the fall cap still moves its own width in a step, so it is swept along its way.
                 var modes = Falls.TryGetValue(held.Id, out var before) ? before.Modes : held.Vehicle ? null : Sweeping(held.Bodies);
-                Falls[held.Id] = new Fall { Main = held.Main, Bodies = held.Bodies, Until = now + FallCare, Vehicle = held.Vehicle, Modes = modes };
+                if (held.Boat && !held.Aboard && !before.Boat && held.Main.drag > AirDrag)
+                {
+                    before.Boat = held.Vehicle;
+                    before.Drag = held.Main.drag;
+                }
+                if (before.Boat && !held.Aboard) held.Main.drag = AirDrag;
+                Falls[held.Id] = new Fall
+                {
+                    Main = held.Main, Bodies = held.Bodies, Until = now + FallCare, Vehicle = held.Vehicle, Modes = modes, Boat = before.Boat, Drag = before.Drag,
+                };
             }
             var velocity = Plain(held.Main.velocity);
             V3 whirl = default, hit = default;
@@ -773,7 +786,7 @@ namespace Disasters
                                                              held.Way ?? (held.Way = new Climb()), now, Ground.Feel, out whirl, out hit)
                   : held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity,
                                              held.Kind == CatchKind.Occupied ? held.Way ?? (held.Way = new Climb()) : null, now, Ground.Feel)
-                                : Catch.Outer(held.Kind, t, position, velocity, gravity);
+                                : Catch.Outer(held.Kind, t, position, velocity, gravity, 0, held.Boat);
             Push(held, Unity(a), ForceMode.Acceleration);
             held.Pushed = true;
 
@@ -789,16 +802,18 @@ namespace Disasters
                 }
             }
             var row = Catch.Row(held.Kind);
-            if (held.Air ? !held.Ride.Over(t, position, held.CameInAt, now - held.LiftedAt)
+            if (!leaving && (held.Air ? !held.Ride.Over(t, position, held.CameInAt, now - held.LiftedAt)
                 : !Catch.HighEnough(held.Kind, t, position, held.ThrowAt)
-                && now - held.LiftedAt < Catch.HoldFor(held.Kind, t, held.ThrowAfter)) return;
+                && now - held.LiftedAt < Catch.HoldFor(held.Kind, t, held.ThrowAfter))) return;
             var outward = Catch.Clear(position, Catch.Outward(t, position), Sheltered);
             var thrown = held.Air ? Flying.Fling(t, outward) : Catch.Throw(held.Kind, t.Strength, outward);
-            // With someone aboard, down on land inside the world if any direction has it.
+            // With someone aboard, down on land if any direction has it, a boat on the water. All of it inside the walls.
             if (held.Air) thrown = Flying.Landing(position, velocity, thrown, gravity, Ground.Terrain);
             else if (held.Kind == CatchKind.Occupied)
-                thrown = Catch.Landing(position, velocity, thrown, gravity, Ground.Terrain, t.Super ? Catch.FallMost : double.PositiveInfinity);
+                thrown = Catch.Landing(position, velocity, thrown, gravity, Ground.Terrain, t.Super ? Catch.FallMost : double.PositiveInfinity, held.Boat);
+            else thrown = Catch.Inside(position, velocity, thrown, gravity);
             if (!held.Air) Push(held, Unity(thrown), ForceMode.VelocityChange);
+            if (held.Boat) Plugin.Write.LogInfo($"the tornado threw {held.Vehicle.name} at {position.Y - PathBuilder.SeaLevel:F0} m over the sea after {now - held.LiftedAt:F1} s");
             double rest = row.Rest;
             if (held.Air)
             {
@@ -828,7 +843,7 @@ namespace Disasters
             {
                 var fall = pair.Value;
                 bool lifted = Entries.TryGetValue(pair.Key, out var held) && held.Lifted;
-                if (!fall.Main || (!lifted && (now > fall.Until || Landed(fall.Main))))
+                if (!fall.Main || (!lifted && (now > fall.Until || Landed(fall.Main) || (fall.Boat && Afloat(fall.Main)))))
                 {
                     Landings.Add(pair.Key);
                     continue;
@@ -854,8 +869,14 @@ namespace Disasters
             return modes;
         }
 
+        private const float AirDrag = 0.05f;
+
+        private static bool Afloat(Rigidbody boat) => boat.worldCenterOfMass.y < PathBuilder.SeaLevel + 1 && boat.velocity.y < 1f;
+
         private static void Unsweep(Fall fall)
         {
+            // With someone at the wheel the game has set its own by now.
+            if (fall.Boat && fall.Main && !Candidates.Occupied(fall.Boat)) fall.Main.drag = fall.Drag;
             for (int i = 0; fall.Modes != null && i < fall.Modes.Length; i++)
                 if (fall.Bodies[i]) fall.Bodies[i].collisionDetectionMode = fall.Modes[i];
         }

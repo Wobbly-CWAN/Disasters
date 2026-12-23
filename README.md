@@ -24,7 +24,7 @@ A normal tornado is 80 to 180 m tall and throws you from 45 m up at most. A supe
 
 **Hiding:** go indoors, into a tunnel, or at least two metres in under a real roof. A doorway or a shop ledge is not enough.
 
-**Driving:** a car or boat with someone in it is pulled less. Keep driving and you can get away. Stop close to the tornado and it takes the car with you in it.
+**Driving:** a car or boat with someone in it is pulled less. Keep driving and you can get away. Stop close to the tornado and it takes the car with you in it. A boat gets away only from the edge: near the funnel it goes up, however fast it is, and comes down on the water if it can.
 
 **Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot, and you survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
 
@@ -36,7 +36,7 @@ Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Dis
 - **Summon supertornado**
 - **Stop all** ends every tornado over a few seconds.
 
-If a button is greyed out, the text under it says why. You have to be outside.
+If a button is greyed out, the text under it says why. It works anywhere on the island and the sea round it, but not in a cave or a closed room.
 
 In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`.
 
@@ -86,7 +86,7 @@ The mod backs up your world before the first tornado each time you load it. The 
 - No online games yet.
 - Island only. Nothing happens in Space.
 - People and animals in the game are not picked up.
-- Hot air balloons, UFOs and space ships stay where they are.
+- Hot air balloons, UFOs, space ships, hovercraft and bumper boats stay where they are.
 - Some things are left alone on purpose, such as anything a job or puzzle may need.
 - Buildings are not damaged.
 - You can still see the storm from inside, through windows and doors.

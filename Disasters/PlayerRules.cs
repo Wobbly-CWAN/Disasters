@@ -115,7 +115,7 @@ namespace Disasters
             if (e.State == PlayerState.Lifted) return Carried(e, f, running, now);
 
             // Cover keeps them out on the ground; once in the air it doesn't let them go.
-            if (f.Seated || f.Dead || f.InCutscene || f.Locked || Catch.NearEdge(f.Position)) return move;
+            if (f.Seated || f.Dead || f.InCutscene || f.Locked || Borders.Outside(f.Position)) return move;
             double deepest = 0, lift = 0, distance = 0;
             int owner = -1;
             bool pulled = false;
@@ -144,7 +144,7 @@ namespace Disasters
             }
             move.Twister = running[owner].Twister;
             move.Gust = running[owner].Gust;
-            if (lift > 0 && distance <= lift)
+            if (lift > 0 && distance <= lift && !Borders.Leaving(move.Twister))
             {
                 if (now < e.RetryAt) return move;
                 if (!f.KnockedOut && !knockout())
@@ -177,7 +177,7 @@ namespace Disasters
         internal static V3 LightPush(PlayerEntry e, PlayerFacts f, Twister ring, double level)
         {
             if (f.NoKnockout || f.Seated || f.Dead || f.InCutscene || f.Locked || f.KnockedOut || e.Sheltered
-                || e.State != PlayerState.Free || !(f.Grounded || f.Moving) || Catch.NearEdge(f.Position)) return default;
+                || e.State != PlayerState.Free || !(f.Grounded || f.Moving) || Borders.Outside(f.Position)) return default;
             return Catch.WindWay(ring, f.Position) * (LightAccel * Math.Min(1, level) * Catch.WindShare(ring, Catch.Distance(ring, f.Position)));
         }
 
@@ -187,7 +187,7 @@ namespace Disasters
             int owner = -1;
             for (int i = 0; i < running.Count; i++)
                 if (running[i].Id == e.Owner) owner = i;
-            if (owner < 0 || !f.KnockedOut || f.Dead || f.Seated || f.InCutscene || Catch.NearEdge(f.Position))
+            if (owner < 0 || !f.KnockedOut || f.Dead || f.Seated || f.InCutscene || Borders.Outside(f.Position))
             {
                 e.State = PlayerState.Free;
                 return move;
@@ -196,7 +196,7 @@ namespace Disasters
             var row = Catch.Row(CatchKind.Player);
             move.Twister = t;
             move.Act = PlayerAct.Lift;
-            if (!Catch.HighEnough(CatchKind.Player, t, f.Position, e.ThrowAt) && now - e.LiftedAt < Catch.HoldFor(CatchKind.Player, t, e.ThrowAfter)) return move;
+            if (!Borders.Leaving(t) && !Catch.HighEnough(CatchKind.Player, t, f.Position, e.ThrowAt) && now - e.LiftedAt < Catch.HoldFor(CatchKind.Player, t, e.ThrowAfter)) return move;
             e.State = PlayerState.Thrown;
             e.RestUntil = now + Math.Min(LongestRest, row.Rest * Math.Pow(2, e.Throws++));
             move.Act = PlayerAct.Throw;

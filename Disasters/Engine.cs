@@ -131,6 +131,7 @@ namespace Disasters
             if (Clock.Now >= _nextGate)
             {
                 _nextGate = Clock.Now + 1;
+                Walls.Read();
                 // A friend without the mod can't see what would throw them, so it ends; so it does when Disasters is switched
                 // off. Over a few seconds, not at once: the fall cap has to stay for someone high up.
                 if (!OnlineGate.Allows(out _) || !Settings.ActiveHere) StopAll();
@@ -224,12 +225,12 @@ namespace Disasters
             var plan = entry.Plan;
             var target = default(TargetPlayer);
             bool found = false;
-            var players = Players();
+            var players = Players(true);
             // The one nearest to where the path was headed.
             var aim = plan.Path.At(plan.Path.ArrivalAge);
             foreach (var p in players)
             {
-                if (Targets.Tier(p) == TargetTier.None) continue;
+                if (!Targets.CanFollow(p)) continue;
                 if (found && p.Point.DistanceTo(aim) >= target.Point.DistanceTo(aim)) continue;
                 target = p;
                 found = true;
@@ -286,18 +287,14 @@ namespace Disasters
         /// <summary>Why one of this kind can't be started now, or null. Stopped ones don't count for a supertornado.</summary>
         internal static string Refusal(ModPlayer presser, TornadoKind kind = TornadoKind.Normal)
         {
-            if (!Settings.ActiveHere) return "Disasters is off in this world";
-            if (!OnlineGate.Allows(out var reason)) return reason;
-            if (ModWorld.Kind != WorldKind.Island) return "Only on the island";
-            if (!Settings.Tornados.Value) return "Tornados are off in this world";
-            if (_loadFailed) return "The tornado model didn't load";
-            if (!TornadoModel.Prefab) return "Still loading";
-            bool super = kind == TornadoKind.Super;
-            if (super && !Settings.Supertornados.Value) return "Supertornados are off in this world";
-            if (Vortexes.Count >= MostAtOnce)
-                return MostAtOnce == 1 ? "One tornado is enough" : $"{MostAtOnce} tornados are enough";
-            if (presser != null && Targets.Tier(Read(presser)) == TargetTier.None) return "Go outside first";
-            return null;
+            return Refusals.Of(new SummonFacts
+            {
+                Active = Settings.ActiveHere, Online = OnlineGate.Allows(out var reason) ? null : reason ?? "Not in this online game",
+                Island = ModWorld.Kind == WorldKind.Island, Tornados = Settings.Tornados.Value, LoadFailed = _loadFailed,
+                Loaded = TornadoModel.Prefab, Super = kind == TornadoKind.Super, Supertornados = Settings.Supertornados.Value,
+                Running = Vortexes.Count, Most = MostAtOnce,
+                Asked = presser != null, Player = presser != null ? Read(presser) : default, Place = () => PlaceOf(presser),
+            });
         }
 
         /// <summary>A tornado a player asked for: it starts anywhere round them and comes toward them.</summary>
@@ -308,6 +305,7 @@ namespace Disasters
         {
             var chosen = kind ?? TornadoKind.Normal;
             LastRefusal = null;
+            Walls.Read();
             var refusal = Refusal(presser, chosen);
             if (refusal != null) return Refuse(presser, refusal);
             uint s = seed ?? NextSeed();
@@ -326,8 +324,6 @@ namespace Disasters
                     LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain"), QueryTriggerInteraction.Ignore);
             };
             var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, players, avoid, arrivals, heights);
-            if (chosen == TornadoKind.Super && plan.Path.Faults >= PathBuilder.TooCloseFault)
-                return Refuse(presser, "No room for a supertornado here: someone is too close to every start");
             bool siren = warning > 0 && Sirens.Free;
             if (!Start(plan, target: (int)presser.NetworkId, warning: warning, siren: siren)) return null;
             Announce(presser, plan, at, yaw, avoid, warning, siren && Sirens.Audible);
@@ -335,10 +331,10 @@ namespace Disasters
             return plan;
         }
 
-        private static TornadoPlan Refuse(ModPlayer presser, string reason)
+        internal static TornadoPlan Refuse(ModPlayer presser, string reason)
         {
             LastRefusal = reason;
-            Plugin.Write.LogInfo("no tornado: " + reason);
+            Plugin.Write.LogInfo($"no tornado: {reason}{Where(presser)}");
             if (presser != null) ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter, reason);
             ModMenu.Refresh();
             return null;
@@ -412,7 +408,7 @@ namespace Disasters
             if (Refusal(null) != null) return null;
             uint s = seed ?? NextSeed();
             var chosen = kind ?? (Settings.Supertornados.Value ? KindRoll.Pick(s, KindRoll.RandomEventChance) : TornadoKind.Normal);
-            var targets = Targets.Deal(Players(), 1, new Rng(s ^ 0x1b873593));
+            var targets = Targets.Deal(Players(true), 1, new Rng(s ^ 0x1b873593));
             if (targets.Count == 0) return null;
             var plan = TornadoPlan.Natural(s, chosen, targets[0].Point, Ground.Terrain, height, Points());
             if (!Start(plan, target: targets[0].Key, warning: Warning.Seconds())) return null;
@@ -431,6 +427,7 @@ namespace Disasters
                 if (scope.Ended) return false;
                 _scope = scope;
                 ObjectCatch.BackupOnce();
+                Walls.Read();
                 scope.OnEnd(() =>
                 {
                     // Also reached when the world unloads or the mod is switched off here: gone at once.
@@ -519,10 +516,16 @@ namespace Disasters
 
         // ------------------------------------------------------------------ players
 
-        private static List<TargetPlayer> Players()
+        /// <param name="places">Look also at what kind of place each is in.</param>
+        internal static List<TargetPlayer> Players(bool places = false)
         {
             var list = new List<TargetPlayer>();
-            foreach (var p in Net.LocalPlayers) list.Add(Read(p));
+            foreach (var p in Net.LocalPlayers)
+            {
+                var read = Read(p);
+                if (places) read.Place = PlaceOf(p);
+                list.Add(read);
+            }
             return list;
         }
 
@@ -533,6 +536,40 @@ namespace Disasters
             foreach (var p in Players())
                 if (p.HasPosition && !p.Dead) list.Add(p.Point);
             return list;
+        }
+
+        // By player: where they were when it was last looked at. A menu page asks for each of its buttons.
+        private static readonly Dictionary<uint, (Vector3 At, float Time, Place Place)> Places = new Dictionary<uint, (Vector3, float, Place)>();
+
+        internal static Place PlaceOf(ModPlayer player)
+        {
+            if (!(player.Position is Vector3 at)) return Place.Open;
+            if (Places.TryGetValue(player.NetworkId, out var last) && Time.unscaledTime - last.Time < 0.5f && (last.At - at).sqrMagnitude < 0.01f) return last.Place;
+            var controller = ModInterop.As<PlayerController>(player.GameController);
+            var character = controller != null ? controller.GetPlayerCharacter() : null;
+            var place = Ground.PlaceOf(at + Vector3.up, character ? character.transform : null);
+            Places[player.NetworkId] = (at, Time.unscaledTime, place);
+            return place;
+        }
+
+        private static string Where(ModPlayer player)
+        {
+            if (player == null) return "";
+            if (!(player.Position is Vector3 at)) return "; no position";
+            var read = Read(player);
+            return $"; player at ({at.x:F0}, {at.y:F0}, {at.z:F0}), {PlaceOf(player)}" + (read.Seated ? ", seated" : "") + (read.Dead ? ", dead" : "")
+                   + (read.InCutscene ? ", in a cutscene" : "") + $", ground {read.Ground:F0}";
+        }
+
+        private static string _greyed;
+
+        /// <summary>A greyed button is never pressed, so its reason goes to the log when the page shows it, once until it
+        /// changes.</summary>
+        internal static void Greyed(ModPlayer player, string reason)
+        {
+            if (reason == _greyed) return;
+            _greyed = reason;
+            if (reason != null) Plugin.Write.LogInfo($"the summon button is greyed: {reason}{Where(player)}");
         }
 
         internal static TargetPlayer Read(ModPlayer player)

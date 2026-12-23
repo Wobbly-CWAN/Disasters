@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 (unreleased)
+
+- Tornados work everywhere on and around the island: on every beach, at sea, in a boat, on a roof, in the air. Only caves and closed rooms are left out. In 0.1.0 the outer beaches said "Go outside first" (about a tenth of the shore), and people there were dragged but not lifted.
+- Boats fly. A boat with someone in it was let go at once far out at sea, and fast ones such as the jet ski could pull away from right beside the funnel. Now every boat near the funnel is lifted out of the water and thrown, back onto the water if there is any in reach. At the edge, full speed still gets you away.
+- Empty boats go up and come down as fast as cars do.
+- Near the edge of the world nothing is thrown at the walls or through them, also with Playable Area Expansion.
+- A greyed out button gives the real reason, and the log says where you were.
+
 ## 0.1.0 (2026-12-23)
 
 The first release: tornados on Wobbly Life's island. Single player and split screen; the mod stays off in online games.

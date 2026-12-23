@@ -258,9 +258,13 @@ namespace Disasters
             round = new V3(inward.Z, 0, -inward.X);
         }
 
+        // A boat's engine gives 12 to 40 m/s², a car's far less than the drag.
+        private const double Engine = 60;
+
         /// <summary>The outer pull, on what isn't lifted yet. Sideways only, so nothing falling or jumping is braked;
         /// part of its weight is taken off.</summary>
-        internal static V3 Outer(CatchKind kind, Twister t, V3 position, V3 velocity, double gravity, double gust = 0)
+        internal static V3 Outer(CatchKind kind, Twister t, V3 position, V3 velocity, double gravity, double gust = 0,
+                                 bool boat = false)
         {
             double reach = PullRadius(kind, t);
             if (kind == CatchKind.Player && gust > 0) reach = Math.Max(reach, WindRadius(t));
@@ -271,7 +275,7 @@ namespace Disasters
             {
                 // Follows the pace closely, or the ground's grip would eat most of a gentle one.
                 double pace = Pace(t, d, gust);
-                return (((inward + round * 0.35) * pace - velocity.Flat) * (d > PullRadius(kind, t) ? 14 : 8)).Clamped(30);
+                return Borders.Hold(position, velocity, (((inward + round * 0.35) * pace - velocity.Flat) * (d > PullRadius(kind, t) ? 14 : 8)).Clamped(30));
             }
             double s = t.Strength * Tuning.Strength, k = 1 - d / reach;
             if (kind == CatchKind.Occupied)
@@ -280,13 +284,19 @@ namespace Disasters
                 s = Math.Min(1, s);
                 var toward = inward * LifeCurve.Lerp(4, 14, near) + round * (4 * near);
                 var drag = ((toward - velocity.Flat) * Gain).Clamped(LifeCurve.Lerp(3, row.OuterBase + row.OuterPerStrength * s, near));
+                if (boat)
+                {
+                    // More the less it comes in, so near the funnel no engine holds against it; one that drifts in feels nothing of it.
+                    double half = LifeCurve.Lerp(4, 14, near) / 2, comes = velocity.X * inward.X + velocity.Z * inward.Z;
+                    drag += inward * (Engine * near * near * Math.Min(1, Math.Max(0, 1 - comes / half)));
+                }
                 drag.Y = gravity * row.OuterLift * near;
-                return drag * (1 - t.Weak);
+                return Borders.Hold(position, velocity, drag * (1 - t.Weak));
             }
             var wanted = inward * (6 + 8 * s) + round * (8 * s);
             var a = ((wanted - velocity.Flat) * Gain).Clamped(row.OuterBase + row.OuterPerStrength * s);
             a.Y = gravity * row.OuterLift * Math.Min(1, Math.Max(0, 1.5 * k));
-            return a * (1 - t.Weak);
+            return Borders.Hold(position, velocity, a * (1 - t.Weak));
         }
 
         private const double EdgePace = 2.5, WinPace = 10, LiftPace = 14, WindPace = 4;
@@ -310,7 +320,7 @@ namespace Disasters
         internal static V3 Drift(Twister t, V3 position, double gust)
         {
             Around(t, position, out var d, out var inward, out var round);
-            return (inward + round * 0.35) * Pace(t, d, gust);
+            return Borders.Inward(position, (inward + round * 0.35) * Pace(t, d, gust));
         }
 
         private static double Orbit(Twister t, double f, double half, double spread) =>
@@ -339,7 +349,7 @@ namespace Disasters
             if (way != null) wanted = way.Steer(wanted, position, climb * Tuning.Strength, half, now, feel);
             var a = ((wanted - velocity) * Gain).Clamped(LiftLimit);
             a.Y += gravity;
-            return a;
+            return Borders.Hold(position, velocity, a);
         }
 
         /// <summary>The change of velocity that throws it out along <paramref name="outward"/> (flat, length 1).</summary>
@@ -369,30 +379,44 @@ namespace Disasters
             return inward * -1;
         }
 
-        private const double LandReach = 1250, DryBy = 0.5;
+        private const double DryBy = 0.5, Afloat = 1.5;
 
-        /// <summary>Past here nothing of a player is thrown, and nobody is carried on.</summary>
-        internal static bool NearEdge(V3 position) => Math.Abs(position.X) > LandReach || Math.Abs(position.Z) > LandReach;
-
-        /// <summary><paramref name="thrown"/> turned so that what is thrown comes down on land inside the world; kept as it
-        /// is when none of the directions does. <paramref name="velocity"/> is what it has before the throw.</summary>
+        /// <summary><paramref name="thrown"/> turned so that what is thrown comes down on land, or a boat on the water; kept as
+        /// it is when none of the directions does. It never comes down past the walls. <paramref name="velocity"/> is what it
+        /// has before the throw.</summary>
         internal static V3 Landing(V3 from, V3 velocity, V3 thrown, double gravity, TerrainProbe ground,
-                                   double fastest = double.PositiveInfinity)
+                                   double fastest = double.PositiveInfinity, bool boat = false)
         {
             double sea = PathBuilder.SeaLevel;
             double under = ground(from.X, from.Z, out var below) ? Math.Max(sea, below) : sea;
-            double height = Math.Max(0, from.Y - under), up = velocity.Y + thrown.Y;
-            double fall = (up + Math.Sqrt(up * up + 2 * gravity * height)) / gravity;
-            // A slowed fall takes longer, so it carries farther.
-            double apex = height + (up > 0 ? up * up / (2 * gravity) : 0), full = fastest * fastest / (2 * gravity);
-            if (apex > full) fall = Math.Max(0, up) / gravity + fastest / gravity + (apex - full) / fastest;
+            double fall = FallFor(from.Y - under, velocity.Y + thrown.Y, gravity, fastest);
+            V3? inside = null;
             foreach (int degrees in Turns)
             {
                 var turned = Turned(thrown, degrees);
                 var at = from + (velocity + turned).Flat * fall;
-                if (!NearEdge(at) && ground(at.X, at.Z, out var h) && h >= sea + DryBy) return turned;
+                if (Math.Max(Math.Abs(at.X), Math.Abs(at.Z)) > Borders.Line) continue;
+                if (!inside.HasValue) inside = turned;
+                bool known = ground(at.X, at.Z, out var h);
+                if (boat ? !known || h <= sea - Afloat : known && h >= sea + DryBy) return Kept(turned);
             }
-            return thrown;
+            return Kept(inside ?? thrown);
+
+            V3 Kept(V3 v) => Borders.Keep(from, velocity, v, FallFor(from.Y - sea, velocity.Y + v.Y, gravity, Math.Min(fastest, FallMost)));
+        }
+
+        /// <summary>For what nobody is in: only so that it stays inside the walls.</summary>
+        internal static V3 Inside(V3 from, V3 velocity, V3 thrown, double gravity) =>
+            Borders.Keep(from, velocity, thrown, FallFor(from.Y - PathBuilder.SeaLevel, velocity.Y + thrown.Y, gravity, FallMost));
+
+        // Seconds until it has come down that far.
+        private static double FallFor(double height, double up, double gravity, double fastest)
+        {
+            height = Math.Max(0, height);
+            double fall = (up + Math.Sqrt(up * up + 2 * gravity * height)) / gravity;
+            // A slowed fall takes longer, so it carries farther.
+            double apex = height + (up > 0 ? up * up / (2 * gravity) : 0), full = fastest * fastest / (2 * gravity);
+            return apex > full ? Math.Max(0, up) / gravity + fastest / gravity + (apex - full) / fastest : fall;
         }
 
         private static readonly int[] Turns = { 0, 30, -30, 60, -60, 90, -90, 180 };

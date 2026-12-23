@@ -38,6 +38,7 @@ namespace Disasters
                 // Asked again: things may have changed since the page was built.
                 if (Summon(page.Player, kind: kind) != null) ModMenu.Close(page.Player);
             });
+            if (kind == TornadoKind.Normal) Engine.Greyed(page.Player, refusal);
             button.Enabled = refusal == null;
             button.Help = refusal ?? (Candidates.AnyJob() ? "On a job: only traffic and players" : help);
         }
@@ -46,7 +47,7 @@ namespace Disasters
         {
             var camera = ModCameras.All.FirstOrDefault(c => c.IsValid && c.LocalPlayerId == player.LocalPlayerId);
             var at = player.Position;
-            if (camera == null || !at.HasValue) return null;
+            if (camera == null || !at.HasValue) return Engine.Refuse(player, "Wait until you are in the world");
             var transform = camera.Camera.transform;
             return Engine.Summon(player, transform.eulerAngles.y, transform.position, seed, kind, height);
         }
@@ -79,8 +80,6 @@ namespace Disasters
             var player = call.Player;
             if (player == null) { call.Error("no player"); return; }
             var kind = super ? TornadoKind.Super : TornadoKind.Normal;
-            var refusal = Engine.Refusal(player, kind);
-            if (refusal != null) { call.Error(refusal); return; }
             var plan = Summon(player, seed, kind, height);
             if (plan == null) call.Error(Engine.LastRefusal ?? "no tornado");
             else call.Reply($"{plan.Kind} tornado, seed {plan.Seed}, {plan.Height:F0} m");

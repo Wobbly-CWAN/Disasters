@@ -757,7 +757,7 @@ namespace DisastersSelfTest
             Check("B151 a 440 m super throws a player 100 m up or higher", thrown >= 100f, $"{thrown:F0} m");
             Check("B151 and they never fall faster than 37 m/s", fastest <= 37f, $"{fastest:F1} m/s");
             var here = Hip();
-            Check("B151 down inside the map", !Catch.NearEdge(new V3(here.x, here.y, here.z)), $"{here}");
+            Check("B151 down inside the map", !Borders.Outside(new V3(here.x, here.y, here.z)), $"{here}");
             NotUnderGround("B151", here);
             sea |= InSea(here);
             Info($"DATA B151 ended {(sea ? "in the sea" : "on land")}, {(Character().IsDead() ? "dead" : "alive")}, {here.y - Floor(here).y:F1} m over the terrain");

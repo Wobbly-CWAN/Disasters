@@ -8,6 +8,8 @@ namespace Disasters
     {
         internal int Key;
         internal bool HasPosition, Dead, InCutscene, UnderCover, Seated;
+        /// <summary>Filled in only where it is asked for: it takes a look round.</summary>
+        internal Place Place;
         internal double X, Y, Z;
         /// <summary>The terrain under them, or NaN where none is loaded.</summary>
         internal double Ground;
@@ -15,23 +17,25 @@ namespace Disasters
         internal Point2 Point => new Point2(X, Z);
     }
 
-    /// <summary>A is in the open on land, B under cover, C at sea or flying.</summary>
+    /// <summary>A is in the open on land, B under a roof, C at sea or flying.</summary>
     internal enum TargetTier { A, B, C, None }
 
     /// <summary>Who a tornado heads for, chosen once when it is planned.</summary>
     internal static class Targets
     {
-        private const double Lowest = -15, FlyingHeight = 25;
+        private const double FlyingHeight = 25;
 
         internal static TargetTier Tier(TargetPlayer p)
         {
-            if (!p.HasPosition || p.Dead || p.InCutscene || p.Y < Lowest
-                || Math.Abs(p.X) > PathBuilder.Edge || Math.Abs(p.Z) > PathBuilder.Edge) return TargetTier.None;
+            if (!p.HasPosition || p.Dead || p.InCutscene || p.Place != Place.Open) return TargetTier.None;
             bool sea = p.Ground < PathBuilder.SeaLevel;
             bool flying = p.Seated && p.Y - Math.Max(p.Ground, PathBuilder.SeaLevel) > FlyingHeight;
             if (sea || flying) return TargetTier.C;
             return p.UnderCover ? TargetTier.B : TargetTier.A;
         }
+
+        /// <summary>Whether one already under way can turn toward them: also when they went indoors, not down a cave.</summary>
+        internal static bool CanFollow(TargetPlayer p) => p.HasPosition && !p.Dead && !p.InCutscene && p.Place != Place.Cave;
 
         /// <summary>The players of the best tier that has anyone; empty for nobody.</summary>
         internal static List<TargetPlayer> Best(IReadOnlyList<TargetPlayer> players)

@@ -220,7 +220,7 @@ namespace DisastersSelfTest
             if (_driven)
             {
                 var here = body.worldCenterOfMass;
-                Check("B152 down inside the map and on the ground", !Catch.NearEdge(new V3(here.x, here.y, here.z)) && (InSea(here) || here.y - Floor(here).y < 20f && here.y - Floor(here).y > -0.5f), $"{here}");
+                Check("B152 down inside the map and on the ground", !Borders.Outside(new V3(here.x, here.y, here.z)) && (InSea(here) || here.y - Floor(here).y < 20f && here.y - Floor(here).y > -0.5f), $"{here}");
                 NotUnderGround("B152", here);
                 _driven.GetActionEnterExitInteract().RequestExit(LocalPc(0));
                 yield return Wait(3f);

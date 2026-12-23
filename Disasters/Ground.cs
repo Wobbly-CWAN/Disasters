@@ -88,6 +88,48 @@ namespace Disasters
             return covered;
         }
 
+        /// <summary>The island's ground is over that point: a cave, a sewer, a mine, or a room the game keeps far below. Trees
+        /// belong to the terrain and don't count.</summary>
+        internal static bool Underground(V3 at)
+        {
+            var from = new Vector3((float)at.X, From, (float)at.Z);
+            if (at.Y + 1 >= From || !Physics.Raycast(from, Vector3.down, out var hit, From - (float)at.Y - 1f, LayerMask.GetMask("Terrain"),
+                                                    QueryTriggerInteraction.Ignore)) return false;
+            var terrain = hit.collider.GetComponent<Terrain>();
+            return !terrain || terrain.SampleHeight(hit.point) + terrain.transform.position.y > at.Y + 1;
+        }
+
+        /// <summary>What kind of place someone's head is in.</summary>
+        internal static Place PlaceOf(Vector3 head, Transform self) =>
+            Enclosure.Of(new V3(head.x, head.y, head.z), InTunnel(head), Underground,
+                         p => !Hits(new Vector3((float)p.X, (float)p.Y, (float)p.Z), Vector3.up, RoofReach, Solid, self),
+                         (from, way, reach) => WayOut(from, way, reach, self));
+
+        // As wide as an arm, so that no crack in a wall leads out. Doors hang on a hinge and count; what else is loose doesn't.
+        private const float Gap = 0.2f;
+
+        private static double WayOut(V3 from, V3 way, double reach, Transform self)
+        {
+            var at = new Vector3((float)from.X, (float)from.Y, (float)from.Z);
+            var to = new Vector3((float)way.X, 0f, (float)way.Z);
+            double nearest = reach;
+            foreach (var hit in Physics.SphereCastAll(at, Gap, to, (float)reach, Solid | LayerMask.GetMask("Default", "DynamicObject"), QueryTriggerInteraction.Ignore))
+            {
+                var c = hit.collider;
+                if (!c || (self && c.transform.IsChildOf(self))) continue;
+                double distance = hit.distance;
+                // It touches this one from the start, which says nothing about this way: a thin ray does.
+                if (distance <= 0) distance = c.Raycast(new Ray(at, to), out var thin, (float)reach) ? thin.distance : reach;
+                if (distance >= nearest) continue;
+                var body = c.attachedRigidbody;
+                if (body && !body.isKinematic && !body.GetComponent<HingeJoint>()) continue;
+                // Seated: not the vehicle round them either.
+                if (body && body.GetComponentInParent<PlayerVehicle>()) continue;
+                nearest = distance;
+            }
+            return nearest;
+        }
+
         private static int _solid;
 
         /// <summary>For <see cref="Climb"/>: the nearest solid thing that way. Trees count, loose things and doors don't.</summary>

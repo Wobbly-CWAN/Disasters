@@ -64,14 +64,17 @@ namespace Disasters
             double deep = Deep(t, at);
             if (deep <= 0) return default;
             var stream = Stream(t, at, 5, 25, 12).Flat * Rough(t);
-            return ((stream - velocity.Flat) * 3).Clamped((3 + 52 * deep * deep) * Rough(t));
+            return Borders.Inward(at, ((stream - velocity.Flat) * 3).Clamped((3 + 52 * deep * deep) * Rough(t)), WallRoom);
         }
 
         /// <summary>How fast the air carries it up there, m/s.</summary>
         internal static double Rising(Twister t, V3 at) => Stream(t, at, 0, 0, 0).Y * Rough(t);
 
         /// <summary>The drift of a flying plane, m/s, added to the speed it gives itself.</summary>
-        internal static V3 Drift(Twister t, V3 at) => Stream(t, at, 3, 42, 16) * Rough(t);
+        internal static V3 Drift(Twister t, V3 at) => Borders.Inward(at, Stream(t, at, 3, 42, 16) * Rough(t), WallRoom);
+
+        // This near to a wall nothing draws a pilot on toward it.
+        private const double WallRoom = 60;
 
         /// <summary>How hard the blows hit in the drag, 0 to 1 at most: hardly at the edge, all of it by the funnel.</summary>
         internal static double Blows(Twister t, V3 at)
@@ -212,7 +215,7 @@ namespace Disasters
                 if (way != null) wanted = way.Steer(wanted, at, 12, half, now, feel);
                 var acceleration = ((wanted - velocity) * 4).Clamped(Hardest);
                 acceleration.Y += gravity;
-                return acceleration;
+                return Borders.Hold(at, velocity, acceleration);
             }
         }
 
