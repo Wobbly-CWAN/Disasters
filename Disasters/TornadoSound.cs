@@ -18,7 +18,7 @@ namespace Disasters
         private const float MinDistance = 30f, MaxDistance = 4000f, PulledDistance = 8f, Ease = 1.5f;
         // Don't raise these: louder clips.
         private const float GustsVolume = 0.4f, RoarVolume = 2f, GustsAlone = 0.7f, RoarAlone = 2.5f;
-        private const float OtherTornado = 0.6f, FurtherTornado = 0.4f, Indoors = 0.6f, SplitScreen = 1.25f;
+        private const float OtherTornado = 0.5f, FurtherTornado = 0.3f, Indoors = 0.6f, SplitScreen = 1.25f;
 
         /// <summary>The events in use, or null. The spare stands in for the roar when neither can be used.</summary>
         internal static string GustsEvent { get; private set; }
@@ -138,7 +138,7 @@ namespace Disasters
             TwoVoices(place);
             float gusts = Roar.isValid() ? GustsVolume : GustsAlone;
             float roar = GustsEvent != null && !_noGusts ? RoarVolume : RoarAlone;
-            float level = Muted ? 0f : Own * (float)(GustLevel(gust) * Math.Min(1.4, Tuning.Sound));
+            float level = Muted ? 0f : Own * (float)(GustLevel(gust, nearestDistance) * Math.Min(1.4, Tuning.Sound));
             float far = (float)(FarPitch(nearestDistance, h) * GustPitch(gust));
             // With no camera the sounds stay where they were.
             bool move = listeners > 0 || !_pull;
