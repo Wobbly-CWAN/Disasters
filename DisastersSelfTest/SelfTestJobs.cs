@@ -67,6 +67,13 @@ namespace DisastersSelfTest
                             && !Candidates.TrafficDriver(v))
                 .OrderBy(v => (v.transform.position - at).sqrMagnitude).FirstOrDefault();
 
+        private static string Cars(string name, Vector3 home)
+        {
+            var away = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Where(v => v && v.gameObject.activeInHierarchy && v.name == name).Select(v => (v.transform.position - home).magnitude).OrderBy(d => d).ToList();
+            return $"{away.Count} of {name}" + (away.Count > 0 ? $", the nearest {away[0]:F0} m from where the first one stood" : "");
+        }
+
         private IEnumerator OneJob(string id, Type type, Vector3 at, bool taxi)
         {
             yield return Teleport(at);
@@ -95,6 +102,8 @@ namespace DisastersSelfTest
                 _driven = NearestCar(Character().GetPlayerPosition(), true);
             }
             if (!_driven) { Check($"{id}: the vehicle with the player in it", false); yield break; }
+            var home = _driven.transform.position;
+            string car = _driven.name;
             _driven.transform.position = OnGround(meets, 1f);
             // The goods lie on the road beside it, as if they had just fallen out.
             var delivery = ModInterop.As<DeliveryJobMission>(job);
@@ -136,9 +145,20 @@ namespace DisastersSelfTest
             yield return Wait(4f);
             Check($"{id}: the job is over", !JobNow());
             Engine.End();
+            // The world's ambulance, wrecked as the mod blows a vehicle up (by hand if the tornado left it whole).
+            bool world = type == typeof(HospitalJobDispensor);
+            if (world)
+            {
+                Info($"DATA {id}: before the wreck {Cars(car, home)}; the tornado {(Gone(_driven) ? "wrecked it" : "left it whole")}");
+                if (!Gone(_driven)) _driven.DestroyGameObject();
+                yield return Wait(5f);
+                Check($"{id}: the vehicle is wrecked", Gone(_driven));
+                Info($"DATA {id}: after the wreck {Cars(car, home)}");
+            }
             yield return Teleport(at);
             yield return TakeJob(id + " again", type, at);
             Check($"{id}: it can be started again", JobNow(), JobNow() ? JobNow().name : "none");
+            if (world) Info($"DATA {id}: after starting again {Cars(car, home)}");
         }
     }
 }
