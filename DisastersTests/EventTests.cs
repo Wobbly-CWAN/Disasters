@@ -244,17 +244,24 @@ internal static class EventTests
 
     private static void Near()
     {
-        _check("B39 fog pushed to 120 m past the tornado, at most 450",
-            NearMath.PushedFogEnd(175, 100, false) == 220 && NearMath.PushedFogEnd(175, 600, false) == 450
-            && NearMath.PushedFogEnd(2000, 100, false) == 2000 && NearMath.PushedFogEnd(175, 300, true) == 480
-            && NearMath.PushedFogEnd(175, 900, true) == 600, "normal and super");
-        _check("the near fog ends farther for a farther tornado",
-            NearMath.NearFogEnd(20, false) == 70 && NearMath.NearFogEnd(45, false) == 90
-            && NearMath.NearFogEnd(100, true) == 250, "70, 90 and 250 m");
+        _check("B39 fog pushed at least 120 m past the tornado, at most 550 and 800",
+            NearMath.PushedFogEnd(175, 100, false, 70) == 220 && NearMath.PushedFogEnd(175, 600, false, 70) == 550
+            && NearMath.PushedFogEnd(2000, 100, false, 70) == 2000
+            && Math.Abs(NearMath.PushedFogEnd(175, 200, false, 120) - 368) < 1e-9
+            && Math.Abs(NearMath.PushedFogEnd(175, 300, true, 260) - 664) < 1e-9
+            && NearMath.PushedFogEnd(175, 900, true, 260) == 800, "normal and super, 120 and 260 m");
+        _check("the near fog ends farther for a farther or taller tornado",
+            NearMath.NearFogEnd(20, false, 40) == 70 && NearMath.NearFogEnd(20, false, 120) == 120
+            && NearMath.NearFogEnd(100, false, 120) == 200 && NearMath.NearFogEnd(50, true, 260) == 260
+            && NearMath.NearFogEnd(125, true, 260) == 312.5, "70, 120, 200, 260 and 312.5 m");
         _check("B39 closeness is full inside the pull radius and gone at three radii",
             NearMath.Closeness(0, 30, 1, false) == 1 && NearMath.Closeness(30, 30, 1, false) == 1
             && Math.Abs(NearMath.Closeness(60, 30, 1, false) - 0.5) < 1e-9 && NearMath.Closeness(90, 30, 1, false) == 0
             && NearMath.Closeness(75, 30, 1, true) == 0 && NearMath.Closeness(0, 0, 0, false) == 0, "R = 30 m");
+        _check("B39 the fade past a big one's pull is at most 100 m, a super's 160 m",
+            Math.Abs(NearMath.Closeness(139, 89, 1, false) - 0.5) < 1e-9 && NearMath.Closeness(189, 89, 1, false) == 0
+            && Math.Abs(NearMath.Closeness(236, 156, 1, true) - 0.5) < 1e-9 && NearMath.Closeness(316, 156, 1, true) == 0,
+            "R = 89 and 156 m");
         _check("B39 shake only near, stronger for a super",
             NearMath.Shake(0.3, false) == 0 && Math.Abs(NearMath.Shake(1, false) - 0.12) < 1e-9
             && Math.Abs(NearMath.Shake(1, true) - 0.18) < 1e-9, "0.12 and 0.18");
