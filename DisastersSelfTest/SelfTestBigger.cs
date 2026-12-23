@@ -554,13 +554,14 @@ namespace DisastersSelfTest
                     }
                     _stage = home;
                     Sky.Request();
+                    WindPush.LongestMs = 0;
                     string what = $"{count} {(super ? "supers" : "tornados")}";
                     Check($"B133 {what}", Engine.Vortexes.Count == count, $"{Engine.Vortexes.Count}");
                     // The rain starts some 10 s after the storm.
                     yield return Wait(13f);
                     yield return FrameTimes(frames);
                     float high = frames[frames.Count * 95 / 100];
-                    Info($"DATA B133 {what}: median {frames[frames.Count / 2]:F2} ms, 95th {high:F2} ms, longest look round {ObjectCatch.LongestScan:F1} ms");
+                    Info($"DATA B133 {what}: median {frames[frames.Count / 2]:F2} ms, 95th {high:F2} ms, longest look round {ObjectCatch.LongestScan:F1} ms, longest wind look {WindPush.LongestMs:F2} ms");
                     if (!super)
                     {
                         median = frames[frames.Count / 2];

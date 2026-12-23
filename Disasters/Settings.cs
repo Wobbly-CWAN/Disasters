@@ -38,7 +38,7 @@ namespace Disasters
             Frequency = File.Bind("Tornados", "Frequency", Disasters.Frequency.Sometimes, frequencyHelp);
             Tornados = File.Bind("Tornados", "Tornados", true, tornadosHelp);
             Supertornados = File.Bind("Tornados", "Supertornados", true, superHelp);
-            Sirens = File.Bind("Tornados", "Sirens", true, sirensHelp);
+            Sirens = File.Bind("Tornados", "AirRaidSirens", true, sirensHelp);
             // A new name: worlds that saved the old range's 3 would otherwise keep it.
             MostAtOnce = File.Bind("Tornados", "MostTornados", 5, mostHelp, new AcceptableValueRange<int>(1, 5));
             ModSettings.AddWorldPage(mod, "Disasters", page =>
