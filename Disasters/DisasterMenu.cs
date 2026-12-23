@@ -1,11 +1,10 @@
-using System;
 using System.Linq;
 using ModdingToolkit;
 using UnityEngine;
 
 namespace Disasters
 {
-    /// <summary>The page in the in-game mods menu, and the console command.</summary>
+    /// <summary>The actions in the in-game mods menu (settings are on the world's page), and the console command.</summary>
     internal static class DisasterMenu
     {
         private const string SummonHelp = "It forms somewhere around you and comes toward you. About a minute.";
@@ -21,7 +20,6 @@ namespace Disasters
 
         private static void Build(MenuPage page)
         {
-            page.Info(Engine.Info());
             SummonButton(page, "Summon a tornado", TornadoKind.Normal, SummonHelp);
             SummonButton(page, "Summon a supertornado", TornadoKind.Super, SuperHelp);
             var stop = page.AddButton("Stop all", () =>
@@ -30,11 +28,6 @@ namespace Disasters
                 ModMenu.Refresh();
             });
             stop.Enabled = Engine.Phase == EnginePhase.Running;
-            var often = page.AddChoice("How often by themselves", Settings.Frequencies.Select(f => f.ToString()).ToList(),
-                () => Array.IndexOf(Settings.Frequencies, Settings.Frequency.Value),
-                i => Settings.Frequency.Value = Settings.Frequencies[i],
-                readOnly: page.Player == null || !page.Player.CanChangeHostRules || !Settings.File.CanEdit);
-            often.Help = "Tornados that come in free roam, never during a job.";
         }
 
         private static void SummonButton(MenuPage page, string label, TornadoKind kind, string help)

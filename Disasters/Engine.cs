@@ -40,7 +40,8 @@ namespace Disasters
         private static int _nextId = 1;
         private static uint _nextSeed;
         private static double _nextGate;
-        private static string _info, _refusal;
+        private static string _refusal;
+        private static EnginePhase _shownPhase;
         private static double _nextRefresh;
 
         // The last summon starts in this world, so the next one comes from somewhere else.
@@ -464,15 +465,6 @@ namespace Disasters
 
         // ------------------------------------------------------------------ text
 
-        internal static string Info()
-        {
-            if (Vortexes.Count == 0) return "No disaster now";
-            if (Vortexes.Count > 1) return $"{Vortexes.Count} tornados";
-            var vortex = Vortexes[0].Vortex;
-            return vortex.Age < 0 && !vortex.Entry.EndedAt.HasValue ? "A tornado is forming"
-                 : vortex.Entry.Plan.Kind == TornadoKind.Super ? "A supertornado" : "A tornado";
-        }
-
         internal static IEnumerable<string> Debug()
         {
             yield return $"phase {Phase}, clock {Clock.Now:F1}, gate {(OnlineGate.Allows(out var reason) ? "open" : reason)}, wind {TornadoSound.Level:F2}";
@@ -489,9 +481,10 @@ namespace Disasters
         {
             if (Clock.Now < _nextRefresh) return;
             _nextRefresh = Clock.Now + 0.5;
-            string info = Info(), refusal = Refusal(null) + "|" + Refusal(null, TornadoKind.Super);
-            if (info == _info && refusal == _refusal) return;
-            _info = info;
+            string refusal = Refusal(null) + "|" + Refusal(null, TornadoKind.Super);
+            // Stop all is greyed by the phase, the summon buttons by their refusals.
+            if (Phase == _shownPhase && refusal == _refusal) return;
+            _shownPhase = Phase;
             _refusal = refusal;
             ModMenu.Refresh();
         }
