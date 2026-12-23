@@ -182,7 +182,7 @@ namespace DisastersSelfTest
             return true;
         }
 
-        // An open spot with a free lane across the path of a tornado moved onto it.
+        // An open spot with a free lane leading away from where a tornado, moved onto it, first reaches a driven car there.
         private IEnumerator FreeLane(double height, double lead, Action<TornadoPlan, Vector3, Vector3> found)
         {
             yield return Teleport(City);
@@ -196,12 +196,34 @@ namespace DisastersSelfTest
                     {
                         var plan = PlanOn(spot, height, lead, seed);
                         if (plan == null) continue;
-                        var side = Vector3.Cross(Vector3.up, Heading(plan));
-                        if (!Lane(spot, side) && !Lane(spot, side = -side)) continue;
-                        found(plan, spot, side);
-                        yield break;
+                        if (!FootAtReach(plan, spot, out var foot)) continue;
+                        var away = spot - foot;
+                        away.y = 0;
+                        away.Normalize();
+                        for (int turn = 0; turn < 360; turn += 30)
+                        {
+                            var side = Flat(turn);
+                            if (Vector3.Dot(side, away) < 0.5f || !Lane(spot, side)) continue;
+                            found(plan, spot, side);
+                            yield break;
+                        }
                     }
                 }
+        }
+
+        // Where the foot is when the pull on a driven car first reaches the spot.
+        private static bool FootAtReach(TornadoPlan plan, Vector3 spot, out Vector3 foot)
+        {
+            double factor = plan.Kind == TornadoKind.Super ? 0.46 : 0.63;
+            for (double age = _lead; age < plan.Life; age += 0.1)
+            {
+                var state = LifeCurve.At(plan, age);
+                var on = plan.Path.At(age);
+                foot = new Vector3((float)on.X, spot.y, (float)on.Z);
+                if (state.Power > 0 && Vector3.Distance(foot, spot) <= factor * state.Height * state.Power) return true;
+            }
+            foot = spot;
+            return false;
         }
 
         // Real wheels and a real engine: what the offline run (B73) can only guess. Logged, not passed or failed.
@@ -220,10 +242,10 @@ namespace DisastersSelfTest
             Check("B80 the drive patch applies", _pedal.Active, _pedal.Error);
             var body = _driven.GetComponent<Rigidbody>();
             var from = _driven.transform.position;
-            bool lifted = false;
+            bool lifted = false, away = false;
             float fastest = 0f, driving = 0f, farthest = 0f, logged = 0f;
             Engine.Start(plan, _lead);
-            yield return Watching(40f, () =>
+            yield return Watching(60f, () =>
             {
                 if (!_driven || Engine.Vortexes.Count == 0) return;
                 var held = HeldCar();
@@ -232,16 +254,21 @@ namespace DisastersSelfTest
                 var at = _driven.transform.position;
                 if (!_floor && driving == 0f && ObjectCatch.Active(Engine.Vortexes[0])
                     && Catch.Distance(twister, new V3(at.x, at.y, at.z)) <= Catch.PullRadius(CatchKind.Occupied, twister)) _floor = true;
-                if (_floor && (driving += Time.deltaTime) > 8f) _floor = false;
+                if (_floor)
+                {
+                    driving += Time.deltaTime;
+                    away = !lifted && Catch.Distance(twister, new V3(at.x, at.y, at.z)) >= Catch.PullRadius(CatchKind.Occupied, twister) + 10;
+                }
                 if (body) fastest = Mathf.Max(fastest, body.velocity.magnitude);
                 farthest = Mathf.Max(farthest, Vector3.Distance(at, from));
                 if (_floor && driving >= logged) { logged += 1f; Info($"DATA B80 driving: {driving:F0} s at {at}, tornado at {Engine.Vortexes[0].Vortex.Foot}, " +
                     $"{Vector3.Distance(at, Engine.Vortexes[0].Vortex.Foot):F0} m away"); }
-            });
+            }, () => away || lifted || driving >= 20f);
+            _floor = false;
             float went = _driven ? Vector3.Distance(_driven.transform.position, from) : -1f;
-            Info($"DATA B80 driving away: lifted {lifted}, went {went:F0} m, farthest {farthest:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");
+            Info($"DATA B80 driving away: got away {away}, lifted {lifted}, went {went:F0} m, farthest {farthest:F0} m, fastest {fastest:F1} m/s, drove {driving:F1} s");
             // Against a supertornado it is a pass or a fail: a driver who keeps going gets away.
-            if (height > 120) Check("B135 a driver who keeps going gets away from a super", driving > 0f && !lifted, $"lifted {lifted}, drove {driving:F1} s");
+            if (height > 120) Check("B135 a driver who keeps going gets away from a super", away && !lifted, $"got away {away}, lifted {lifted}, drove {driving:F1} s");
         }
 
         private IEnumerator KeptDriver()
