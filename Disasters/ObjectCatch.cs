@@ -18,8 +18,8 @@ namespace Disasters
         private const double SwapTimeout = 2, FallCare = 20;
         private const float Down = 4f;
 
-        // Vehicles that a tornado had in the air, by the entry's ID, until they are down.
-        private struct Fall { internal Rigidbody Main; internal Rigidbody[] Bodies; internal double Until; }
+        // What a tornado had in the air, by the entry's ID, until it is down: at 70 m/s a barrel goes through the ground.
+        private struct Fall { internal Rigidbody Main; internal Rigidbody[] Bodies; internal double Until; internal bool Vehicle; internal CollisionDetectionMode[] Modes; }
         private static readonly Dictionary<int, Fall> Falls = new Dictionary<int, Fall>();
 
         internal enum Stage { New, Waking, Swapping, Settling, Relocking, Ready }
@@ -58,7 +58,7 @@ namespace Disasters
         private static GameObject _handle;
         private static long _step;
         private static int _swapFrame, _swaps, _nextVortex, _backedUpWorld;
-        private static double _nextScan, _nextShelter;
+        private static double _nextScan, _nextShelter, _nextSweep;
 
         // A look round is spread over physics steps: one stage a step, and judging stops after JudgeMs.
         private enum Look { Idle, Joints, Revalidate, Find, Judge }
@@ -126,6 +126,7 @@ namespace Disasters
                 }
             }
             if (Falls.Count > 0) Soften(now);
+            if (Holds.Count > 0 && now >= _nextSweep) Sweep(now);
             TrafficCare.Step(now);
             StepMs += (Time.realtimeSinceStartup - started) * 1000.0;
             Steps++;
@@ -166,7 +167,9 @@ namespace Disasters
                 if (now < _nextScan) return;
                 // One tornado a turn, so each is looked round every fifth of a second, or every half second with five.
                 _nextScan = now + Math.Max(MostScans, ScanEvery / Engine.Vortexes.Count);
-                _lookingRound = Engine.Vortexes[_nextVortex++ % Engine.Vortexes.Count];
+                // One still in its warning or stopped has nothing to look for, and must not take the others' turns.
+                do _lookingRound = Engine.Vortexes[_nextVortex++ % Engine.Vortexes.Count];
+                while (!Active(_lookingRound));
                 _rounds++;
                 _look = Candidates.JointsDue(now) ? Look.Joints : Look.Revalidate;
             }
@@ -262,7 +265,7 @@ namespace Disasters
             var (x0, z0, radius) = Catch.Search(reach, turn);
             var middle = foot + new Vector3((float)x0, 0f, (float)z0);
             foreach (var c in Physics.OverlapCapsule(middle + Vector3.down * Under, middle + Vector3.up * height, (float)radius,
-                                                     ~0, QueryTriggerInteraction.Ignore))
+                                                     LayerMask.GetMask("DynamicObject"), QueryTriggerInteraction.Ignore))
             {
                 var body = c ? c.attachedRigidbody : null;
                 if (!body || body.isKinematic) continue;
@@ -427,6 +430,19 @@ namespace Disasters
             if (!_handle) _handle = new GameObject("Disasters tornado handle");
             vehicle.AddNotAllowedOptimizationHandle(_handle);
             Holds[id] = vehicle;
+        }
+
+        private static readonly List<int> Dead = new List<int>();
+
+        // The game can delete a held car, with its chunk or for a copy: whoever held it finds nothing to give back, and the
+        // event would never end.
+        private static void Sweep(double now)
+        {
+            _nextSweep = now + 1;
+            Dead.Clear();
+            foreach (var pair in Holds)
+                if (!pair.Value) Dead.Add(pair.Key);
+            foreach (int id in Dead) Holds.Remove(id);
         }
 
         internal static void Unhold(int id)
@@ -627,8 +643,12 @@ namespace Disasters
                 var spin = Catch.Row(held.Kind);
                 held.Main.AddTorque(axis.normalized * (float)Luck.Range(spin.SpinFrom, spin.SpinTo), ForceMode.VelocityChange);
             }
-            if (held.Lifted && held.Vehicle)
-                Falls[held.Id] = new Fall { Main = held.Main, Bodies = held.Bodies, Until = now + FallCare };
+            if (held.Lifted)
+            {
+                // A small thing at the fall cap still moves its own width in a step, so it is swept along its way.
+                var modes = Falls.TryGetValue(held.Id, out var before) ? before.Modes : held.Vehicle ? null : Sweeping(held.Bodies);
+                Falls[held.Id] = new Fall { Main = held.Main, Bodies = held.Bodies, Until = now + FallCare, Vehicle = held.Vehicle, Modes = modes };
+            }
             var velocity = Plain(held.Main.velocity);
             var a = held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity)
                                 : Catch.Outer(held.Kind, t, position, velocity, gravity);
@@ -674,7 +694,29 @@ namespace Disasters
                 }
                 foreach (var body in fall.Bodies) PlayerCatch.Slow(body);
             }
-            foreach (int id in Landings) Falls.Remove(id);
+            foreach (int id in Landings)
+            {
+                Unsweep(Falls[id]);
+                Falls.Remove(id);
+            }
+        }
+
+        private static CollisionDetectionMode[] Sweeping(Rigidbody[] bodies)
+        {
+            var modes = new CollisionDetectionMode[bodies.Length];
+            for (int i = 0; i < bodies.Length; i++)
+            {
+                if (!bodies[i]) continue;
+                modes[i] = bodies[i].collisionDetectionMode;
+                if (!bodies[i].isKinematic) bodies[i].collisionDetectionMode = CollisionDetectionMode.Continuous;
+            }
+            return modes;
+        }
+
+        private static void Unsweep(Fall fall)
+        {
+            for (int i = 0; fall.Modes != null && i < fall.Modes.Length; i++)
+                if (fall.Bodies[i]) fall.Bodies[i].collisionDetectionMode = fall.Modes[i];
         }
 
         private static bool Landed(Rigidbody main)
@@ -689,7 +731,7 @@ namespace Disasters
         internal static bool FallingAt(Vector3 at)
         {
             foreach (var fall in Falls.Values)
-                if (fall.Main && (fall.Main.worldCenterOfMass - at).sqrMagnitude < 36f) return true;
+                if (fall.Vehicle && fall.Main && (fall.Main.worldCenterOfMass - at).sqrMagnitude < 36f) return true;
             return false;
         }
 
@@ -724,6 +766,7 @@ namespace Disasters
                 catch (Exception e) { Plugin.Write.LogError($"A vehicle kept the tornado's hold: {e}"); }
             }
             Holds.Clear();
+            foreach (var fall in Falls.Values) Unsweep(fall);
             Falls.Clear();
             TrafficCare.Clear();
             if (_handle) Object.Destroy(_handle);
@@ -740,7 +783,7 @@ namespace Disasters
             Lifts = Swapped = Steps = 0;
             LongestScan = 0;
             StepMs = 0;
-            _nextScan = _nextShelter = 0;
+            _nextScan = _nextShelter = _nextSweep = 0;
         }
     }
 }

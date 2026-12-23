@@ -132,7 +132,7 @@ namespace Disasters
                 KnockedOut = ragdoll.IsKnockedout(),
                 Grounded = movement && movement.IsGrounded(),
                 NoKnockout = NoKnockout.On(now),
-                                Moving = movement && movement.bPlayerMoved,
+                Moving = movement && movement.bPlayerMoved,
             };
             var move = PlayerRules.Step(local.State, facts, Running, now, () =>
             {
@@ -235,7 +235,8 @@ namespace Disasters
         private static void ReadShelter(PlayerEntry entry, PlayerCharacter character, Vector3 hip)
         {
             var head = hip + Vector3.up;
-            entry.Read(PlayerRules.Signal(Ground.RoofRays(head, character.transform), Ground.InAmbient(head), Ground.InTunnel(head)));
+            var self = character.transform;
+            entry.Read(PlayerRules.Signal(Ground.RoofRays(head, self), Ground.InAmbient(head), Ground.InTunnel(head), () => Ground.OpenSides(head, self)));
         }
 
         private static void Push(PlayerCharacter character, Vector3 force, ForceMode mode)

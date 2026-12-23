@@ -8,17 +8,17 @@ namespace Disasters
     /// everything loose is indoors, so this is what shows the wind there.</summary>
     internal static class WindLitter
     {
-        private const int Cameras = 4, Each = 36;
-        private const float Near = 4f, Far = 30f, GroundEvery = 0.25f;
+        private const int Cameras = 4, Each = 90;
+        private const float Near = 5f, Far = 32f, GroundEvery = 0.25f;
 
         private struct Bit { internal Vector3 At; internal float Ground, Size, Speed, Hop, Phase, Turn, Age, Life, NextGround; internal int Colour; }
 
         private static readonly Bit[] Bits = new Bit[Cameras * Each];
         private static readonly Color[] Colours =
         {
-            new Color(0.90f, 0.90f, 0.86f), new Color(0.46f, 0.31f, 0.15f), new Color(0.33f, 0.42f, 0.18f), new Color(0.62f, 0.45f, 0.20f),
+            new Color(0.95f, 0.95f, 0.90f), new Color(0.95f, 0.95f, 0.90f), new Color(0.72f, 0.56f, 0.34f), new Color(0.42f, 0.52f, 0.22f), new Color(0.80f, 0.50f, 0.18f),
         };
-        private static readonly Color Night = new Color(0.45f, 0.47f, 0.65f);
+        private static readonly Color Night = new Color(0.62f, 0.65f, 0.80f);
         private static readonly System.Random Luck = new System.Random();
         private static GameObject _holder;
         private static Puffs _puffs;
@@ -57,7 +57,7 @@ namespace Disasters
                     {
                         // A gust starts them over about half a second, more of them the stronger it is.
                         if (i - c * Each >= most * Math.Min(1, 1.5 * level) || level < 0.1 || Luck.NextDouble() > 2 * seconds) continue;
-                        Bits[i] = New(eye, level);
+                        Bits[i] = New(eye, camera.Camera.transform.eulerAngles.y, level);
                         if (Bits[i].Life <= 0) continue;
                     }
                     any = true;
@@ -114,16 +114,18 @@ namespace Disasters
 
         private static float Range(double from, double to) => (float)(from + (to - from) * Luck.NextDouble());
 
-        private static Bit New(Vector3 eye, double level)
+        private static Bit New(Vector3 eye, float yaw, double level)
         {
-            // Upwind of the camera, or beside it, so it is blown through the view.
-            float angle = Range(0, 2 * Math.PI), far = Range(Near, Far);
+            // Three of four start where the camera looks, or hardly any would ever be seen.
+            float angle = Luck.NextDouble() < 0.75 ? yaw * Mathf.Deg2Rad + Range(-0.8, 0.8) : Range(0, 2 * Math.PI), far = Range(Near, Far);
+            // Mostly paper and leaves, some sheets of cardboard.
+            bool sheet = Luck.NextDouble() < 0.15;
             var at = eye + new Vector3(Mathf.Sin(angle) * far, 0f, Mathf.Cos(angle) * far) - _way * Range(0, 8);
             if (!Physics.Raycast(at + Vector3.up * 3f, Vector3.down, out var hit, 40f, Ground.Solid, QueryTriggerInteraction.Ignore)) return default;
             return new Bit
             {
-                At = at, Ground = hit.point.y, Size = Range(0.12, 0.30), Speed = Range(0.7, 1.3), Hop = Range(0.2, 1.4),
-                Phase = Range(0, 6), Turn = Range(0, 360), Life = Range(1.8, 3.5), Colour = Luck.Next(Colours.Length),
+                At = at, Ground = hit.point.y, Size = sheet ? Range(0.5, 0.8) : Range(0.2, 0.45), Speed = Range(0.7, 1.3), Hop = Range(0.3, 2.2),
+                Phase = Range(0, 6), Turn = Range(0, 360), Life = Range(1.8, 3.5), Colour = sheet ? 2 : Luck.Next(Colours.Length),
             };
         }
 

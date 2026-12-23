@@ -14,6 +14,8 @@ namespace Disasters
         // For one player in one gust, nearest first: loose things, parked cars, cars with a driver or in traffic, doors and swings.
         private const int MostLoose = 20, MostParked = 6, MostDriving = 6, MostHung = 8, AStep = 4;
         private const double Every = 1, Pulse = 0.5;
+        // Judging something for the first time reads all its scripts, so a step takes new things only for this long.
+        private const float TakeMs = 0.4f;
         // How fast a gust at full strength rocks them, rad/s. A car tips over from about 3.
         private const float RockParked = 1.4f, RockTraffic = 0.7f, RockHeavy = 1.2f;
 
@@ -44,15 +46,36 @@ namespace Disasters
         private static readonly List<Thing> Found = new List<Thing>();
         private static readonly HashSet<int> Seen = new HashSet<int>();
         private static double _nextLook;
-        private static bool _warned;
+        private static bool _warned, _job;
+
+        // One look round one player, in two steps: loose things, then cars.
+        private sealed class Search
+        {
+            internal Engine.Live Live;
+            internal int Gust;
+            internal Vector3 At;
+            internal bool Cars;
+            internal readonly Count Took = new Count();
+        }
+
+        private static readonly Queue<Search> Searches = new Queue<Search>();
+
+        // Each tornado's wind this step, worked out once for all it blows on.
+        private struct Wind { internal Twister Own, Ring; internal bool Active, Breezes; internal double Gust, Level; }
+        private static readonly Dictionary<int, Wind> Winds = new Dictionary<int, Wind>();
 
         /// <summary>For the self-test: things a gust took hold of, by what it does to them, and the longest step.</summary>
         internal static int Shoved, Rocked, Swung;
         internal static double LongestMs;
+        /// <summary>For the self-test: what the longest step did, and what was taken, while there is a list.</summary>
+        internal static string Longest = "";
+        internal static List<string> Names;
 
         internal static void Step(double now)
         {
             float began = Time.realtimeSinceStartup;
+            string did = "";
+            Winds.Clear();
             foreach (var live in Engine.Vortexes)
             {
                 var v = live.Vortex;
@@ -61,16 +84,20 @@ namespace Disasters
                 if (!begins || now < _nextLook || !Blows(live)) continue;
                 LastGust[v.Entry.Id] = gust;
                 _nextLook = now + Every;
-                // In a warning no look round is running to keep this fresh.
-                Candidates.Joints(now);
-                Look(live, gust);
+                Plan(live, gust);
                 break;
             }
-            bool job = Waiting.Count > 0 && Candidates.AnyJob();
-            for (int i = 0; i < AStep && Waiting.Count > 0; i++)
+            if (Searches.Count > 0)
+            {
+                // In a warning no look round is running to keep the joints fresh.
+                if (Candidates.JointsDue(now)) { did = "joints"; Candidates.Joints(now); }
+                else { did = Searches.Peek().Cars ? "cars" : "loose"; Look(Searches.Peek()); }
+            }
+            float taking = Time.realtimeSinceStartup;
+            for (int i = 0; did == "" && i < AStep && Waiting.Count > 0 && (Time.realtimeSinceStartup - taking) * 1000f < TakeMs; i++)
             {
                 // One bad object must not end the tornados.
-                try { Take(Waiting.Dequeue(), job, now); }
+                try { Take(Waiting.Dequeue(), _job, now); }
                 catch (Exception e) { Warn(e); }
             }
             Done.Clear();
@@ -87,7 +114,10 @@ namespace Disasters
                 Blown.Remove(id);
                 LetGo(thing, now);
             }
-            LongestMs = Math.Max(LongestMs, (Time.realtimeSinceStartup - began) * 1000.0);
+            double ms = (Time.realtimeSinceStartup - began) * 1000.0;
+            if (ms <= LongestMs) return;
+            LongestMs = ms;
+            Longest = $"{(did == "" ? "taking" : did)}, {Blown.Count} blown";
         }
 
         private static void Warn(Exception e)
@@ -100,6 +130,8 @@ namespace Disasters
         internal static void End()
         {
             LastGust.Clear();
+            Searches.Clear();
+            Winds.Clear();
             Waiting.Clear();
             Blown.Clear();
         }
@@ -113,42 +145,65 @@ namespace Disasters
         private static bool Breezes(Engine.Live live) =>
             Engine.Vortexes.Contains(live) && !live.Vortex.Entry.EndedAt.HasValue && live.Vortex.Life.Breeze >= Warning.SlideFrom;
 
+        private static Wind Of(Engine.Live live)
+        {
+            var v = live.Vortex;
+            if (Winds.TryGetValue(v.Entry.Id, out var wind)) return wind;
+            var own = ObjectCatch.Twister(live);
+            wind = new Wind
+            {
+                Own = own, Ring = Warning.Ring(own, v.Entry.Plan), Active = ObjectCatch.Active(live), Breezes = Breezes(live),
+                Gust = v.Gust, Level = v.Gusts.Level(v.Age),
+            };
+            Winds[v.Entry.Id] = wind;
+            return wind;
+        }
+
         // A gust's strength at a place, from whichever of the two is stronger there.
         private static double Strength(Engine.Live live, V3 at)
         {
-            var v = live.Vortex;
-            var t = ObjectCatch.Twister(live);
-            double own = ObjectCatch.Active(live) ? v.Gust * Catch.WindShare(t, Catch.Distance(t, at)) : 0;
-            return Breezes(live) ? Warning.Push(own, v.Gusts.Level(v.Age), v.Life.Breeze, Warning.Ring(t, v.Entry.Plan), at) : own;
+            var w = Of(live);
+            double own = w.Active ? w.Gust * Catch.WindShare(w.Own, Catch.Distance(w.Own, at)) : 0;
+            return w.Breezes ? Warning.Push(own, w.Level, live.Vortex.Life.Breeze, w.Ring, at) : own;
         }
 
         // In reach of a wind zone, gusting or not.
         private static bool InRing(Engine.Live live, V3 at)
         {
-            var t = ObjectCatch.Twister(live);
-            if (Breezes(live)) t = Warning.Ring(t, live.Vortex.Entry.Plan);
+            var w = Of(live);
+            var t = w.Breezes ? w.Ring : w.Own;
             return Catch.WindShare(t, Catch.Distance(t, at)) > 0;
         }
 
-        private static void Look(Engine.Live live, int gust)
+        private static void Plan(Engine.Live live, int gust)
         {
             Seen.Clear();
+            Found.Clear();
+            Searches.Clear();
+            _job = Candidates.AnyJob();
             foreach (var player in Net.LocalPlayers)
+                if (player.Position is Vector3 at) Searches.Enqueue(new Search { Live = live, Gust = gust, At = at });
+        }
+
+        private static void Look(Search search)
+        {
+            var at = search.At;
+            if (!search.Cars)
             {
-                var at = player.Position;
-                if (!at.HasValue) continue;
-                Found.Clear();
-                var took = new Count();
+                search.Cars = true;
                 // Only the layer loose things are on: a wide search of every layer costs too much in town.
-                foreach (var c in Physics.OverlapSphere(at.Value, Round, LayerMask.GetMask("DynamicObject"), QueryTriggerInteraction.Ignore))
-                    if (c) Find(c.attachedRigidbody, null, at.Value, live, gust, took);
-                // A parked car's colliders can be off, so cars come from the game's own list.
-                foreach (var v in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
-                    if (v && v.gameObject.activeInHierarchy && Vector3.Distance(v.transform.position, at.Value) <= Round)
-                        Find(v.GetComponent<Rigidbody>(), v, at.Value, live, gust, took);
-                Found.Sort((x, y) => x.Distance.CompareTo(y.Distance));
-                foreach (var thing in Found) Waiting.Enqueue(thing);
+                foreach (var c in Physics.OverlapSphere(at, Round, LayerMask.GetMask("DynamicObject"), QueryTriggerInteraction.Ignore))
+                    if (c) Find(c.attachedRigidbody, null, at, search.Live, search.Gust, search.Took);
+                return;
             }
+            Searches.Dequeue();
+            // A parked car's colliders can be off, so cars come from the game's own list.
+            foreach (var v in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
+                if (v && v.gameObject.activeInHierarchy && Vector3.Distance(v.transform.position, at) <= Round)
+                    Find(v.GetComponent<Rigidbody>(), v, at, search.Live, search.Gust, search.Took);
+            Found.Sort((x, y) => x.Distance.CompareTo(y.Distance));
+            foreach (var thing in Found) Waiting.Enqueue(thing);
+            Found.Clear();
         }
 
         private static void Find(Rigidbody body, PlayerVehicle vehicle, Vector3 player, Engine.Live live, int gust, Count took)
@@ -222,6 +277,7 @@ namespace Disasters
             }
             else thing.Way = Way.Slide;
             if (thing.Way != Way.Rock) Shoved++;
+            Names?.Add($"{thing.Way} {thing.Owner.gameObject.name} {thing.Distance:F0} m off");
             Blown.Add(body.GetInstanceID(), thing);
         }
 
@@ -240,7 +296,7 @@ namespace Disasters
                 if (ObjectCatch.Locked(thing.Vehicle)) return false;
                 thing.Unpinning = false;
             }
-            var t = ObjectCatch.Twister(thing.Live);
+            var t = Of(thing.Live).Own;
             var at = Plain(body.worldCenterOfMass);
             double level = Strength(thing.Live, at) * Tuning.Strength;
             if (level < Catch.LeastWind) return true;

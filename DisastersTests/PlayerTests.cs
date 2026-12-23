@@ -383,6 +383,14 @@ internal static class PlayerTests
                         wrong++;
         _check("B75 shelter", wrong == 0, $"{wrong} of {all} wrong");
 
+        // The ledge over the TV studio's front: 4 of 5 rays, open sky on three sides. It kept a super from lifting a player.
+        string ledge = PlayerRules.Signal(4, false, false, () => 3), deep = PlayerRules.Signal(4, false, false, () => 2);
+        _check("B200 a roof's edge is no shelter, a roof is", ledge == null && deep != null
+               && PlayerRules.Signal(4, true, false, () => 3) != null && PlayerRules.Signal(0, false, true, () => 8) != null, $"{ledge}, {deep}");
+        bool asked = false;
+        PlayerRules.Signal(2, false, false, () => { asked = true; return 0; });
+        _check("B200 the open sides are asked only under a roof", !asked, "");
+
         var e = new PlayerEntry(75);
         e.Read("a roof");
         bool held = true;

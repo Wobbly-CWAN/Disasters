@@ -29,8 +29,9 @@ namespace Disasters
             return snap ? want : Mathf.MoveTowards(last, want, EaseSpeed * seconds);
         }
 
-        /// <summary>A roof over at least 3 of 5 points. Trees (terrain colliders) and loose things don't count.</summary>
-        internal static bool UnderRoof(Vector3 head, Transform self) => RoofRays(head, self) >= 3;
+        /// <summary>A roof over at least 3 of 5 points, and not only its edge. Trees (terrain colliders) and loose things
+        /// don't count.</summary>
+        internal static bool UnderRoof(Vector3 head, Transform self) => PlayerRules.Roof(RoofRays(head, self), () => OpenSides(head, self));
 
         /// <summary>How many of the 5 points around the head have a roof over them.</summary>
         internal static int RoofRays(Vector3 head, Transform self)
@@ -39,17 +40,33 @@ namespace Disasters
             var offsets = new[] { Vector3.zero, Vector3.forward, Vector3.back, Vector3.left, Vector3.right };
             int covered = 0;
             foreach (var offset in offsets)
-            {
-                var hits = Physics.RaycastAll(head + offset * HeadRadius, Vector3.up, RoofReach, mask, QueryTriggerInteraction.Ignore);
-                foreach (var hit in hits)
-                {
-                    var c = hit.collider;
-                    if (!c || c.attachedRigidbody || c.GetComponent<TerrainCollider>() || (self && c.transform.IsChildOf(self))) continue;
-                    covered++;
-                    break;
-                }
-            }
+                if (Hits(head + offset * HeadRadius, Vector3.up, RoofReach, mask, self)) covered++;
             return covered;
+        }
+
+        private const float EdgeReach = 2f;
+
+        /// <summary>In how many of 8 directions the open sky is within two metres, with no wall between: 3 and more along a
+        /// ledge or a roof's edge, none inside a building.</summary>
+        internal static int OpenSides(Vector3 head, Transform self)
+        {
+            int mask = Solid, open = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                var way = Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward;
+                if (!Hits(head, way, EdgeReach, mask, self) && !Hits(head + way * EdgeReach, Vector3.up, RoofReach, mask, self)) open++;
+            }
+            return open;
+        }
+
+        private static bool Hits(Vector3 from, Vector3 way, float reach, int mask, Transform self)
+        {
+            foreach (var hit in Physics.RaycastAll(from, way, reach, mask, QueryTriggerInteraction.Ignore))
+            {
+                var c = hit.collider;
+                if (c && !c.attachedRigidbody && !c.GetComponent<TerrainCollider>() && !(self && c.transform.IsChildOf(self))) return true;
+            }
+            return false;
         }
 
         private const int TunnelLayer = 22;

@@ -60,11 +60,13 @@ namespace DisastersSelfTest
                 var at = body.position;
                 Last = at;
                 Moved = Mathf.Max(Moved, Vector3.Distance(at, From));
-                float ground = Ground.Terrain(at.x, at.z, out var h) ? (float)h : From.y;
+                bool land = Ground.Terrain(at.x, at.z, out var h);
+                float ground = land ? (float)h : From.y;
                 float over = at.y - ground;
                 Up = Mathf.Max(Up, at.y - From.y);
-                if (over < -3f && Below >= -3f) Deep = $"{Name} at {at}, {Time.time:F0} s";
-                Below = Mathf.Min(Below, over);
+                // Where no ground is loaded there is none to fall through: the game deletes it there.
+                if (land && over < -3f && Below >= -3f) Deep = $"{Name} at {at}, {-body.velocity.y:F0} m/s down, ground {ground:F1}, {Time.time:F0} s";
+                if (land) Below = Mathf.Min(Below, over);
                 if (over > 2f) Air += Time.deltaTime;
                 var wdo = now.GetComponent<WorldDynamicObject>();
                 if (!wdo || !ObjectCatch.Entries.TryGetValue(wdo.GetInstanceID(), out var entry)) return;

@@ -73,17 +73,23 @@ namespace Disasters
     /// <summary>Shelter, and what a tornado does to a player on foot: Free, Lifted, Thrown, Free.</summary>
     internal static class PlayerRules
     {
-        internal const int RoofRaysNeeded = 3;
+        internal const int RoofRaysNeeded = 3, EdgeSides = 3;
         private const double Retry = 0.6, RefusedFor = 5, LongestRest = 40;
 
         /// <summary>An ambient trigger alone only sets light and fog, so it needs one ray of roof with it.</summary>
         /// A special scene's trigger is a loading zone that reaches far outside, so it says nothing about being inside.
         internal static bool Sheltered(int roofRays, bool ambient, bool tunnel) => Signal(roofRays, ambient, tunnel) != null;
 
+        /// <summary>A roof that shelters. Its edge doesn't: the drag presses people against walls, and the ledge over a shop
+        /// front would keep a tornado from ever lifting them.</summary>
+        /// <param name="openSides">Asked only under a roof: directions, of 8, with open sky two metres off.</param>
+        internal static bool Roof(int roofRays, Func<int> openSides) =>
+            roofRays >= RoofRaysNeeded && (openSides == null || openSides() < EdgeSides);
+
         /// <summary>What says they are sheltered, for the log; null in the open.</summary>
-        internal static string Signal(int roofRays, bool ambient, bool tunnel) =>
+        internal static string Signal(int roofRays, bool ambient, bool tunnel, Func<int> openSides = null) =>
             tunnel ? "a tunnel"
-            : roofRays >= RoofRaysNeeded ? $"a roof ({roofRays} of 5 rays)"
+            : Roof(roofRays, ambient ? null : openSides) ? $"a roof ({roofRays} of 5 rays)"
             : ambient && roofRays >= 1 ? $"an ambient box with a roof ({roofRays} of 5 rays)"
             : null;
 

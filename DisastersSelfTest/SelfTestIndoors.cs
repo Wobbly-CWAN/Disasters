@@ -133,7 +133,8 @@ namespace DisastersSelfTest
         private static string ShelterHere(int local = 0)
         {
             var head = Hip(local) + Vector3.up;
-            return PlayerRules.Signal(Ground.RoofRays(head, Character(local).transform), Ground.InAmbient(head), Ground.InTunnel(head));
+            return PlayerRules.Signal(Ground.RoofRays(head, Character(local).transform), Ground.InAmbient(head), Ground.InTunnel(head),
+                                      () => Ground.OpenSides(head, Character(local).transform));
         }
 
         private static bool Level(RaycastHit hit)

@@ -217,14 +217,16 @@ namespace DisastersSelfTest
             yield return NearThings(spot, props, cars);
             var all = props.Concat(cars).ToList();
             yield return Settle(all);
-            var from = Flat(ClearYaw(spot, 150f));
+            // The super comes from the north: there the drag takes the player across the street and against the TV studio's
+            // front, under its ledge, where it once stopped.
+            var from = kind == TornadoKind.Super ? Vector3.forward : Flat(ClearYaw(spot, 150f));
             double off = 1.35 * drag;
             var plan = Approach(kind, height, spot, from, off, speed);
             uint player = IdOfPlayer(0);
             var start = Hip();
             var seen = new Touched();
             double pushedAt = -1, tugAt = -1, liftedAt = -1, thrownFrom = -1;
-            float fast = 0f;
+            float fast = 0f, nextTrace = 0f;
             var held = new Dictionary<Tracked, double>();
             var up = new Dictionary<Tracked, double>();
             float fell = 0f;
@@ -245,8 +247,17 @@ namespace DisastersSelfTest
                 double d = FromAxis(Hip());
                 if (pushedAt < 0 && seen.Pushes > 0) pushedAt = d;
                 if (liftedAt < 0 && seen.Lifts > 0) liftedAt = d;
-                // Between gusts only the drag moves anyone; it begins at 2.5 m/s.
-                fast = seen.Lifts == 0 && Engine.Vortexes[0].Vortex.Gust < 0.05 && HipSpeed() >= 2.4f ? fast + Time.deltaTime : 0f;
+                // Outside the drag only a gust moves anyone, so there it doesn't count; inside, a gust that happens to blow
+                // must not hide the drag, which begins at 2.5 m/s.
+                double ring = Catch.PullRadius(CatchKind.Player, ObjectCatch.Twister(Engine.Vortexes[0]));
+                fast = seen.Lifts == 0 && (Engine.Vortexes[0].Vortex.Gust < 0.05 || d <= ring) && HipSpeed() >= 2.4f ? fast + Time.deltaTime : 0f;
+                if (seen.Lifts == 0 && d <= ring && Time.time >= nextTrace)
+                {
+                    nextTrace = Time.time + 2f;
+                    var head = Hip() + Vector3.up;
+                    Info($"DATA {id} trace: axis {d:F0} m, speed {HipSpeed():F1}, gust {Engine.Vortexes[0].Vortex.Gust:F2}, at {Hip()}, roof {Ground.RoofRays(head, Character().transform)} of 5, " +
+                         $"open sides {Ground.OpenSides(head, Character().transform)}, {(Caught(player)?.State.Sheltered == true ? "sheltered" : "not sheltered")}");
+                }
                 if (tugAt < 0 && fast >= 0.4f) tugAt = d;
                 var one = Caught(player);
                 if (one != null && one.Throws > 0) thrownFrom = Math.Max(thrownFrom, one.ThrownHeight);
@@ -333,15 +344,26 @@ namespace DisastersSelfTest
         // The same wind zone in town, where traffic and things that stay are all round: the world's own things move too.
         private IEnumerator TownWind()
         {
+            // Away and back: earlier tornados threw the parked cars about, and they come back with their chunk.
+            yield return Teleport(new Vector3(-729.71f, 12.64f, -536.91f));
             yield return Teleport(City);
             yield return Wait(5f);
             var spot = Character().GetPlayerPosition();
             var near = new Dictionary<Rigidbody, Vector3>();
-            foreach (var c in Physics.OverlapSphere(spot, 45f, ~0, QueryTriggerInteraction.Ignore))
+            foreach (var c in Physics.OverlapSphere(spot, 90f, ~0, QueryTriggerInteraction.Ignore))
             {
                 var body = c ? c.attachedRigidbody : null;
-                if (body && !body.isKinematic && body.GetComponentInParent<WorldDynamicObject>() && !near.ContainsKey(body))
+                if (body && !body.isKinematic && !body.GetComponentInParent<PlayerCharacter>() && body.GetComponentInParent<WorldDynamicObject>() && !near.ContainsKey(body))
                     near[body] = body.position;
+            }
+            foreach (var v in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
+            {
+                if (!v || !v.gameObject.activeInHierarchy || Vector3.Distance(v.transform.position, spot) > 90f) continue;
+                var owner = v.GetWorldDynamicObject();
+                var body = v.GetComponent<Rigidbody>();
+                if (!owner || !body) continue;
+                Info($"DATA B174 car {v.name} {Vector3.Distance(v.transform.position, spot):F0} m off: " +
+                     $"{Candidates.Judge(owner, body, v, Candidates.AnyJob(), Engine.Clock.Now)}, roofed {Candidates.Roofed(owner, body, Engine.Clock.Now)}, kinematic {body.isKinematic}");
             }
             var from = Flat(ClearYaw(spot, 150f));
             var plan = Approach(TornadoKind.Normal, 78, spot, from, 150, Still);
@@ -350,23 +372,29 @@ namespace DisastersSelfTest
             var seen = new Touched();
             WindPush.Shoved = WindPush.Rocked = WindPush.Swung = 0;
             WindPush.LongestMs = 0;
+            WindPush.Names = new List<string>();
             yield return Pin(spot - from * 9f + Vector3.up * 7f, spot + from * 12f + Vector3.up);
             Engine.Start(plan, 2);
             _mostLitter = 0;
-            float began = Time.time;
+            float lastShot = -9f;
             int shot = 0;
             yield return Watching(35f, () =>
             {
                 seen.Look(player, 0, start);
                 _mostLitter = Math.Max(_mostLitter, WindLitter.Shown);
-                if (shot < 5 && Time.time - began >= 2f + 7f * shot) StartCoroutine(Shot($"town-{shot++}"));
+                // While it gusts: between gusts there is nothing to see.
+                if (shot >= 5 || Time.time - lastShot < 3f || Engine.Vortexes.Count == 0 || Engine.Vortexes[0].Vortex.Gust < 0.25) return;
+                lastShot = Time.time;
+                StartCoroutine(Shot($"town-{shot++}"));
             });
             Unpin();
             Info($"DATA B174 player {seen}, ended {(Hip() - start).magnitude:F1} m from the start; " + string.Join(", ", near.Where(n => n.Key && (n.Key.position - n.Value).magnitude > 0.5f)
                 .Select(n => $"{n.Key.name} at {FromAxis(n.Value):F0} m moved {(n.Key.position - n.Value).magnitude:F1} m")));
+            Info("DATA B174 taken: " + string.Join(", ", WindPush.Names.GroupBy(n => n).Select(g => $"{g.Key} x{g.Count()}")));
+            WindPush.Names = null;
             int busy = WindPush.Shoved + WindPush.Rocked + WindPush.Swung;
             int moved = near.Count(n => n.Key && (n.Key.position - n.Value).magnitude > 0.5f);
-            Info($"DATA B174 town: {WindPush.Shoved} shoved, {WindPush.Rocked} rocked, {WindPush.Swung} swung, litter {_mostLitter} at most, {moved} of {near.Count} loose bodies near moved over 0.5 m, longest look {WindPush.LongestMs:F2} ms");
+            Info($"DATA B174 town: {WindPush.Shoved} shoved, {WindPush.Rocked} rocked, {WindPush.Swung} swung, litter {_mostLitter} at most, {moved} of {near.Count} loose bodies near moved over 0.5 m, longest look {WindPush.LongestMs:F2} ms ({WindPush.Longest})");
             // Nearly all that is loose here stands indoors, so cars, doors and swings count, and the litter.
             Check("B174 the wind moves things in town", busy >= 5 && _mostLitter > 0, $"{busy} things, litter {_mostLitter}");
             Check("B174 a look for them is under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms");
@@ -564,7 +592,8 @@ namespace DisastersSelfTest
                     yield return Wait(13f);
                     yield return FrameTimes(frames);
                     float high = frames[frames.Count * 95 / 100];
-                    Info($"DATA B133 {what}: median {frames[frames.Count / 2]:F2} ms, 95th {high:F2} ms, longest look round {ObjectCatch.LongestScan:F1} ms, longest wind look {WindPush.LongestMs:F2} ms");
+                    Info($"DATA B133 {what}: median {frames[frames.Count / 2]:F2} ms, 95th {high:F2} ms, longest look round {ObjectCatch.LongestScan:F1} ms, longest wind look {WindPush.LongestMs:F2} ms ({WindPush.Longest})");
+                    Check($"B133 {what}: a wind step is under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms, {WindPush.Longest}");
                     if (!super)
                     {
                         median = frames[frames.Count / 2];
@@ -699,6 +728,7 @@ namespace DisastersSelfTest
             var seen = new Touched();
             WindPush.Shoved = WindPush.Rocked = WindPush.Swung = 0;
             var weather = Disasters.Storm.Find();
+            Check("B199 no storm before it", !weather.IsStorm());
             yield return Pin(spot - view * 9f + Vector3.up * 5f, spot + view * 12f + Vector3.up);
             var plan = DisasterMenu.Summon(Presser, 4242u, TornadoKind.Normal);
             Check("B199 summoned", plan != null, Engine.LastRefusal ?? "");
@@ -731,6 +761,9 @@ namespace DisastersSelfTest
             Check("B199 the rain comes about a third of the way in", rainAt > 3f && rainAt < 9f, $"at {rainAt:F1} s");
             Check("B199 the wind is heard", wind > 0.03f, $"loudest {wind:F3}");
             Check("B199 litter blows", litter > 0f, $"{litter:F0} at most");
+            // How far they get is only logged: under half of the short warnings have a gust that beats the ground's grip.
+            Check("B199 and gusts take hold of things", WindPush.Shoved + WindPush.Rocked + WindPush.Swung > 0,
+                  $"{WindPush.Shoved} shoved, {WindPush.Rocked} rocked, {WindPush.Swung} swung, {props.Max(x => x.Moved):F1} m at most");
             Check("B199 nothing is taken or lifted", !taken && all.All(x => !x.Lifted) && seen.Lifts == 0 && !seen.Knocked, seen.ToString());
             float before = wind;
             yield return Wait(2f);
