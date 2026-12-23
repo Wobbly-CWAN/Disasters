@@ -57,6 +57,7 @@ namespace DisastersSelfTest
                 }
                 Check("B270 watched, it goes on past the age it may die", !vortex.Entry.DiesAt.HasValue && vortex.Age > vortex.Entry.Plan.Stay + 8,
                       $"age {vortex.Age:F0}, stays to {vortex.Entry.Plan.Stay:F0}, {vortex.Entry.Cause}");
+                yield return Shot("longer-1-watched-past-its-stay");
                 Info($"DATA B273 {Watchers.Looks - looks} looks, {Watchers.Rays - rays} rays in 32 s, slowest {slowest:F3} ms");
                 Check("B273 a look costs next to nothing", slowest < 0.5, $"{slowest:F3} ms");
 
@@ -73,6 +74,7 @@ namespace DisastersSelfTest
                 yield return Look(vortex, true);
                 yield return Wait(5f);
                 Check("B271 looked at again it dies all the same", vortex.Life.Phase == TornadoPhase.Dissipation, vortex.Life.Phase.ToString());
+                yield return Shot("longer-2-dying-after-unseen");
                 Engine.StopAll();
                 var gone = new Outcome();
                 yield return Until(() => Engine.Vortexes.Count == 0, 15f, gone);
@@ -89,11 +91,18 @@ namespace DisastersSelfTest
                     yield return Look(vortex, true);
                     yield return Wait(2f);
                 }
+                yield return Look(vortex, true);
+                yield return Shot("longer-3-off-the-map");
+                Info($"DATA B272 length of life: {vortex.Age:F0} s when it began to die ({vortex.Entry.Cause})");
                 Check("B272 off the map it dies while watched", vortex.Entry.Cause == EndCause.OffTheMap && Island.Outside(new Point2(vortex.Foot.x, vortex.Foot.z)),
                       $"{vortex.Entry.Cause} at {vortex.Foot}");
                 Check("B272 it stands on the sea there", Math.Abs(vortex.Foot.y - PathBuilder.SeaLevel) < 1.5, $"y {vortex.Foot.y:F1}");
+                yield return Wait(20f);
+                yield return Look(vortex, true);
+                yield return Shot("longer-4-ending-at-sea");
                 var over = new Outcome();
                 yield return Until(() => Engine.Vortexes.Count == 0, 85f, over);
+                Info($"DATA B272 gone at age {vortex.Age:F0}, plan life {vortex.Entry.Plan.Life:F0}");
                 Check("B272 and is gone after its ending", over.Ok, $"age {vortex.Age:F0} of {vortex.Entry.Plan.Life:F0}");
             }
             finally
