@@ -45,6 +45,10 @@ namespace DisastersSelfTest
             yield return PlayerDone();
             yield return Guard("B149 lifted beside a building", BesideABuilding(), 120f);
             yield return PlayerDone();
+            _aimKind = TornadoKind.Super;
+            try { yield return Guard("B151 a super throws a player high", SuperThrow(), 200f); }
+            finally { _aimKind = TornadoKind.Normal; }
+            yield return PlayerDone();
             yield return Guard("B20 two players", TwoPlayers(), 220f);
             yield return PlayerDone();
             yield return Guard("B79 holding a prop", HoldingAProp(), 150f);
@@ -722,6 +726,36 @@ namespace DisastersSelfTest
             }, () => seen.Throws > 0);
             Check("B149 the player beside the building is lifted", seen.Lifts > 0, seen.ToString());
             Check("B149 and never ends up inside it", within == 0, $"{within} frames inside");
+        }
+
+        // ------------------------------------------------------------------ B151
+
+        private IEnumerator SuperThrow()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 440, 45, 30f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            float top = 0f, fastest = 0f, thrown = -1f;
+            Engine.Start(plan, _lead);
+            yield return Watching(100f, () =>
+            {
+                seen.Look(id, 0, from);
+                var at = Hip();
+                top = Mathf.Max(top, at.y - Floor(at).y);
+                fastest = Mathf.Max(fastest, -Character().GetHipRigidbody().velocity.y);
+                var one = Caught(id);
+                if (one != null && one.Throws > 0 && thrown < 0f) thrown = (float)one.ThrownHeight;
+            }, () => seen.Throws > 0 && Caught(id) != null && Caught(id).FallUntil == 0);
+            Info($"DATA B151 thrown at {thrown:F0} m, highest {top:F0} m over the ground, fastest fall {fastest:F1} m/s; {seen}");
+            Check("B151 a 440 m super throws a player 100 m up or higher", thrown >= 100f, $"{thrown:F0} m");
+            Check("B151 and they never fall faster than 37 m/s", fastest <= 37f, $"{fastest:F1} m/s");
+            var here = Hip();
+            Check("B151 down inside the map", !Catch.NearEdge(new V3(here.x, here.y, here.z)), $"{here}");
+            yield return StandsUp("B151");
         }
 
         // ------------------------------------------------------------------ B20, B79, B81
