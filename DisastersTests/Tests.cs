@@ -30,13 +30,15 @@ internal static partial class Tests
 
     private static int Main()
     {
-                WarmRules();
+        WarmRules();
+        if (Environment.GetEnvironmentVariable("TRIS") != null) { ClimbTests.Run(Check); return _failed; }
         SpawnTests.Run(Check);
         Rolls();
         B4();
         B43();
         CatchTests.Run(Check);
         PlayerTests.Run(Check);
+        ClimbTests.Run(Check);
         B49();
         B50B51();
         B52();

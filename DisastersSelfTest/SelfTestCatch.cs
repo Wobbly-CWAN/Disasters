@@ -29,6 +29,9 @@ namespace DisastersSelfTest
             internal bool Held, Lifted, Pushed;
             /// <summary>Where it first was under the ground.</summary>
             internal string Deep;
+            /// <summary>Its chunk wasn't loaded when it was last seen: the game deletes it 0.2 s later. Asked then, because the
+            /// chunk can be loaded again by the end.</summary>
+            internal bool Unloaded;
             private GameObject _copy;
 
             // Kept once seen: the game destroys the original five seconds after replacing it, and the mod forgets its
@@ -59,6 +62,7 @@ namespace DisastersSelfTest
                 if (!body) return;
                 var at = body.position;
                 Last = at;
+                Unloaded = !UnitySingleton<WorldManager>.Instance.IsChunkLoaded(WorldManager.WorldToChunkSpace(at));
                 Moved = Mathf.Max(Moved, Vector3.Distance(at, From));
                 bool land = Ground.Terrain(at.x, at.z, out var h);
                 float ground = land ? (float)h : From.y;
@@ -366,7 +370,7 @@ namespace DisastersSelfTest
                 {
                     if (InSea(one.Last)) { Info($"DATA {id} {one.Name} went in the sea at {one.Last}"); continue; }
                     // The game deletes ordinary things that land in a chunk nobody has loaded.
-                    if (UnitySingleton<WorldManager>.Instance.IsChunkLoaded(WorldManager.WorldToChunkSpace(one.Last)))
+                    if (!one.Unloaded)
                         aloft.Add($"{one.Name} is gone, last at {one.Last}");
                     else Info($"DATA {id} {one.Name} went with an unloaded chunk, last at {one.Last}");
                 }

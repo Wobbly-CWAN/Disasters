@@ -29,6 +29,9 @@ namespace Disasters
         {
             internal Vortex Vortex;
             internal VortexView View;
+            /// <summary>The last answer of <see cref="ObjectCatch.Twister"/>, and the age it is for.</summary>
+            internal Twister Known;
+            internal double Age = double.NaN;
         }
 
         internal static readonly List<Live> Vortexes = new List<Live>();

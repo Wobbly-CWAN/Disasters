@@ -53,6 +53,8 @@ namespace Disasters
         /// <summary>The signal that last said "sheltered"; null once they are out.</summary>
         internal string Why;
         internal readonly Rng Luck;
+        /// <summary>The way round what is over or beside them; new with each lift.</summary>
+        internal Climb Way;
         private int _uncovered;
 
         internal PlayerEntry(uint seed)
@@ -153,6 +155,7 @@ namespace Disasters
                 e.State = PlayerState.Lifted;
                 e.Owner = running[owner].Id;
                 e.LiftedAt = now;
+                e.Way = new Climb();
                 e.ThrowAt = e.Luck.Next01();
                 e.ThrowAfter = e.Luck.Next01();
                 move.Act = PlayerAct.Lift;

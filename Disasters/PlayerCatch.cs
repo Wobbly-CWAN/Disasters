@@ -188,7 +188,8 @@ namespace Disasters
             }
             // Everything from the hip's place and speed, so the body isn't pulled apart.
             var a = move.Act == PlayerAct.Lift
-                ? Catch.Lifted(CatchKind.Player, t, facts.Position, velocity, Half, local.State.Spread, gravity)
+                ? Catch.Lifted(CatchKind.Player, t, facts.Position, velocity, Half, local.State.Spread, gravity,
+                               local.State.Way, now, Ground.Feel)
                 : Catch.Outer(CatchKind.Player, t, facts.Position, velocity, gravity, move.Gust);
             if (move.Act == PlayerAct.Outer) local.Pushes++;
             Push(character, Unity(a), ForceMode.Acceleration);

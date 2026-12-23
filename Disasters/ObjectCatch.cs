@@ -37,6 +37,8 @@ namespace Disasters
             internal bool Traffic, Pushed, Lifted;
             internal double Half, Spread, ThrowAt, ThrowAfter, LiftedAt;
             internal Engine.Live Pull;
+            /// <summary>With someone aboard: the way round what is over or beside them.</summary>
+            internal Climb Way;
             internal int Frame;
             internal long Step;
             internal double SwapAt;
@@ -62,10 +64,13 @@ namespace Disasters
 
         // A look round is spread over physics steps: one stage a step, and judging stops after JudgeMs.
         private enum Look { Idle, Joints, Revalidate, Find, Judge }
-        private const float JudgeMs = 1f, LogScanOverMs = 5f, DryReach = 40f, DryHeight = 45f;
+        private const float JudgeMs = 0.5f, LogScanOverMs = 5f, DryReach = 40f, DryHeight = 45f;
         private static readonly List<(double Distance, WorldDynamicObject Owner, Rigidbody Main, PlayerVehicle Vehicle)> Found =
             new List<(double, WorldDynamicObject, Rigidbody, PlayerVehicle)>();
+        private static readonly HashSet<int> Seen = new HashSet<int>();
         private static Look _look;
+        /// <summary>This step looked round for something: the wind leaves its own search for the next.</summary>
+        internal static bool Looked { get; private set; }
         private static Engine.Live _lookingRound;
         private static int _judged, _takenNow, _rounds;
         private static bool _anyJob, _warmed;
@@ -74,6 +79,9 @@ namespace Disasters
         internal static int Lifts { get; private set; }
         internal static int Swapped { get; private set; }
         internal static float LongestScan { get; private set; }
+        /// <summary>How many look rounds went over the limit: one can be a busy PC, many are the mod.</summary>
+        internal static int Over { get; private set; }
+        private const float OverMs = 3f;
         internal static int HoldCount => Holds.Count;
         internal static double StepMs { get; private set; }
         internal static int Steps { get; private set; }
@@ -99,6 +107,7 @@ namespace Disasters
         {
             float started = Time.realtimeSinceStartup;
             _step++;
+            Looked = false;
             if (Time.frameCount != _swapFrame) { _swapFrame = Time.frameCount; _swaps = 0; }
             bool any = false;
             foreach (var live in Engine.Vortexes) any |= Active(live);
@@ -107,6 +116,7 @@ namespace Disasters
             if (Entries.Count > 0 && now >= _nextShelter) FindSheltered(now);
             Work.Clear();
             Work.AddRange(Entries.Values);
+            int turn = 0;
             foreach (var held in Work)
             {
                 try
@@ -115,7 +125,15 @@ namespace Disasters
                     // Stopped or over: everything is let go, ready or not.
                     if (!any) Release(held, now);
                     else if (held.Stage != Stage.Ready) Prepare(held, now);
-                    else Move(held, now);
+                    else
+                    {
+                        if ((turn++ + _step) % Turns == 0)
+                        {
+                            Rejudge(held, _anyJob, now);
+                            if (!Entries.TryGetValue(held.Id, out current) || current != held) continue;
+                        }
+                        Move(held, now);
+                    }
                 }
                 catch (Exception e)
                 {
@@ -144,10 +162,13 @@ namespace Disasters
         internal static Twister Twister(Engine.Live live)
         {
             var vortex = live.Vortex;
+            // Asked for every held thing and every tornado: worked out once until the tornado itself has moved on.
+            if (live.Age == vortex.Age && live.Known.Power == vortex.Life.Power && live.Known.Foot.Y == vortex.Foot.y) return live.Known;
             var plan = vortex.Entry.Plan;
+            live.Age = vortex.Age;
             // The speed from the path: the foot itself only moves once a frame.
             Point2 here = plan.Path.At(vortex.Age), next = plan.Path.At(vortex.Age + 0.1);
-            return new Twister
+            return live.Known = new Twister
             {
                 Foot = Plain(vortex.Foot),
                 Velocity = new V3((next.X - here.X) * 10, 0, (next.Z - here.Z) * 10),
@@ -174,6 +195,7 @@ namespace Disasters
                 _look = Candidates.JointsDue(now) ? Look.Joints : Look.Revalidate;
             }
             var stage = _look;
+            Looked = true;
             int collections = GC.CollectionCount(0);
             float began = Time.realtimeSinceStartup;
             _takenNow = 0;
@@ -185,7 +207,6 @@ namespace Disasters
                     break;
                 case Look.Revalidate:
                     _anyJob = Candidates.AnyJob();
-                    Revalidate(_anyJob, now);
                     _look = Look.Find;
                     break;
                 case Look.Find:
@@ -199,6 +220,7 @@ namespace Disasters
                     break;
             }
             float ms = (Time.realtimeSinceStartup - began) * 1000f;
+            if (ms > OverMs) Over++;
             LongestScan = Math.Max(LongestScan, ms);
             if (ms > LogScanOverMs)
                 Plugin.Write.LogInfo($"look round {_rounds} took {ms:F1} ms at {stage}: {Found.Count} found, {_takenNow} taken, " +
@@ -246,7 +268,8 @@ namespace Disasters
             // What stands loose is near the ground, however tall the tornado.
             float height = dry ? DryHeight : Math.Min(Highest, (float)t.Height);
             var foot = live.Vortex.Foot;
-            var seen = new HashSet<int>();
+            var seen = Seen;
+            seen.Clear();
 
             // Parked vehicles' colliders can be off, so vehicles are found by distance from the game's own list.
             foreach (var v in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
@@ -257,7 +280,7 @@ namespace Disasters
                 if ((d > reach && (d > drivenReach || !Candidates.Occupied(v))) || p.y < foot.y - Math.Max(Under, Catch.Below(d)) || p.y > foot.y + height) continue;
                 var owner = v.GetWorldDynamicObject();
                 var body = v.GetComponent<Rigidbody>();
-                if (owner && body && seen.Add(owner.GetInstanceID())) Found.Add((d, owner, body, v));
+                if (owner && body && seen.Add(owner.GetInstanceID()) && (dry || !Entries.ContainsKey(owner.GetInstanceID()) && !Ignored.Contains(owner.GetInstanceID()))) Found.Add((d, owner, body, v));
             }
             // A disc a turn, so one look round costs no more than a small tornado's.
             _discs.TryGetValue(live.Vortex.Entry.Id, out int turn);
@@ -271,7 +294,9 @@ namespace Disasters
                 if (!body || body.isKinematic) continue;
                 int id = body.GetInstanceID();
                 if (!Owners.TryGetValue(id, out var owner)) Owners[id] = owner = body.GetComponentInParent<WorldDynamicObject>();
-                if (!owner || !seen.Add(owner.GetInstanceID()) || owner.GetComponentInParent<PlayerVehicle>()) continue;
+                if (!owner || !seen.Add(owner.GetInstanceID())) continue;
+                if (!dry && (Entries.ContainsKey(owner.GetInstanceID()) || Ignored.Contains(owner.GetInstanceID()))) continue;
+                if (owner.GetComponentInParent<PlayerVehicle>()) continue;
                 // The discs reach past the drag; out there it would only be taken and let go again, over and over.
                 double d = Catch.Distance(t, Plain(body.position));
                 if (dry || d <= Catch.PullRadius(CatchKind.Prop, t) + Beyond) Found.Add((d, owner, body, null));
@@ -331,6 +356,8 @@ namespace Disasters
                     Take(item.Owner, item.Vehicle, verdict, live);
                     holding++;
                     _takenNow++;
+                    // Tying one to its bodies and colliders is the dear part: one a step.
+                    return;
                 }
                 catch (Exception e)
                 {
@@ -383,13 +410,8 @@ namespace Disasters
         }
 
         // What was fine to take may not be any more: someone got in, grabbed it, locked it or took a job.
-        private static void Revalidate(bool anyJob, double now)
-        {
-            foreach (var held in Entries.Values.ToList())
-            {
-                if (held.Stage == Stage.Ready) Rejudge(held, anyJob, now);
-            }
-        }
+        // A twelfth of them a step, so all of them four times a second and never all at once.
+        private const int Turns = 12;
 
         // Someone getting in or out changes the row it is moved by; anything that may not be taken now is let go.
         private static void Rejudge(Held held, bool anyJob, double now)
@@ -650,7 +672,8 @@ namespace Disasters
                 Falls[held.Id] = new Fall { Main = held.Main, Bodies = held.Bodies, Until = now + FallCare, Vehicle = held.Vehicle, Modes = modes };
             }
             var velocity = Plain(held.Main.velocity);
-            var a = held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity)
+            var a = held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity,
+                                             held.Kind == CatchKind.Occupied ? held.Way ?? (held.Way = new Climb()) : null, now, Ground.Feel)
                                 : Catch.Outer(held.Kind, t, position, velocity, gravity);
             Push(held, Unity(a), ForceMode.Acceleration);
             held.Pushed = true;
@@ -781,7 +804,7 @@ namespace Disasters
             Forget();
             _rounds = 0;
             Lifts = Swapped = Steps = 0;
-            LongestScan = 0;
+            LongestScan = Over = 0;
             StepMs = 0;
             _nextScan = _nextShelter = _nextSweep = 0;
         }
