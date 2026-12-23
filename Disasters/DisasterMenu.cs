@@ -27,7 +27,7 @@ namespace Disasters
                 if (Summon(page.Player) != null) ModMenu.Close(page.Player);
             });
             summon.Enabled = refusal == null;
-            summon.Help = refusal ?? (Candidates.AnyJob() ? "Someone is on a job: only traffic gets picked up"
+            summon.Help = refusal ?? (Candidates.AnyJob() ? "Someone is on a job: only traffic and players get picked up"
                 : SummonHelp + (Settings.Supertornados.Value ? SuperHelp : ""));
             var stop = page.AddButton("Stop all", () =>
             {
