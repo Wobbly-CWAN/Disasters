@@ -415,25 +415,64 @@ namespace DisastersSelfTest
                   seen.ToString());
         }
 
+        // Every layer but those the player's own colliders are on.
+        private static int SolidButPlayer()
+        {
+            int mask = ~0;
+            foreach (var c in Character().GetComponentsInChildren<Collider>()) mask &= ~(1 << c.gameObject.layer);
+            return mask;
+        }
+
+        // Room for a standing player, from 0.3 m over the ground, and no step over 0.3 m on the way.
+        private static bool FreeWay(Vector3 from, Vector3 along, float metres)
+        {
+            const float Radius = 0.4f, Height = 1.8f, Step = 0.3f;
+            int mask = SolidButPlayer();
+            Vector3 low = from + Vector3.up * (Step + Radius), high = from + Vector3.up * (Height - Radius);
+            if (Physics.CheckCapsule(low, high, Radius, mask, QueryTriggerInteraction.Ignore)
+                || Physics.CapsuleCast(low, high, Radius, along, metres, mask, QueryTriggerInteraction.Ignore)) return false;
+            float last = from.y;
+            for (float d = 0f; d <= metres; d += 0.25f)
+            {
+                if (!Physics.Raycast(from + along * d + Vector3.up * 1.5f, Vector3.down, out var hit, 4f, mask, QueryTriggerInteraction.Ignore)
+                    || Mathf.Abs(hit.point.y - last) > Step) return false;
+                last = hit.point.y;
+            }
+            return true;
+        }
+
         private IEnumerator OuterRing()
         {
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
-            var side = Vector3.zero;
-            // 22 m beside the path: outside the lift radius (13.5 m), inside the pull (31.5 m).
+            Vector3 side = Vector3.zero, inward = Vector3.zero;
+            bool free = false;
+            // 22 m beside the path: outside the lift radius (13.5 m), inside the pull (31.5 m). The way toward the tornado has
+            // to be free too, or a step or a column holds the player.
             var plan = PlanAt(spot, 45, 0, 30f, (at, p) =>
             {
                 var right = Vector3.Cross(Vector3.up, Heading(p));
-                side = Floor(at + right * 22f);
-                if (!Open(side)) side = Floor(at - right * 22f);
-                return Open(side);
+                foreach (var beside in new[] { right, -right })
+                {
+                    side = Floor(at + beside * 22f);
+                    inward = -beside;
+                    if (free = Open(side) && FreeWay(side, inward, 8f)) return true;
+                }
+                return false;
             }, out _);
+            Check("B64 free ground beside the path", free);
             yield return Stand(side);
             uint id = IdOfPlayer(0);
             var from = Hip();
             var seen = new Touched();
             Engine.Start(plan, _lead);
             yield return Watching(5f, () => seen.Look(id, 0, from));
+            var went = Hip() - from;
+            went.y = 0;
+            var ahead = Physics.SphereCastAll(Hip(), 0.3f, inward, 3f, SolidButPlayer(), QueryTriggerInteraction.Ignore)
+                .OrderBy(h => h.distance).Select(h => $"{h.collider.name} at {h.distance:F1} m").FirstOrDefault();
+            Info($"DATA B64 at {side}, moved {went.magnitude:F1} m, {Vector3.Angle(went, inward):F0} degrees off the way to the path; " +
+                 $"ahead within 3 m: {ahead ?? "nothing"}");
             Check("B64 standing in the outer ring: moved 3 m or more", seen.Moved >= 3f, seen.ToString());
         }
 
