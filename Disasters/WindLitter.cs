@@ -122,6 +122,8 @@ namespace Disasters
             bool sheet = Luck.NextDouble() < 0.15;
             var at = eye + new Vector3(Mathf.Sin(angle) * far, 0f, Mathf.Cos(angle) * far) - _way * Range(0, 8);
             if (!Physics.Raycast(at + Vector3.up * 3f, Vector3.down, out var hit, 40f, Ground.Solid, QueryTriggerInteraction.Ignore)) return default;
+            // None starts in a room.
+            if (Rooms.Fit(hit.point + Vector3.up * 0.3f, 0.5f) <= 0) return default;
             return new Bit
             {
                 At = at, Ground = hit.point.y, Size = sheet ? Range(0.5, 0.8) : Range(0.2, 0.45), Speed = Range(0.7, 1.3), Hop = Range(0.3, 2.2),

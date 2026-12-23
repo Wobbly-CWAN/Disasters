@@ -70,6 +70,11 @@ namespace Disasters
             if (clear)
                 foreach (var camera in ModCameras.All)
                     if (camera.IsValid) size *= LifeCurve.S(8, 25, Vector3.Distance(position, camera.Camera.transform.position));
+            // None of it shows in a room. A stretched one reaches half its length from its middle: its size, and its speed's share.
+            bool stretch = _look.Mode == ParticleSystemRenderMode.Stretch;
+            float fit = Rooms.Fit(position, (float)(stretch ? size + DustField.StretchBySpeed / 2 * velocity.magnitude : size / 2));
+            size *= fit;
+            if (stretch) velocity *= fit;
             if (alpha <= 0.004 || size <= 0 || _count >= _particles.Length) return;
             if (_look.Cutout) { size *= alpha; alpha = 1; }
             colour.a = (float)alpha;
