@@ -49,7 +49,7 @@ namespace Disasters
         internal static ModVolume StormVolume { get; private set; }
 
         private static ModScope _scope;
-        private static ModCameraHook _before, _after;
+        private static ModCameraHook _farPlane, _before, _after;
         private static PostProcessProfile _profile, _stormProfile;
         private static bool _saved, _broken;
         private static float _savedEnd;
@@ -221,6 +221,7 @@ namespace Disasters
             scope.OnEnd(() =>
             {
                 _scope = null;
+                _farPlane?.Dispose();
                 _before?.Dispose();
                 _after?.Dispose();
                 Restore();
@@ -233,6 +234,8 @@ namespace Disasters
                 _profile = _stormProfile = null;
                 Views.Clear();
             });
+            // Before every graphics mod's hooks: their passes keep the far plane to work out where each pixel is.
+            _farPlane = ModCameras.OnBeforeRender(Plugin.Instance, "disasters far plane", FarPlane, -30);
             // After every writer of the game's and of the graphics mods' hooks.
             _before = ModCameras.OnBeforeRender(Plugin.Instance, "disasters fog", Before, 20);
             _after = ModCameras.OnAfterRender(Plugin.Instance, "disasters fog back", _ => Restore(), 20);
@@ -275,6 +278,15 @@ namespace Disasters
             StormVolume?.SetWeight(camera, 0f);
         }
 
+        // Indoors and in caves the game's view is left as it is.
+        private static void FarPlane(ModCamera camera)
+        {
+            if (!Views.TryGetValue(camera.LocalPlayerId, out var view) || camera.InAmbientTrigger) return;
+            if (view.Push <= 0 && view.Closeness <= 0) return;
+            // The game sets the far plane again every frame, so there is nothing to put back.
+            camera.Camera.farClipPlane = Mathf.Max(camera.Camera.farClipPlane, (float)view.Far);
+        }
+
         private static void Before(ModCamera camera)
         {
             // Indoors and in caves the game has its own fog.
@@ -289,8 +301,6 @@ namespace Disasters
             _savedEnd = RenderSettings.fogEndDistance;
             _savedColour = RenderSettings.fogColor;
             _saved = true;
-            // The game sets the far plane again every frame, so there is nothing to put back.
-            camera.Camera.farClipPlane = Mathf.Max(camera.Camera.farClipPlane, (float)view.Far);
             double pushed = Math.Max(_savedEnd, view.FogEnd);
             float end = Mathf.Lerp(_savedEnd, (float)pushed, view.Push);
             RenderSettings.fogEndDistance = Mathf.Lerp(end, (float)NearMath.NearFogEnd(view.Distance, view.Super, view.Height), view.Closeness);
