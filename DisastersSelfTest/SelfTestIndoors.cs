@@ -116,10 +116,10 @@ namespace DisastersSelfTest
         }
 
         // The mod's own reading, as PlayerCatch takes it.
-        private static string ShelterHere()
+        private static string ShelterHere(int local = 0)
         {
-            var head = Hip() + Vector3.up;
-            return PlayerRules.Signal(Ground.RoofRays(head, Character().transform), Ground.InAmbient(head), Ground.InTunnel(head));
+            var head = Hip(local) + Vector3.up;
+            return PlayerRules.Signal(Ground.RoofRays(head, Character(local).transform), Ground.InAmbient(head), Ground.InTunnel(head));
         }
 
         // The nearest place to stand under open sky, taking first one with a straight way to it from the building's door area.

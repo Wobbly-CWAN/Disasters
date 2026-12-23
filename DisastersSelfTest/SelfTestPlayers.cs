@@ -132,18 +132,36 @@ namespace DisastersSelfTest
 
         // A tornado that passes within maxMiss of the point, arriving lead seconds from its start; meets is where the path is
         // then, and good says the place will do.
-        private static TornadoPlan PlanAt(Vector3 point, double height, double lead, float maxMiss, Func<Vector3, TornadoPlan, bool> good,
+        private TornadoPlan PlanAt(Vector3 point, double height, double lead, float maxMiss, Func<Vector3, TornadoPlan, bool> good,
                                           out Vector3 meets)
         {
             TornadoPlan plan = null;
             meets = point;
-            for (uint seed = 1; seed <= 300; seed++)
+            bool found = false;
+            for (uint seed = 1; seed <= 300 && !found; seed++)
             {
                 plan = Aim(point, height, seed, lead, out var at);
                 meets = Floor(at);
-                if (Vector3.Distance(Floor(at), Floor(point)) <= maxMiss && (good == null || good(meets, plan))) break;
+                found = Vector3.Distance(Floor(at), Floor(point)) <= maxMiss && (good == null || good(meets, plan));
             }
+            // Seed 300 is returned either way; a wrong place must not pass silently.
+            if (!found) Check("D a plan for this test", false, $"none of 300 near {point}");
             return plan;
+        }
+
+        // The tornado moved onto the spot: a path moves with its target, but on real ground it may choose another direction.
+        private static TornadoPlan PlanOn(Vector3 spot, double height, double lead, uint seed)
+        {
+            var target = spot;
+            for (int i = 0; i < 5; i++)
+            {
+                var plan = Aim(target, height, seed, lead, out var at);
+                var off = spot - at;
+                off.y = 0f;
+                if (off.magnitude < 1f) return plan;
+                target += off;
+            }
+            return null;
         }
 
         private static Vector3 Heading(TornadoPlan plan)
@@ -579,25 +597,39 @@ namespace DisastersSelfTest
             yield return JoinLocalPlayer(join);
             Check("B95 a second local player", join.Ok, join.Detail);
             if (!join.Ok) yield break;
-            var spot = Vector3.zero;
-            yield return OpenSpot(at => spot = at);
-            var beside = spot;
-            var first = PlanAt(spot, 45, 8, 30f, (at, p) =>
+            // Two spots 4.8 m apart where a lift was seen, so both are open; the tornados are moved onto their middle.
+            yield return Teleport(City);
+            var spots = new[] { Floor(new Vector3(-343.8f, 42f, -161.2f)), Floor(new Vector3(-345.2f, 42f, -165.8f)) };
+            var meets = Floor((spots[0] + spots[1]) * 0.5f);
+            var plans = new List<TornadoPlan>();
+            var leads = new List<double>();
+            foreach (float after in new[] { 8f, 8f, 30f })
             {
-                beside = Floor(at + Vector3.Cross(Vector3.up, Heading(p)) * 6f);
-                return Open(at) && Open(beside);
-            }, out var meets);
-            var plans = new List<TornadoPlan> { first };
-            var leads = new List<double> { _lead };
-            foreach (float after in new[] { 8f, 30f })
-            {
-                plans.Add(PlanAt(meets, 45, after, 8f, (at, p) => plans.All(other => other.Seed != p.Seed), out _));
+                TornadoPlan plan = null;
+                for (uint seed = 1; seed <= 20 && plan == null; seed++)
+                    if (plans.All(other => other.Seed != seed)) plan = PlanOn(meets, 45, after, seed);
+                Check("B95 a plan for each tornado", plan != null, $"lead {after}");
+                if (plan == null) yield break;
+                plans.Add(plan);
                 leads.Add(_lead);
             }
+            var first = plans[0];
             var second = Character(1);
-            second.SetPlayerPositionAndRotation(beside + Vector3.up * 1.2f, second.GetPlayerRotation(), true);
+            second.SetPlayerPositionAndRotation(spots[1] + Vector3.up * 1.2f, second.GetPlayerRotation(), true);
             second.GetRagdollController().Wakeup(true);
-            yield return Stand(meets);
+            yield return Stand(spots[0]);
+            bool placed = true;
+            for (int i = 0; i < 2; i++)
+            {
+                var off = Hip(i) - spots[i];
+                off.y = 0f;
+                var shelter = ShelterHere(i);
+                bool good = Open(spots[i]) && off.magnitude < 2f && shelter == null;
+                placed &= good;
+                Check($"B95 player {i + 1} stands in the open", good,
+                      $"spot open {Open(spots[i])}, {off.magnitude:F1} m from it at {Hip(i)}, shelter {shelter ?? "none"}");
+            }
+            if (!placed) yield break;
 
             var ids = new[] { IdOfPlayer(0), IdOfPlayer(1) };
             int[] lifts = new int[2], throws = new int[2], owner = new int[2], at_ = new int[2];
