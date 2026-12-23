@@ -138,7 +138,8 @@ namespace Disasters
     internal sealed class JobWatch
     {
         internal const double RestFor = 4, Still = 0.5, HighUp = 3, Under = -3, FarDown = -30, Near = 12, NearUp = 3,
-                              StuckFor = 20, StuckNear = 60, After = 20, SinksIn = 2, CarriedFor = 8;
+                              StuckFor = 20, StuckNear = 60, After = 20, SinksIn = 2, CarriedFor = 8,
+                              SeenTo = 3, Arrived = 20;
         internal const int Tries = 3;
 
         /// <summary>Goods stay within this of one spot when they lie; a driver on a roof goes to and fro.</summary>
@@ -154,12 +155,35 @@ namespace Disasters
         /// <summary>A tornado has had it off the ground, and it isn't back yet where a player gets to it.</summary>
         internal bool Flew { get; private set; }
         private V3 _spot;
-        private double _spotFrom = double.NaN, _stillFrom = double.NaN, _seaFrom = double.NaN, _last = double.NaN, _until = double.NegativeInfinity, _carried;
+        private double _spotFrom = double.NaN, _stillFrom = double.NaN, _seaFrom = double.NaN, _last = double.NaN, _until = double.NegativeInfinity, _putAt = double.NaN, _carried;
         private bool? _shut;
         private int _returns;
 
+        private JobLook _seen;
+
+        /// <summary>For the self-test: what it saw last, and why it is or isn't being put back.</summary>
+        internal string Tell()
+        {
+            var why = new List<string>();
+            if (!HasHome) why.Add("no home");
+            if (!Flew) why.Add(_seen.Supported ? "never off the ground, or safely down" : "in the air, but not a tornado's");
+            if (_seen.Held) why.Add("a tornado has it");
+            if (_seen.Carried) why.Add("in a hand");
+            if (_seen.Aboard) why.Add("in a manned vehicle");
+            if (_seen.Driven) why.Add("driven");
+            if (_seen.PlayerNear) why.Add("a player near");
+            if (_seen.Supported) why.Add("on something solid");
+            if (_seen.OnRoad) why.Add("on a road");
+            if (_seen.InSea) why.Add("in the sea");
+            if (_seen.Helpless) why.Add("helpless");
+            if (_seen.OutsideWalls) why.Add("outside");
+            if (_shut == true) why.Add("shut in");
+            return $"flew {Flew}, {_seen.OverGround:F1} m over the ground, {_seen.Speed:F2} m/s, on this spot {_seen.Now - _spotFrom:F1} s, still {_seen.Now - _stillFrom:F1} s, put back {_returns}: {string.Join(", ", why)}";
+        }
+
         internal Fetch Look(JobLook look)
         {
+            _seen = look;
             double passed = double.IsNaN(_last) ? 0 : look.Now - _last;
             _last = look.Now;
             if (look.Tornado) _until = look.Now + After;
@@ -170,6 +194,9 @@ namespace Disasters
             // No ground known: only something solid under it, near the sea's level, is a place to walk to.
             bool nowhere = double.IsNaN(look.OverGround) && !look.OnRoad && (!look.Supported || look.At.Y > PathBuilder.SeaLevel + HighUp);
             bool bad = high || under || nowhere || look.OutsideWalls || look.InSea || look.Helpless;
+            // It was put back but didn't get there: the roof it still lies on must not become its home.
+            if (look.Now - _putAt > SeenTo) _putAt = double.NaN;
+            else if (!Flew && !double.IsNaN(_putAt) && bad && !look.Carried && (look.At - Home).Length > Arrived) { _putAt = double.NaN; Fly(); }
             if (!Flew)
             {
                 // However high or deep: nobody but a player has brought it there. Not where a tornado drags it along the ground.
@@ -226,6 +253,7 @@ namespace Disasters
         internal void Returned(double now)
         {
             _returns++;
+            _putAt = now;
             Flew = false;
             _seaFrom = double.NaN;
             Moves();

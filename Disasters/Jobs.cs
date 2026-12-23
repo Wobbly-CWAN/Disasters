@@ -73,6 +73,10 @@ namespace Disasters
         internal static bool Flies(WorldDynamicObject owner) => owner && Goods.TryGetValue(owner.GetInstanceID(), out var goods) && goods.Watch.Flew;
         internal static bool Flies(PlayerVehicle vehicle) => vehicle && Rides.TryGetValue(vehicle.GetInstanceID(), out var ride) && ride.Watch.Flew;
 
+        internal static string Tell(WorldDynamicObject owner) =>
+            !owner ? "gone" : Goods.TryGetValue(owner.GetInstanceID(), out var goods) ? goods.Watch.Tell()
+            : owner.GetComponent<PlayerVehicle>() is var vehicle && vehicle && Rides.TryGetValue(vehicle.GetInstanceID(), out var ride) ? ride.Watch.Tell() + (ObjectCatch.Locked(vehicle) ? ", pinned" : "") : "not known";
+
         private static void Read()
         {
             Active.Clear();
@@ -113,7 +117,7 @@ namespace Disasters
         internal static string Debug()
         {
             var kind = Now();
-            return $"jobs: {kind}" + (Active.Count == 0 ? "" : $" ({string.Join(", ", Active.ConvertAll(j => Candidates.TypeName(j)))})") + $", goods {Goods.Count}, vehicles {Rides.Count}, put back {PutBack}, brought again {Renewed}, failed {Failed}";
+            return $"jobs: {kind}" + (Active.Count == 0 ? "" : $" ({string.Join(", ", Active.ConvertAll(j => Candidates.TypeName(j)))})") + $", goods {Goods.Count}, vehicles {Rides.Count}, put back {PutBack}, brought again {Renewed}, missing {Wrecks.Count}, failed {Failed}";
         }
 
         internal static bool IsGoods(WorldDynamicObject owner) => Goods.TryGetValue(owner.GetInstanceID(), out var goods) && goods.Delivery;
@@ -423,9 +427,13 @@ namespace Disasters
                 return;
             }
             if (!loaded || !Room(vehicle, home, boat, out home)) return;
+            // The game pins every vehicle that stands still with nobody within a few metres, by a joint that holds it where it is
+            // whatever moves it. Our hold takes the pin off by the next look, and the care gives it back.
+            if (Unpin(vehicle, now)) return;
             Move(vehicle.gameObject, body, home + Vector3.up * 0.5f, ride.Facing * Quaternion.Inverse(vehicle.transform.rotation), vehicle);
             ride.Watch.Returned(now);
             PutBack++;
+            foreach (var one in Together(vehicle)) if (ObjectCatch.Holding(one)) TrafficCare.Add(one, false, now);
             Plugin.Write.LogInfo($"{vehicle.name} was stuck at {com}, put back to {home}");
         }
 
@@ -456,6 +464,32 @@ namespace Disasters
             return (vehicle && Vector3.Distance(vehicle.transform.position, at) < 8f) || !AnyoneNear(at, 4f, 4f);
         }
 
+        // The vehicle and what is coupled to it.
+        private static HashSet<PlayerVehicle> Together(PlayerVehicle vehicle)
+        {
+            var bodies = new List<Rigidbody>(vehicle.GetComponentsInChildren<Rigidbody>());
+            Coupled(bodies);
+            var all = new HashSet<PlayerVehicle> { vehicle };
+            foreach (var body in bodies)
+                if (body.GetComponentInParent<PlayerVehicle>() is var other && other) all.Add(other);
+            return all;
+        }
+
+        // Takes the pins off. True when there were any: they are gone after this frame. One that a mission locked stays locked, and
+        // the watch notices that it didn't get home.
+        private static bool Unpin(PlayerVehicle vehicle, double now)
+        {
+            bool any = false;
+            foreach (var one in Together(vehicle))
+            {
+                if (ObjectCatch.Holding(one) || !ObjectCatch.Locked(one)) continue;
+                ObjectCatch.Unpin(one);
+                TrafficCare.Add(one, false, now);
+                any = true;
+            }
+            return any;
+        }
+
         // A trailer hangs on its tractor by a joint and has to come along.
         private static void Coupled(List<Rigidbody> bodies)
         {
@@ -481,6 +515,9 @@ namespace Disasters
         // The thing with every body of it (jelly is two on a joint), and whoever sits in it: each on a joint too.
         internal static void Move(GameObject thing, Rigidbody main, Vector3 to, Quaternion turn, PlayerVehicle vehicle)
         {
+            // Goods whose part of the island isn't loaded are pinned the same way. The game makes a new one where it is needed.
+            foreach (var joint in thing.GetComponentsInChildren<FixedJoint>())
+                if (joint.name == "Physics Holder") Object.DestroyImmediate(joint.gameObject);
             var bodies = new List<Rigidbody>(thing.GetComponentsInChildren<Rigidbody>());
             if (vehicle)
                 foreach (var player in Net.LocalPlayers)

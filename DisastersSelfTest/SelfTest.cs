@@ -144,7 +144,7 @@ namespace DisastersSelfTest
                 yield return JobsRun();
                 yield break;
             }
-            if (_mode.Value == "jobs2")
+            if (_mode.Value.StartsWith("jobs2"))
             {
                 yield return Jobs2Run();
                 yield break;

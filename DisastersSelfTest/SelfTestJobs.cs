@@ -115,23 +115,22 @@ namespace DisastersSelfTest
             Check($"{id}: goods in the sea end the job without its clock", over.Ok, goods ? $"goods at {goods.transform.position}" : "goods gone");
         }
 
-        private IEnumerator StuckGoods(string id, GameObject goods)
-        {
-            var owner = goods.GetComponent<WorldDynamicObject>();
-            var got = new RoofStay();
-            yield return LieOnRoof(id, goods, null, 2.5f, () => Jobs.Flies(owner), got);
-            CameBack(id, "goods", goods, got, 5f);
-            Check($"{id}: the goods can be reached on foot from the street", goods && WalksToStreet(goods.transform.position), goods ? $"{goods.transform.position}" : "gone");
-        }
-
         private IEnumerator StuckTaxi(string id)
         {
             if (!_driven) yield break;
             var got = new RoofStay();
-            yield return LieOnRoof(id, _driven.gameObject, _driven, 4f, () => Jobs.Flies(_driven), got);
-            CameBack(id, "a taxi", _driven ? _driven.gameObject : null, got, 15f);
+            yield return TornadoLifts(id, _driven.gameObject, got);
+            if (!got.Lifted) yield break;
+            yield return LieOnRoof(id, _driven, 4f, got);
+            CameBack(id, "a taxi", got, 15f);
+            _driven = got.Thing ? got.Thing.GetComponent<PlayerVehicle>() : null;
             Check($"{id}: its driver came with it and the job runs", JobNow() && _driven && Candidates.Occupied(_driven) && Presser.IsSeated == true
                   && (Character().GetPlayerPosition() - _driven.transform.position).magnitude < 6f && _driven.transform.up.y > 0.7f, $"player at {Character().GetPlayerPosition()}");
+            yield return WreckTaxi(id);
+        }
+
+        private IEnumerator WreckTaxi(string id)
+        {
             if (!JobNow() || !_driven) yield break;
             _mustSit = false;
             _driven.DestroyGameObject();
@@ -153,13 +152,25 @@ namespace DisastersSelfTest
             var truck = Nearest();
             Check($"{id}: it stands at the station", truck && (truck.transform.position - station).magnitude < 8f, truck ? $"{truck.name} at {truck.transform.position}" : "none");
             if (!truck) yield break;
-            // One that is still some way off: it only has to be there.
-            Begin(Aim(truck.transform.position, 70, 21, 22, out _));
-            yield return Wait(3f);
+            if (!AimOpen(id, truck.transform.position, 110, 21, 12, new[] { Vector3.zero, Vector3.right * 4f, Vector3.left * 4f }, out var plan, out var meets)) yield break;
+            // Driven out of the station.
+            ObjectCatch.Unpin(truck);
+            yield return Wait(0.5f);
+            Shift(truck, OnGround(meets, 2f));
+            yield return Wait(4f);
+            if (truck) ObjectCatch.Unhold(truck.GetInstanceID());
+            // The game may have swapped it for a copy; two more stand at the station.
+            station = meets;
             truck = Nearest();
+            Check($"{id}: it stands in the open", truck && (truck.transform.position - meets).magnitude < 6f, truck ? $"{truck.name} at {truck.transform.position}, wanted {meets}" : "none");
+            if (!truck) yield break;
             var got = new RoofStay();
-            yield return LieOnRoof(id, truck.gameObject, truck, 5.5f, () => Jobs.Flies(truck), got);
-            CameBack(id, "a fire engine", truck ? truck.gameObject : null, got, 15f);
+            Begin(plan);
+            yield return TornadoLifts(id, truck.gameObject, got);
+            if (!got.Lifted) yield break;
+            truck = got.Thing.GetComponent<PlayerVehicle>();
+            yield return LieOnRoof(id, truck, 5.5f, got);
+            CameBack(id, "a fire engine", got, 15f);
             Check($"{id}: it stands on its wheels", truck && truck.transform.up.y > 0.7f);
             Check($"{id}: the job still runs and can be done", JobNow());
         }
@@ -225,8 +236,9 @@ namespace DisastersSelfTest
             int back = Jobs.PutBack - put;
             Check($"{id}: the vehicle is lifted", lifted && top >= 8f, $"{top:F1} m");
             bool world = type == typeof(HospitalJobDispensor);
-            if (JobNow() && taxi) yield return StuckTaxi(id);
-            else if (JobNow() && goods && world) yield return StuckGoods(id, goods.gameObject);
+            // On a roof: Mode = jobs2.
+            if (JobNow() && taxi) { Engine.StopAll(); yield return WreckTaxi(id); }
+            else if (JobNow() && goods && world) Engine.StopAll();
             else if (JobNow() && goods) { Engine.StopAll(); yield return SunkGoods(id, goods.gameObject); }
             else Info($"DATA {id}: nothing left to lose, the tornado did it");
             Engine.StopAll();

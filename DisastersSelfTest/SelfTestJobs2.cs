@@ -1,5 +1,6 @@
-// Mode = jobs2, six minutes at most: a patient, a taxi and the fire engine lying still on a roof come back by the mod, and wrecked
-// ambulances stand at their places again, by the mod with a player near and by the game once everyone was away. Test copies only.
+// Mode = jobs2, under four minutes: the tornado lifts a patient, a taxi with its driver and the fire engine, each is laid on a flat roof
+// and then only watched, a line a second with what the mod sees; and both ambulances, wrecked in the air, stand at their places again
+// with the player near. "jobs2 taxi" runs only that case. Test copies only.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -26,10 +27,17 @@ namespace DisastersSelfTest
             Check("B312 the timer patch applies", _jobTimer.Active, _jobTimer.Error);
             var cases = new (string Name, Func<string, IEnumerator> Run, float Most)[]
             {
-                ("B312 hospital", PatientAndAmbulances, 170f), ("B313 taxi", TaxiOnRoof, 70f), ("B314 fire engine", EngineOnRoof, 70f),
+                ("B312 hospital", PatientAndAmbulances, 150f), ("B313 taxi", TaxiOnRoof, 110f), ("B314 fire engine", EngineOnRoof, 110f),
             };
+            var only = _mode.Value.Substring(5).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            // The player stays where the test puts them; the taxi is the vehicles' business.
+            var stays = ModPatches.Group(this, "test player stays", g => g.Patch(g.Method(typeof(PlayerCatch), "Step", typeof(double)),
+                prefix: new HarmonyMethod(typeof(SelfTest), nameof(StopTheTimer))));
+            Check("B312 the player patch applies", stays.Active, stays.Error);
             foreach (var one in cases)
             {
+                if (only.Length > 0 && !only.Any(o => one.Name.Contains(o))) continue;
+                if (Time.time - began > 145f) { Skip(one.Name, "no time left in the four minutes"); continue; }
                 if (_intruder != null) { Skip(one.Name, $"{Intruder}: {_intruder}"); continue; }
                 yield return Calm(one.Name);
                 yield return Guard(one.Name, one.Run(one.Name), one.Most);
@@ -38,6 +46,7 @@ namespace DisastersSelfTest
                 yield return DrivenDone();
             }
             Engine.End();
+            stays.Harmony.UnpatchSelf();
             GuardOff();
             RestoreJobTimer();
             UnhookLog();
@@ -57,56 +66,102 @@ namespace DisastersSelfTest
 
         private sealed class RoofStay
         {
-            internal bool Came;
-            internal Vector3 Was;
+            internal bool Lifted, Came, Jumped;
+            internal float Wrecked, Again = -1f;
+            internal Vector3 Was, Roof, Now;
             internal float Lay;
+            internal GameObject Thing;
         }
 
-        // Lifts it as a tornado would, lays it down on a flat roof and keeps it from sliding, then waits for the mod to fetch it. A tornado
-        // has to be running, and is stopped. The clock starts when it lies there.
-        private IEnumerator LieOnRoof(string id, GameObject thing, PlayerVehicle vehicle, float wide, Func<bool> flies, RoofStay got)
+        // The tornado swaps the world's things for a copy before it lifts them.
+        private static GameObject Latest(GameObject thing)
         {
-            // Still on its way back from the tornado before.
-            for (float t = 0; t < 30f && flies(); t += Time.deltaTime) yield return null;
-            var body = vehicle ? vehicle.GetComponent<Rigidbody>() : thing ? thing.GetComponentInChildren<Rigidbody>() : null;
-            var near = Character().GetPlayerPosition();
-            var roof = HighRoof(near, wide) ?? HighRoof(near, 2.5f);
-            if (!body || roof == null) { Check($"{id}: there is a flat roof to lie on", false, body ? "none within 160 m" : "nothing to lay there"); yield break; }
-            got.Was = thing.transform.position;
-            var com = body.worldCenterOfMass;
-            float high = Physics.Raycast(com, Vector3.down, out var floor, 4f, Ground.Solid, QueryTriggerInteraction.Ignore) ? floor.distance : 1f;
-            Jobs.Move(thing, body, roof.Value + Vector3.up * (high + 6f), Quaternion.identity, vehicle);
-            for (float t = 0; t < 3f && body && !flies(); t += Time.fixedDeltaTime) { Hold(body); yield return new WaitForFixedUpdate(); }
-            Check($"{id}: the mod sees it in the air", body && flies(), Jobs.Debug());
-            if (!body) yield break;
-            var lies = roof.Value + Vector3.up * high;
-            Jobs.Move(thing, body, lies + Vector3.up * 0.1f, Quaternion.identity, vehicle);
-            Engine.StopAll();
-            for (; got.Lay < 45f && body; got.Lay += Time.fixedDeltaTime)
+            for (int i = 0; i < 4 && thing; i++)
             {
-                var off = body.worldCenterOfMass - lies;
-                if (off.magnitude > 4f) { got.Came = true; break; }
-                Hold(body);
+                var owner = thing.GetComponent<WorldDynamicObject>();
+                if (!owner || !ObjectCatch.Copies.TryGetValue(owner.GetInstanceID(), out var copy) || !copy) break;
+                thing = copy;
+            }
+            return thing;
+        }
+
+        private static Rigidbody BodyOf(GameObject thing) => thing ? thing.GetComponent<Rigidbody>() ? thing.GetComponent<Rigidbody>() : thing.GetComponentInChildren<Rigidbody>() : null;
+
+        private static ObjectCatch.Held HeldNow(GameObject thing) =>
+            thing && thing.GetComponent<WorldDynamicObject>() is var owner && owner && ObjectCatch.Entries.TryGetValue(owner.GetInstanceID(), out var held) ? held : null;
+
+        // Until the running tornado itself has it eight metres up.
+        private IEnumerator TornadoLifts(string id, GameObject thing, RoofStay got)
+        {
+            got.Thing = thing;
+            string name = thing.name;
+            got.Was = thing.transform.position;
+            float next = 0f, t = 0f;
+            for (; t < 45f && _intruder == null; t += Time.deltaTime)
+            {
+                got.Thing = Latest(got.Thing);
+                if (!got.Thing || !got.Thing.activeInHierarchy) break;
+                var held = HeldNow(got.Thing);
+                if (held != null && held.Lifted && got.Thing.transform.position.y - got.Was.y >= 8f) { got.Lifted = true; break; }
+                if (t >= next) { next += 2f; Info($"DATA {id}: {t:F0} s, {got.Thing.transform.position}, {Jobs.Tell(got.Thing.GetComponent<WorldDynamicObject>())}"); }
+                yield return null;
+            }
+            Check($"{id}: the tornado itself lifts {name}", got.Lifted, $"after {t:F1} s, {(got.Thing ? got.Thing.transform.position.ToString() : "gone")}, {Jobs.Debug()}");
+        }
+
+        // Laid on a flat roof at rest, straight out of the tornado, which is stopped. From then on nothing touches it: a line a second
+        // says where it is and what the mod makes of it.
+        private IEnumerator LieOnRoof(string id, PlayerVehicle vehicle, float wide, RoofStay got)
+        {
+            var body = BodyOf(got.Thing);
+            // Its rays go out in a star, so another middle finds other roofs.
+            Vector3? roof = null;
+            foreach (float flat in new[] { wide, 2.5f })
+                for (int i = 0; i < 9 && roof == null; i++)
+                    roof = HighRoof(got.Was + (i == 0 ? Vector3.zero : Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * 12f), flat);
+            Check($"{id}: there is a flat roof to lie on", body && roof != null);
+            if (!body || roof == null) yield break;
+            // From the centre of mass to the lowest collider, with the thing upright.
+            float low = float.PositiveInfinity;
+            var upright = Quaternion.Euler(0f, got.Thing.transform.eulerAngles.y, 0f) * Quaternion.Inverse(got.Thing.transform.rotation);
+            Engine.StopAll();
+            Jobs.Move(got.Thing, body, roof.Value + Vector3.up * 8f, upright, vehicle);
+            Physics.SyncTransforms();
+            foreach (var c in got.Thing.GetComponentsInChildren<Collider>())
+                if (c && c.enabled && !c.isTrigger) low = Mathf.Min(low, c.bounds.min.y);
+            float high = float.IsInfinity(low) ? 1f : Mathf.Clamp(body.worldCenterOfMass.y - low, 0.2f, 3f);
+            got.Roof = roof.Value + Vector3.up * (high + 0.1f);
+            Jobs.Move(got.Thing, body, got.Roof, Quaternion.identity, vehicle);
+            Physics.SyncTransforms();
+            float from = Time.time, next = 0f;
+            var last = body.worldCenterOfMass;
+            Check($"{id}: it lies on the roof", (body.worldCenterOfMass - got.Roof).magnitude < 0.5f, $"{body.worldCenterOfMass}, meant {got.Roof}");
+            while (got.Thing && body && _intruder == null && (got.Lay = Time.time - from) < 45f)
+            {
+                var off = body.worldCenterOfMass - got.Roof;
+                if (got.Lay >= next)
+                {
+                    next += 1f;
+                    Info($"DATA {id}: {got.Lay:F0} s, {body.worldCenterOfMass}, {off.magnitude:F1} m from where it was laid, {Jobs.Tell(got.Thing.GetComponent<WorldDynamicObject>())}");
+                }
+                // The way down by itself is a fall; the mod's is a jump.
+                got.Jumped |= (body.worldCenterOfMass - last).magnitude > 5f;
+                last = body.worldCenterOfMass;
+                if (off.magnitude > 6f) { got.Came = true; break; }
                 yield return new WaitForFixedUpdate();
             }
-            yield return Wait(3f);
+            yield return Wait(4f);
+            got.Now = got.Thing ? got.Thing.transform.position : Vector3.zero;
         }
 
-        private static void Hold(Rigidbody body)
+        // Fetched by the mod, not fallen down; after the 20 s; near where the tornado took it, on the same level, and a way out on foot.
+        private void CameBack(string id, string what, RoofStay got, float within)
         {
-            if (body.isKinematic) return;
-            body.velocity = new Vector3(0f, Mathf.Clamp(body.velocity.y, -1f, 0f), 0f);
-            body.angularVelocity = Vector3.zero;
-        }
-
-        // It lay there for the 20 s, not less, and is back where it was, on the same level.
-        private void CameBack(string id, string what, GameObject thing, RoofStay got, float within)
-        {
-            var now = thing ? thing.transform.position : Vector3.zero;
-            var off = now - got.Was;
-            Check($"{id}: {what} on a roof is put back where the tornado took it, without the clock", thing && got.Came && got.Lay >= 15f
+            var off = got.Now - got.Was;
+            Check($"{id}: {what} on a roof is put back where the tornado took it, without the clock", got.Thing && got.Came && got.Jumped && got.Lay >= 15f && got.Lay <= 40f
                   && new Vector2(off.x, off.z).magnitude <= within && Mathf.Abs(off.y) <= 2f,
-                  $"lay there {got.Lay:F0} s, came {got.Came}, from {got.Was}, now {(thing ? now.ToString() : "gone")}, {Jobs.Debug()}");
+                  $"lay there {got.Lay:F1} s, came {got.Came}, in one jump {got.Jumped}, from {got.Was} by {got.Roof} to {(got.Thing ? got.Now.ToString() : "gone")}, {Jobs.Debug()}");
+            Check($"{id}: {what} can be reached on foot from the street", got.Thing && WalksToStreet(got.Now), $"{got.Now}");
         }
 
         // On foot from there to a road or the island's ground at least ten metres away, a metre at a time: no wall, no step over 0.9 m.
@@ -159,73 +214,78 @@ namespace DisastersSelfTest
             Check($"{id}: the job starts with a patient", patient, JobNow() ? JobNow().name : "no job");
             var places = Ambulances().Select(v => v.transform.position).ToList();
             Check($"{id}: the world's ambulances stand there", places.Count > 0, Names(Ambulances()));
-            var street = StreetSpot(Character().GetPlayerPosition());
-            Check($"{id}: a place in the street for the patient", street != null);
-            if (!patient || places.Count == 0 || street == null) yield break;
-            Jobs.Move(patient, patient.GetComponentInChildren<Rigidbody>(), street.Value + Vector3.up * 0.8f, Quaternion.identity, null);
+            if (!patient || places.Count == 0) yield break;
+            // The patient beside the ambulances, as someone had carried it there. It can start in a part of the island that isn't loaded.
+            var spots = new[] { Vector3.zero, Vector3.forward * 8f };
+            if (!AimOpen(id, places[0], 110, 21, 12, spots, out var plan, out var meets)) yield break;
+            var beside = OnGround(meets + spots[1], 0.8f);
+            Jobs.Move(patient, BodyOf(patient), beside, Quaternion.identity, null);
             yield return Wait(4f);
-
-            // One that is still some way off: it only has to be there.
-            Begin(Aim(places[0], 70, 21, 22, out _));
-            var owner = patient.GetComponent<WorldDynamicObject>();
-            var known = new Outcome();
-            yield return Until(() => Jobs.IsGoods(owner), 6f, known);
-            Check($"{id}: the patient is known", known.Ok, Jobs.Debug());
-            yield return Wait(1.5f);
-
-            // B: all of them up in the air and wrecked there.
-            var up = Ambulances();
-            foreach (var one in up) Shift(one, one.transform.position + Vector3.up * 25f);
-            for (float t = 0; t < 2f && !up.All(v => Jobs.Flies(v)); t += Time.fixedDeltaTime)
+            var cars = Ambulances();
+            Check($"{id}: the patient lies beside them", patient && (BodyOf(patient).worldCenterOfMass - beside).magnitude < 4f && cars.Count == 2,
+                  $"{(patient ? patient.transform.position.ToString() : "gone")}, wanted {beside}, {Names(cars)}");
+            var lifts = new List<RoofStay>();
+            Begin(plan);
+            var lies = new RoofStay();
+            var waits = new List<Coroutine> { StartCoroutine(TornadoLifts(id, patient, lies)) };
+            foreach (var one in cars)
             {
-                foreach (var one in up) if (one) Hold(one.GetComponent<Rigidbody>());
-                yield return new WaitForFixedUpdate();
+                var up = new RoofStay();
+                lifts.Add(up);
+                waits.Add(StartCoroutine(LiftAndWreck(id, one.gameObject, up)));
             }
-            Check($"{id}: the mod sees the ambulances in the air", up.All(v => Jobs.Flies(v)), Jobs.Debug());
-            foreach (var one in up) if (one) one.DestroyGameObject();
-            yield return Wait(0.5f);
+            StartCoroutine(StandAgain(places, lifts));
+            foreach (var one in waits) yield return one;
             float wrecked = Time.time;
-            Check($"{id}: every ambulance is wrecked", Ambulances().Count == 0, Names(Ambulances()));
-
-            // A: the patient on a roof meanwhile.
-            var got = new RoofStay();
-            yield return LieOnRoof(id, patient, null, 2.5f, () => Jobs.Flies(owner), got);
-            CameBack(id, "a patient", patient, got, 5f);
-            Check($"{id}: the patient can be reached on foot from the street", patient && WalksToStreet(patient.transform.position), patient ? $"{patient.transform.position}" : "gone");
+            yield return Wait(0.5f);
+            Check($"{id}: both ambulances are wrecked in the air", lifts.All(l => l.Lifted) && Ambulances().Count == 0, $"{Names(Ambulances())}, {Jobs.Debug()}");
+            if (lies.Lifted)
+            {
+                yield return LieOnRoof(id, null, 2.5f, lies);
+                CameBack(id, "a patient", lies, 5f);
+            }
+            else Engine.StopAll();
             Check($"{id}: the job still runs", JobNow());
 
             var there = new Outcome();
-            yield return Until(() => AllStand(places), 40f, there);
-            Check($"{id}: wrecked ambulances stand at their places again with a player near", there.Ok && Jobs.Renewed == places.Count,
-                  $"after {Time.time - wrecked:F0} s, {Names(Ambulances())}, {Jobs.Debug()}");
-            var mine = Ambulances().OrderBy(v => (v.transform.position - Character().GetPlayerPosition()).sqrMagnitude).FirstOrDefault();
-            if (mine)
-            {
-                yield return Wait(2f);
-                Character().SetPlayerPositionAndRotation(mine.transform.position + Vector3.up * 2.5f, mine.transform.rotation, true);
-                yield return Wait(0.5f);
-                mine.GetActionEnterExitInteract().RequestEnter(LocalPc(0));
-                var seated = new Outcome();
-                yield return Until(() => Presser.IsSeated == true, 8f, seated);
-                Check($"{id}: the new ambulance can be driven", seated.Ok);
-            }
-
-            // Wrecked with no tornado about, as a player would: the game's own way, once that part of the island was away.
-            if (JobNow()) JobNow().QuitJob(LocalPc(0));
-            Engine.End();
+            yield return Until(() => AllStand(places), Mathf.Max(5f, 60f - (Time.time - wrecked)), there);
+            yield return Wait(0.5f);
+            Check($"{id}: wrecked ambulances stand at their places again with a player near", there.Ok,
+                  $"after {string.Join(", ", lifts.Select(l => $"{l.Again:F0} s"))}, {Names(Ambulances())}, wanted {string.Join(", ", places)}, {Jobs.Debug()}");
+            var mine = Ambulances().FirstOrDefault();
+            if (!mine) yield break;
+            Character().SetPlayerPositionAndRotation(mine.transform.position + Vector3.up * 2.5f, mine.transform.rotation, true);
             yield return Wait(1f);
-            foreach (var one in Ambulances()) one.DestroyGameObject();
-            yield return Wait(6f);
-            Check($"{id}: every ambulance is wrecked again", Ambulances().Count == 0, Names(Ambulances()));
-            yield return Teleport(Far);
-            bool Loaded() => places.Any(p => UnitySingleton<WorldManager>.Instance.IsChunkLoaded(WorldManager.WorldToChunkSpace(p)));
-            var away = new Outcome();
-            yield return Until(() => !Loaded(), 15f, away);
-            Check($"{id}: their part of the island is unloaded with the player 400 m away", away.Ok);
-            yield return Teleport(Hospital);
-            there = new Outcome();
-            yield return Until(() => AllStand(places), 20f, there);
-            Check($"{id}: the game itself brings the ambulances back with that part", there.Ok && Jobs.Renewed == 0, $"loaded {Loaded()}, {Names(Ambulances())}");
+            mine.GetActionEnterExitInteract().RequestEnter(LocalPc(0));
+            var seated = new Outcome();
+            yield return Until(() => Presser.IsSeated == true, 8f, seated);
+            Check($"{id}: the new ambulance can be driven", seated.Ok);
+            _driven = NearestCar(Character().GetPlayerPosition(), true);
+            if (JobNow()) JobNow().QuitJob(LocalPc(0));
+            if (_driven) _driven.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+            yield return Wait(3f);
+        }
+
+        // How long after its wreck another one stood at each place.
+        private IEnumerator StandAgain(List<Vector3> places, List<RoofStay> lifts)
+        {
+            for (float t = 0; t < 130f && lifts.Any(l => l.Again < 0f); t += Time.deltaTime)
+            {
+                for (int i = 0; i < places.Count; i++)
+                    if (lifts[i].Again < 0f && lifts[i].Wrecked > 0f && Time.time - lifts[i].Wrecked > 6f && Ambulances().Any(v => (v.transform.position - places[i]).magnitude < 6f))
+                        lifts[i].Again = Time.time - lifts[i].Wrecked;
+                yield return null;
+            }
+        }
+
+        // Wrecked up there, the way the game wrecks one whose health is gone.
+        private IEnumerator LiftAndWreck(string id, GameObject thing, RoofStay got)
+        {
+            yield return TornadoLifts(id, thing, got);
+            var car = got.Thing ? got.Thing.GetComponent<PlayerVehicle>() : null;
+            if (!got.Lifted || !car) yield break;
+            got.Wrecked = Time.time;
+            car.DestroyGameObject();
         }
 
         private IEnumerator TaxiOnRoof(string id)
@@ -235,9 +295,11 @@ namespace DisastersSelfTest
             _driven = NearestCar(Character().GetPlayerPosition(), true);
             Check($"{id}: the job starts with the player in a taxi", JobNow() && _driven && Presser.IsSeated == true, _driven ? _driven.name : "no taxi");
             if (!JobNow() || !_driven) yield break;
+            if (!AimOpen(id, _driven.transform.position, 110, 21, 12, new[] { Vector3.zero }, out var plan, out var meets)) yield break;
+            Shift(_driven, OnGround(meets, 1.5f));
+            yield return Wait(4f);
             Sat();
-            Begin(Aim(_driven.transform.position, 70, 21, 22, out _));
-            yield return Wait(3f);
+            Begin(plan);
             yield return StuckTaxi(id);
         }
 

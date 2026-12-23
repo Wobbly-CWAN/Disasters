@@ -244,6 +244,25 @@ internal static class JobTests
         _check("B306 without a place to go back to the job fails", lost.What == Fetch.Lost && lost.At >= Down + 20, $"{lost.What} at {lost.At:F1} s");
         lost = Follow(falling, holds: false, change: (now, l) => { if (now >= Down) l.At = new V3(50, -80 - now, 2); return l; });
         _check("B306 back and lost again: the job fails after three times", lost.What == Fetch.Lost, $"{lost.What} at {lost.At:F1} s");
+        // B315: the game's pin held it on the roof while it was put back.
+        foreach (double within in new[] { 3.0, 8.0 })
+        {
+            var pinned = new JobWatch(within);
+            int gone = 0;
+            double second = -1;
+            for (double now = 0; now < 90; now += 0.25)
+            {
+                var look = now < 5 || gone >= 2 ? Lies(1, 20, 0.5) : now < 10 ? Lies(30, 60, 40, solid: false) : roof;
+                look.Now = now;
+                look.Tornado = now < 12;
+                if (pinned.Look(look) != Fetch.Back) continue;
+                gone++;
+                second = now;
+                pinned.Returned(now);
+            }
+            _check("B315 put back but still on the roof: tried again, and home stays home", gone == 2 && second < 60 && pinned.Home.X == 1 && !pinned.Flew,
+                   $"{gone} times, last at {second:F0} s, home {pinned.Home.X:F0}, waits {pinned.Flew}");
+        }
         var asks = new JobWatch();
         int times = 0;
         for (double now = 0; now < 100; now += 0.25)
