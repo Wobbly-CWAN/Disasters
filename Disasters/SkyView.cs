@@ -96,19 +96,29 @@ namespace Disasters
     internal static class SkyColours
     {
         private static readonly Color Pale = new Color(0.72f, 0.74f, 0.77f), Dark = new Color(0.28f, 0.29f, 0.33f);
-        private static readonly Color Tan = new Color(0.72f, 0.60f, 0.42f), Night = new Color(0.60f, 0.56f, 0.50f),
+        private static readonly Color Tan = new Color(0.58f, 0.52f, 0.43f), Night = new Color(0.30f, 0.31f, 0.42f),
                                       Spray = new Color(0.90f, 0.93f, 0.95f);
         private static readonly Color Bits = new Color(0.16f, 0.13f, 0.10f);
+        // The puffs are unlit, so their night colour is ours to give.
+        private static readonly Color NightCloud = new Color(0.50f, 0.52f, 0.72f);
+
+        /// <summary>0 by day to 1 at night, blended over dusk and dawn. 0 is 6:00, 90 noon, 270 midnight.</summary>
+        internal static float NightShare()
+        {
+            float t = ModTime.TimeOfDay;
+            if (t < 90) t += 360;
+            return (float)(LifeCurve.S(165, 195, t) * (1 - LifeCurve.S(345, 375, t)));
+        }
 
         /// <summary>The cloud's colour as it gathers, pale to dark; darker for a supertornado and at night.</summary>
         internal static Color Cloud(double cover, bool super)
         {
-            var c = Color.Lerp(Pale, Dark, (float)cover) * (super ? 0.7f : 1f) * (ModTime.IsDay ? 1f : 0.55f);
+            var c = Color.Lerp(Pale, Dark, (float)cover) * (super ? 0.7f : 1f) * Color.Lerp(Color.white, NightCloud, NightShare());
             c.a = 1f;
             return c;
         }
 
-        internal static Color Dust(bool water) => water ? Spray : ModTime.IsDay ? Tan : Night;
+        internal static Color Dust(bool water) => water ? Spray : Color.Lerp(Tan, Night, NightShare());
 
         internal static Color Debris => Bits;
     }
