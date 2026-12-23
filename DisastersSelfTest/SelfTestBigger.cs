@@ -24,7 +24,7 @@ namespace DisastersSelfTest
     public partial class SelfTest
     {
         private const double ThrownFromMost = 46;
-        private bool _costDone, _defaultChecked;
+        private bool _defaultChecked;
         private int _mostLitter;
         private PatchGroup _shakeHook;
         private static float _shaken;
@@ -37,9 +37,6 @@ namespace DisastersSelfTest
             yield return Wait(5f);
             var start = Character().GetPlayerPosition();
             yield return Guard("B160 on by default", OnByDefault(), 40f);
-            yield return Guard("B133 frame times", FiveCost(), 270f);
-            yield return BigDone();
-            _costDone = true;
             yield return Guard("bigger", Bigger(), 1900f);
             yield return Guard("bigger cleanup", CleanUp(start), 400f);
         }
@@ -49,16 +46,6 @@ namespace DisastersSelfTest
             if (!_defaultChecked) yield return Guard("B160 on by default", OnByDefault(), 40f);
             yield return Ready();
             HookLog(null);
-            // First, as the newest and riskiest: a super's high throw of a player and of a car with its driver.
-            _aimKind = TornadoKind.Super;
-            try
-            {
-                yield return Guard("B151 a super throws a player high", SuperThrow(), 200f);
-                yield return PlayerDone();
-                yield return Guard("B152 a super throws a car with its driver", SuperThrownDriver(), 220f);
-                yield return DrivenDone();
-            }
-            finally { _aimKind = TornadoKind.Normal; }
             yield return Guard("B161 reach of a 78 m one", Reach(TornadoKind.Normal, 78, 4, 39, 117, 39, 94), 140f);
             yield return BigDone();
             yield return Guard("B161 reach of a 440 m super", Reach(TornadoKind.Super, 440, 7, 132, 308, 132, 242), 230f);
@@ -71,6 +58,18 @@ namespace DisastersSelfTest
             yield return BigDone();
             yield return Guard("B164 a change while it runs", LiveChange(), 90f);
             yield return BigDone();
+            yield return Guard("B195 sirens", SirensSection(), 200f);
+            yield return BigDone();
+            // First, as the newest and riskiest: a super's high throw of a player and of a car with its driver.
+            _aimKind = TornadoKind.Super;
+            try
+            {
+                yield return Guard("B151 a super throws a player high", SuperThrow(), 200f);
+                yield return PlayerDone();
+                yield return Guard("B152 a super throws a car with its driver", SuperThrownDriver(), 220f);
+                yield return DrivenDone();
+            }
+            finally { _aimKind = TornadoKind.Normal; }
             yield return Guard("B169 beside a building", BesideBuilding(), 110f);
             yield return BigDone();
             yield return Guard("B132 a mix of five", Mix(), 100f);
@@ -78,11 +77,8 @@ namespace DisastersSelfTest
             yield return Guard("B170 switched off mid-tornado", SwitchedOffAloft(), 120f);
             Settings.Active.Value = true;
             yield return BigDone();
-            if (!_costDone)
-            {
-                yield return Guard("B133 frame times", FiveCost(), 270f);
-                yield return BigDone();
-            }
+            yield return Guard("B133 frame times", FiveCost(), 270f);
+            yield return BigDone();
             _aimKind = TornadoKind.Super;
             try
             {
@@ -95,8 +91,6 @@ namespace DisastersSelfTest
             }
             finally { _aimKind = TornadoKind.Normal; }
             yield return Guard("B167 the wind far off", FarSound(), 60f);
-            yield return BigDone();
-            yield return Guard("B195 sirens", SirensSection(), 200f);
             yield return BigDone();
             yield return Guard("B137 pictures", BigPictures(), 190f);
             yield return BigDone();
@@ -309,6 +303,7 @@ namespace DisastersSelfTest
             Engine.Start(plan, 2);
             float began = Time.time;
             int shot = 0;
+            Info("DATA B162 from the axis: " + string.Join(", ", all.Where(t => t.Now).Select(t => $"{t.Name} {FromAxis(t.Now.transform.position):F0} m")) + $"; player {FromAxis(Hip()):F0} m");
             yield return Watching(35f, () =>
             {
                 seen.Look(player, 0, start);
@@ -320,6 +315,7 @@ namespace DisastersSelfTest
                 if (shot < 5 && Time.time - began >= 2f + 7f * shot) StartCoroutine(Shot($"wind-{shot++}"));
             });
             Unpin();
+            Info($"DATA B162 player ended {(Hip() - start).magnitude:F1} m from the start");
             Info($"DATA B162 {WindPush.Shoved} shoved, {WindPush.Rocked} rocked, {WindPush.Swung} swung, longest look {WindPush.LongestMs:F2} ms, player {seen}; " +
                  string.Join(", ", all.Select(t => $"{t.Name} moved {t.Moved:F1} m, tilted {(tilted.TryGetValue(t, out var tilt) ? tilt : 0f):F0}")));
             Check("B162 most loose things move over 2 m", props.Count(t => t.Moved > 2f) >= 3, $"{props.Count(t => t.Moved > 2f)} of {props.Count}");
@@ -351,9 +347,20 @@ namespace DisastersSelfTest
             var seen = new Touched();
             WindPush.Shoved = WindPush.Rocked = WindPush.Swung = 0;
             WindPush.LongestMs = 0;
+            yield return Pin(spot - from * 9f + Vector3.up * 7f, spot + from * 12f + Vector3.up);
             Engine.Start(plan, 2);
             _mostLitter = 0;
-            yield return Watching(35f, () => { seen.Look(player, 0, start); _mostLitter = Math.Max(_mostLitter, WindLitter.Shown); });
+            float began = Time.time;
+            int shot = 0;
+            yield return Watching(35f, () =>
+            {
+                seen.Look(player, 0, start);
+                _mostLitter = Math.Max(_mostLitter, WindLitter.Shown);
+                if (shot < 5 && Time.time - began >= 2f + 7f * shot) StartCoroutine(Shot($"town-{shot++}"));
+            });
+            Unpin();
+            Info($"DATA B174 player {seen}, ended {(Hip() - start).magnitude:F1} m from the start; " + string.Join(", ", near.Where(n => n.Key && (n.Key.position - n.Value).magnitude > 0.5f)
+                .Select(n => $"{n.Key.name} at {FromAxis(n.Value):F0} m moved {(n.Key.position - n.Value).magnitude:F1} m")));
             int busy = WindPush.Shoved + WindPush.Rocked + WindPush.Swung;
             int moved = near.Count(n => n.Key && (n.Key.position - n.Value).magnitude > 0.5f);
             Info($"DATA B174 town: {WindPush.Shoved} shoved, {WindPush.Rocked} rocked, {WindPush.Swung} swung, litter {_mostLitter} at most, {moved} of {near.Count} loose bodies near moved over 0.5 m, longest look {WindPush.LongestMs:F2} ms");
@@ -567,6 +574,7 @@ namespace DisastersSelfTest
                         int rumble = Engine.Vortexes.Count(v => OwnSounds.Playing(v.View.Sound.Rumble));
                         Check("B189 the rumble on three of them", rumble == 3, $"{rumble}");
                         Info("DATA B189 " + Sirens.Debug());
+                        Info("DATA B189 rumble volume " + string.Join(", ", Engine.Vortexes.Select(v => { v.View.Sound.Rumble.getVolume(out var volume); return $"{v.Vortex.Entry.Id}: {volume:F3}"; })));
                     }
                     else if (count == 5)
                     {
@@ -659,7 +667,9 @@ namespace DisastersSelfTest
             yield return Wait(4f);
             Check("B198 Stop all: running down, not cut off", !Sirens.Sounding && Sirens.Heard >= 1, Sirens.Debug());
             var quiet = new Outcome();
+            float stopped = Time.time - 4f;
             yield return Until(() => Sirens.Voices == 0, 50f, quiet);
+            Info($"DATA B198 quiet {Time.time - stopped:F0} s after Stop all");
             Check("B198 and quiet within 50 s", quiet.Ok, Sirens.Debug());
         }
 
