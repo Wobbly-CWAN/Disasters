@@ -182,7 +182,7 @@ namespace Disasters
             var at = _plan.Path.At(fed);
             double share = (double)i / _debris.Length;
             // Fades by size, which works for a cut-out puff too.
-            double size = (0.012 + 0.01 * s.Size) * h * LifeCurve.S(0, 0.1, f) * (1 - LifeCurve.S(0.85, 1, f))
+            double size = (0.008 + 0.007 * s.Size) * Math.Min(h, 90) * LifeCurve.S(0, 0.1, f) * (1 - LifeCurve.S(0.85, 1, f))
                           * LifeCurve.S(0.8 * share, 0.8 * share + 0.2,
                                       LifeCurve.At(_plan, Math.Min(fed, _plan.Life - 0.43 * _plan.Dissipation)).Power)
                           * (1 - LifeCurve.S(2, 3.5, since));

@@ -27,9 +27,9 @@ namespace Disasters
         /// <summary>In a fixed order: a missing kind is replaced by the next one here.</summary>
         internal static readonly PropKind[] All =
         {
-            new PropKind("umbrella", "65e19a3c5fb92df4cb0d99daca342cec", 4.4, 3, true),
-            new PropKind("couch", "bfdb6623e4d583a4db78a56058d28f58", 4.1, 3, true),
-            new PropKind("picnic bench", "df9e50c1e37671745bc06b7da2c79c1d", 3.8, 3, true),
+            new PropKind("umbrella", "65e19a3c5fb92df4cb0d99daca342cec", 4.4, 4, true),
+            new PropKind("couch", "bfdb6623e4d583a4db78a56058d28f58", 4.1, 1, true),
+            new PropKind("picnic bench", "df9e50c1e37671745bc06b7da2c79c1d", 3.8, 4, true),
             new PropKind("fence", "082d2fb56c6d8e841a6edc7580705bc9", 6.4, 2, true),
             new PropKind("roof piece", "1957721f6b34ee044872fe1a788456cd", 3.8, 3, true),
             new PropKind("cow", "2890f0507c75ea4428420deef1e1a814", 3.7, 1, true, true),
@@ -37,11 +37,11 @@ namespace Disasters
             new PropKind("barrel", "7a470d58bac632146ad99d46a9a2e84a", 1.3, 2, false),
             new PropKind("trash can", "1dd6c951ee2e66342876646a9982c21f", 1.2, 3, false),
             new PropKind("fridge", "84726c3f345d5d041a22750b82af7aa1", 2.1, 2, false),
-            new PropKind("patio chair", "b4308e58e5f42e641808c44accf9ca81", 1.9, 2, false),
+            new PropKind("patio chair", "b4308e58e5f42e641808c44accf9ca81", 1.9, 1, false),
             new PropKind("desk chair", "2e4d03e69812aa34281f0d1a92fa4625", 2.2, 1, false),
             new PropKind("danger sign", "11844310dba5ff24f8e71fd28f7eaa47", 2.1, 3, false),
             new PropKind("crate", "a6384f8447cbfc142a51e5f9000410e7", 1.0, 2, false),
-            new PropKind("rocking horse", "0cc446dde67e5aa40b148d76b174bb8c", 2.0, 1, false),
+            new PropKind("rocking horse", "0cc446dde67e5aa40b148d76b174bb8c", 2.0, 2, false),
         };
     }
 
