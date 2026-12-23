@@ -19,6 +19,25 @@ namespace DisastersSelfTest
         private static readonly float[] OfflineFull = { -29.3f, -25.0f, -21.6f, -18.0f, -16.8f };
         private static readonly float[] FormingDistances = { 60f, 70f, 80f, 90f, 100f, 110f, 120f };
         private static readonly float[] OfflineForming = { -23.2f, -26.2f, -26.7f, -27.7f, -28.0f, -28.4f, -28.9f };
+        // The gain each of those scenes was mixed at: what is expected now is that level moved by TornadoSound.Gain over it.
+        private static readonly float[] FullGains = { 0.2538f, 0.3705f, 0.5463f, 0.7498f, 0.8955f };
+        private static readonly float[] FormingGains = { 0.3273f, 0.3050f, 0.2855f, 0.2683f, 0.2533f, 0.2395f, 0.2275f };
+
+        // The mean square of what the gusts did to the level while the wind was being read.
+        private double _gustSquares;
+        private int _gustFrames;
+
+        private void HearGusts(Engine.Live live)
+        {
+            if (TornadoSound.Muted) return;
+            double level = TornadoSound.GustLevel(live.Vortex.Gust);
+            _gustSquares += level * level;
+            _gustFrames++;
+        }
+
+        private float GustDb() => _gustFrames == 0 ? Db((float)TornadoSound.GustLevel(0)) : Db(Mathf.Sqrt((float)(_gustSquares / _gustFrames)));
+
+        private void ForgetGusts() { _gustSquares = 0; _gustFrames = 0; }
         private const float Within = 3f, TestHeight = 45f, Steady = 3f;
 
         private struct Sound
@@ -229,13 +248,16 @@ namespace DisastersSelfTest
             var eye = camera.position;
             float d = new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude;
             float peak = 0f;
-            yield return Collect((float)-live.Vortex.Age, (t, l, r, p) => { with = t; peak = p; });
+            ForgetGusts();
+            var life = live.Vortex.Life;
+            yield return Collect((float)-live.Vortex.Age, (t, l, r, p) => { with = t; peak = p; }, () => HearGusts(live));
             float added = Sound.Root(with, without);
             bool inTable = d >= FormingDistances[0] && d <= FormingDistances[FormingDistances.Length - 1];
             int i = 0;
             while (i < FormingDistances.Length - 2 && d > FormingDistances[i + 1]) i++;
-            float expected = Meter(Mathf.Lerp(OfflineForming[i], OfflineForming[i + 1],
-                                              (d - FormingDistances[i]) / (FormingDistances[i + 1] - FormingDistances[i])));
+            float along = (d - FormingDistances[i]) / (FormingDistances[i + 1] - FormingDistances[i]);
+            float expected = Meter(Mathf.Lerp(OfflineForming[i], OfflineForming[i + 1], along) + GustDb()
+                                   + Db((float)TornadoSound.Gain(d, life.Height, life.Wind, false) / Mathf.Lerp(FormingGains[i], FormingGains[i + 1], along)));
             Info($"DATA wind B45 distance={d:F1} without={without:F5} with={with:F5} added={added:F5} ({Db(added):F1} dB) offline={expected:F5} ({Db(expected):F1} dB) peak={peak:F3} level={TornadoSound.Level:F3}");
             Check("B45 forming: added is at least twice the mix without it", added >= 2f * without, $"{added:F5} added, {without:F5} without, at {d:F0} m");
             Check($"B45 forming: within {Within:F0} dB of the offline level", inTable && Mathf.Abs(Db(added) - Db(expected)) <= Within,
@@ -259,25 +281,29 @@ namespace DisastersSelfTest
             var added = new float[WindDistances.Length];
             var without = new float[WindDistances.Length];
             var drift = new float[WindDistances.Length];
+            var gusted = new float[WindDistances.Length];
             for (int i = 0; i < WindDistances.Length; i++)
             {
                 Aim(0, Above(foot + _away * WindDistances[i]), look);
                 int at = i;
-                yield return Compare($"B44 d={WindDistances[i]:F0}", s => { added[at] = s.Added; without[at] = s.Without; drift[at] = s.Drift; }, null, 2, 9f);
+                ForgetGusts();
+                yield return Compare($"B44 d={WindDistances[i]:F0}", s => { added[at] = s.Added; without[at] = s.Without; drift[at] = s.Drift; gusted[at] = GustDb(); },
+                    () => HearGusts(live), 2, 9f);
             }
             // A reading at M19's touchdown distance, for the record.
             Aim(0, Above(foot + _away * 180f), look);
             yield return Compare("reading d=180", s => { });
             var life = live.Vortex.Life;
             // Each distance against the mean offset from Gain over the steady ones: one 3 s reading of the loop swings by dB.
-            var gains = WindDistances.Select(d => Db((float)TornadoSound.Gain(d, life.Height, life.Wind, false))).ToArray();
+            var gains = WindDistances.Select((d, i) => Db((float)TornadoSound.Gain(d, life.Height, life.Wind, false)) + gusted[i]).ToArray();
             var calm = Enumerable.Range(0, WindDistances.Length).Where(i => drift[i] <= Steady).ToList();
             float offset = calm.Count > 0 ? calm.Average(i => Db(added[i]) - gains[i]) : 0f;
             for (int i = 0; i < WindDistances.Length; i++)
             {
                 float d = WindDistances[i];
                 float predicted = gains[i] + offset, got = Db(added[i]);
-                float offline = Meter(OfflineFull[i]);
+                float offline = Meter(OfflineFull[i] + gusted[i]
+                                      + Db((float)TornadoSound.Gain(d, life.Height, life.Wind, false) / FullGains[i]));
                 bool steady = drift[i] <= Steady;
                 if (!steady) Skip($"B44 {d:F0} m", "the background changed");
                 if (i > 0 && steady && drift[i - 1] <= Steady)
