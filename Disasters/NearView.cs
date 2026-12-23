@@ -12,7 +12,7 @@ namespace Disasters
     internal static class NearView
     {
         private const float ShelterEvery = 0.25f;
-        private static readonly Color Day = new Color(0.45f, 0.36f, 0.26f), Night = new Color(0.24f, 0.19f, 0.16f);
+        private static readonly Color Day = new Color(0.45f, 0.36f, 0.26f), Night = new Color(0.17f, 0.18f, 0.27f);
         private static readonly Color Tint = new Color(0.90f, 0.80f, 0.66f);
 
         /// <summary>One camera's state.</summary>
