@@ -78,33 +78,23 @@ namespace DisastersSelfTest
                             && !Candidates.TrafficDriver(v))
                 .OrderBy(v => (v.transform.position - at).sqrMagnitude).FirstOrDefault();
 
-        private static string Cars(string name, Vector3 home)
-        {
-            var away = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
-                .Where(v => v && v.gameObject.activeInHierarchy && v.name == name).Select(v => (v.transform.position - home).magnitude).OrderBy(d => d).ToList();
-            return $"{away.Count} of {name}" + (away.Count > 0 ? $", the nearest {away[0]:F0} m from where the first one stood" : "");
-        }
-
         // 400 m from the hospital: further than the game keeps loaded.
         private static readonly Vector3 Far = new Vector3(-11.84f, 41.63f, -336.25f);
 
-        private static bool StandsAt(Vector3 at) =>
-            ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
-                .Any(v => v && v.gameObject.activeInHierarchy && v.name.Contains("Ambulance") && (v.transform.position - at).magnitude < 6f);
-
-        // A flat roof near the player that is too high to reach, or null.
-        private static Vector3? HighRoof(Vector3 near)
+        // The nearest roof too high to reach that is flat for so many metres to all sides, or null.
+        private static Vector3? HighRoof(Vector3 near, float wide)
         {
-            for (float far = 20f; far <= 90f; far += 5f)
+            for (float far = 20f; far <= 160f; far += 5f)
                 for (int turn = 0; turn < 24; turn++)
                 {
                     var at = near + Quaternion.Euler(0f, turn * 15f, 0f) * Vector3.forward * far;
                     if (!Ground.Terrain(at.x, at.z, out var h)) continue;
                     float? level = null;
                     bool flat = true;
-                    foreach (var side in new[] { Vector3.zero, Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
+                    foreach (var side in new[] { Vector3.zero, Vector3.right, Vector3.left, Vector3.forward, Vector3.back, new Vector3(0.7f, 0f, 0.7f), new Vector3(-0.7f, 0f, 0.7f),
+                                                 new Vector3(0.7f, 0f, -0.7f), new Vector3(-0.7f, 0f, -0.7f) })
                     {
-                        if (!Physics.Raycast(new Vector3(at.x, (float)h + 80f, at.z) + side * 2.5f, Vector3.down, out var hit, 76f, LayerMask.GetMask("Building"),
+                        if (!Physics.Raycast(new Vector3(at.x, (float)h + 80f, at.z) + side * wide, Vector3.down, out var hit, 76f, LayerMask.GetMask("Building"),
                                              QueryTriggerInteraction.Ignore) || (level.HasValue && Mathf.Abs(hit.point.y - level.Value) > 0.1f)) { flat = false; break; }
                         level = hit.point.y;
                     }
@@ -127,33 +117,21 @@ namespace DisastersSelfTest
 
         private IEnumerator StuckGoods(string id, GameObject goods)
         {
-            var roof = HighRoof(Character().GetPlayerPosition());
-            if (roof == null) { Skip($"{id}: goods on a roof", "no flat roof near"); yield break; }
-            int put = Jobs.PutBack;
-            // From a little above it, as thrown there: the look round has to see it in the air.
-            goods.transform.position = roof.Value + Vector3.up * 5f;
-            var back = new Outcome();
-            yield return Until(() => Jobs.PutBack > put || !JobNow(), 45f, back);
-            yield return Wait(3f);
-            Check($"{id}: goods on a roof come back without its clock", back.Ok && JobNow() && goods && !Ground.Underground(new V3(goods.transform.position.x,
-                  goods.transform.position.y + 1, goods.transform.position.z)), $"from {roof} to {(goods ? goods.transform.position.ToString() : "nowhere")}, {Jobs.Debug()}");
+            var owner = goods.GetComponent<WorldDynamicObject>();
+            var got = new RoofStay();
+            yield return LieOnRoof(id, goods, null, 2.5f, () => Jobs.Flies(owner), got);
+            CameBack(id, "goods", goods, got, 5f);
+            Check($"{id}: the goods can be reached on foot from the street", goods && WalksToStreet(goods.transform.position), goods ? $"{goods.transform.position}" : "gone");
         }
 
         private IEnumerator StuckTaxi(string id)
         {
-            var roof = HighRoof(Character().GetPlayerPosition());
-            if (roof == null || !_driven) Skip($"{id}: a taxi on a roof", "no flat roof near");
-            else
-            {
-                int put = Jobs.PutBack;
-                Shift(_driven, roof.Value + Vector3.up * 5f);
-                var back = new Outcome();
-                yield return Until(() => Jobs.PutBack > put || !JobNow(), 45f, back);
-                yield return Wait(3f);
-                Check($"{id}: a taxi on a roof comes back with its driver, without the clock", back.Ok && JobNow() && Candidates.Occupied(_driven)
-                      && Presser.IsSeated == true && (Character().GetPlayerPosition() - _driven.transform.position).magnitude < 6f && _driven.transform.position.y < roof.Value.y,
-                      $"from {roof} to {_driven.transform.position}, player at {Character().GetPlayerPosition()}, {Jobs.Debug()}");
-            }
+            if (!_driven) yield break;
+            var got = new RoofStay();
+            yield return LieOnRoof(id, _driven.gameObject, _driven, 4f, () => Jobs.Flies(_driven), got);
+            CameBack(id, "a taxi", _driven ? _driven.gameObject : null, got, 15f);
+            Check($"{id}: its driver came with it and the job runs", JobNow() && _driven && Candidates.Occupied(_driven) && Presser.IsSeated == true
+                  && (Character().GetPlayerPosition() - _driven.transform.position).magnitude < 6f && _driven.transform.up.y > 0.7f, $"player at {Character().GetPlayerPosition()}");
             if (!JobNow() || !_driven) yield break;
             _mustSit = false;
             _driven.DestroyGameObject();
@@ -165,7 +143,7 @@ namespace DisastersSelfTest
         // The world's fire engine, whole and with nobody in it, on a roof during a fire job.
         private IEnumerator StuckFireEngine(string id)
         {
-            var station = new Vector3(-30.7f, 39.6f, -226.3f);
+            var station = Station;
             yield return Teleport(station + Vector3.right * 6f);
             yield return TakeJob(id, typeof(FireFighterJobDispensor), station);
             Check($"{id}: the job starts", JobNow(), JobNow() ? JobNow().name : "none");
@@ -174,23 +152,15 @@ namespace DisastersSelfTest
                 .OrderBy(v => (v.transform.position - station).sqrMagnitude).FirstOrDefault();
             var truck = Nearest();
             Check($"{id}: it stands at the station", truck && (truck.transform.position - station).magnitude < 8f, truck ? $"{truck.name} at {truck.transform.position}" : "none");
-            var roof = HighRoof(Character().GetPlayerPosition());
-            if (!truck || roof == null) { Skip($"{id}: on a roof", "no engine or no flat roof near"); yield break; }
-            var stood = truck.transform.position;
+            if (!truck) yield break;
             // One that is still some way off: it only has to be there.
-            var plan = Aim(stood, 70, 21, 14, out _);
-            Begin(plan);
+            Begin(Aim(truck.transform.position, 70, 21, 22, out _));
             yield return Wait(3f);
-            Engine.StopAll();
-            yield return Wait(0.3f);
             truck = Nearest();
-            int put = Jobs.PutBack;
-            Shift(truck, roof.Value + Vector3.up * 5f);
-            var back = new Outcome();
-            yield return Until(() => Jobs.PutBack > put, 45f, back);
-            yield return Wait(3f);
-            Check($"{id}: from a roof it comes back to its place, without the clock", back.Ok && truck && (truck.transform.position - stood).magnitude < 15f
-                  && truck.transform.up.y > 0.7f, $"from {roof} to {(truck ? truck.transform.position.ToString() : "nowhere")}, stood at {stood}, {Jobs.Debug()}");
+            var got = new RoofStay();
+            yield return LieOnRoof(id, truck.gameObject, truck, 5.5f, () => Jobs.Flies(truck), got);
+            CameBack(id, "a fire engine", truck ? truck.gameObject : null, got, 15f);
+            Check($"{id}: it stands on its wheels", truck && truck.transform.up.y > 0.7f);
             Check($"{id}: the job still runs and can be done", JobNow());
         }
 
@@ -212,7 +182,7 @@ namespace DisastersSelfTest
             _driven = NearestCar(Character().GetPlayerPosition(), taxi);
             Check($"{id}: it has a vehicle", _driven, _driven ? $"{_driven.name}, {(_driven.transform.position - Character().GetPlayerPosition()).magnitude:F0} m" : "none");
             if (!_driven) yield break;
-            var stood = _driven.transform.position;
+            var places = Ambulances().Select(v => v.transform.position).ToList();
             if (!AimOpen(id, _driven.transform.position, 70, 21, 14, new[] { Vector3.right * 5f }, out var plan, out var meets)) yield break;
             if (!taxi)
             {
@@ -229,8 +199,6 @@ namespace DisastersSelfTest
             }
             if (!_driven) { Check($"{id}: the vehicle with the player in it", false); yield break; }
             Sat();
-            var home = _driven.transform.position;
-            string car = _driven.name;
             _driven.transform.position = OnGround(meets, 1f);
             // The goods lie on the road beside it, as if they had just fallen out.
             var delivery = ModInterop.As<DeliveryJobMission>(job);
@@ -256,12 +224,12 @@ namespace DisastersSelfTest
             }, () => lifted && HeldCar() == null && (!body || body.velocity.magnitude < 2f) && !Jobs.Waits());
             int back = Jobs.PutBack - put;
             Check($"{id}: the vehicle is lifted", lifted && top >= 8f, $"{top:F1} m");
-            Engine.StopAll();
             bool world = type == typeof(HospitalJobDispensor);
             if (JobNow() && taxi) yield return StuckTaxi(id);
             else if (JobNow() && goods && world) yield return StuckGoods(id, goods.gameObject);
-            else if (JobNow() && goods) yield return SunkGoods(id, goods.gameObject);
+            else if (JobNow() && goods) { Engine.StopAll(); yield return SunkGoods(id, goods.gameObject); }
             else Info($"DATA {id}: nothing left to lose, the tornado did it");
+            Engine.StopAll();
             yield return Wait(3f);
             Info($"DATA {id}: vehicle up {top:F1} m, {(Gone(_driven) ? "gone" : "there")}; goods up {goodsTop:F1} m, {(goods ? $"at {goods.transform.position}" : "gone")}, "
                  + $"put back {back} times; job {(JobNow() ? "running" : "over")}");
@@ -283,23 +251,25 @@ namespace DisastersSelfTest
             // The world's ambulance, wrecked as the mod blows a vehicle up (by hand if the tornado left it whole).
             if (world)
             {
-                Info($"DATA {id}: before the wreck {Cars(car, home)}; the tornado {(Gone(_driven) ? "wrecked it" : "left it whole")}");
+                Info($"DATA {id}: before the wreck {Names(Ambulances())}; the tornado {(Gone(_driven) ? "wrecked it" : "left it whole")}");
                 if (!Gone(_driven)) _driven.DestroyGameObject();
                 yield return Wait(5f);
+                foreach (var other in Ambulances()) other.DestroyGameObject();
+                yield return Wait(1f);
                 Check($"{id}: the vehicle is wrecked", Gone(_driven));
-                Info($"DATA {id}: after the wreck {Cars(car, home)}");
+                Info($"DATA {id}: after the wreck {Names(Ambulances())}");
                 // The game takes its part of the island away behind the player and brings it again, with all that stands there.
                 yield return Teleport(Far);
                 yield return Wait(10f);
                 yield return Teleport(at);
                 var there = new Outcome();
-                yield return Until(() => StandsAt(stood), 20f, there);
-                Check($"{id}: an ambulance stands at its place again after the player was away", there.Ok, $"{stood}, {Cars(car, home)}");
+                yield return Until(() => AllStand(places), 20f, there);
+                Check($"{id}: the ambulances stand at their places again after the player was away", there.Ok, Names(Ambulances()));
             }
             yield return Teleport(at);
             yield return TakeJob(id + " again", type, at);
             Check($"{id}: it can be started again", JobNow(), JobNow() ? JobNow().name : "none");
-            if (world) Info($"DATA {id}: after starting again {Cars(car, home)}");
+            if (world) Info($"DATA {id}: after starting again {Names(Ambulances())}");
         }
     }
 }

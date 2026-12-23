@@ -172,8 +172,8 @@ namespace Disasters
             bool bad = high || under || nowhere || look.OutsideWalls || look.InSea || look.Helpless;
             if (!Flew)
             {
-                // However high or deep: nobody but a player has brought it there.
-                if (look.Supported && !look.InSea && !look.OutsideWalls && !look.Helpless) { Home = look.At; HasHome = true; }
+                // However high or deep: nobody but a player has brought it there. Not where a tornado drags it along the ground.
+                if (look.Supported && !look.InSea && !look.OutsideWalls && !look.Helpless && (!look.Held || !HasHome)) { Home = look.At; HasHome = true; }
                 return Fetch.Leave;
             }
             if (look.Held) { Moves(); _seaFrom = double.NaN; _carried = 0; return Fetch.Leave; }
@@ -234,6 +234,33 @@ namespace Disasters
         }
 
         internal void GiveUp() => Flew = false;
+    }
+
+    /// <summary>One of the world's vehicles for the jobs that a tornado wrecked or sank. The game stands it there again only once
+    /// everyone has been 165 to 275 m away, and nobody is told so: with someone near, another one comes to its place.</summary>
+    internal sealed class Wrecked
+    {
+        internal const double For = 30, TakenFor = 60, Burns = 15, Clear = 200;
+        private readonly double _from;
+        private double _asked = double.NegativeInfinity;
+
+        internal Wrecked(double now) { _from = now; }
+
+        /// <summary>Whether one that is gone was lost to a tornado: it flew, or a tornado let go of it a moment ago. Not when the
+        /// game only put a copy in its place.</summary>
+        internal static bool Counts(bool forWork, bool replaced, bool hasPlace, bool flew, double sinceHeld) =>
+            forWork && !replaced && hasPlace && (flew || sinceHeld <= TakenFor);
+
+        /// <param name="loaded">That part of the island is there. Once it isn't, the game brings the vehicle back with it.</param>
+        /// <param name="tornado">How far the nearest tornado is from the place.</param>
+        internal Fetch Look(double now, bool loaded, double tornado)
+        {
+            if (!loaded) return Fetch.Lost;
+            return now - _from < For || tornado < Clear || now - _asked < For ? Fetch.Leave : Fetch.Back;
+        }
+
+        /// <summary>The game was asked for another one, which takes it a moment. Should none come, it is asked again.</summary>
+        internal void Asked(double now) => _asked = now;
     }
 
     /// <summary>Wood cutting counts planks, and a tree the game took away is missing for good: once one is lost and none of the

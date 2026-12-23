@@ -73,7 +73,7 @@ namespace DisastersSelfTest
             Check($"B292 {what}: the player is out of the boat", Presser.IsSeated != true);
         }
 
-        private bool Skipped(string what, float needs)
+        private new bool Skipped(string what, float needs)
         {
             if (_intruder != null) { Skip(what, $"{Intruder}: {_intruder}"); return true; }
             if (Time.time - _coastBegan + needs <= CoastMost) return false;

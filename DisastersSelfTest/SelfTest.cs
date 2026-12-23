@@ -144,6 +144,11 @@ namespace DisastersSelfTest
                 yield return JobsRun();
                 yield break;
             }
+            if (_mode.Value == "jobs2")
+            {
+                yield return Jobs2Run();
+                yield break;
+            }
             if (_mode.Value == "air")
             {
                 yield return Air();

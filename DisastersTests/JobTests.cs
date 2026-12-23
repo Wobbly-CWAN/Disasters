@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Disasters;
 
-/// <summary>Tornados during jobs (B301 to B309): which jobs, what they take in each, and that each still ends, with
+/// <summary>Tornados during jobs (B301 to B311): which jobs, what they take in each, and that each still ends, with
 /// its clock or without, wherever a tornado leaves what it needs.</summary>
 internal static class JobTests
 {
@@ -266,7 +266,48 @@ internal static class JobTests
         for (double now = 200; now < 280; now++) early |= wood.Look(now, now < 210 ? 1 : 0);
         _check("B307 wood lost: not while some is left or in the saw", !early, "");
         _check("B307 wood lost and none left: the job ends", wood.Look(301, 0), "");
+        Renewal();
         States();
+    }
+
+    // B310: a vehicle for the jobs that a tornado wrecked or sank stands at its place again while players are near.
+    private static void Renewal()
+    {
+        _check("B310 wrecked in the air", Wrecked.Counts(true, false, true, true, 200), "");
+        _check("B310 blown up a while after it came down", Wrecked.Counts(true, false, true, false, 20), "");
+        _check("B310 wrecked by a player long after: the game's business", !Wrecked.Counts(true, false, true, false, 100), "");
+        _check("B310 never near a tornado: the game's business", !Wrecked.Counts(true, false, true, false, double.PositiveInfinity), "");
+        _check("B310 the game put a copy in its place: nothing is missing", !Wrecked.Counts(true, true, true, true, 0), "");
+        _check("B310 any other car stays wrecked", !Wrecked.Counts(false, false, true, true, 0), "");
+        _check("B310 no place known", !Wrecked.Counts(true, false, false, true, 0), "");
+
+        double Comes(Func<double, bool> loaded, Func<double, double> tornado, out Fetch what)
+        {
+            var wreck = new Wrecked(10);
+            for (double now = 10; now < 400; now += 0.25)
+                if ((what = wreck.Look(now, loaded(now), tornado(now))) != Fetch.Leave) return now;
+            what = Fetch.Leave;
+            return -1;
+        }
+        double at = Comes(n => true, n => double.PositiveInfinity, out var got);
+        _check("B310 back after half a minute", got == Fetch.Back && at == 10 + Wrecked.For, $"{got} at {at}");
+        at = Comes(n => true, n => n < 90 ? 50 : 300, out got);
+        _check("B310 not while a tornado is near its place", got == Fetch.Back && at == 90, $"{got} at {at}");
+        at = Comes(n => n < 20, n => double.PositiveInfinity, out got);
+        _check("B310 that part of the island is gone: the game brings it, no second one", got == Fetch.Lost && at == 20, $"{got} at {at}");
+        var once = new Wrecked(0);
+        int asked = 0;
+        for (double now = 0; now < 85; now += 0.25)
+            if (once.Look(now, true, 999) == Fetch.Back) { asked++; once.Asked(now); }
+        _check("B310 asked for once at a time, and again when none came", asked == 2, $"{asked}");
+
+        // Dragged along the ground by the tornado before it is lifted: its place is where it stood.
+        var watch = new JobWatch(8);
+        var place = new V3(1, 20, 2);
+        for (double now = 0; now < 3; now += 0.25) watch.Look(new JobLook { Now = now, At = place, Supported = true, OverGround = 0.5, Tornado = true });
+        for (double now = 3; now < 9; now += 0.25)
+            watch.Look(new JobLook { Now = now, At = new V3(1 + 5 * (now - 3), 20, 2), Speed = 5, Supported = true, OverGround = 0.5, Held = true, Tornado = true });
+        _check("B311 dragged along the ground: home is where it stood", (watch.Home - place).Length < 0.01, $"{watch.Home.X:F0}");
     }
 
     // B308: how each job ends for each thing a tornado can do to what it needs, with its clock running and with it stopped.

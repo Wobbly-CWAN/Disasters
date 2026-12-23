@@ -7,6 +7,7 @@
 - All other jobs, and any job a story task asks for, are left alone as before.
 - No job gets stuck, also when a cheat has stopped its clock. What a job needs and lies out of reach for 20 seconds (on a roof, in a tree, in a closed room, under the ground, behind the edge of the world) comes back to where the tornado took it: goods, patients, garbage bags, bricks, crops, wood and tools, and the taxi or race vehicle with you in it. If that fails three times, the job fails. A player standing beside it only makes it wait a minute.
 - The vehicles that stand in the world for the jobs come back the same way, also when nobody is on a job: fire engines, ambulances, garbage trucks, furniture trucks, combine harvesters, tractors with their trailers, and the rescue helicopter. Other parked cars stay where they land.
+- One of those that a tornado wrecks or sinks is replaced: half a minute later another one stands where the tornado took it, so there is always an ambulance, fire engine, garbage truck or tractor for the job. The game itself only did that after you had been a few hundred metres away.
 - A pizza, patient or other delivery that sinks in the sea is lost and the job fails. Garbage bags, wood, crops, bricks and tools are fished out.
 - A new setting for each world, "Tornados during jobs". Off is how it was: none by themselves during a job, and a summoned one takes only traffic and players.
 

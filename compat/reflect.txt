@@ -2,3 +2,4 @@
 Game|WorldDynamicObject|method|add_onReplacement|*|ObjectCatch.cs: ModInterop.Hook by name
 Game|WeatherSystem|method|ServerSetWeatherByIndex|*|Storm.cs: ModInterop.Method by name
 Game|PlayerHelicopterMovement|method|OnPlayerDriverChanged|*|Aircraft.cs: ModInterop.Method by name
+Game|NetworkPrefab|method|SpawnNetworkPrefab|*|Jobs.cs: ModInterop.Method by name
