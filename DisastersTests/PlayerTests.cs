@@ -62,6 +62,65 @@ internal static class PlayerTests
                 _check($"B73 {height} m, drives away at {speed} m/s with {engine} m/s2", !got.lifted, $"clear after {got.seconds:F1} s");
             }
         _check("B73 a driver who stops in the path is reached", Drive(45, 0, 0, 5.5).lifted, "");
+        foreach (var (kind, height) in new[] { (TornadoKind.Normal, 50.0), (TornadoKind.Normal, 78), (TornadoKind.Normal, 120),
+                     (TornadoKind.Super, 208), (TornadoKind.Super, 260) })
+        {
+            var plans = Enumerable.Range(1, 200)
+                .Select(seed => TornadoPlan.Summon((uint)seed, kind, new Point2(0, 0), 0, null, null, height)).ToList();
+            foreach (var engine in new[] { 5.0, 7 })
+            {
+                int lifted = plans.Count(plan => LiftedFromStandstill(plan, engine));
+                _check($"B73 {height} m, drives off from a standstill with {engine} m/s2", lifted <= 10, $"{lifted} of 200 lifted");
+            }
+        }
+    }
+
+    // A car standing with its driver in it, on a real path: at the first tug it drives straight away, up to 20 m/s. Its
+    // tyres hold sideways.
+    private static bool LiftedFromStandstill(TornadoPlan plan, double engine)
+    {
+        const double Top = 20;
+        var p = new V3(0, 1, 0);
+        var v = default(V3);
+        V3? heading = null;
+        for (double age = 0; age < plan.Life; age += Dt)
+        {
+            var t = At(plan, age);
+            if (t.Power <= 0) continue;
+            double distance = Catch.Distance(t, p), pull = Catch.PullRadius(CatchKind.Occupied, t);
+            if (distance <= Catch.LiftRadius(CatchKind.Occupied, t)) return true;
+            if (heading == null)
+            {
+                if (distance > pull) continue;
+                var from = (p - t.Foot).Flat;
+                heading = from * (1 / Math.Max(1e-6, from.Length));
+            }
+            else if (distance > pull + 10) return false;
+            var dir = heading.Value;
+            var a = Catch.Outer(CatchKind.Occupied, t, p, v, G);
+            double pressed = Math.Max(0, G - a.Y);
+            a += dir * Math.Max(-engine, Math.Min(engine, (Top - (v.X * dir.X + v.Z * dir.Z)) * 3));
+            v += a.Flat * Dt;
+            double along = v.X * dir.X + v.Z * dir.Z;
+            var side = v.Flat - dir * along;
+            double slide = side.Length;
+            if (slide > 0) side = side * (Math.Max(0, slide - pressed * Dt) / slide);
+            v = dir * along + side;
+            p += v.Flat * Dt;
+        }
+        return false;
+    }
+
+    private static Twister At(TornadoPlan plan, double age)
+    {
+        var state = LifeCurve.At(plan, age);
+        Point2 here = plan.Path.At(age), next = plan.Path.At(age + 0.1);
+        return new Twister
+        {
+            Foot = new V3(here.X, 0, here.Z), Velocity = new V3((next.X - here.X) * 10, 0, (next.Z - here.Z) * 10),
+            Height = state.Height, Width = state.Width, Power = state.Power, Strength = LifeCurve.Strength(state),
+            Super = plan.Kind == TornadoKind.Super,
+        };
     }
 
     private static void Occupied()
