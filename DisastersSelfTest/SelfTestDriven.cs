@@ -213,6 +213,7 @@ namespace DisastersSelfTest
             {
                 var here = body.worldCenterOfMass;
                 Check("B152 down inside the map and on the ground", !Catch.NearEdge(new V3(here.x, here.y, here.z)) && here.y - Floor(here).y < 20f, $"{here}");
+                NotUnderGround("B152", here);
                 _driven.GetActionEnterExitInteract().RequestExit(LocalPc(0));
                 yield return Wait(3f);
             }

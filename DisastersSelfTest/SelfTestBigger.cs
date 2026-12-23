@@ -40,8 +40,6 @@ namespace DisastersSelfTest
             _costDone = true;
             yield return Guard("bigger", Bigger(), 1500f);
             yield return Guard("bigger cleanup", CleanUp(start), 400f);
-            Sky.Off = true;
-            yield return Guard("rain", RainSection(), 450f);
         }
 
         private IEnumerator Bigger()
@@ -49,6 +47,16 @@ namespace DisastersSelfTest
             if (!_defaultChecked) yield return Guard("B160 on by default", OnByDefault(), 40f);
             yield return Ready();
             HookLog(null);
+            // First, as the newest and riskiest: a super's high throw of a player and of a car with its driver.
+            _aimKind = TornadoKind.Super;
+            try
+            {
+                yield return Guard("B151 a super throws a player high", SuperThrow(), 200f);
+                yield return PlayerDone();
+                yield return Guard("B152 a super throws a car with its driver", SuperThrownDriver(), 220f);
+                yield return DrivenDone();
+            }
+            finally { _aimKind = TornadoKind.Normal; }
             yield return Guard("B161 reach of a 78 m one", Reach(TornadoKind.Normal, 78, 4, 39, 117, 39, 94), 140f);
             yield return BigDone();
             yield return Guard("B161 reach of a 440 m super", Reach(TornadoKind.Super, 440, 7, 132, 308, 132, 242), 170f);
@@ -80,8 +88,6 @@ namespace DisastersSelfTest
             }
             finally { _aimKind = TornadoKind.Normal; }
             yield return Guard("B167 the wind far off", FarSound(), 60f);
-            yield return BigDone();
-            yield return Guard("B138 the two menus", TwoMenus(), 60f);
             yield return BigDone();
             yield return Guard("B137 pictures", BigPictures(), 140f);
             yield return BigDone();

@@ -750,7 +750,14 @@ namespace DisastersSelfTest
             Check("B151 and they never fall faster than 37 m/s", fastest <= 37f, $"{fastest:F1} m/s");
             var here = Hip();
             Check("B151 down inside the map", !Catch.NearEdge(new V3(here.x, here.y, here.z)), $"{here}");
+            NotUnderGround("B151", here);
             yield return StandsUp("B151");
+        }
+
+        private void NotUnderGround(string id, Vector3 at)
+        {
+            bool known = Ground.Terrain(at.x, at.z, out var ground);
+            Check($"{id} not under the ground", known && at.y > ground - 0.5, known ? $"{at.y - ground:F1} m over the terrain" : "no terrain here");
         }
 
         // ------------------------------------------------------------------ B20, B79, B81
