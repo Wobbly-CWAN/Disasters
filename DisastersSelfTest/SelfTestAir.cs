@@ -18,6 +18,8 @@ namespace DisastersSelfTest
     {
         // YellowPlane and Helicopter, by their network prefabs.
         private const string Plane = "ab33c653-8d08-4312-a45a-8a22316662cf", Heli = "ae817284-a7c1-4bb2-a9c3-f11c06cfee7c";
+        // The middle of the release's normal tornados.
+        private const double AirHeight = 130;
         private static PlaneInput? _planeStick;
         private static HelicopterInput? _heliStick;
         private PatchGroup _stick;
@@ -42,7 +44,7 @@ namespace DisastersSelfTest
             yield return DrivenDone();
             yield return Guard("B267 a plane flies at the funnel", FlyingPlane(0f), 200f);
             yield return DrivenDone();
-            yield return Guard("B268 parked ones, normal", ParkedThrows(78, 25, 3), 700f);
+            yield return Guard("B268 parked ones, normal", ParkedThrows(AirHeight, 25, 2), 500f);
             CleanSpawned();
             _aimKind = TornadoKind.Super;
             try { yield return Guard("B269 parked ones, super", ParkedThrows(440, 45, 2), 700f); }
@@ -58,11 +60,22 @@ namespace DisastersSelfTest
         private static void PlaneStick(ref PlaneInput __0) { if (_planeStick.HasValue) __0 = _planeStick.Value; }
         private static void HeliStick(ref HelicopterInput __0) { if (_heliStick.HasValue) __0 = _heliStick.Value; }
 
+        // Those two ids are the vehicles' own, not addresses: the game's vehicle list gives the address to spawn by.
+        private static string AircraftAddress(string id)
+        {
+            // By reflection: the reference assemblies the test builds against lack this overload.
+            var reference = ModInterop.As<VehicleAssetReference>(ModInterop.Call(ModInterop.Method(typeof(VehicleManager), "GetVehicleReference", typeof(Guid)),
+                                                                                  UnitySingleton<VehicleManager>.Instance, new Guid(id)));
+            string address = reference != null && reference.prefab != null ? reference.prefab.AssetGUID : null;
+            Info($"DATA aircraft {id} -> address {address ?? "none"}");
+            return address ?? id;
+        }
+
         // One in the open with the player at its controls, its engine up to speed.
         private IEnumerator BoardAircraft(string address, Vector3 at, Vector3 along)
         {
             var made = new List<Tracked>();
-            yield return Spawn(address, OnGround(at, 1.5f), made, "an aircraft to fly");
+            yield return Spawn(AircraftAddress(address), OnGround(at, 1.5f), made, "an aircraft to fly");
             if (made.Count == 0) yield break;
             var craft = made[0].Original.GetComponent<PlayerVehicle>();
             craft.transform.rotation = Quaternion.LookRotation(along);
@@ -139,7 +152,7 @@ namespace DisastersSelfTest
         {
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
-            var plan = PlanAt(spot, 78, 20, 30f, (at, p) => Open(at), out var meets);
+            var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
             yield return BoardAircraft(Heli, meets, Heading(plan));
             if (!_driven) yield break;
             _heliStick = new HelicopterInput { yRotationAngle = _driven.transform.eulerAngles.y };
@@ -179,7 +192,7 @@ namespace DisastersSelfTest
             string id = share > 0f ? "B266" : "B267";
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
-            var plan = PlanAt(spot, 78, 20, 30f, (at, p) => Open(at), out var meets);
+            var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
             yield return BoardAircraft(Plane, meets, Heading(plan));
             if (!_driven) yield break;
             var flight = new AirLog();
@@ -259,7 +272,7 @@ namespace DisastersSelfTest
                 var made = new List<Tracked>();
                 var side = Vector3.Cross(Vector3.up, Heading(plan));
                 foreach (var (address, name, off) in new[] { (Plane, "plane", -18f), (Heli, "helicopter", 18f), (Plane, "plane", -40f), (Heli, "helicopter", 40f) })
-                    yield return Spawn(address, OnGround(meets + side * off, 1f), made, name);
+                    yield return Spawn(AircraftAddress(address), OnGround(meets + side * off, 1f), made, name);
                 yield return Wait(4f);
                 var tops = new float[made.Count];
                 var lifted = new bool[made.Count];

@@ -11,7 +11,7 @@ Tornados for Wobbly Life's island. They drag you, lift you and throw you, and th
 
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
-The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). Nobody has tested it in the game yet, and CWAN does not list it.
+The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). It was tested on game version 1.2 with ModdingToolkit 0.4.9, and on Game Pass it needs at least that version: with 0.4.8 your saves stay in the Xbox cloud. CWAN lists only the Steam version.
 
 ## What happens
 

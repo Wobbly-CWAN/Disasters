@@ -94,7 +94,7 @@ namespace DisastersSelfTest
             {
                 _view = Flat(ClearYaw(spot, 100f));
                 _stage = OnGround(spot);
-                foreach (float distance in new[] { 40f, 60f })
+                foreach (float distance in new[] { 60f, 90f })
                 {
                     Engine.End();
                     yield return Frames(2);
@@ -102,8 +102,8 @@ namespace DisastersSelfTest
                     Character().SetPlayerPositionAndRotation(from + Vector3.up * 1.2f, Quaternion.LookRotation(_view), true);
                     yield return Wait(3f);
                     var eye = Lifted(from - _view * 6f + Vector3.Cross(Vector3.up, _view) * 2f + Vector3.up * 3.5f);
-                    yield return Pin(eye, _stage + Vector3.up * 22f);
-                    var plan = Standing(TornadoKind.Normal, 78);
+                    yield return Pin(eye, _stage + Vector3.up * 35f);
+                    var plan = Standing(TornadoKind.Normal, AirHeight);
                     Engine.Start(plan, plan.PlannedArrival + 5);
                     Sky.Request();
                     yield return Wait(8f);
@@ -130,7 +130,7 @@ namespace DisastersSelfTest
         {
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
-            var plan = PlanAt(spot, 78, 12, 30f, (at, p) => Open(at), out var meets);
+            var plan = PlanAt(spot, AirHeight, 12, 30f, (at, p) => Open(at), out var meets);
             yield return Stand(meets);
             Sky.Off = false;
             yield return Pin(Lifted(meets + Vector3.back * 25f + Vector3.up * 8f), meets + Vector3.up * 8f);
@@ -185,7 +185,7 @@ namespace DisastersSelfTest
             string name = heli ? "helicopter" : "plane";
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
-            var plan = PlanAt(spot, 78, 20, 30f, (at, p) => Open(at), out var meets);
+            var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
             yield return BoardAircraft(heli ? Heli : Plane, meets, Heading(plan));
             if (!_driven) yield break;
             if (heli) _heliStick = new HelicopterInput { yRotationAngle = _driven.transform.eulerAngles.y };
