@@ -85,12 +85,13 @@ namespace Disasters
             Weak = 1 - s.Force, NoLift = 1 - s.Lifts,
         };
 
-        /// <summary>The same as aircraft meet it: whatever hangs down of the funnel counts, from its tip up.</summary>
+        /// <summary>The same as aircraft meet it: whatever hangs down of the funnel counts, from its tip up. The tip is where its
+        /// size puts it, lower than one so tall shows it: else a forming one lets planes pass that it used to take.</summary>
         internal static Twister AirForces(LifeState s, V3 foot, V3 velocity, bool super) => new Twister
         {
             Foot = foot, Velocity = velocity, Height = s.Height, Tall = s.Tall, Width = s.Width, Super = super,
             Power = s.Air > 0 ? s.Reach : 0, Strength = Math.Sqrt(s.Slim * s.Height / 70) * s.Air,
-            Weak = 1 - s.Air, Tip = s.Tall * (1 - s.Length),
+            Weak = 1 - s.Air, Tip = Math.Min(s.Tall, s.Height) * (1 - s.Length),
         };
 
         internal const double RopePower = 0.15;
