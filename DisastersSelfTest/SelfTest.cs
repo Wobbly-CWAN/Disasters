@@ -66,6 +66,11 @@ namespace DisastersSelfTest
                     : _mode.Value == "rain" ? RainSection() : NightSection();
                 yield break;
             }
+            if (_mode.Value == "biggertv")
+            {
+                yield return BiggerTv();
+                yield break;
+            }
             if (_mode.Value == "bigger" || _mode.Value == "fivecost")
             {
                 yield return _mode.Value == "bigger" ? Bigger() : FiveCost();

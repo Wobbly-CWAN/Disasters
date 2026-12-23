@@ -94,6 +94,7 @@ namespace DisastersSelfTest
                 Check($"{id} the raining type is rain", w.System.GetDefaultRainingType() == WeatherRainingType.Rain, $"{w.System.GetDefaultRainingType()}");
 
                 float start = Time.time, rainAt = -1f, dark = 0f;
+                bool boltShot = false;
                 bool everSeen = false, everHeard = false, flashed = false, knocked = false, shot = false, savedDuring = borrowed;
                 float held = float.MaxValue, moved = 0f;
                 while (Time.time - start < seconds)
@@ -121,6 +122,23 @@ namespace DisastersSelfTest
                         {
                             savedDuring = true;
                             yield return Snapshot("rain during", copies);
+                        }
+                    }
+                    // The last bolt, held in the picture with the camera turned to it: the real flash is too short to catch.
+                    if (!boltShot && flashed && !StormBolts.Flashing)
+                    {
+                        boltShot = true;
+                        var line = GameObject.Find("disasters bolt")?.GetComponent<LineRenderer>();
+                        if (line)
+                        {
+                            var foot = line.GetPosition(line.positionCount - 1);
+                            var here = character.GetPlayerPosition();
+                            yield return Pin(Lifted(here + Vector3.up * 14f), foot + Vector3.up * 30f);
+                            yield return new WaitForEndOfFrame();
+                            line.enabled = true;
+                            yield return Shot("rain-bolt-" + (borrowed ? "night" : "day"));
+                            line.enabled = false;
+                            Unpin();
                         }
                     }
                     yield return null;

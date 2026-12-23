@@ -18,6 +18,23 @@ namespace DisastersSelfTest
     public partial class SelfTest
     {
         private const double ThrownFromMost = 46;
+        private bool _costDone;
+
+        // Mode = biggertv: everything in one launch on a test PC, the frame times first, then bigger, then rain.
+        private IEnumerator BiggerTv()
+        {
+            yield return Wait(5f);
+            var start = Character().GetPlayerPosition();
+            yield return Guard("B133 frame times", FiveCost(), 220f);
+            yield return BigDone();
+            _costDone = true;
+            yield return Guard("bigger", Bigger(), 1600f);
+            yield return Guard("bigger cleanup", CleanUp(start), 400f);
+            Sky.Off = true;
+            yield return Guard("rain", RainSection(), 450f);
+        }
+
+        private static double Bearing(double dx, double dz) => (Math.Atan2(dx, dz) * 180 / Math.PI + 360) % 360;
 
         private IEnumerator Bigger()
         {
@@ -29,8 +46,11 @@ namespace DisastersSelfTest
             yield return BigDone();
             yield return Guard("B132 the buttons", Buttons(), 100f);
             yield return BigDone();
-            yield return Guard("B133 frame times", FiveCost(), 220f);
-            yield return BigDone();
+            if (!_costDone)
+            {
+                yield return Guard("B133 frame times", FiveCost(), 220f);
+                yield return BigDone();
+            }
             yield return Guard("B134 runs from the biggest", RunsAway(120, 30), 120f);
             yield return PlayerDone();
             yield return Guard("B134 stands before the biggest", StandsBefore(), 120f);
@@ -102,7 +122,8 @@ namespace DisastersSelfTest
                 $"{plan.Kind} {plan.Height:F0} m");
             double storm = -1, funnel = -1, closestAt = -1, cleared = -1, gone = -1;
             float closest = float.MaxValue;
-            int shots = 0;
+            double nextShot = 4, ending = -1;
+            var phase = TornadoPhase.Gone;
             while (Engine.Clock.Now - pressed < 300 && gone < 0)
             {
                 double since = Engine.Clock.Now - pressed;
@@ -113,12 +134,26 @@ namespace DisastersSelfTest
                 var flat = Hip() - live.Vortex.Foot;
                 flat.y = 0f;
                 if (live.Vortex.Age >= 0 && flat.magnitude < closest) { closest = flat.magnitude; closestAt = since; }
-                if (shots == 0 && since > 15 || shots == 1 && funnel >= 0 && since > funnel + 8 || shots == 2 && since > 75)
-                    yield return Shot($"bigger-life-{++shots}");
+                if (live.Vortex.Life.Phase != phase)
+                {
+                    phase = live.Vortex.Life.Phase;
+                    if (phase == TornadoPhase.Dissipation && ending < 0) { ending = since; nextShot = since; }
+                    Info($"DATA B130 phase {phase} at {since:F0} s");
+                }
+                if (since >= nextShot)
+                {
+                    bool building = phase == TornadoPhase.Buildup;
+                    nextShot = since + (building || ending >= 0 ? 7 : 20);
+                    var foot = live.Vortex.Foot;
+                    yield return Pin(Lifted(spot + Vector3.up * 14f), foot + Vector3.up * (0.4f * (float)plan.Height));
+                    yield return Shot($"bigger-life-{since:000}s-{phase}-{Vector3.Distance(new Vector3(foot.x, spot.y, foot.z), spot):F0}m");
+                    Unpin();
+                }
                 yield return null;
             }
             Info($"DATA B130 storm {storm:F0} s, funnel {funnel:F0} s, buildup {plan.Buildup:F0} s, closest {closest:F0} m at {closestAt:F0} s, " +
                  $"storm cleared {cleared:F0} s, gone {gone:F0} s after the button");
+            Info($"DATA B130 buildup {plan.Buildup:F0} s, ending from {ending:F0} s to {gone:F0} s = {(ending >= 0 && gone >= 0 ? gone - ending : -1):F0} s, height {plan.Height:F0} m");
             Check("B130 the storm is on within 2 s", storm >= 0 && storm <= 2, $"{storm:F1} s");
             Check("B130 the funnel doesn't come at once", funnel > 9, $"{funnel:F1} s");
             Check("B130 a long buildup", plan.Buildup >= 25 && plan.Buildup <= 59, $"{plan.Buildup:F0} s");
@@ -152,6 +187,16 @@ namespace DisastersSelfTest
                     gap = Math.Min(gap, Math.Abs(plans[i].Born + plans[i].Plan.Buildup + plans[i].Plan.Path.ArrivalAge
                         - plans[k].Born - plans[k].Plan.Buildup - plans[k].Plan.Path.ArrivalAge));
                 }
+            var me = Hip();
+            for (int i = 0; i < plans.Count; i++)
+            {
+                var path = plans[i].Plan.Path;
+                var from = path.Start;
+                var on = path.Points[Math.Min(8, path.Points.Length - 1)];
+                double dx = from.X - me.x, dz = from.Z - me.z;
+                Info($"DATA B131 start {i + 1}: dx {dx:F0} dz {dz:F0}, {Math.Sqrt(dx * dx + dz * dz):F0} m away, bearing {Bearing(dx, dz):F0}, " +
+                     $"heads {Bearing(on.X - from.X, on.Z - from.Z):F0}, height {plans[i].Plan.Height:F0} m");
+            }
             Check("B131 starts 80 m apart", apart >= 79, $"nearest {apart:F0} m");
             Check("B131 arrivals apart", gap >= 3, $"least {gap:F1} s");
             var refusal = Engine.Refusal(Presser);
@@ -282,14 +327,22 @@ namespace DisastersSelfTest
             uint id = IdOfPlayer(0);
             var from = Hip();
             var seen = new Touched();
-            double thrownFrom = -1;
+            double thrownFrom = -1, pulledFrom = -1, liftedFrom = -1;
             Engine.Start(plan, _lead);
             yield return Watching(50f, () =>
             {
                 seen.Look(id, 0, from);
                 var one = Caught(id);
+                if (Engine.Vortexes.Count > 0 && (pulledFrom < 0 && seen.Pushes > 0 || liftedFrom < 0 && seen.Lifts > 0))
+                {
+                    var here = Hip();
+                    double axis = Catch.Distance(ObjectCatch.Twister(Engine.Vortexes[0]), new V3(here.x, here.y, here.z));
+                    if (pulledFrom < 0 && seen.Pushes > 0) pulledFrom = axis;
+                    if (liftedFrom < 0 && seen.Lifts > 0) liftedFrom = axis;
+                }
                 if (one != null && one.Throws > 0) thrownFrom = Math.Max(thrownFrom, one.ThrownHeight);
             }, () => seen.Throws > 0);
+            Info($"DATA B134 stander, 120 m: first pushed {pulledFrom:F0} m from the axis, first lifted {liftedFrom:F0} m, thrown from {thrownFrom:F0} m up; {seen}");
             Check("B134 a stander is lifted by a 120 m one", seen.Lifts > 0, seen.ToString());
             Check("B134 and thrown from 45 m or less", thrownFrom >= 0 && thrownFrom <= ThrownFromMost, $"{thrownFrom:F1} m");
         }
