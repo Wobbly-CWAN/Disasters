@@ -88,7 +88,7 @@ namespace Disasters
             if (e.State == PlayerState.Lifted) return Carried(e, f, running, now);
 
             // In the air only a special scene lets go; on the ground any cover keeps them out.
-            if (f.Seated || f.Dead || f.InCutscene || f.Locked || e.Sheltered) return move;
+            if (f.Seated || f.Dead || f.InCutscene || f.Locked || e.Sheltered || Catch.NearEdge(f.Position)) return move;
             double deepest = 0, lift = 0, distance = 0;
             int owner = -1;
             for (int i = 0; i < running.Count; i++)

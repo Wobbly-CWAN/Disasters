@@ -20,6 +20,7 @@ internal static class PlayerTests
         B75();
         B76();
         B77();
+        AtTheEdge();
         NoKnockout();
         B73();
         Occupied();
@@ -134,6 +135,38 @@ internal static class PlayerTests
     };
 
     private static List<Pulling> One(Twister t, int id = 1) => new List<Pulling> { new Pulling { Id = id, Twister = t } };
+
+    // The edge of the map: nobody past it is picked up, and one carried across it is let go once.
+    private static void AtTheEdge()
+    {
+        var out_ = new PlayerEntry(78);
+        int grabs = 0, pushes = 0;
+        for (int step = 0; step < 500; step++)
+        {
+            var move = PlayerRules.Step(out_, new PlayerFacts { Position = new V3(1260, 1, 0), Grounded = true },
+                                        One(Twisting(45, 1260)), step * Dt, () => true);
+            if (move.Grabbed) grabs++;
+            if (move.Act == PlayerAct.Outer) pushes++;
+        }
+        _check("M1 past the edge: not grabbed, not pushed", grabs == 0 && pushes == 0, $"{grabs} grabs, {pushes} pushes");
+
+        var e = new PlayerEntry(79);
+        var facts = new PlayerFacts { Position = new V3(1249, 1, 0), Grounded = true };
+        var tornado = One(Twisting(45, 1249));
+        int picked = 0, freed = 0;
+        if (PlayerRules.Step(e, facts, tornado, 0, () => true).Grabbed) picked++;
+        facts.KnockedOut = true;
+        facts.Position = new V3(1251, 1, 0);
+        for (int step = 1; step < 500; step++)
+        {
+            var before = e.State;
+            var move = PlayerRules.Step(e, facts, tornado, step * Dt, () => true);
+            if (move.Grabbed) picked++;
+            if (before == PlayerState.Lifted && e.State == PlayerState.Free) freed++;
+        }
+        _check("M1 carried over the edge: let go once, not grabbed again", picked == 1 && freed == 1 && e.State == PlayerState.Free,
+               $"{picked} grabs, let go {freed} times, {e.State}");
+    }
 
     private static void B70()
     {
