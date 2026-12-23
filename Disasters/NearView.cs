@@ -172,7 +172,7 @@ namespace Disasters
             _saved = true;
             double pushed = NearMath.PushedFogEnd(_savedEnd, view.Distance, view.Super);
             float end = Mathf.Lerp(_savedEnd, (float)pushed, view.Push);
-            RenderSettings.fogEndDistance = Mathf.Lerp(end, (float)NearMath.NearFogEnd, view.Closeness);
+            RenderSettings.fogEndDistance = Mathf.Lerp(end, (float)NearMath.NearFogEnd(view.Distance, view.Super), view.Closeness);
             RenderSettings.fogColor = Color.Lerp(_savedColour, Color.Lerp(Day, Night, SkyColours.NightShare()), view.Closeness);
         }
 

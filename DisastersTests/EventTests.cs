@@ -248,6 +248,9 @@ internal static class EventTests
             NearMath.PushedFogEnd(175, 100, false) == 220 && NearMath.PushedFogEnd(175, 600, false) == 450
             && NearMath.PushedFogEnd(2000, 100, false) == 2000 && NearMath.PushedFogEnd(175, 300, true) == 480
             && NearMath.PushedFogEnd(175, 900, true) == 600, "normal and super");
+        _check("the near fog ends farther for a farther tornado",
+            NearMath.NearFogEnd(20, false) == 70 && NearMath.NearFogEnd(45, false) == 90
+            && NearMath.NearFogEnd(100, true) == 250, "70, 90 and 250 m");
         _check("B39 closeness is full inside the pull radius and gone at three radii",
             NearMath.Closeness(0, 30, 1, false) == 1 && NearMath.Closeness(30, 30, 1, false) == 1
             && Math.Abs(NearMath.Closeness(60, 30, 1, false) - 0.5) < 1e-9 && NearMath.Closeness(90, 30, 1, false) == 0
