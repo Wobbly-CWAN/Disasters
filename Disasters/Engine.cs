@@ -43,6 +43,11 @@ namespace Disasters
         private static string _info, _refusal;
         private static double _nextRefresh;
 
+        // The last summon starts in this world, so the next one comes from somewhere else.
+        private const int RememberedStarts = 4;
+        private static readonly Queue<Point2> RecentStarts = new Queue<Point2>();
+        private static int _startsWorld;
+
         // ------------------------------------------------------------------ the tick
 
         internal static void Tick(float seconds)
@@ -155,8 +160,10 @@ namespace Disasters
                 found = true;
             }
             var others = new List<Neighbour>();
+            // A summoned one follows its player; the spacing rule is only for those that came by themselves.
             foreach (var live in Vortexes)
             {
+                if (plan.Summoned) break;
                 var e = live.Vortex.Entry;
                 if (e != entry && !e.EndedAt.HasValue) others.Add(new Neighbour { Plan = e.Plan, Born = e.Born, Target = e.Target });
             }
@@ -213,8 +220,8 @@ namespace Disasters
             return null;
         }
 
-        /// <summary>A tornado a player asked for, coming from where they look.</summary>
-        /// <param name="yaw">Their camera's yaw in degrees.</param>
+        /// <summary>A tornado a player asked for: it starts anywhere round them and comes toward them.</summary>
+        /// <param name="yaw">Their camera's yaw in degrees, for the message that says which side.</param>
         /// <param name="camera">Where they look from, for a start they can see.</param>
         internal static TornadoPlan Summon(ModPlayer presser, double yaw, Vector3 camera, uint? seed = null,
                                            TornadoKind? kind = null, double? height = null)
@@ -222,11 +229,13 @@ namespace Disasters
             var refusal = Refusal(presser);
             if (refusal != null) { Plugin.Write.LogInfo("no tornado: " + refusal); return null; }
             uint s = seed ?? NextSeed();
-            var chosen = kind ?? (Settings.Supertornados.Value ? KindRoll.Pick(s, KindRoll.SummonChance) : TornadoKind.Normal);
+            var chosen = kind ?? TornadoKind.Normal;
             // A supertornado is alone.
             if (Vortexes.Count > 0) chosen = TornadoKind.Normal;
             var at = Read(presser).Point;
-            var others = Points();
+            var players = Points();
+            var avoid = StartsToAvoid();
+            var arrivals = Arrivals();
             Func<TornadoPath, bool> clear = path =>
             {
                 var start = path.Start;
@@ -235,17 +244,67 @@ namespace Disasters
                 return !Physics.Linecast(camera, new Vector3((float)start.X, ground + LinecastRise, (float)start.Z),
                     LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain"), QueryTriggerInteraction.Ignore);
             };
-            var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, others);
+            var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, players, avoid, arrivals);
             if (chosen == TornadoKind.Super && plan.Path.Faults >= PathBuilder.TooCloseFault)
             {
                 Plugin.Write.LogInfo("no start far enough for a supertornado: a normal one instead");
-                plan = TornadoPlan.Summon(s, TornadoKind.Normal, at, yaw, Ground.Terrain, clear, null, others);
+                plan = TornadoPlan.Summon(s, TornadoKind.Normal, at, yaw, Ground.Terrain, clear, null, players, avoid, arrivals);
             }
-            if (plan.Path.Faults > 0) Plugin.Write.LogInfo($"summon: the best start has faults ({plan.Path.Faults})");
             if (!Start(plan, target: (int)presser.NetworkId)) return null;
+            Announce(presser, plan, at, yaw, avoid);
             Storm.Request();
             return plan;
         }
+
+        // Every live tornado's foot and start, and the last few summons' starts.
+        private static List<Point2> StartsToAvoid()
+        {
+            var world = UnitySingleton<WorldManager>.Instance;
+            int id = world ? world.GetInstanceID() : 0;
+            if (id != _startsWorld) { RecentStarts.Clear(); _startsWorld = id; }
+            var avoid = new List<Point2>(RecentStarts);
+            foreach (var live in Vortexes)
+            {
+                var foot = live.Vortex.Foot;
+                avoid.Add(new Point2(foot.x, foot.z));
+                avoid.Add(live.Vortex.Entry.Plan.Path.Start);
+            }
+            return avoid;
+        }
+
+        // Seconds from now until each live tornado is closest to its player.
+        private static List<double> Arrivals()
+        {
+            var arrivals = new List<double>();
+            foreach (var live in Vortexes)
+            {
+                var e = live.Vortex.Entry;
+                if (e.EndedAt.HasValue) continue;
+                double wait = e.Born + e.Plan.Buildup + e.Plan.Path.ArrivalAge - Clock.Now;
+                if (wait > 0) arrivals.Add(wait);
+            }
+            return arrivals;
+        }
+
+        // It can start behind the player, so a message says which side.
+        private static void Announce(ModPlayer presser, TornadoPlan plan, Point2 at, double yaw, List<Point2> avoid)
+        {
+            var start = plan.Path.Start;
+            RecentStarts.Enqueue(start);
+            while (RecentStarts.Count > RememberedStarts) RecentStarts.Dequeue();
+            // Degrees clockwise from north (+z), as the camera's yaw is.
+            double bearing = (Math.Atan2(start.X - at.X, start.Z - at.Z) * 180 / Math.PI + 360) % 360;
+            double turn = ((bearing - yaw) % 360 + 360) % 360;
+            string side = turn <= 45 || turn >= 315 ? "ahead" : turn < 135 ? "to your right" : turn <= 225 ? "behind you" : "to your left";
+            string compass = Compass[(int)Math.Round(bearing / 45) % Compass.Length];
+            double nearest = avoid.Count == 0 ? -1 : avoid.Min(p => p.DistanceTo(start));
+            Plugin.Write.LogInfo($"summon: start: {(plan.Path.Faults == 0 ? "no faults" : plan.Path.Why)}; " +
+                (nearest < 0 ? "no other start" : $"{nearest:F0} m from the nearest other start") + $"; {compass} of the player, {side}");
+            string what = plan.Kind == TornadoKind.Super ? "A supertornado" : "A tornado";
+            ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter, $"{what} is forming {side}");
+        }
+
+        private static readonly string[] Compass = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" };
 
         /// <summary>A tornado that comes by itself, heading for a player.</summary>
         internal static TornadoPlan StartNatural(uint? seed = null, TornadoKind? kind = null, double? height = null)

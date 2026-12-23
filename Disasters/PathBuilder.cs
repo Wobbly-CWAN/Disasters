@@ -29,6 +29,8 @@ namespace Disasters
         internal Point2 Start => Points[0];
         /// <summary>What was wrong with the best direction found: 0 is nothing.</summary>
         internal int Faults { get; set; }
+        /// <summary>The faults by name, for the log.</summary>
+        internal string Why { get; set; } = "";
 
         internal TornadoPath(Point2[] points, double[] arc, double speed, double closestArc)
         {
@@ -165,7 +167,7 @@ namespace Disasters
                 var arc = new double[i];
                 Array.Copy(path.Points, points, i);
                 Array.Copy(path.Arc, arc, i);
-                return new TornadoPath(points, arc, path.Speed, path.ClosestArc) { Faults = path.Faults };
+                return new TornadoPath(points, arc, path.Speed, path.ClosestArc) { Faults = path.Faults, Why = path.Why };
             }
             return path;
         }
@@ -185,11 +187,11 @@ namespace Disasters
             for (int i = 0; i < tries; i++)
             {
                 var path = next();
-                path.Faults = Faults(path, terrain, clear);
-                if (players != null && NearAny(path.Start, players, playerClear)) path.Faults += TooCloseFault;
+                Judge(path, terrain, clear);
+                if (players != null && NearAny(path.Start, players, playerClear)) Fault(path, TooCloseFault, "near a player");
                 double apart = double.MaxValue;
                 if (avoid != null) foreach (var p in avoid) apart = Math.Min(apart, path.Start.DistanceTo(p));
-                if (apart < StartApart) path.Faults += NearAnotherFault;
+                if (apart < StartApart) Fault(path, NearAnotherFault, "near another");
                 if (best == null || path.Faults < best.Faults || path.Faults == best.Faults && apart > bestApart) { best = path; bestApart = apart; }
                 if (best.Faults == 0) break;
             }
@@ -203,20 +205,27 @@ namespace Disasters
             return false;
         }
 
-        // Leaving the world outweighs everything else.
-        private static int Faults(TornadoPath path, TerrainProbe terrain, Func<TornadoPath, bool> clear)
+        private static void Fault(TornadoPath path, int weight, string why)
         {
-            int faults = InBounds(path) ? 0 : 1000;
-            if (clear != null && !clear(path)) faults += 1;
-            if (terrain == null) return faults;
-            if (terrain(path.Start.X, path.Start.Z, out var h0) && h0 < SeaLevel) faults += 2;
+            path.Faults += weight;
+            path.Why += path.Why.Length == 0 ? why : ", " + why;
+        }
+
+        // Leaving the world outweighs everything else.
+        private static void Judge(TornadoPath path, TerrainProbe terrain, Func<TornadoPath, bool> clear)
+        {
+            path.Faults = 0;
+            path.Why = "";
+            if (!InBounds(path)) Fault(path, 1000, "outside");
+            if (clear != null && !clear(path)) Fault(path, 1, "view blocked");
+            if (terrain == null) return;
+            if (terrain(path.Start.X, path.Start.Z, out var h0) && h0 < SeaLevel) Fault(path, 2, "sea");
             var heights = new List<double>();
             for (int i = 0; i < path.Points.Length && path.Arc[i] <= path.ClosestArc; i++)
                 heights.Add(terrain(path.Points[i].X, path.Points[i].Z, out var h) ? Math.Max(h, SeaLevel) : double.NaN);
             int span = (int)(20 / Step);
             for (int i = span; i < heights.Count; i++)
-                if (Math.Abs(heights[i] - heights[i - span]) > 20) return faults + 1;
-            return faults;
+                if (Math.Abs(heights[i] - heights[i - span]) > 20) { Fault(path, 1, "steep"); return; }
         }
 
         /// <summary>The bends either side of the closest point, in its own frame: along the travel there, and across it.</summary>
