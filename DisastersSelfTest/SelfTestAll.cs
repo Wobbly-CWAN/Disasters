@@ -18,16 +18,16 @@ namespace DisastersSelfTest
         {
             yield return Wait(5f);
             var start = Character().GetPlayerPosition();
-            // Catch first, so a run says early whether anything lifts; then what else needs the seeded save, census last of
-            // those. Cost at the very end, as it adds a second player.
+            // Players, cars and objects first, then saves, shelter and night; census last of the seeded ones. Cost at the very end, as it adds a second player.
             var runs = new (string Name, string Tag, float Minutes, Func<IEnumerator> Run, float Limit)[]
             {
-                ("catch", "seed", 16f, Catching, 1500f),
-                ("saves", "seed", 15f, Saves, 1300f),
                 ("players", "seed", 8f, Players, 900f),
-                ("indoors", "seed", 5f, IndoorsSection, 800f),
                 ("driven", "seed", 4f, Driven, 500f),
                 ("several", "seed", 4f, Several, 570f),
+                ("catch", "seed", 16f, Catching, 1500f),
+                ("saves", "seed", 15f, Saves, 1300f),
+                ("indoors", "seed", 5f, IndoorsSection, 800f),
+                ("night", "free", 5f, NightSection, 700f),
                 ("engine", "seed", 2f, EngineRun, 300f),
                 ("census", "seed", 7f, Census, 1200f),
                 ("tornado", "free", 2.5f, TornadoRun, 1200f),
@@ -38,7 +38,6 @@ namespace DisastersSelfTest
                 ("storm", "free", 4f, StormSection, 500f),
                 ("stormwind", "free", 2f, StormWind, 450f),
                 ("events", "free", 4f, EventsSection, 500f),
-                ("night", "free", 5f, NightSection, 700f),
                 ("cost", "free", 3f, () => Look(true), 400f),
             };
             var skip = _skip.Value.Split(',').Select(x => x.Trim()).ToList();
