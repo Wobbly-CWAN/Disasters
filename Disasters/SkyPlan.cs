@@ -80,15 +80,14 @@ namespace Disasters
         /// <summary>The cloud disc's radius in heights: wide enough to hide the funnel's top and the top ring.</summary>
         internal double CloudRadius(double age, double? stopAge = null)
         {
-            double first = _super ? 0.6 : 0.4;
-            double calm = stopAge.HasValue ? Math.Min(age, stopAge.Value) : age;
+                        double calm = stopAge.HasValue ? Math.Min(age, stopAge.Value) : age;
             var life = LifeCurve.At(_plan, calm);
             double radius;
-            if (calm < 0) radius = LifeCurve.Lerp(first, 0.75, life.Cloud);
+            if (calm < 0) radius = LifeCurve.Lerp(0.6, 0.9, life.Cloud);
             else
             {
                 double gone = _plan.Life - _plan.Dissipation;
-                radius = LifeCurve.Lerp(0.75, 1.1, LifeCurve.S(0, 0.7, calm / _plan.Growth));
+                radius = LifeCurve.Lerp(0.9, 1.1, LifeCurve.S(0, 0.7, calm / _plan.Growth));
                 radius = LifeCurve.Lerp(radius, 1.3, LifeCurve.S(0.6, 1, (calm - gone) / _plan.Dissipation));
             }
             if (stopAge.HasValue && age > stopAge.Value)

@@ -89,7 +89,7 @@ namespace Disasters
                 state.Phase = TornadoPhase.Buildup;
                 state.Cloud = S(0, spec.CloudUntilX, x);
                 state.Length = x < spec.FunnelStartX ? 0 : 0.02 + 0.98 * y * y;
-                state.Width = Lerp(0.08, 0.18, y);
+                state.Width = Lerp(0.08, 0.30, y);
                 state.Power = RopePower * S(0.85, 1, x);
                 state.Wind = Lerp(spec.BuildupWind, 1, state.Power) * S(0, spec.CloudUntilX, x);
                 return Finish(state);
@@ -100,7 +100,7 @@ namespace Disasters
             double grown = S(0, 1, q);
             state.Height = plan.Height * Lerp(0.6, 1, grown);
             state.Length = 1;
-            state.Width = Lerp(0.18, spec.FullWidth, S(spec.GrowWidthFrom, 1, q));
+            state.Width = Lerp(0.30, spec.FullWidth, S(spec.GrowWidthFrom, 1, q));
             state.Power = Lerp(RopePower, 1, grown);
             state.Cloud = 1;
             state.Phase = q < 1 ? TornadoPhase.Growth : TornadoPhase.Hold;
