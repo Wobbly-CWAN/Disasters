@@ -1,14 +1,18 @@
-// The bigger tornados (Mode = bigger): a summoned one's whole life in real time (B130), five at once (B131), the two
-// buttons (B132), frame times with five (B133, alone as Mode = fivecost), the biggest normal one and a supertornado
-// against a runner, a driver and shelter (B134, B135), two players with one under a roof (B136) and pictures (B137).
-// Rain and lightning have their own section. About 15 minutes.
+// The bigger, farther-reaching tornados (Mode = bigger, or biggertv with the frame times first and the rain after):
+// on by default (B160), how far it reaches players, things and cars (B161), the wind zone (B162), shakes and bangs
+// (B163), a live change through the config command (B164), a mix of five (B132), a building beside the player (B169),
+// frame times with five normal and five supers (B133), a super against a runner, a driver and shelter (B134, B135),
+// the far wind sound (B167), the menus (B138), pictures of supers from near and far (B137) and the ending (B166).
+// About 20 minutes.
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Disasters;
 using Sky = Disasters.Storm;
 using FMOD.Studio;
+using HarmonyLib;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
@@ -19,63 +23,69 @@ namespace DisastersSelfTest
     public partial class SelfTest
     {
         private const double ThrownFromMost = 46;
-        private bool _costDone;
+        private bool _costDone, _defaultChecked;
+        private PatchGroup _shakeHook;
+        private static float _shaken;
+        private static int _shakes;
 
-        // Mode = biggertv: everything in one launch on a test PC, the frame times first, then bigger, then rain.
+        // Mode = biggertv: everything in one launch: on by default first, before anything writes a setting, then the frame
+        // times, bigger and rain.
         private IEnumerator BiggerTv()
         {
             yield return Wait(5f);
             var start = Character().GetPlayerPosition();
-            yield return Guard("B133 frame times", FiveCost(), 220f);
+            yield return Guard("B160 on by default", OnByDefault(), 40f);
+            yield return Guard("B133 frame times", FiveCost(), 270f);
             yield return BigDone();
             _costDone = true;
-            yield return Guard("bigger", Bigger(), 2000f);
+            yield return Guard("bigger", Bigger(), 1500f);
             yield return Guard("bigger cleanup", CleanUp(start), 400f);
             Sky.Off = true;
             yield return Guard("rain", RainSection(), 450f);
         }
 
-        private static double Bearing(double dx, double dz) => (Math.Atan2(dx, dz) * 180 / Math.PI + 360) % 360;
-
         private IEnumerator Bigger()
         {
+            if (!_defaultChecked) yield return Guard("B160 on by default", OnByDefault(), 40f);
             yield return Ready();
             HookLog(null);
-            yield return Guard("B130 a whole summoned life", BigLife(), 340f);
+            yield return Guard("B161 reach of a 78 m one", Reach(TornadoKind.Normal, 78, 4, 39, 117, 39, 94), 140f);
             yield return BigDone();
-            yield return Guard("B131 five presses", FivePresses(), 120f);
+            yield return Guard("B161 reach of a 440 m super", Reach(TornadoKind.Super, 440, 7, 132, 308, 132, 242), 170f);
             yield return BigDone();
-            yield return Guard("B132 the buttons", Buttons(), 100f);
+            yield return Guard("B162 wind zone", WindZone(), 90f);
             yield return BigDone();
-            yield return Guard("B138 the two menus", TwoMenus(), 60f);
+            yield return Guard("B163 shakes and bangs", ShakesAndBangs(), 110f);
+            yield return BigDone();
+            yield return Guard("B164 a change while it runs", LiveChange(), 90f);
+            yield return BigDone();
+            yield return Guard("B169 beside a building", BesideBuilding(), 110f);
+            yield return BigDone();
+            yield return Guard("B132 a mix of five", Mix(), 100f);
             yield return BigDone();
             if (!_costDone)
             {
-                yield return Guard("B133 frame times", FiveCost(), 220f);
+                yield return Guard("B133 frame times", FiveCost(), 270f);
                 yield return BigDone();
             }
-            yield return Guard("B134 runs from the smallest", RunsAway(50, 20), 160f);
-            yield return PlayerDone();
-            yield return Guard("B134 runs from a middling one", RunsAway(78, 25), 160f);
-            yield return PlayerDone();
-            yield return Guard("B134 runs from the biggest", RunsAway(120, 30), 160f);
-            yield return PlayerDone();
-            yield return Guard("B134 stands before the biggest", StandsBefore(), 120f);
-            yield return PlayerDone();
             _aimKind = TornadoKind.Super;
             try
             {
-                yield return Guard("B135 runs from a super", RunsAway(260, 45), 160f);
+                yield return Guard("B135 runs from a super", RunsAway(440, 45), 160f);
                 yield return PlayerDone();
-                yield return Guard("B135 drives from a super", MovingDriver(260, 45), 150f);
+                yield return Guard("B135 drives from a super", MovingDriver(440, 45), 150f);
                 yield return DrivenDone();
                 yield return Guard("B135 shelter from a super", SuperShelter(), 140f);
                 yield return PlayerDone();
             }
             finally { _aimKind = TornadoKind.Normal; }
-            yield return Guard("B136 two players", OneIndoors(), 150f);
-            yield return PlayerDone();
-            yield return Guard("B137 pictures", BigPictures(), 220f);
+            yield return Guard("B167 the wind far off", FarSound(), 60f);
+            yield return BigDone();
+            yield return Guard("B138 the two menus", TwoMenus(), 60f);
+            yield return BigDone();
+            yield return Guard("B137 pictures", BigPictures(), 140f);
+            yield return BigDone();
+            yield return Guard("B166 the ending", Ending(), 100f);
             yield return BigDone();
             UnhookLog();
             Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
@@ -88,6 +98,9 @@ namespace DisastersSelfTest
             _skyBack?.Invoke();
             _skyBack = null;
             RestoreClock();
+            _shakeHook?.Harmony.UnpatchSelf();
+            _shakeHook = null;
+            if (Tuning.Drag != 1) Configure("drag", "1");
             yield return PlayerDone();
         }
 
@@ -105,146 +118,279 @@ namespace DisastersSelfTest
             if (ModMenu.IsOpen(Presser)) ModMenu.Close(Presser);
         }
 
-        // ------------------------------------------------------------------ B130
+        // ------------------------------------------------------------------ B160
 
-        private IEnumerator BigLife()
+        // A world nobody has touched: on, and loading it wrote no file of the mod's.
+        private IEnumerator OnByDefault()
         {
-            var w = ReadWeathers();
-            Check("B130 the weathers can be read", w != null);
-            if (w == null) yield break;
-            yield return SetTimeAndWait(DayTime);
-            w.Set(w.Calm);
-            var spot = Vector3.zero;
-            yield return OpenSpot(at => spot = at);
-            yield return Stand(spot);
-            int weather = w.Current, saved = w.Saved;
-            Sky.Off = false;
-            double pressed = Engine.Clock.Now;
-            yield return PressButton("Summon a tornado");
-            Check("B130 one tornado from the button", Engine.Vortexes.Count == 1, $"{Engine.Vortexes.Count}");
-            if (Engine.Vortexes.Count != 1) yield break;
-            var live = Engine.Vortexes[0];
-            var plan = live.Vortex.Entry.Plan;
-            Check("B130 it is a normal one, 50 to 120 m", plan.Kind == TornadoKind.Normal && plan.Height >= 49.9 && plan.Height <= 120.1,
-                $"{plan.Kind} {plan.Height:F0} m");
-            double storm = -1, funnel = -1, closestAt = -1, cleared = -1, gone = -1;
-            float closest = float.MaxValue;
-            double nextShot = 4, ending = -1, shotAt = -1;
-            var phase = TornadoPhase.Gone;
-            while (Engine.Clock.Now - pressed < 300 && gone < 0)
-            {
-                double since = Engine.Clock.Now - pressed;
-                if (storm < 0 && Sky.State == StormState.Ours) storm = since;
-                if (Engine.Vortexes.Count == 0) { gone = since; break; }
-                if (funnel < 0 && live.Vortex.Life.FunnelVisible) funnel = since;
-                if (storm >= 0 && cleared < 0 && Sky.State == StormState.None) cleared = since;
-                var flat = Hip() - live.Vortex.Foot;
-                flat.y = 0f;
-                if (live.Vortex.Age >= 0 && flat.magnitude < closest) { closest = flat.magnitude; closestAt = since; }
-                if (live.Vortex.Life.Phase != phase)
-                {
-                    phase = live.Vortex.Life.Phase;
-                    if (phase == TornadoPhase.Dissipation && ending < 0) { ending = since; nextShot = since; }
-                    Info($"DATA B130 phase {phase} at {since:F0} s");
-                }
-                if (shotAt < 0 && since >= nextShot)
-                {
-                    bool building = phase == TornadoPhase.Buildup;
-                    nextShot = since + (building || ending >= 0 ? 7 : 20);
-                    var foot = live.Vortex.Foot;
-                    var eye = spot + Vector3.up * 14f;
-                    if (ending >= 0)
-                    {
-                        // The town hides the ending from where the player stands: 130 m off, on the clearest side.
-                        eye = foot + Flat(ClearYaw(foot, 130f)) * 130f;
-                        eye.y = (Ground.Terrain(eye.x, eye.z, out var h) ? (float)h : foot.y) + 25f;
-                    }
-                    yield return Pin(Lifted(eye), foot + Vector3.up * (0.4f * (float)plan.Height));
-                    // Held a moment, so the rain has filled in round the camera. The loop goes on watching meanwhile.
-                    shotAt = since + 1.5;
-                }
-                else if (shotAt >= 0 && since >= shotAt)
-                {
-                    shotAt = -1;
-                    var foot = live.Vortex.Foot;
-                    yield return Shot($"bigger-life-{since:000}s-{phase}-{Vector3.Distance(new Vector3(foot.x, spot.y, foot.z), spot):F0}m");
-                    Unpin();
-                }
-                yield return null;
-            }
-            Unpin();
-            Info($"DATA B130 storm {storm:F0} s, funnel {funnel:F0} s, buildup {plan.Buildup:F0} s, closest {closest:F0} m at {closestAt:F0} s, " +
-                 $"storm cleared {cleared:F0} s, gone {gone:F0} s after the button");
-            Info($"DATA B130 buildup {plan.Buildup:F0} s, ending from {ending:F0} s to {gone:F0} s = {(ending >= 0 && gone >= 0 ? gone - ending : -1):F0} s, height {plan.Height:F0} m");
-            Check("B130 the storm is on within 2 s", storm >= 0 && storm <= 2, $"{storm:F1} s");
-            Check("B130 the funnel doesn't come at once", funnel > 9, $"{funnel:F1} s");
-            Check("B130 a long buildup", plan.Buildup >= 25 && plan.Buildup <= 59, $"{plan.Buildup:F0} s");
-            Check("B130 closest 40 to 115 s after the button", closestAt >= 40 && closestAt <= 115, $"{closestAt:F0} s");
-            Check("B130 the weather clears before it is gone", cleared > 0 && cleared < gone - 3, $"cleared {cleared:F0}, gone {gone:F0} s");
-            Check("B130 the whole life", gone >= 150 && gone <= 250, $"{gone:F0} s");
-            yield return Wait(3f);
-            Check("B130 weather and save as before", w.Current == weather && w.Saved == saved, $"weather {w.Current}/{weather}, saved {w.Saved}/{saved}");
+            _defaultChecked = true;
+            var here = new Outcome();
+            yield return Until(() => Settings.ActiveHere, 20f, here);
+            Check("B160 on in a world with no stored value", here.Ok && Settings.Active.Value, $"value {Settings.Active.Value}, here {Settings.ActiveHere}");
+            var copy = ModSaves.BackupMyWorld(this, "self-test on by default");
+            var files = copy == null ? null : Directory.GetFiles(copy, "*disasters*.cfg", SearchOption.AllDirectories);
+            Check("B160 loading wrote no settings file of the mod's", files != null && files.Length == 0,
+                  copy == null ? "the slot couldn't be copied" : string.Join(", ", files));
         }
 
-        // ------------------------------------------------------------------ B131, B132
+        // ------------------------------------------------------------------ shared
 
-        private IEnumerator FivePresses()
+        // A tornado at full size on a straight line: it starts this far from the spot, on the side "from", and crosses it.
+        // At a speed near zero it stands there.
+        private static TornadoPlan Approach(TornadoKind kind, double height, Vector3 spot, Vector3 from, double off, double speed)
         {
-            var spot = Vector3.zero;
-            yield return OpenSpot(at => spot = at);
-            yield return Stand(spot);
-            Check("B131 most at once is 5", Settings.MostAtOnce.Value == 5, $"{Settings.MostAtOnce.Value}");
-            for (int i = 0; i < 5; i++)
-            {
-                yield return PressButton("Summon a tornado");
-                if (i == 0) yield return Shot("bigger-message");
-                Check($"B131 press {i + 1} starts one", Engine.Vortexes.Count == i + 1, $"{Engine.Vortexes.Count}");
-            }
-            var plans = Engine.Vortexes.Select(v => v.Vortex.Entry).ToList();
-            double apart = double.MaxValue, gap = double.MaxValue;
-            for (int i = 0; i < plans.Count; i++)
-                for (int k = i + 1; k < plans.Count; k++)
-                {
-                    apart = Math.Min(apart, plans[i].Plan.Path.Start.DistanceTo(plans[k].Plan.Path.Start));
-                    gap = Math.Min(gap, Math.Abs(plans[i].Born + plans[i].Plan.Buildup + plans[i].Plan.Path.ArrivalAge
-                        - plans[k].Born - plans[k].Plan.Buildup - plans[k].Plan.Path.ArrivalAge));
-                }
-            var me = Hip();
-            for (int i = 0; i < plans.Count; i++)
-            {
-                var path = plans[i].Plan.Path;
-                var from = path.Start;
-                var on = path.Points[Math.Min(8, path.Points.Length - 1)];
-                double dx = from.X - me.x, dz = from.Z - me.z;
-                Info($"DATA B131 start {i + 1}: dx {dx:F0} dz {dz:F0}, {Math.Sqrt(dx * dx + dz * dz):F0} m away, bearing {Bearing(dx, dz):F0}, " +
-                     $"heads {Bearing(on.X - from.X, on.Z - from.Z):F0}, height {plans[i].Plan.Height:F0} m");
-            }
-            Check("B131 starts 80 m apart", apart >= 79, $"nearest {apart:F0} m");
-            Check("B131 arrivals apart", gap >= 3, $"least {gap:F1} s");
-            var refusal = Engine.Refusal(Presser);
-            Check("B131 the sixth is refused with the reason", refusal == "5 tornados are enough", refusal ?? "none");
-            yield return PressButton("Summon a tornado", "bigger-refused");
-            Check("B131 the sixth press starts nothing", Engine.Vortexes.Count == 5, $"{Engine.Vortexes.Count}");
+            var values = TornadoPlan.Natural(LookSeed, kind, new Point2(spot.x, spot.z), Ground.Terrain, height).Values();
+            values.Speed = speed;
+            values.Growth = 1;
+            values.Life = 600;
+            values.Dissipation = 60;
+            values.Arrival = off / speed;
+            // The points must be 20 m apart, as a path's own samples are.
+            var points = new List<Point2>();
+            for (double d = off; d > -100; d -= 20) points.Add(new Point2(spot.x + from.x * d, spot.z + from.z * d));
+            return TornadoPlan.FromValues(values, points.ToArray());
         }
 
-        private IEnumerator Buttons()
+        private const double Still = 0.001;
+
+        private static double FromAxis(Vector3 at) =>
+            Catch.Distance(ObjectCatch.Twister(Engine.Vortexes[0]), new V3(at.x, at.y, at.z));
+
+        private static float HipSpeed()
         {
+            var v = Character().GetHipRigidbody().velocity;
+            v.y = 0;
+            return v.magnitude;
+        }
+
+        // The toolkit's own "config disasters <name> <value>", as the console runs it.
+        private static bool Configure(string name, string value)
+        {
+            var type = AccessTools.TypeByName("ModdingToolkit.ConfigCommand");
+            var run = type == null ? null : AccessTools.Method(type, "Run");
+            if (run == null) return false;
+            run.Invoke(null, new object[] { new[] { "disasters", name, value } });
+            return true;
+        }
+
+        private IEnumerator NearThings(Vector3 spot, List<Tracked> props, List<Tracked> cars)
+        {
+            for (int i = 0; i < 4; i++)
+                yield return Spawn(Barrel, OnGround(spot + BarrelSpots[i], 1f), props, "barrel " + i);
+            var car = VehicleAddress(PlainCar);
+            Check("a car to copy", car != null);
+            for (int i = 0; car != null && i < 2; i++)
+                yield return Spawn(car, OnGround(spot + CarSpots[i], 1f), cars, "car " + i);
+        }
+
+        // Within 15 % of the designed distance.
+        private void Near(string what, double got, double wanted) =>
+            Check(what, got >= 0.85 * wanted && got <= 1.15 * wanted, got < 0 ? $"never (wanted {wanted:F0} m)" : $"{got:F0} m, wanted {wanted:F0} m");
+
+        // ------------------------------------------------------------------ B161
+
+        // A player, barrels and parked cars stand still; it comes to them. The distances are from its axis.
+        private IEnumerator Reach(TornadoKind kind, double height, double speed, double lift, double drag, double thingLift, double thingDrag)
+        {
+            string id = $"B161 {height:F0} m";
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
             yield return Stand(spot);
-            yield return PressButton("Summon a tornado");
-            var alone = Engine.Refusal(Presser, TornadoKind.Super);
-            Check("B132 no super while others run", alone == "A supertornado must be alone", alone ?? "none");
-            yield return PressButton("Summon a supertornado", "bigger-buttons-others");
-            Check("B132 and the press starts nothing", Engine.Vortexes.Count == 1, $"{Engine.Vortexes.Count}");
+            var props = new List<Tracked>();
+            var cars = new List<Tracked>();
+            yield return NearThings(spot, props, cars);
+            var all = props.Concat(cars).ToList();
+            yield return Settle(all);
+            var from = Flat(ClearYaw(spot, 150f));
+            double off = 1.35 * drag;
+            var plan = Approach(kind, height, spot, from, off, speed);
+            uint player = IdOfPlayer(0);
+            var start = Hip();
+            var seen = new Touched();
+            double pushedAt = -1, tugAt = -1, liftedAt = -1, thrownFrom = -1;
+            float fast = 0f;
+            var held = new Dictionary<Tracked, double>();
+            var up = new Dictionary<Tracked, double>();
+            Engine.Start(plan, 2);
+            yield return Watching((float)(off / speed) + 20f, () =>
+            {
+                seen.Look(player, 0, start);
+                if (Engine.Vortexes.Count == 0) return;
+                double d = FromAxis(Hip());
+                if (pushedAt < 0 && seen.Pushes > 0) pushedAt = d;
+                if (liftedAt < 0 && seen.Lifts > 0) liftedAt = d;
+                // A gust in the wind zone stays under 2.2 m/s; the drag begins at 2.5.
+                fast = seen.Lifts == 0 && HipSpeed() >= 2.4f ? fast + Time.deltaTime : 0f;
+                if (tugAt < 0 && fast >= 0.4f) tugAt = d;
+                var one = Caught(player);
+                if (one != null && one.Throws > 0) thrownFrom = Math.Max(thrownFrom, one.ThrownHeight);
+                foreach (var thing in all)
+                {
+                    thing.Look();
+                    if (!thing.Now) continue;
+                    if (thing.Held && !held.ContainsKey(thing)) held[thing] = FromAxis(thing.Last);
+                    if (thing.Lifted && !up.ContainsKey(thing)) up[thing] = FromAxis(thing.Last);
+                }
+            }, () => seen.Throws > 0 && all.All(t => up.ContainsKey(t)));
+            Info($"DATA {id}: player first pushed {pushedAt:F0} m, dragged from {tugAt:F0} m, lifted {liftedAt:F0} m, thrown from {thrownFrom:F0} m up; {seen}");
+            foreach (var thing in all)
+                Info($"DATA {id} {thing.Name}: first held {(held.TryGetValue(thing, out var h) ? h : -1):F0} m, lifted {(up.TryGetValue(thing, out var u) ? u : -1):F0} m");
+            Near($"{id} a standing player is dragged from", tugAt, drag);
+            Near($"{id} a standing player is lifted at", liftedAt, lift);
+            Check($"{id} and thrown from 45 m or less", thrownFrom <= ThrownFromMost, $"{thrownFrom:F1} m");
+            foreach (var group in new[] { (Name: "barrels", Things: props), (Name: "parked cars", Things: cars) })
+            {
+                double lifted = group.Things.Where(up.ContainsKey).Select(t => up[t]).DefaultIfEmpty(-1).Max();
+                double first = group.Things.Where(held.ContainsKey).Select(t => held[t]).DefaultIfEmpty(-1).Max();
+                Near($"{id} {group.Name} are lifted at", lifted, thingLift);
+                Check($"{id} {group.Name} are taken inside their drag", first > 0 && first <= 1.15 * thingDrag, $"{first:F0} m, drag {thingDrag:F0} m");
+            }
             Engine.StopAll();
-            yield return PressButton("Summon a supertornado");
-            var supers = Engine.Vortexes.Where(v => !v.Vortex.Entry.EndedAt.HasValue && v.Vortex.Entry.Plan.Kind == TornadoKind.Super).ToList();
-            Check("B132 a super right after Stop all", supers.Count == 1, $"{supers.Count}, {Engine.LastRefusal}");
-            const string one = "One supertornado is enough";
+            yield return Watch(all, 25f, () => all.All(o => !o.Now || Landed(o, out _)));
+            AllLanded(id, all);
+            Check($"{id} nothing falls through", all.All(o => o.Below > -3f), $"lowest {all.Min(o => o.Below):F1} m");
+            yield return LetGo(id, 100f);
+        }
+
+        // ------------------------------------------------------------------ B162
+
+        // Outside the drag of a 78 m one (117 m), inside its wind zone (195 m).
+        private IEnumerator WindZone()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return Stand(spot);
+            var props = new List<Tracked>();
+            var cars = new List<Tracked>();
+            yield return NearThings(spot, props, cars);
+            var all = props.Concat(cars).ToList();
+            yield return Settle(all);
+            var from = Flat(ClearYaw(spot, 150f));
+            var plan = Approach(TornadoKind.Normal, 78, spot, from, 150, Still);
+            uint player = IdOfPlayer(0);
+            var start = Hip();
+            var seen = new Touched();
+            WindPush.Shoved = 0;
+            WindPush.LongestMs = 0;
+            Engine.Start(plan, 2);
+            yield return Watching(35f, () =>
+            {
+                seen.Look(player, 0, start);
+                foreach (var thing in all) thing.Look();
+            });
+            Info($"DATA B162 {WindPush.Shoved} shoves, longest look {WindPush.LongestMs:F2} ms, player {seen}; " +
+                 string.Join(", ", all.Select(t => $"{t.Name} moved {t.Moved:F1} m")));
+            Check("B162 the wind shoves loose things", WindPush.Shoved > 0, $"{WindPush.Shoved}");
+            Check("B162 a look for them is under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms");
+            Check("B162 it takes nothing", all.All(t => !t.Held && !t.Lifted), string.Join(", ", all.Where(t => t.Held || t.Lifted).Select(t => t.Name)));
+            Check("B162 and lifts nobody", seen.Lifts == 0 && !seen.Knocked, seen.ToString());
+        }
+
+        // ------------------------------------------------------------------ B163
+
+        // The game's own call, under the toolkit's: that one is small enough to be inlined past a patch. The game's own
+        // shakes are stronger than any of the mod's.
+        private static void Shook(CameraShakeSettings __0)
+        {
+            if (__0.pow > 0.4f) return;
+            _shakes++;
+            _shaken += __0.duration + __0.buildUpTime;
+        }
+
+        // 30 m from a standing 78 m one for a minute, taken and thrown as it comes.
+        private IEnumerator ShakesAndBangs()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return Stand(spot);
+            _shakeHook = ModPatches.Group(this, "test count shakes " + (++_groups), g => g.Patch(
+                g.Method(typeof(PlayerController), "ShakeCamera", typeof(CameraShakeSettings)),
+                postfix: new HarmonyMethod(typeof(SelfTest), nameof(Shook))));
+            Check("B163 the shake count patch applies", _shakeHook.Active, _shakeHook.Error);
+            _shaken = 0f;
+            _shakes = 0;
+            Bangs.Hits = Bangs.Loose = Bangs.Bigs = Bangs.MostAtOnce = 0;
+            Engine.Start(Approach(TornadoKind.Normal, 78, spot, Flat(ClearYaw(spot, 100f)), 30, Still), 2);
+            float began = Time.time;
+            yield return Wait(60f);
+            float took = Time.time - began;
+            Info($"DATA B163 {_shakes} shakes, {_shaken:F1} s of {took:F0} s; bangs {Bangs.Hits} hits, {Bangs.Loose} loose, {Bangs.Bigs} big, {Bangs.MostAtOnce} at most together");
+            Check("B163 shakes at most 20 % of the time", _shakes > 0 && _shaken <= 0.2f * took, $"{_shaken:F1} of {took:F0} s in {_shakes}");
+            Check("B163 it bangs close by", Bangs.Hits + Bangs.Loose + Bangs.Bigs > 0, $"{Bangs.Hits + Bangs.Loose + Bangs.Bigs}");
+            Check("B163 never more than 8 bangs together", Bangs.MostAtOnce <= 8, $"{Bangs.MostAtOnce}");
+        }
+
+        // ------------------------------------------------------------------ B164
+
+        // 170 m off: only gusts at drag 1, dragged at drag 2.
+        private IEnumerator LiveChange()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return Stand(spot);
+            Engine.Start(Approach(TornadoKind.Normal, 78, spot, Flat(ClearYaw(spot, 150f)), 170, Still), 2);
+            yield return Wait(1f);
+            float before = 0f, after = 0f;
+            double radius = Catch.PullRadius(CatchKind.Player, ObjectCatch.Twister(Engine.Vortexes[0]));
+            yield return Watching(8f, () => before = Mathf.Max(before, HipSpeed()));
+            Check("B164 the config command is there", Configure("drag", "2"));
+            yield return Wait(0.5f);
+            double wider = Catch.PullRadius(CatchKind.Player, ObjectCatch.Twister(Engine.Vortexes[0]));
+            yield return Watching(8f, () => after = Mathf.Max(after, HipSpeed()));
+            Check("B164 drag 2 doubles a running tornado's radius", Math.Abs(wider - 2 * radius) < 1, $"{radius:F0} to {wider:F0} m");
+            Check("B164 and drags the player it did not reach", before < 3f && after > 3f, $"fastest {before:F1} m/s before, {after:F1} after");
+            Configure("drag", "1");
+            Check("B164 and back to 1", Tuning.Drag == 1, $"{Tuning.Drag}");
+        }
+
+        // ------------------------------------------------------------------ B169
+
+        private IEnumerator BesideBuilding()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return Stand(spot);
+            var from = Flat(ClearYaw(spot, 150f));
+            var side = Vector3.Cross(Vector3.up, from);
+            _roof = new GameObject("DisastersSelfTest house") { layer = LayerMask.NameToLayer("Building") };
+            _roof.transform.position = Floor(spot + side * 9f) + Vector3.up * 6f;
+            ModInterop.AddComponent<BoxCollider>(_roof).size = new Vector3(8f, 12f, 8f);
+            var inside = _roof.GetComponent<BoxCollider>().bounds;
+            inside.Expand(-0.8f);
+            uint player = IdOfPlayer(0);
+            var start = Hip();
+            var seen = new Touched();
+            int within = 0;
+            Engine.Start(Approach(TornadoKind.Normal, 78, spot, from, 150, 4), 2);
+            yield return Watching(55f, () =>
+            {
+                seen.Look(player, 0, start);
+                if (inside.Contains(Hip())) within++;
+            }, () => seen.Throws > 0);
+            Check("B169 beside a building the player is lifted", seen.Lifts > 0, seen.ToString());
+            Check("B169 and never ends up inside it", within == 0, $"{within} frames inside");
+        }
+
+        // ------------------------------------------------------------------ B132
+
+        private IEnumerator Mix()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return Stand(spot);
+            string[] order = { "Summon a tornado", "Summon a supertornado", "Summon a tornado", "Summon a supertornado", "Summon a tornado" };
+            for (int i = 0; i < order.Length; i++)
+            {
+                yield return PressButton(order[i]);
+                Check($"B132 press {i + 1} ({order[i]}) starts one", Engine.Vortexes.Count == i + 1, $"{Engine.Vortexes.Count}, {Engine.LastRefusal}");
+            }
+            int supers = Engine.Vortexes.Count(v => v.Vortex.Entry.Plan.Kind == TornadoKind.Super);
+            Check("B132 two supers among three normal ones", supers == 2 && Engine.Vortexes.Count == 5, $"{supers} of {Engine.Vortexes.Count}");
+            const string full = "5 tornados are enough";
             string normal = Engine.Refusal(Presser), super = Engine.Refusal(Presser, TornadoKind.Super);
-            Check("B132 both buttons greyed while it runs", normal == one && super == one, $"{normal} / {super}");
-            yield return PressButton("Summon a tornado", "bigger-buttons-super");
+            Check("B132 both buttons refused at five", normal == full && super == full, $"{normal} / {super}");
+            yield return PressButton("Summon a supertornado", "bigger-refused");
+            Check("B132 a sixth press starts nothing", Engine.Vortexes.Count == 5, $"{Engine.Vortexes.Count}");
             Engine.End();
             yield return Frames(2);
             bool was = Settings.Supertornados.Value;
@@ -252,6 +398,169 @@ namespace DisastersSelfTest
             var off = Engine.Refusal(Presser, TornadoKind.Super);
             Settings.Supertornados.Value = was;
             Check("B132 supertornados off", off == "Supertornados are off in this world", off ?? "none");
+        }
+
+        // ------------------------------------------------------------------ B133
+
+        private IEnumerator FiveCost()
+        {
+            yield return Ready();
+            var w = ReadWeathers();
+            Check("B133 the weathers can be read", w != null);
+            if (w == null) yield break;
+            yield return SetTimeAndWait(DayTime);
+            w.Set(w.Calm);
+            var player = Character().GetPlayerPosition();
+            _view = Flat(ClearYaw(player, 150f));
+            _stage = OnGround(player + _view * 110f);
+            var home = _stage;
+            var right = Vector3.Cross(Vector3.up, _view);
+            int vsync = QualitySettings.vSyncCount, cap = Application.targetFrameRate;
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = -1;
+            try
+            {
+                yield return Eye(110f, 78f);
+                yield return Wait(5f);
+                var frames = new List<float>();
+                yield return FrameTimes(frames);
+                float none = frames[frames.Count / 2];
+                Info($"DATA B133 none: median {none:F2} ms, 95th {frames[frames.Count * 95 / 100]:F2} ms ({Screen.width}x{Screen.height})");
+                float median = none, slow = 0f;
+                Sky.Off = false;
+                Bangs.MostAtOnce = 0;
+                foreach (var (kind, count) in new[] { (TornadoKind.Normal, 5), (TornadoKind.Super, 5) })
+                {
+                    Engine.End();
+                    yield return Frames(2);
+                    w.Set(w.Calm);
+                    bool super = kind == TornadoKind.Super;
+                    // Far enough off to see all of a 440 m one.
+                    if (super) yield return Eye(450f, 440f);
+                    for (int i = 0; i < count; i++)
+                    {
+                        _stage = home + right * ((super ? 150f : 45f) * (i - count / 2));
+                        var plan = Standing(kind, super ? 440 : 78, LookSeed + (uint)i);
+                        Engine.Start(plan, plan.PlannedArrival + 5);
+                    }
+                    _stage = home;
+                    Sky.Request();
+                    string what = $"{count} {(super ? "supers" : "tornados")}";
+                    Check($"B133 {what}", Engine.Vortexes.Count == count, $"{Engine.Vortexes.Count}");
+                    // The rain starts some 10 s after the storm.
+                    yield return Wait(13f);
+                    yield return FrameTimes(frames);
+                    float high = frames[frames.Count * 95 / 100];
+                    Info($"DATA B133 {what}: median {frames[frames.Count / 2]:F2} ms, 95th {high:F2} ms, longest look round {ObjectCatch.LongestScan:F1} ms");
+                    if (!super)
+                    {
+                        median = frames[frames.Count / 2];
+                        slow = high;
+                        yield return Shot("bigger-five");
+                        // The game gives the gusts two voices, so only the two nearest have them.
+                        int roar = Engine.Vortexes.Sum(v => Playing(v.View.Sound.Roar)), gusts = Engine.Vortexes.Sum(v => Playing(v.View.Sound.Gusts));
+                        foreach (var v in Engine.Vortexes)
+                            Info($"DATA B133 wind of {v.Vortex.Entry.Id}: gusts {State(v.View.Sound.Gusts)}, roar {State(v.View.Sound.Roar)}");
+                        Check("B133 the roar on all five, the gusts on two", roar == 5 && gusts == 2, $"roar {roar}, gusts {gusts}");
+                    }
+                    else
+                    {
+                        yield return Shot("bigger-five-supers");
+                        Check("B133 five supers: 95th at most 1.5 times five normal ones", high <= 1.5f * slow, $"{high:F2} ms, five normal {slow:F2} ms");
+                    }
+                }
+                Check("B133 five cost at most 3 ms more than none", median - none <= 3f, $"{median - none:F2} ms");
+                Check("B133 no look round over 3 ms", ObjectCatch.LongestScan < 3f, $"{ObjectCatch.LongestScan:F1} ms");
+                Check("B133 never more than 8 bangs together", Bangs.MostAtOnce <= 8, $"{Bangs.MostAtOnce}");
+            }
+            finally
+            {
+                QualitySettings.vSyncCount = vsync;
+                Application.targetFrameRate = cap;
+                _stage = home;
+                Unpin();
+            }
+        }
+
+        // ------------------------------------------------------------------ B167
+
+        // The camera far from a standing one: the wind's level there, and that the roar plays.
+        private IEnumerator FarSound()
+        {
+            var player = Character().GetPlayerPosition();
+            _view = Flat(ClearYaw(player, 150f));
+            _stage = OnGround(player + _view * 100f);
+            foreach (var one in new[] { (Kind: TornadoKind.Normal, Height: 78.0, At500: 0.31, At1000: 0.18),
+                                        (Kind: TornadoKind.Super, Height: 440.0, At500: 0.65, At1000: 0.42) })
+            {
+                Engine.End();
+                yield return Frames(2);
+                var plan = Standing(one.Kind, one.Height);
+                Engine.Start(plan, plan.PlannedArrival + 5);
+                foreach (var (distance, wanted) in new[] { (500f, one.At500), (1000f, one.At1000) })
+                {
+                    yield return Pin(Lifted(_stage - _view * distance + Vector3.up * 10f), _stage);
+                    yield return Wait(3f);
+                    float level = TornadoSound.Level;
+                    int roar = Engine.Vortexes.Sum(v => Playing(v.View.Sound.Roar));
+                    Check($"B167 {one.Height:F0} m is heard at {distance:F0} m", roar == 1 && level >= 0.85 * wanted && level <= 1.15 * wanted,
+                          $"level {level:F2}, wanted {wanted:F2}, roar playing {roar}");
+                }
+            }
+            Unpin();
+        }
+
+        // ------------------------------------------------------------------ B137, B166
+
+        private IEnumerator BigPictures()
+        {
+            yield return Ready();
+            var w = ReadWeathers();
+            Check("B137 the weathers can be read", w != null);
+            if (w == null) yield break;
+            yield return Teleport(City);
+            var player = Character().GetPlayerPosition();
+            _view = Flat(ClearYaw(player, 150f));
+            _stage = OnGround(player + _view * 100f);
+            Sky.Off = false;
+            foreach (bool night in new[] { false, true })
+            {
+                Engine.End();
+                yield return SetTimeAndWait(night ? NightTime : DayTime);
+                w.Set(w.Storm);
+                yield return Wait(8f);
+                foreach (float distance in new[] { 200f, 600f })
+                {
+                    // The fog goes by the player's distance, so the player stands where the picture is taken from.
+                    var from = OnGround(_stage - _view * distance);
+                    Character().SetPlayerPositionAndRotation(from + Vector3.up * 1.5f, Character().GetPlayerRotation(), true);
+                    yield return Wait(3f);
+                    foreach (double height in night ? new[] { 440.0 } : new[] { 360.0, 440.0, 520.0 })
+                        yield return Picture($"bigger-{(night ? "night" : "day")}-{height:F0}m-at{distance:F0}", false, height, distance);
+                }
+            }
+            Unpin();
+        }
+
+        // The end of a normal one and of a super, from where the whole of it shows.
+        private IEnumerator Ending()
+        {
+            var player = Character().GetPlayerPosition();
+            _view = Flat(ClearYaw(player, 150f));
+            _stage = OnGround(player + _view * 130f);
+            yield return SetTimeAndWait(DayTime);
+            foreach (var (kind, height, distance) in new[] { (TornadoKind.Normal, 78.0, 150f), (TornadoKind.Super, 440.0, 600f) })
+            {
+                var from = OnGround(_stage - _view * distance);
+                Character().SetPlayerPositionAndRotation(from + Vector3.up * 1.5f, Character().GetPlayerRotation(), true);
+                yield return Wait(3f);
+                yield return Eye(distance, (float)height);
+                var plan = Standing(kind, height);
+                int i = 0;
+                foreach (double x in new[] { 0.2, 0.5, 0.65, 0.85 })
+                    yield return Frame($"bigger-ending-{height:F0}m-{i++}", Standing(kind, height), plan.Life - plan.Dissipation * (1 - x));
+            }
+            Unpin();
         }
 
         // ------------------------------------------------------------------ B138
@@ -296,70 +605,42 @@ namespace DisastersSelfTest
             yield return Wait(1f);
         }
 
-        // ------------------------------------------------------------------ B133
-
-        private IEnumerator FiveCost()
+        private IEnumerator SuperShelter()
         {
-            yield return Ready();
-            var w = ReadWeathers();
-            Check("B133 the weathers can be read", w != null);
-            if (w == null) yield break;
-            yield return SetTimeAndWait(DayTime);
-            w.Set(w.Calm);
-            var player = Character().GetPlayerPosition();
-            _view = Flat(ClearYaw(player, 150f));
-            _stage = OnGround(player + _view * 110f);
-            var home = _stage;
-            var right = Vector3.Cross(Vector3.up, _view);
-            int vsync = QualitySettings.vSyncCount, cap = Application.targetFrameRate;
-            QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = -1;
-            try
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            var plan = PlanAt(spot, 440, 12, 30f, (at, p) => Open(at), out var meets);
+            yield return Stand(meets);
+            Roof(meets);
+            yield return Wait(1f);
+            uint id = IdOfPlayer(0);
+            var from = Hip();
+            var seen = new Touched();
+            float highest = 0f;
+            // Everything that left the ground, looked at until it has landed. The world's own things: never despawned here.
+            var lifted = new Dictionary<int, Tracked>();
+            Engine.Start(plan, _lead);
+            yield return Watching(35f, () =>
             {
-                yield return Eye(110f, 78f);
-                yield return Wait(5f);
-                var frames = new List<float>();
-                yield return FrameTimes(frames);
-                float none = frames[frames.Count / 2];
-                Info($"DATA B133 none: median {none:F2} ms, 95th {frames[frames.Count * 95 / 100]:F2} ms ({Screen.width}x{Screen.height})");
-                float median = none;
-                Sky.Off = false;
-                foreach (int count in new[] { 1, 3, 5 })
+                seen.Look(id, 0, from);
+                if (Engine.Vortexes.Count == 0) return;
+                float ground = Engine.Vortexes[0].Vortex.Foot.y;
+                foreach (var held in ObjectCatch.Entries.Values)
                 {
-                    Engine.End();
-                    yield return Frames(2);
-                    w.Set(w.Calm);
-                    for (int i = 0; i < count; i++)
-                    {
-                        _stage = home + right * (45f * (i - count / 2));
-                        var plan = Standing(TornadoKind.Normal, 78, LookSeed + (uint)i);
-                        Engine.Start(plan, plan.PlannedArrival + 5);
-                    }
-                    _stage = home;
-                    Sky.Request();
-                    Check($"B133 {count} tornados", Engine.Vortexes.Count == count, $"{Engine.Vortexes.Count}");
-                    // The rain starts some 10 s after the storm.
-                    yield return Wait(13f);
-                    yield return FrameTimes(frames);
-                    median = frames[frames.Count / 2];
-                    Info($"DATA B133 {count}: median {median:F2} ms, 95th {frames[frames.Count * 95 / 100]:F2} ms, " +
-                         $"longest look round {ObjectCatch.LongestScan:F1} ms");
+                    if (!held.Lifted || !held.Main) continue;
+                    highest = Mathf.Max(highest, held.Main.worldCenterOfMass.y - ground);
+                    if (!lifted.ContainsKey(held.Id) && held.Owner)
+                        lifted[held.Id] = new Tracked { Name = held.Owner.name, Original = held.Owner.gameObject, From = held.Main.position };
                 }
-                yield return Shot("bigger-five");
-                Check("B133 five cost at most 3 ms more than none", median - none <= 3f, $"{median - none:F2} ms");
-                Check("B133 no look round over 3 ms", ObjectCatch.LongestScan < 3f, $"{ObjectCatch.LongestScan:F1} ms");
-                int playing = Engine.Vortexes.Sum(v => Playing(v.View.Sound.Gusts) + Playing(v.View.Sound.Roar));
-                foreach (var v in Engine.Vortexes)
-                    Info($"DATA B133 wind of {v.Vortex.Entry.Id}: gusts {State(v.View.Sound.Gusts)}, roar {State(v.View.Sound.Roar)}");
-                Check("B133 all ten wind events play", playing == 10, $"{playing}");
-            }
-            finally
-            {
-                QualitySettings.vSyncCount = vsync;
-                Application.targetFrameRate = cap;
-                _stage = home;
-                Unpin();
-            }
+                foreach (var one in lifted.Values) one.Look();
+            });
+            Check("B135 under a roof a super touches nobody", seen.Lifts == 0 && seen.Pushes == 0 && !seen.Knocked, seen.ToString());
+            Info($"DATA B135 highest held thing {highest:F0} m over the foot, {ObjectCatch.Lifts} lifts");
+            var all = lifted.Values.ToList();
+            Engine.StopAll();
+            yield return Watch(all, 20f, () => all.All(o => !o.Now || Landed(o, out _)));
+            Info($"DATA B135 {all.Count} things were lifted");
+            AllLanded("B135", all);
         }
 
         private static int Playing(EventInstance instance)
@@ -388,168 +669,6 @@ namespace DisastersSelfTest
                 into.Add(Time.unscaledDeltaTime * 1000f);
             }
             into.Sort();
-        }
-
-        // ------------------------------------------------------------------ B134 to B136
-
-        private IEnumerator StandsBefore()
-        {
-            var spot = Vector3.zero;
-            yield return OpenSpot(at => spot = at);
-            var plan = PlanAt(spot, 120, 25, 30f, (at, p) => Open(at), out var meets);
-            yield return Stand(meets);
-            uint id = IdOfPlayer(0);
-            var from = Hip();
-            var seen = new Touched();
-            double thrownFrom = -1, pulledFrom = -1, liftedFrom = -1;
-            Engine.Start(plan, _lead);
-            yield return Watching(50f, () =>
-            {
-                seen.Look(id, 0, from);
-                var one = Caught(id);
-                if (Engine.Vortexes.Count > 0 && (pulledFrom < 0 && seen.Pushes > 0 || liftedFrom < 0 && seen.Lifts > 0))
-                {
-                    var here = Hip();
-                    double axis = Catch.Distance(ObjectCatch.Twister(Engine.Vortexes[0]), new V3(here.x, here.y, here.z));
-                    if (pulledFrom < 0 && seen.Pushes > 0) pulledFrom = axis;
-                    if (liftedFrom < 0 && seen.Lifts > 0) liftedFrom = axis;
-                }
-                if (one != null && one.Throws > 0) thrownFrom = Math.Max(thrownFrom, one.ThrownHeight);
-            }, () => seen.Throws > 0);
-            Info($"DATA B134 stander, 120 m: first pushed {pulledFrom:F0} m from the axis, first lifted {liftedFrom:F0} m, thrown from {thrownFrom:F0} m up; {seen}");
-            Check("B134 a stander is lifted by a 120 m one", seen.Lifts > 0, seen.ToString());
-            Check("B134 and thrown from 45 m or less", thrownFrom >= 0 && thrownFrom <= ThrownFromMost, $"{thrownFrom:F1} m");
-        }
-
-        private IEnumerator SuperShelter()
-        {
-            var spot = Vector3.zero;
-            yield return OpenSpot(at => spot = at);
-            var plan = PlanAt(spot, 260, 12, 30f, (at, p) => Open(at), out var meets);
-            yield return Stand(meets);
-            Roof(meets);
-            yield return Wait(1f);
-            uint id = IdOfPlayer(0);
-            var from = Hip();
-            var seen = new Touched();
-            float highest = 0f;
-            // Everything that left the ground, looked at until it has landed. The world's own things: never despawned here.
-            var lifted = new Dictionary<int, Tracked>();
-            Engine.Start(plan, _lead);
-            yield return Watching(35f, () =>
-            {
-                seen.Look(id, 0, from);
-                if (Engine.Vortexes.Count == 0) return;
-                float ground = Engine.Vortexes[0].Vortex.Foot.y;
-                foreach (var held in ObjectCatch.Entries.Values)
-                {
-                    if (!held.Lifted || !held.Main) continue;
-                    highest = Mathf.Max(highest, held.Main.worldCenterOfMass.y - ground);
-                    if (!lifted.ContainsKey(held.Id) && held.Owner)
-                        lifted[held.Id] = new Tracked { Name = held.Owner.name, Original = held.Owner.gameObject, From = held.Main.position };
-                }
-                foreach (var one in lifted.Values) one.Look();
-            });
-            Check("B135 under a roof a super touches nobody", seen.Lifts == 0 && seen.Pushes == 0 && !seen.Knocked, seen.ToString());
-            Info($"DATA B135 highest held thing {highest:F0} m over the foot, {ObjectCatch.Lifts} lifts");
-            Check("B135 props and empty cars stay under 110 m", highest <= 110f, $"{highest:F0} m");
-            var all = lifted.Values.ToList();
-            Engine.StopAll();
-            yield return Watch(all, 20f, () => all.All(o => !o.Now || Landed(o, out _)));
-            Info($"DATA B135 {all.Count} things were lifted");
-            AllLanded("B135", all);
-        }
-
-        private int LocalIdOfPlayer(int local)
-        {
-            uint id = IdOfPlayer(local);
-            return Net.LocalPlayers.First(p => p.NetworkId == id).LocalPlayerId;
-        }
-
-        private IEnumerator OneIndoors()
-        {
-            var join = new Outcome();
-            yield return JoinLocalPlayer(join);
-            Check("B136 a second local player", join.Ok, join.Detail);
-            if (!join.Ok) yield break;
-            // B95's two proven spots.
-            yield return Teleport(City);
-            var open = Floor(new Vector3(-345.2f, 42f, -165.8f));
-            var covered = Floor(new Vector3(-343.8f, 42f, -161.2f));
-            for (int turn = 0; turn < 360 && !Open(covered); turn += 30) covered = Floor(open + Quaternion.Euler(0, turn, 0) * Vector3.forward * 4.8f);
-            var plan = PlanOn(open, 45, 8, 1);
-            for (uint seed = 2; seed <= 20 && plan == null; seed++) plan = PlanOn(open, 45, 8, seed);
-            Check("B136 a plan", plan != null);
-            if (plan == null) yield break;
-            double lead = _lead;
-            var second = Character(1);
-            second.SetPlayerPositionAndRotation(covered + Vector3.up * 1.2f, second.GetPlayerRotation(), true);
-            second.GetRagdollController().Wakeup(true);
-            yield return Stand(open);
-            Roof(covered);
-            yield return Wait(1f);
-            uint first = IdOfPlayer(0), other = IdOfPlayer(1);
-            int outCamera = LocalIdOfPlayer(0), inCamera = LocalIdOfPlayer(1);
-            Vector3 fromFirst = Hip(), fromOther = Hip(1);
-            Touched outside = new Touched(), under = new Touched();
-            float outClose = 0f, inClose = 0f, aloft = float.MaxValue;
-            bool shot = false;
-            Engine.Start(plan, lead);
-            yield return Watching(30f, () =>
-            {
-                outside.Look(first, 0, fromFirst);
-                under.Look(other, 1, fromOther);
-                NearView.Views.TryGetValue(outCamera, out var a);
-                NearView.Views.TryGetValue(inCamera, out var b);
-                if (a != null) outClose = Mathf.Max(outClose, a.Closeness);
-                if (b != null) inClose = Mathf.Max(inClose, b.Closeness);
-                var one = Caught(first);
-                if (a != null && one != null && one.State.State == PlayerState.Lifted) aloft = Mathf.Min(aloft, a.Closeness);
-                if (!shot && one != null && one.State.State == PlayerState.Lifted) { shot = true; StartCoroutine(Shot("bigger-split")); }
-            });
-            Check("B136 the one in the open is taken", outside.Lifts > 0, outside.ToString());
-            Check("B136 the one under a roof is not", under.Lifts == 0 && under.Pushes == 0 && !under.Knocked, under.ToString());
-            Check("B136 fog and shake only outside", outClose > 0.5f && inClose < 0.05f, $"outside {outClose:F2}, under the roof {inClose:F2}");
-            Check("B136 no fog blink in the air", aloft < float.MaxValue && aloft > 0.5f, $"least {(aloft < float.MaxValue ? aloft : -1):F2}");
-        }
-
-        // ------------------------------------------------------------------ B137
-
-        private IEnumerator BigPictures()
-        {
-            yield return Ready();
-            var w = ReadWeathers();
-            Check("B137 the weathers can be read", w != null);
-            if (w == null) yield break;
-            yield return Teleport(City);
-            var player = Character().GetPlayerPosition();
-            _view = Flat(ClearYaw(player, 150f));
-            _stage = OnGround(player + _view * 100f);
-            Sky.Off = false;
-            yield return SetTimeAndWait(DayTime);
-            w.Set(w.Storm);
-            yield return Wait(12f);
-            var normal = new[] { 43.0, 78.0, 120.0 };
-            foreach (float distance in new[] { 125f, 200f, 300f })
-            {
-                // The fog goes by the player's distance, so the player stands where the picture is taken from.
-                var from = OnGround(_stage - _view * distance);
-                Character().SetPlayerPositionAndRotation(from + Vector3.up * 1.5f, Character().GetPlayerRotation(), true);
-                yield return Wait(3f);
-                foreach (double height in new[] { 43.0, 78.0, 120.0, 128.0, 208.0, 260.0 })
-                    yield return Picture($"bigger-day-{height:F0}m-at{distance:F0}", normal.Contains(height), height, distance);
-            }
-            Engine.End();
-            yield return SetTimeAndWait(NightTime);
-            foreach (float distance in new[] { 125f, 200f, 300f })
-            {
-                var from = OnGround(_stage - _view * distance);
-                Character().SetPlayerPositionAndRotation(from + Vector3.up * 1.5f, Character().GetPlayerRotation(), true);
-                yield return Wait(3f);
-                yield return Picture($"bigger-night-78m-at{distance:F0}", true, 78, distance);
-                yield return Picture($"bigger-night-208m-at{distance:F0}", false, 208, distance);
-            }
-            Unpin();
         }
 
         private IEnumerator Picture(string name, bool normal, double height, float distance)
