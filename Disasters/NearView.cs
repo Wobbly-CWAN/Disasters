@@ -113,7 +113,8 @@ namespace Disasters
                 if (d < nearest) { nearest = d; super = isSuper; height = v.Life.Height; }
                 far = Math.Max(far, NearMath.FarPlane(d, v.Life.Height));
                 fog = Math.Max(fog, NearMath.PushedFogEnd(0, d, isSuper, v.Life.Height));
-                close = Math.Max(close, NearMath.Closeness(d, NearMath.DustRadius(v.Life.Height, v.Life.Power, isSuper), v.Life.Power, isSuper));
+                close = Math.Max(close, NearMath.Closeness(d, NearMath.DustRadius(v.Life.Height, v.Life.Power, isSuper), v.Life.Power, isSuper)
+                    * NearMath.DustAt(at.y - v.Foot.y));
             }
             bool there = nearest < double.MaxValue;
             if (there)
@@ -217,7 +218,7 @@ namespace Disasters
             });
             // After every writer of the game's and of the graphics mods' hooks.
             _before = ModCameras.OnBeforeRender(Plugin.Instance, "disasters fog", Before, 20);
-            _after = ModCameras.OnAfterRender(Plugin.Instance, "disasters fog back", _ => Restore());
+            _after = ModCameras.OnAfterRender(Plugin.Instance, "disasters fog back", _ => Restore(), 20);
             try { Tinting(); }
             catch (Exception e) { Plugin.Write.LogWarning("no tint near a tornado: " + e.Message); }
         }

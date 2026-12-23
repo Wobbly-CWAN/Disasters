@@ -62,8 +62,12 @@ namespace Disasters
             else Plugin.Write.LogWarning($"puffs: '{property}' can't be set on this build");
         }
 
-        internal void Add(Vector3 position, double size, double alpha, Color colour, double turn)
+        /// <param name="clear">It shrinks away close to a camera, or one bit fills the picture.</param>
+        internal void Add(Vector3 position, double size, double alpha, Color colour, double turn, bool clear = false)
         {
+            if (clear)
+                foreach (var camera in ModCameras.All)
+                    if (camera.IsValid) size *= LifeCurve.S(8, 25, Vector3.Distance(position, camera.Camera.transform.position));
             if (alpha <= 0.004 || size <= 0 || _count >= _particles.Length) return;
             if (_look.Cutout) { size *= alpha; alpha = 1; }
             colour.a = (float)alpha;
@@ -189,7 +193,7 @@ namespace Disasters
             {
                 var s = plan.Bit(i, vortex.Age, stopAge);
                 _debris.Add(new Vector3((float)s.X, _ground.y + (float)s.Y, (float)s.Z), s.Size * fade, s.Alpha,
-                            SkyColours.Debris, s.Turn);
+                            SkyColours.Debris, s.Turn, true);
             }
             _debris.Flush();
         }

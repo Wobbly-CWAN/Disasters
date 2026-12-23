@@ -74,7 +74,7 @@ namespace Disasters
     internal static class PlayerRules
     {
         internal const int RoofRaysNeeded = 3;
-        private const double Retry = 0.6, RefusedFor = 5, Under = 3, LongestRest = 40;
+        private const double Retry = 0.6, RefusedFor = 5, LongestRest = 40;
 
         /// <summary>An ambient trigger alone only sets light and fog, so it needs one ray of roof with it.</summary>
         /// A special scene's trigger is a loading zone that reaches far outside, so it says nothing about being inside.
@@ -112,10 +112,11 @@ namespace Disasters
             for (int i = 0; i < running.Count; i++)
             {
                 var t = running[i].Twister;
-                if (f.Position.Y < t.Foot.Y - Under || f.Position.Y > t.Foot.Y + t.Height) continue;
                 double inner = Catch.LiftRadius(CatchKind.Player, t);
                 double drag = Math.Max(inner, Catch.PullRadius(CatchKind.Player, t)), reach = Math.Max(drag, Catch.WindRadius(t));
                 double d = Catch.Distance(t, f.Position), hold = Catch.Hold(d, inner, drag);
+                // Farther down a hillside the farther off, or it would reach nobody below it.
+                if (f.Position.Y < t.Foot.Y - Catch.Below(d) || f.Position.Y > t.Foot.Y + t.Height) continue;
                 // The wind counts only where nothing drags.
                 if (hold <= 0 && d <= reach && running[i].Gust > 0) hold = 1e-3 * (1 - d / reach);
                 if (hold <= deepest) continue;

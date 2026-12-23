@@ -169,7 +169,40 @@ namespace Disasters
             t.Super && kind != CatchKind.Occupied ? LiftRadius(kind, t) : PullRadius(kind, t);
 
         /// <summary>The wide wind zone: it lifts nobody, but its gusts shove what stands loose.</summary>
-        internal static double WindRadius(Twister t) => Math.Max(0, (t.Super ? 1.2 : 2.5) * t.Height * t.Power * Tuning.Wind);
+        internal static double WindRadius(Twister t) => Math.Max(0, (t.Super ? 1.5 : 3.5) * t.Height * t.Power * Tuning.Wind);
+
+        /// <summary>How far under the tornado's foot something may be and still be reached: down a slope of one in two.</summary>
+        internal static double Below(double distance) => 3 + 0.5 * distance;
+
+        /// <summary>Under this the wind moves nothing.</summary>
+        internal const double LeastWind = 0.05;
+        private const double WindSpeed = 8, WindPushFrom = 8, WindPushMore = 16, WindUnload = 0.5;
+
+        /// <summary>A gust's share of its strength at a distance: all of it at the drag's edge, a little under half at the
+        /// wind zone's.</summary>
+        internal static double WindShare(Twister t, double distance)
+        {
+            double inner = PullRadius(CatchKind.Prop, t), wind = WindRadius(t);
+            return distance > wind ? 0 : distance <= inner ? 1 : LifeCurve.Lerp(1, 0.45, (distance - inner) / Math.Max(1e-6, wind - inner));
+        }
+
+        /// <summary>The way the wind blows: in toward the tornado, and somewhat round it. Flat, length 1.</summary>
+        internal static V3 WindWay(Twister t, V3 position)
+        {
+            Around(t, position, out _, out var inward, out var round);
+            var way = inward + round * 0.35;
+            return way * (1 / way.Length);
+        }
+
+        /// <summary>What a gust does to a light loose thing: enough to beat the ground's grip, up to a speed.</summary>
+        /// <param name="level">The gust now, times its share here.</param>
+        internal static V3 Blown(double wayX, double wayZ, V3 velocity, double level, double gravity)
+        {
+            if (level < LeastWind) return default;
+            double along = velocity.X * wayX + velocity.Z * wayZ;
+            double push = Math.Min(WindPushFrom + WindPushMore * level, Math.Max(0, (WindSpeed * level - along) * 8));
+            return new V3(wayX * push, gravity * WindUnload * Math.Min(1, level / 0.3), wayZ * push);
+        }
 
         internal static double WinRadius(CatchKind kind, Twister t)
         {
@@ -230,7 +263,7 @@ namespace Disasters
             {
                 // Follows the pace closely, or the ground's grip would eat most of a gentle one.
                 double pace = Pace(t, d, gust);
-                return (((inward + round * 0.35) * pace - velocity.Flat) * 8).Clamped(30);
+                return (((inward + round * 0.35) * pace - velocity.Flat) * (d > PullRadius(kind, t) ? 14 : 8)).Clamped(30);
             }
             double s = t.Strength * Tuning.Strength, k = 1 - d / reach;
             if (kind == CatchKind.Occupied)
@@ -248,7 +281,7 @@ namespace Disasters
             return a;
         }
 
-        private const double EdgePace = 2.5, WinPace = 10, LiftPace = 14, WindPace = 2.2;
+        private const double EdgePace = 2.5, WinPace = 10, LiftPace = 14, WindPace = 4;
 
         /// <summary>How fast a player on foot is drawn in, m/s: a tug at the edge of the ring, faster than anyone runs (8,
         /// or 9.6 on low physics) from the win radius in. In the wind zone only gusts push, and never faster than a
@@ -257,10 +290,11 @@ namespace Disasters
         {
             double lift = LiftRadius(CatchKind.Player, t), win = WinRadius(CatchKind.Player, t);
             double reach = Math.Max(win, PullRadius(CatchKind.Player, t)), wind = WindRadius(t);
+            double blown = WindPace * gust * (distance <= reach ? 1 : distance > wind ? 0 : LifeCurve.Lerp(1, 0.4, (distance - reach) / (wind - reach)));
             double pace = distance <= win ? LifeCurve.Lerp(LiftPace, WinPace, Math.Max(0, distance - lift) / Math.Max(1e-6, win - lift))
                 : distance <= reach ? LifeCurve.Lerp(WinPace, EdgePace, (distance - win) / (reach - win))
-                : distance <= wind ? WindPace * gust * LifeCurve.Lerp(1, 0.3, (distance - reach) / (wind - reach)) : 0;
-            return pace * Tuning.Strength;
+                : 0;
+            return Math.Max(pace, blown) * Tuning.Strength;
         }
 
         /// <summary>What is added to the speed of a player who walks or runs, every physics step, as the game's moving

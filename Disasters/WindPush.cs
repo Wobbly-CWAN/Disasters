@@ -5,27 +5,49 @@ using UnityEngine;
 
 namespace Disasters
 {
-    /// <summary>The wide wind zone: as a gust begins, loose things near the players get one shove. Nothing is held or
-    /// replaced, so it is no more than bumping into them. Host only, a few a physics step.</summary>
+    /// <summary>The wide wind zone: for as long as a gust blows, loose things round the players slide, tip and roll, parked
+    /// cars and heavy things rock, doors and swings move. Nothing is lifted or replaced. Host only, in the physics
+    /// step.</summary>
     internal static class WindPush
     {
-        private const float Round = 45f, LightMass = 60f;
-        // Far more are queued than may be shoved: many turn out to be traffic or things that stay.
-        private const int Most = 12, Queued = 40, AStep = 4;
-        private const double Every = 1;
+        private const float Round = 90f, LightMass = 60f;
+        // For one player in one gust, nearest first: loose things, parked cars, cars with a driver or in traffic, doors and swings.
+        private const int MostLoose = 20, MostParked = 6, MostDriving = 6, MostHung = 8, AStep = 4;
+        private const double Every = 1, Pulse = 0.5;
+        // How fast a gust at full strength rocks them, rad/s. A car tips over from about 3.
+        private const float RockParked = 1.4f, RockTraffic = 0.7f, RockHeavy = 1.2f;
 
-        private struct Shove { internal Rigidbody Body; internal WorldDynamicObject Owner; internal PlayerVehicle Vehicle; internal Vector3 Way; internal float Strength; internal Count Took; }
-        // What was shoved for one player in one gust.
-        private sealed class Count { internal int Taken; }
+        private enum Way { Slide, Rock, Drive, Hang }
+
+        private sealed class Thing
+        {
+            internal Rigidbody Body;
+            internal WorldDynamicObject Owner;
+            internal PlayerVehicle Vehicle;
+            internal Engine.Live Live;
+            internal int Gust, Frame;
+            internal float Distance, Rocks;
+            internal Way Way;
+            internal Count Took;
+            internal double NextPulse;
+            /// <summary>We took the game's parking pin off, so we hand it back.</summary>
+            internal bool Ours, Unpinning;
+        }
+
+        // What moves for one player in one gust.
+        private sealed class Count { internal int Loose, Parked, Driving, Hung; }
 
         private static readonly Dictionary<int, int> LastGust = new Dictionary<int, int>();
-        private static readonly Queue<Shove> Waiting = new Queue<Shove>();
+        private static readonly Queue<Thing> Waiting = new Queue<Thing>();
+        private static readonly Dictionary<int, Thing> Blown = new Dictionary<int, Thing>();
+        private static readonly List<int> Done = new List<int>();
+        private static readonly List<Thing> Found = new List<Thing>();
         private static readonly HashSet<int> Seen = new HashSet<int>();
         private static double _nextLook;
         private static bool _warned;
 
-        /// <summary>For the self-test.</summary>
-        internal static int Shoved;
+        /// <summary>For the self-test: things a gust took hold of, by what it does to them, and the longest step.</summary>
+        internal static int Shoved, Rocked, Swung;
         internal static double LongestMs;
 
         internal static void Step(double now)
@@ -39,75 +61,195 @@ namespace Disasters
                 if (!begins || now < _nextLook || !ObjectCatch.Active(live)) continue;
                 LastGust[v.Entry.Id] = gust;
                 _nextLook = now + Every;
-                Look(ObjectCatch.Twister(live), (float)v.Gusts.All[gust].Strength);
+                Look(live, gust);
                 break;
             }
             bool job = Waiting.Count > 0 && Candidates.AnyJob();
             for (int i = 0; i < AStep && Waiting.Count > 0; i++)
             {
                 // One bad object must not end the tornados.
-                try { Push(Waiting.Dequeue(), job, now); }
-                catch (Exception e)
-                {
-                    if (!_warned) Plugin.Write.LogWarning("the wind couldn't shove something: " + e);
-                    _warned = true;
-                }
+                try { Take(Waiting.Dequeue(), job, now); }
+                catch (Exception e) { Warn(e); }
+            }
+            Done.Clear();
+            foreach (var pair in Blown)
+            {
+                bool more = false;
+                try { more = Blow(pair.Value, now); }
+                catch (Exception e) { Warn(e); }
+                if (!more) Done.Add(pair.Key);
+            }
+            foreach (int id in Done)
+            {
+                var thing = Blown[id];
+                Blown.Remove(id);
+                LetGo(thing, now);
             }
             LongestMs = Math.Max(LongestMs, (Time.realtimeSinceStartup - began) * 1000.0);
         }
 
+        private static void Warn(Exception e)
+        {
+            if (!_warned) Plugin.Write.LogWarning("the wind couldn't move something: " + e);
+            _warned = true;
+        }
+
+        /// <summary>Everything ends: <see cref="ObjectCatch.ReleaseAll"/> gives the parking pins back.</summary>
         internal static void End()
         {
             LastGust.Clear();
             Waiting.Clear();
+            Blown.Clear();
         }
 
-        private static void Look(Twister t, float gust)
+        private static V3 Plain(Vector3 v) => new V3(v.x, v.y, v.z);
+        private static Vector3 Unity(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
+
+        private static void Look(Engine.Live live, int gust)
         {
-            double wind = Catch.WindRadius(t), inner = Catch.LiftRadius(CatchKind.Prop, t);
+            var t = ObjectCatch.Twister(live);
             Seen.Clear();
             foreach (var player in Net.LocalPlayers)
             {
                 var at = player.Position;
                 if (!at.HasValue) continue;
-                int found = 0;
+                Found.Clear();
                 var took = new Count();
-                foreach (var c in Physics.OverlapSphere(at.Value, Round, ~0, QueryTriggerInteraction.Ignore))
-                {
-                    if (found >= Queued) break;
-                    var body = c ? c.attachedRigidbody : null;
-                    if (!body || body.isKinematic || !Seen.Add(body.GetInstanceID())) continue;
-                    var p = body.position;
-                    double d = Catch.Distance(t, new V3(p.x, p.y, p.z));
-                    if (d <= inner || d > wind) continue;
-                    var owner = body.GetComponentInParent<WorldDynamicObject>();
-                    if (!owner || ObjectCatch.Entries.ContainsKey(owner.GetInstanceID())) continue;
-                    var way = new Vector3((float)t.Foot.X - p.x, 0f, (float)t.Foot.Z - p.z).normalized;
-                    way = (way + 0.35f * new Vector3(-way.z, 0f, way.x)).normalized;
-                    float strength = gust * (float)(LifeCurve.Lerp(1, 0.35, d / wind) * Tuning.Strength);
-                    Waiting.Enqueue(new Shove { Body = body, Owner = owner, Vehicle = body.GetComponentInParent<PlayerVehicle>(), Way = way, Strength = strength, Took = took });
-                    found++;
-                }
+                // Only the layer loose things are on: a wide search of every layer costs too much in town.
+                foreach (var c in Physics.OverlapSphere(at.Value, Round, LayerMask.GetMask("DynamicObject"), QueryTriggerInteraction.Ignore))
+                    if (c) Find(c.attachedRigidbody, null, at.Value, t, live, gust, took);
+                // A parked car's colliders can be off, so cars come from the game's own list.
+                foreach (var v in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
+                    if (v && v.gameObject.activeInHierarchy && Vector3.Distance(v.transform.position, at.Value) <= Round)
+                        Find(v.GetComponent<Rigidbody>(), v, at.Value, t, live, gust, took);
+                Found.Sort((x, y) => x.Distance.CompareTo(y.Distance));
+                foreach (var thing in Found) Waiting.Enqueue(thing);
             }
         }
 
-        private static void Push(Shove s, bool job, double now)
+        private static void Find(Rigidbody body, PlayerVehicle vehicle, Vector3 player, Twister t, Engine.Live live, int gust, Count took)
         {
-            if (s.Took.Taken >= Most || !s.Body || !s.Owner || s.Body.isKinematic || s.Owner.networkObject == null) return;
-            var verdict = Candidates.Judge(s.Owner, s.Body, s.Vehicle, job, now);
-            // Traffic steers itself; everything the tornado may not take is left alone here too.
-            if (!CatchRules.Takes(verdict) || verdict == Verdict.Traffic) return;
-            if (Candidates.Roofed(s.Owner, s.Body, now)) return;
-            s.Took.Taken++;
-            Shoved++;
-            var over = Vector3.Cross(Vector3.up, s.Way);
-            if (verdict == Verdict.Driven) s.Body.AddForce(s.Way * (0.6f * s.Strength), ForceMode.VelocityChange);
-            else if (s.Vehicle || s.Body.mass > LightMass) s.Body.AddTorque(over * (0.3f * s.Strength), ForceMode.VelocityChange);
-            else
+            if (!body || body.isKinematic || Blown.ContainsKey(body.GetInstanceID()) || !Seen.Add(body.GetInstanceID())) return;
+            if (Catch.WindShare(t, Catch.Distance(t, Plain(body.position))) <= 0) return;
+            var owner = vehicle ? vehicle.GetWorldDynamicObject() : body.GetComponentInParent<WorldDynamicObject>();
+            if (!vehicle && body.GetComponentInParent<PlayerVehicle>()) return;
+            if (!owner && !Hangs(body)) return;
+            Found.Add(new Thing
             {
-                s.Body.AddForce(s.Way * (4f * s.Strength) + Vector3.up * s.Strength, ForceMode.VelocityChange);
-                s.Body.AddTorque(over * (4f * s.Strength), ForceMode.VelocityChange);
+                Body = body, Owner = owner, Vehicle = vehicle, Live = live, Gust = gust, Took = took,
+                Distance = Vector3.Distance(body.position, player),
+            });
+        }
+
+        // Shop and house doors, swings and the roundabout: they hang on a joint, so they can't be lost.
+        private static bool Hangs(Rigidbody body)
+        {
+            if (body.GetComponent<Swing>())
+            {
+                var seat = body.GetComponent<ActionEnterExitInteract>();
+                return !seat || seat.GetControllersInVehicleCount() == 0;
             }
+            return body.GetComponent<Door>() ? !body.name.Contains("Interior") : body.name.StartsWith("PGRoundAbout", StringComparison.Ordinal);
+        }
+
+        // The tornado itself drags it already.
+        private static bool Dragged(Thing thing)
+        {
+            if (!thing.Owner || !ObjectCatch.Entries.TryGetValue(thing.Owner.GetInstanceID(), out var held)) return false;
+            return held.Lifted || (held.Pull != null
+                && Catch.Distance(ObjectCatch.Twister(held.Pull), Plain(thing.Body.position)) <= Catch.PullRadius(held.Kind, ObjectCatch.Twister(held.Pull)));
+        }
+
+        private static void Take(Thing thing, bool job, double now)
+        {
+            var body = thing.Body;
+            var took = thing.Took;
+            if (!body || body.isKinematic || Blown.ContainsKey(body.GetInstanceID())) return;
+            if (!thing.Owner)
+            {
+                if (took.Hung >= MostHung) return;
+                took.Hung++;
+                Swung++;
+                thing.Way = Way.Hang;
+                Blown.Add(body.GetInstanceID(), thing);
+                return;
+            }
+            if (thing.Owner.networkObject == null || Dragged(thing)) return;
+            bool driving = thing.Vehicle && (Candidates.Occupied(thing.Vehicle) || Candidates.TrafficDriver(thing.Vehicle));
+            if (thing.Vehicle ? (driving ? took.Driving >= MostDriving : took.Parked >= MostParked) : took.Loose >= MostLoose) return;
+            var verdict = Candidates.Judge(thing.Owner, body, thing.Vehicle, job, now);
+            // Everything the tornado may not take is left alone here too.
+            if (!CatchRules.Takes(verdict) || Candidates.Roofed(thing.Owner, body, now)) return;
+            if (driving) took.Driving++;
+            else if (thing.Vehicle) took.Parked++;
+            else took.Loose++;
+            if (verdict == Verdict.Driven) thing.Way = Way.Drive;
+            else if (thing.Vehicle || body.mass > LightMass)
+            {
+                thing.Way = Way.Rock;
+                thing.Rocks = verdict == Verdict.Traffic ? RockTraffic : thing.Vehicle ? RockParked : RockHeavy;
+                Rocked++;
+                if (verdict == Verdict.Car && !ObjectCatch.Holding(thing.Vehicle))
+                {
+                    ObjectCatch.Unpin(thing.Vehicle);
+                    thing.Ours = thing.Unpinning = true;
+                    thing.Frame = Time.frameCount;
+                }
+            }
+            else thing.Way = Way.Slide;
+            if (thing.Way != Way.Rock) Shoved++;
+            Blown.Add(body.GetInstanceID(), thing);
+        }
+
+        // False once the gust is over for it.
+        private static bool Blow(Thing thing, double now)
+        {
+            var body = thing.Body;
+            var v = thing.Live.Vortex;
+            if (!body || !body.gameObject.activeInHierarchy || body.isKinematic || !ObjectCatch.Active(thing.Live)
+                || v.Gusts.Index(v.Age) != thing.Gust || v.Age > v.Gusts.All[thing.Gust].Start + v.Gusts.All[thing.Gust].Length
+                || Dragged(thing)) return false;
+            if (thing.Unpinning)
+            {
+                // The pin goes at the end of the frame; still there after it, a mission or a shop holds the car.
+                if (Time.frameCount <= thing.Frame) return true;
+                if (ObjectCatch.Locked(thing.Vehicle)) return false;
+                thing.Unpinning = false;
+            }
+            var t = ObjectCatch.Twister(thing.Live);
+            var at = Plain(body.worldCenterOfMass);
+            double level = v.Gust * Catch.WindShare(t, Catch.Distance(t, at)) * Tuning.Strength;
+            if (level < Catch.LeastWind) return true;
+            var way = Unity(Catch.WindWay(t, at));
+            switch (thing.Way)
+            {
+                case Way.Slide:
+                    // A little over its middle, so it tips and rolls instead of only sliding.
+                    var a = Unity(Catch.Blown(way.x, way.z, Plain(body.velocity), level, -Physics.gravity.y));
+                    body.AddForceAtPosition(a * body.mass, body.worldCenterOfMass + Vector3.up * 0.25f, ForceMode.Force);
+                    break;
+                case Way.Drive:
+                    body.AddForce(way * (3f * (float)level), ForceMode.Acceleration);
+                    break;
+                case Way.Hang:
+                    body.AddForce(way * (12f * (float)level), ForceMode.Acceleration);
+                    break;
+                case Way.Rock:
+                    if (now < thing.NextPulse) break;
+                    thing.NextPulse = now + Pulse;
+                    var over = Vector3.Cross(Vector3.up, way);
+                    float missing = thing.Rocks * (float)Math.Min(1, level) - Vector3.Dot(body.angularVelocity, over);
+                    if (missing > 0f) body.AddTorque(over * missing, ForceMode.VelocityChange);
+                    break;
+            }
+            return true;
+        }
+
+        private static void LetGo(Thing thing, double now)
+        {
+            // Taken by the tornado meanwhile: it hands the pin back itself.
+            if (!thing.Ours || !thing.Vehicle || (thing.Owner && ObjectCatch.Entries.ContainsKey(thing.Owner.GetInstanceID()))) return;
+            TrafficCare.Add(thing.Vehicle, false, now);
         }
     }
 }

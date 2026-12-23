@@ -27,6 +27,8 @@ namespace DisastersSelfTest
             internal Vector3 From, Last;
             internal float Up, Air, Below, Moved;
             internal bool Held, Lifted, Pushed;
+            /// <summary>Where it first was under the ground.</summary>
+            internal string Deep;
             private GameObject _copy;
 
             // Kept once seen: the game destroys the original five seconds after replacing it, and the mod forgets its
@@ -53,12 +55,15 @@ namespace DisastersSelfTest
                 var now = Now;
                 if (!now) return;
                 var body = now.GetComponentInChildren<Rigidbody>();
-                var at = body ? body.position : now.transform.position;
+                // Replaced or being deleted: switched off, and its place reads as nothing useful.
+                if (!body) return;
+                var at = body.position;
                 Last = at;
                 Moved = Mathf.Max(Moved, Vector3.Distance(at, From));
                 float ground = Ground.Terrain(at.x, at.z, out var h) ? (float)h : From.y;
                 float over = at.y - ground;
                 Up = Mathf.Max(Up, at.y - From.y);
+                if (over < -3f && Below >= -3f) Deep = $"{Name} at {at}, {Time.time:F0} s";
                 Below = Mathf.Min(Below, over);
                 if (over > 2f) Air += Time.deltaTime;
                 var wdo = now.GetComponent<WorldDynamicObject>();
@@ -357,6 +362,7 @@ namespace DisastersSelfTest
             {
                 if (!one.Now)
                 {
+                    if (InSea(one.Last)) { Info($"DATA {id} {one.Name} went in the sea at {one.Last}"); continue; }
                     // The game deletes ordinary things that land in a chunk nobody has loaded.
                     if (UnitySingleton<WorldManager>.Instance.IsChunkLoaded(WorldManager.WorldToChunkSpace(one.Last)))
                         aloft.Add($"{one.Name} is gone, last at {one.Last}");

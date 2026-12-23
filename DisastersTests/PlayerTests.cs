@@ -329,7 +329,7 @@ internal static class PlayerTests
         var locked = near;
         locked.Locked = true;
         var low = near;
-        low.Position = new V3(5, -3.5, 0);
+        low.Position = new V3(5, -6, 0);
         var high = near;
         high.Position = new V3(5, 46, 0);
         _check("B74 a locked ragdoll, below the foot or above the top: not touched",

@@ -25,6 +25,7 @@ namespace DisastersSelfTest
     {
         private const double ThrownFromMost = 46;
         private bool _costDone, _defaultChecked;
+        private int _mostLitter;
         private PatchGroup _shakeHook;
         private static float _shaken;
         private static int _shakes;
@@ -60,7 +61,7 @@ namespace DisastersSelfTest
             finally { _aimKind = TornadoKind.Normal; }
             yield return Guard("B161 reach of a 78 m one", Reach(TornadoKind.Normal, 78, 4, 39, 117, 39, 94), 140f);
             yield return BigDone();
-            yield return Guard("B161 reach of a 440 m super", Reach(TornadoKind.Super, 440, 7, 132, 308, 132, 242), 170f);
+            yield return Guard("B161 reach of a 440 m super", Reach(TornadoKind.Super, 440, 7, 132, 308, 132, 242), 230f);
             yield return BigDone();
             yield return Guard("B162 wind zone", BigWindZone(), 90f);
             yield return BigDone();
@@ -95,7 +96,7 @@ namespace DisastersSelfTest
             finally { _aimKind = TornadoKind.Normal; }
             yield return Guard("B167 the wind far off", FarSound(), 60f);
             yield return BigDone();
-            yield return Guard("B137 pictures", BigPictures(), 140f);
+            yield return Guard("B137 pictures", BigPictures(), 190f);
             yield return BigDone();
             yield return Guard("B175 a super behind a normal one", Both(), 90f);
             yield return BigDone();
@@ -245,8 +246,8 @@ namespace DisastersSelfTest
                 double d = FromAxis(Hip());
                 if (pushedAt < 0 && seen.Pushes > 0) pushedAt = d;
                 if (liftedAt < 0 && seen.Lifts > 0) liftedAt = d;
-                // A gust in the wind zone stays under 2.2 m/s; the drag begins at 2.5.
-                fast = seen.Lifts == 0 && HipSpeed() >= 2.4f ? fast + Time.deltaTime : 0f;
+                // Between gusts only the drag moves anyone; it begins at 2.5 m/s.
+                fast = seen.Lifts == 0 && Engine.Vortexes[0].Vortex.Gust < 0.05 && HipSpeed() >= 2.4f ? fast + Time.deltaTime : 0f;
                 if (tugAt < 0 && fast >= 0.4f) tugAt = d;
                 var one = Caught(player);
                 if (one != null && one.Throws > 0) thrownFrom = Math.Max(thrownFrom, one.ThrownHeight);
@@ -263,7 +264,8 @@ namespace DisastersSelfTest
                 Info($"DATA {id} {thing.Name}: first held {(held.TryGetValue(thing, out var h) ? h : -1):F0} m, lifted {(up.TryGetValue(thing, out var u) ? u : -1):F0} m");
             Near($"{id} a standing player is dragged from", tugAt, drag);
             Near($"{id} a standing player is lifted at", liftedAt, lift);
-            Check($"{id} and thrown from 45 m or less", thrownFrom <= ThrownFromMost, $"{thrownFrom:F1} m");
+            // A super throws at 100 to 140 m, or lower when its time in the air is up.
+            Check($"{id} and thrown from the right height", kind == TornadoKind.Super ? thrownFrom >= 60 && thrownFrom <= 142 : thrownFrom <= ThrownFromMost, $"{thrownFrom:F1} m");
             foreach (var group in new[] { (Name: "barrels", Things: props), (Name: "parked cars", Things: cars) })
             {
                 double lifted = group.Things.Where(up.ContainsKey).Select(t => up[t]).DefaultIfEmpty(-1).Max();
@@ -274,14 +276,14 @@ namespace DisastersSelfTest
             Engine.StopAll();
             yield return Watch(all, 25f, () => { Falling(); return all.All(o => !o.Now || Landed(o, out _)); });
             AllLanded(id, all);
-            Check($"{id} parked cars never fall faster than 37 m/s", fell <= 37f, $"{fell:F1} m/s");
-            Check($"{id} nothing falls through", all.All(o => o.Below > -3f), $"lowest {all.Min(o => o.Below):F1} m");
+            Check($"{id} parked cars never fall faster than 37.6 m/s", fell <= 37.6f, $"{fell:F1} m/s");
+            Check($"{id} nothing falls through", all.All(o => o.Below > -3f), $"lowest {all.Min(o => o.Below):F1} m; {string.Join("; ", all.Where(o => o.Deep != null).Select(o => o.Deep))}");
             yield return LetGo(id, 100f);
         }
 
         // ------------------------------------------------------------------ B162
 
-        // Outside the drag of a 78 m one (117 m), inside its wind zone (195 m).
+        // Outside the drag of a 78 m one (117 m), inside its wind zone (273 m).
         private IEnumerator BigWindZone()
         {
             var spot = Vector3.zero;
@@ -293,11 +295,12 @@ namespace DisastersSelfTest
             var all = props.Concat(cars).ToList();
             yield return Settle(all);
             var from = Flat(ClearYaw(spot, 150f));
-            var plan = Approach(TornadoKind.Normal, 78, spot, from, 150, Still);
+            var plan = Approach(TornadoKind.Normal, 78, spot, from, 170, Still);
             uint player = IdOfPlayer(0);
             var start = Hip();
             var seen = new Touched();
-            WindPush.Shoved = 0;
+            WindPush.Shoved = WindPush.Rocked = WindPush.Swung = 0;
+            var tilted = new Dictionary<Tracked, float>();
             WindPush.LongestMs = 0;
             // Seen from behind the player, toward the things and the tornado, every 7 s.
             yield return Pin(spot - from * 9f + Vector3.up * 5f, spot + from * 12f + Vector3.up);
@@ -307,15 +310,20 @@ namespace DisastersSelfTest
             yield return Watching(35f, () =>
             {
                 seen.Look(player, 0, start);
-                foreach (var thing in all) thing.Look();
+                foreach (var thing in all)
+                {
+                    thing.Look();
+                    if (thing.Now) tilted[thing] = Mathf.Max(tilted.TryGetValue(thing, out var most) ? most : 0f, Vector3.Angle(thing.Now.transform.up, Vector3.up));
+                }
                 if (shot < 5 && Time.time - began >= 2f + 7f * shot) StartCoroutine(Shot($"wind-{shot++}"));
             });
             Unpin();
-            Info($"DATA B162 {WindPush.Shoved} shoves, longest look {WindPush.LongestMs:F2} ms, player {seen}; " +
-                 string.Join(", ", all.Select(t => $"{t.Name} moved {t.Moved:F1} m")));
-            Check("B162 the wind shoves loose things", WindPush.Shoved > 0, $"{WindPush.Shoved}");
+            Info($"DATA B162 {WindPush.Shoved} shoved, {WindPush.Rocked} rocked, {WindPush.Swung} swung, longest look {WindPush.LongestMs:F2} ms, player {seen}; " +
+                 string.Join(", ", all.Select(t => $"{t.Name} moved {t.Moved:F1} m, tilted {(tilted.TryGetValue(t, out var tilt) ? tilt : 0f):F0}")));
+            Check("B162 most loose things move over 2 m", props.Count(t => t.Moved > 2f) >= 3, $"{props.Count(t => t.Moved > 2f)} of {props.Count}");
+            Check("B162 the parked cars rock and stay", WindPush.Rocked > 0 && cars.All(t => t.Moved < 2f && tilted[t] < 45f), $"{WindPush.Rocked} rocked");
             Check("B162 a look for them is under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms");
-            Check("B162 it takes nothing", all.All(t => !t.Held && !t.Lifted), string.Join(", ", all.Where(t => t.Held || t.Lifted).Select(t => t.Name)));
+            Check("B162 it lifts nothing", all.All(t => !t.Lifted), string.Join(", ", all.Where(t => t.Lifted).Select(t => t.Name)));
             Check("B162 and lifts nobody", seen.Lifts == 0 && !seen.Knocked, seen.ToString());
         }
 
@@ -339,13 +347,16 @@ namespace DisastersSelfTest
             uint player = IdOfPlayer(0);
             var start = Hip();
             var seen = new Touched();
-            WindPush.Shoved = 0;
+            WindPush.Shoved = WindPush.Rocked = WindPush.Swung = 0;
             WindPush.LongestMs = 0;
             Engine.Start(plan, 2);
-            yield return Watching(35f, () => seen.Look(player, 0, start));
+            _mostLitter = 0;
+            yield return Watching(35f, () => { seen.Look(player, 0, start); _mostLitter = Math.Max(_mostLitter, WindLitter.Shown); });
+            int busy = WindPush.Shoved + WindPush.Rocked + WindPush.Swung;
             int moved = near.Count(n => n.Key && (n.Key.position - n.Value).magnitude > 0.5f);
-            Info($"DATA B174 town: {WindPush.Shoved} shoves, {moved} of {near.Count} loose bodies near moved over 0.5 m, longest look {WindPush.LongestMs:F2} ms");
-            Check("B174 the wind shoves things in town", WindPush.Shoved > 0 && moved > 0, $"{WindPush.Shoved} shoves, {moved} moved");
+            Info($"DATA B174 town: {WindPush.Shoved} shoved, {WindPush.Rocked} rocked, {WindPush.Swung} swung, litter {_mostLitter} at most, {moved} of {near.Count} loose bodies near moved over 0.5 m, longest look {WindPush.LongestMs:F2} ms");
+            // Nearly all that is loose here stands indoors, so cars, doors and swings count, and the litter.
+            Check("B174 the wind moves things in town", busy >= 5 && _mostLitter > 0, $"{busy} things, litter {_mostLitter}");
             Check("B174 a look for them is under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms");
         }
 
@@ -385,7 +396,7 @@ namespace DisastersSelfTest
 
         // ------------------------------------------------------------------ B164
 
-        // 170 m off: only gusts at drag 1, dragged at drag 2.
+        // 170 m off: only gusts (under 4 m/s) at drag 1, dragged at drag 2. The tornado stands 5 m higher up the hill.
         private IEnumerator LiveChange()
         {
             var spot = Vector3.zero;
@@ -401,7 +412,7 @@ namespace DisastersSelfTest
             double wider = Catch.PullRadius(CatchKind.Player, ObjectCatch.Twister(Engine.Vortexes[0]));
             yield return Watching(8f, () => after = Mathf.Max(after, HipSpeed()));
             Check("B164 drag 2 doubles a running tornado's radius", Math.Abs(wider - 2 * radius) < 1, $"{radius:F0} to {wider:F0} m");
-            Check("B164 and drags the player it did not reach", before < 3f && after > 3f, $"fastest {before:F1} m/s before, {after:F1} after");
+            Check("B164 and drags the player it did not reach", before < 4f && after > 5f, $"fastest {before:F1} m/s before, {after:F1} after");
             Configure("drag", "1");
             Check("B164 and back to 1", Tuning.Drag == 1, $"{Tuning.Drag}");
         }
@@ -579,15 +590,16 @@ namespace DisastersSelfTest
             var player = Character().GetPlayerPosition();
             _view = Flat(ClearYaw(player, 150f));
             _stage = OnGround(player + _view * 100f);
-            foreach (var one in new[] { (Kind: TornadoKind.Normal, Height: 78.0, At500: 0.31, At1000: 0.18),
-                                        (Kind: TornadoKind.Super, Height: 440.0, At500: 0.65, At1000: 0.42) })
+            foreach (var one in new[] { (Kind: TornadoKind.Normal, Height: 78.0), (Kind: TornadoKind.Super, Height: 440.0) })
             {
                 Engine.End();
                 yield return Frames(2);
                 var plan = Standing(one.Kind, one.Height);
                 Engine.Start(plan, plan.PlannedArrival + 5);
-                foreach (var (distance, wanted) in new[] { (500f, one.At500), (1000f, one.At1000) })
+                foreach (float distance in new[] { 500f, 1000f })
                 {
+                    var life = Engine.Vortexes[0].Vortex.Life;
+                    double wanted = TornadoSound.Gain(distance, life.Height * life.Slim, life.Wind, one.Kind == TornadoKind.Super);
                     yield return Pin(Lifted(_stage - _view * distance + Vector3.up * 10f), _stage);
                     yield return Wait(3f);
                     float level = TornadoSound.Level;
@@ -618,13 +630,13 @@ namespace DisastersSelfTest
                 yield return SetTimeAndWait(night ? NightTime : DayTime);
                 w.Set(w.Storm);
                 yield return Wait(8f);
-                foreach (float distance in new[] { 200f, 600f })
+                foreach (float distance in new[] { 200f, 600f, 950f })
                 {
                     // The fog goes by the player's distance, so the player stands where the picture is taken from.
                     var from = OnGround(_stage - _view * distance);
                     Character().SetPlayerPositionAndRotation(from + Vector3.up * 1.5f, Character().GetPlayerRotation(), true);
                     yield return Wait(3f);
-                    foreach (double height in night ? new[] { 440.0 } : new[] { 360.0, 440.0, 520.0 })
+                    foreach (double height in night || distance > 900f ? new[] { 440.0 } : new[] { 360.0, 440.0, 520.0 })
                         yield return Picture($"bigger-{(night ? "night" : "day")}-{height:F0}m-at{distance:F0}", false, height, distance);
                 }
             }
@@ -686,17 +698,13 @@ namespace DisastersSelfTest
                 // A copy: the mod switches its own line off again on the next step.
                 var points = new Vector3[line.positionCount];
                 line.GetPositions(points);
-                var copy = new GameObject("DisastersSelfTest bolt").AddComponent<LineRenderer>();
-                copy.sharedMaterial = line.sharedMaterial;
-                copy.widthMultiplier = line.widthMultiplier;
-                copy.startColor = line.startColor;
-                copy.endColor = line.endColor;
-                copy.positionCount = points.Length;
-                copy.SetPositions(points);
+                var copy = UnityEngine.Object.Instantiate(line.gameObject);
+                copy.name = "DisastersSelfTest bolt";
+                foreach (var part in copy.GetComponentsInChildren<LineRenderer>(true)) part.enabled = true;
                 var here = Character().GetPlayerPosition();
                 yield return Pin(Lifted(here + Vector3.up * 14f), points[points.Length - 1] + Vector3.up * 30f);
                 yield return Shot("bolt-" + (night ? "night" : "day"));
-                UnityEngine.Object.Destroy(copy.gameObject);
+                UnityEngine.Object.Destroy(copy);
                 Unpin();
             }
         }

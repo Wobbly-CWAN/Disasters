@@ -251,7 +251,7 @@ namespace Disasters
                 if (!v || !v.gameObject.activeInHierarchy) continue;
                 var p = v.transform.position;
                 double d = Catch.Distance(t, Plain(p));
-                if ((d > reach && (d > drivenReach || !Candidates.Occupied(v))) || p.y < foot.y - Under || p.y > foot.y + height) continue;
+                if ((d > reach && (d > drivenReach || !Candidates.Occupied(v))) || p.y < foot.y - Math.Max(Under, Catch.Below(d)) || p.y > foot.y + height) continue;
                 var owner = v.GetWorldDynamicObject();
                 var body = v.GetComponent<Rigidbody>();
                 if (owner && body && seen.Add(owner.GetInstanceID())) Found.Add((d, owner, body, v));
@@ -269,7 +269,9 @@ namespace Disasters
                 int id = body.GetInstanceID();
                 if (!Owners.TryGetValue(id, out var owner)) Owners[id] = owner = body.GetComponentInParent<WorldDynamicObject>();
                 if (!owner || !seen.Add(owner.GetInstanceID()) || owner.GetComponentInParent<PlayerVehicle>()) continue;
-                Found.Add((Catch.Distance(t, Plain(body.position)), owner, body, null));
+                // The discs reach past the drag; out there it would only be taken and let go again, over and over.
+                double d = Catch.Distance(t, Plain(body.position));
+                if (dry || d <= Catch.PullRadius(CatchKind.Prop, t) + Beyond) Found.Add((d, owner, body, null));
             }
             Found.Sort((x, y) => x.Distance.CompareTo(y.Distance));
         }
@@ -448,18 +450,24 @@ namespace Disasters
         // A vehicle's colliders may be off and its body pinned: wake it, then take our hold, which unpins it.
         private static void Wake(Held held)
         {
-            if (_wakes)
-            {
-                try { WakeColliders(held.Vehicle); }
-                catch (TypeLoadException) { _wakes = false; }
-                catch (MissingMethodException) { _wakes = false; }
-            }
-            Hold(held.Vehicle);
+            Unpin(held.Vehicle);
             held.Frame = Time.frameCount;
         }
 
+        /// <summary>Also for the wind; <see cref="TrafficCare"/> puts the pin back once the car is still.</summary>
+        internal static void Unpin(PlayerVehicle vehicle)
+        {
+            if (_wakes)
+            {
+                try { WakeColliders(vehicle); }
+                catch (TypeLoadException) { _wakes = false; }
+                catch (MissingMethodException) { _wakes = false; }
+            }
+            Hold(vehicle);
+        }
+
         // A mission or a shop holds it when the pin is still there a frame after our hold.
-        private static bool Locked(PlayerVehicle vehicle) =>
+        internal static bool Locked(PlayerVehicle vehicle) =>
             vehicle.IsLockedMovement() || vehicle.GetComponentsInChildren<Transform>(true).Any(c => c.name == "Movement Lock");
 
         private static void Prepare(Held held, double now)

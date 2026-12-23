@@ -13,9 +13,9 @@ namespace Disasters
     internal static class StormBolts
     {
         private const string ThunderPath = "event:/Ambience/Amb_LightningStrike";
-        private const float Width = 1.2f, Volume = 0.6f, MinDistance = 30f, MaxDistance = 4000f, PulledDistance = 8f;
-        private const float LowestCloud = 80f, Lean = 30f, Jag = 7f;
-        private const int Points = 14;
+        private const float Width = 1.6f, Glow = 7f, Volume = 0.6f, MinDistance = 30f, MaxDistance = 4000f, PulledDistance = 8f;
+        private const float LowestCloud = 240f, Lean = 45f, Jag = 9f;
+        private const int Points = 24, Twigs = 2, TwigPoints = 7;
 
         /// <summary>For the self-test: strikes so far, thunders started, and the closest any came to a player.</summary>
         internal static int Strikes, Thunders;
@@ -30,7 +30,8 @@ namespace Disasters
         private static Vector3 _at;
         /// <summary>Where the last one struck.</summary>
         internal static Vector3 At => _at;
-        private static LineRenderer _line;
+        private static LineRenderer _line, _glow;
+        private static readonly LineRenderer[] Branches = new LineRenderer[Twigs];
         private static Material _material;
         private static bool _noLine, _noThunder, _broken;
 
@@ -54,7 +55,7 @@ namespace Disasters
             _flashFrom = _thunderAt = null;
             if (_line) Object.Destroy(_line.gameObject);
             if (_material) Object.Destroy(_material);
-            _line = null;
+            _line = _glow = null;
             _material = null;
         }
 
@@ -65,7 +66,7 @@ namespace Disasters
                 _rng = new Rng((Engine.Vortexes.Count > 0 ? Engine.Vortexes[0].Vortex.Entry.Plan.Seed : 1u) ^ 0x2c1b3c6du);
                 _next = now + BoltPlan.Gap(_rng);
             }
-            if (_line) _line.enabled = _flashFrom.HasValue && BoltPlan.Lit(now - _flashFrom.Value);
+            if (_line) Show(_flashFrom.HasValue && BoltPlan.Lit(now - _flashFrom.Value));
             if (_thunderAt.HasValue && now >= _thunderAt.Value)
             {
                 _thunderAt = null;
@@ -106,12 +107,9 @@ namespace Disasters
                     return false;
                 }
                 _material = new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset };
-                _line = new GameObject("disasters bolt").AddComponent<LineRenderer>();
-                _line.material = _material;
-                _line.widthMultiplier = Width;
-                _line.startColor = _line.endColor = new Color(0.85f, 0.9f, 1f);
-                _line.positionCount = Points;
-                _line.enabled = false;
+                _line = Line("disasters bolt", null, Points, Width, 1f);
+                _glow = Line("disasters bolt glow", _line.transform, Points, Glow, 0.22f);
+                for (int i = 0; i < Twigs; i++) Branches[i] = Line("disasters bolt branch", _line.transform, TwigPoints, 0.5f * Width, 0.8f);
             }
             // From the tallest tornado's cloud down.
             float height = LowestCloud;
@@ -122,9 +120,40 @@ namespace Disasters
                 var point = Vector3.Lerp(top, bottom, i / (Points - 1f));
                 if (i > 0 && i < Points - 1) point += new Vector3(Spread(Jag), 0f, Spread(Jag));
                 _line.SetPosition(i, point);
+                _glow.SetPosition(i, point);
             }
-            _line.enabled = true;
+            foreach (var branch in Branches)
+            {
+                // Off the middle of the bolt, down and outward.
+                int from = (int)_rng.Range(0.35 * Points, 0.75 * Points);
+                var start = _line.GetPosition(from);
+                double angle = _rng.Range(0, 2 * Math.PI);
+                var step = new Vector3((float)Math.Sin(angle), -1.1f, (float)Math.Cos(angle)) * (0.03f * height);
+                for (int i = 0; i < TwigPoints; i++)
+                    branch.SetPosition(i, i == 0 ? start : start + step * i + new Vector3(Spread(0.4f * Jag), 0f, Spread(0.4f * Jag)));
+            }
+            Show(true);
             return true;
+        }
+
+        private static void Show(bool on)
+        {
+            _line.enabled = _glow.enabled = on;
+            foreach (var branch in Branches) branch.enabled = on;
+        }
+
+        // Clear at the top, so it comes out of the sky and doesn't begin in mid-air.
+        private static LineRenderer Line(string name, Transform parent, int points, float width, float alpha)
+        {
+            var line = new GameObject(name).AddComponent<LineRenderer>();
+            line.transform.SetParent(parent, false);
+            line.sharedMaterial = _material;
+            line.widthMultiplier = width;
+            line.startColor = new Color(0.85f, 0.9f, 1f, parent && alpha > 0.5f ? alpha : 0f);
+            line.endColor = new Color(0.85f, 0.9f, 1f, alpha);
+            line.positionCount = points;
+            line.enabled = false;
+            return line;
         }
 
         private static float Spread(float by) => (float)_rng.Range(-by, by);

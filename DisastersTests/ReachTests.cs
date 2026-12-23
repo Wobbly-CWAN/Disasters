@@ -30,6 +30,7 @@ internal static class ReachTests
         Driving();
         Search();
         Shaking();
+        WindZone();
         Banging();
         ThrowTests.Run(check);
         Wind();
@@ -108,7 +109,7 @@ internal static class ReachTests
             double lift = Catch.LiftRadius(CatchKind.Player, t), win = Catch.WinRadius(CatchKind.Player, t),
                    drag = Catch.PullRadius(CatchKind.Player, t), wind = Catch.WindRadius(t);
             order &= lift < win && win < drag && drag < wind && Catch.Pace(t, win, 0) > 9.6 && Catch.Pace(t, drag - 0.01, 0) >= 2.4
-                     && Catch.Pace(t, drag + 1, 1) <= 2.3 && Catch.Pace(t, drag + 1, 0) == 0;
+                     && Catch.Pace(t, drag + 1, 1) <= 4.01 && Catch.Pace(t, drag + 1, 0) == 0;
             if (height != 208) { grows &= lift > last; last = lift; }
             Console.WriteLine($"info {height} m: lift {lift:F0}, beats a runner {win:F0}, drag {drag:F0}, wind {wind:F0} m; " +
                 $"things lift {Catch.LiftRadius(CatchKind.Prop, t):F0}, drag {Catch.PullRadius(CatchKind.Prop, t):F0}; driven car " +
@@ -332,6 +333,40 @@ internal static class ReachTests
         _check("B147 a taller one carries farther", new[] { 100.0, 500, 1000, 1500, 3000 }.All(d =>
             TornadoSound.Gain(d, 440, 1, true) > TornadoSound.Gain(d, 208, 1, true) && TornadoSound.Gain(d, 208, 1, true) > TornadoSound.Gain(d, 78, 1, false)), "");
         _check("B147 far off the hiss is gone and the roar is low", TornadoSound.Hiss(800, 440) == 0 && TornadoSound.FarPitch(2000, 440) < 0.75, "");
+    }
+
+    // The wind zone, on flat ground with grip 0.6: things slide farther the nearer they are, and stop between gusts; and a
+    // player down a hillside is reached, one far under the foot is not.
+    private static void WindZone()
+    {
+        const double Grip = 0.6, G = 19.62;
+        double Slide(double level, out double top)
+        {
+            double v = 0, x = 0;
+            top = 0;
+            var gust = new Gusts(7, 0);
+            for (double now = 0; now < 60; now += Dt)
+            {
+                var a = Catch.Blown(1, 0, new V3(v, 0, 0), gust.Level(now) * level, G);
+                double grip = Grip * (G - a.Y);
+                v = v <= 0 && a.X <= grip ? 0 : Math.Max(0, v + (a.X - grip) * Dt);
+                x += v * Dt;
+                top = Math.Max(top, v);
+            }
+            return x;
+        }
+        foreach (var (kind, height, near, far) in new[] { (TornadoKind.Normal, 78.0, 150.0, 250.0), (TornadoKind.Super, 440.0, 350.0, 600.0) })
+        {
+            var t = Still(kind, height);
+            double close = Slide(Catch.WindShare(t, near), out var fast), off = Slide(Catch.WindShare(t, far), out _);
+            _check($"B190 {height} m: the wind slides things, more the nearer", close > 8 && off > 3 && close > 1.3 * off && fast < 8,
+                $"in a minute {close:F0} m at {near} m and {off:F0} m at {far} m, {fast:F1} m/s at most");
+            _check($"B190 {height} m: past the zone nothing moves", Catch.WindShare(t, Catch.WindRadius(t) + 1) == 0, "");
+        }
+        var still = Still(TornadoKind.Normal, 78);
+        PlayerAct Act(double d, double y) => PlayerRules.Step(new PlayerEntry(190), new PlayerFacts { Position = new V3(d, y, 0), Grounded = true },
+            new[] { new Pulling { Id = 1, Twister = still } }, 0, () => true).Act;
+        _check("B191 someone down the hill is dragged", Act(100, -30) == PlayerAct.Outer && Act(100, -60) == PlayerAct.Nothing, "");
     }
 
     // Two minutes at 30 m and at 400 m: irregular, denser close by, a big one now and then.

@@ -34,6 +34,9 @@ namespace Disasters
         internal static double DustRadius(double height, double power, bool super) =>
             (super ? Math.Min(0.6 * height, 160) : 0.74 * height) * power;
 
+        /// <summary>The brown dust thins out with height: from up there the ground would end in a flat brown wall.</summary>
+        internal static double DustAt(double up) => 1 - LifeCurve.S(25, 70, up);
+
         /// <summary>1 at the axis to 0 a little outside the drag ring.</summary>
         internal static double Nearness(double distance, double drag, double power) =>
             drag <= 0 ? 0 : Math.Max(0, 1 - distance / (1.2 * drag)) * power;
