@@ -206,7 +206,7 @@ namespace Disasters
         }
 
         /// <summary>Once a launch, a look round that takes nothing: the first use of this code is slow, and so it is over
-        /// before anything moves.</summary>
+        /// before anything moves. That includes tying an entry to an object, done once on one that is thrown away.</summary>
         internal static void Warm(Engine.Live live)
         {
             if (_warmed) return;
@@ -277,6 +277,7 @@ namespace Disasters
             foreach (var other in Engine.Vortexes) if (Active(other)) running++;
             foreach (var held in Entries.Values) if (held.Pull == live) holding++;
             int share = Catch.Share(running);
+            bool bound = false;
             while (_judged < Found.Count)
             {
                 if (!dry && (Time.realtimeSinceStartup - began) * 1000f >= JudgeMs) return;
@@ -291,7 +292,12 @@ namespace Disasters
                     // Its scene is still loading: its marks aren't set yet. Asked again at the next look round.
                     if (item.Owner.networkObject == null) { Candidates.Refuse("NotReady", item.Vehicle); continue; }
                     var verdict = Candidates.Judge(item.Owner, item.Main, item.Vehicle, _anyJob, now);
-                    if (dry) { Candidates.Roofed(item.Owner, item.Main, now); continue; }
+                    if (dry)
+                    {
+                        Candidates.Roofed(item.Owner, item.Main, now);
+                        if (!bound) { bound = true; Bind(new Held(), item.Owner, item.Vehicle); }
+                        continue;
+                    }
                     if (CatchRules.Lasting(verdict)) Ignored.Add(id);
                     if (!CatchRules.Takes(verdict)) continue;
                     var kind = verdict == Verdict.Driven ? CatchKind.Occupied : CatchKind.Prop;
