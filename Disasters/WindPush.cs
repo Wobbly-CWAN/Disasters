@@ -19,6 +19,7 @@ namespace Disasters
         private static readonly Queue<Shove> Waiting = new Queue<Shove>();
         private static readonly HashSet<int> Seen = new HashSet<int>();
         private static double _nextLook;
+        private static bool _warned;
 
         /// <summary>For the self-test.</summary>
         internal static int Shoved;
@@ -39,7 +40,16 @@ namespace Disasters
                 break;
             }
             bool job = Waiting.Count > 0 && Candidates.AnyJob();
-            for (int i = 0; i < AStep && Waiting.Count > 0; i++) Push(Waiting.Dequeue(), job, now);
+            for (int i = 0; i < AStep && Waiting.Count > 0; i++)
+            {
+                // One bad object must not end the tornados.
+                try { Push(Waiting.Dequeue(), job, now); }
+                catch (Exception e)
+                {
+                    if (!_warned) Plugin.Write.LogWarning("the wind couldn't shove something: " + e);
+                    _warned = true;
+                }
+            }
             LongestMs = Math.Max(LongestMs, (Time.realtimeSinceStartup - began) * 1000.0);
         }
 
