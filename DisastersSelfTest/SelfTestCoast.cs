@@ -65,6 +65,7 @@ namespace DisastersSelfTest
             yield return Guard("B292 " + what, OnBoats(what, at, driven, empty, throttle), 110f);
             _throttle = 0f;
             yield return DrivenDone();
+            Check($"B292 {what}: the player is out of the boat", Presser.IsSeated != true);
         }
 
         private bool Late(string what, float needs)
@@ -103,9 +104,11 @@ namespace DisastersSelfTest
             Character().SetPlayerPositionAndRotation(OnGround(meets, 1.5f), Character().GetPlayerRotation(), true);
             int picked = PlayerCatch.Picked, threw = PlayerCatch.Threw;
             float top = 0f, still = 0f, from = Hip().y;
+            bool pictured = false;
             Engine.Start(plan, _lead);
             yield return Watching(42f, () =>
             {
+                if (!pictured && Hip().y - from >= 8f) { pictured = true; StartCoroutine(Shot($"coast-beach-{name}")); }
                 top = Mathf.Max(top, Hip().y - from);
                 still = PlayerCatch.Threw > threw && Character().GetHipRigidbody().velocity.magnitude < 2f ? still + Time.deltaTime : 0f;
             }, () => still > 1f);
@@ -133,6 +136,8 @@ namespace DisastersSelfTest
             yield return Until(() => Presser.IsSeated == true, 8f, seated);
             Check($"{id}: the player sits in the boat", seated.Ok);
             if (!seated.Ok) yield break;
+            // The game swaps the boat for its own copy when the driver gets in; the one spawned is destroyed.
+            yield return Wait(3f);
             _driven = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
                 .Where(v => v && v.gameObject.activeInHierarchy && Candidates.Occupied(v)).OrderBy(v => (v.transform.position - meets).sqrMagnitude).FirstOrDefault();
             if (!_driven) { Check($"{id}: the boat with the player in it", false); yield break; }
@@ -145,7 +150,9 @@ namespace DisastersSelfTest
             int otherId = other.GetInstanceID();
             GameObject Other() => ObjectCatch.Copies.TryGetValue(otherId, out var copy) && copy ? copy : other ? other.gameObject : null;
             float sea = (float)PathBuilder.SeaLevel, top = 0f, otherTop = 0f;
-            bool lifted = false, thrown = false, inside = true;
+            bool lifted = false, thrown = false, inside = true, pictured = false, emptyPictured = false;
+            // The copies are forgotten when the tornado ends, so the last one seen is kept.
+            GameObject seen = null;
             double liftedAt = -1;
             Engine.Start(plan, _lead);
             yield return Watching(48f, () =>
@@ -167,9 +174,14 @@ namespace DisastersSelfTest
                     thrown |= lifted && held == null;
                     top = Mathf.Max(top, com.y - sea);
                     inside &= InsideWalls(com);
+                    if (!pictured && com.y - sea >= 10f) { pictured = true; StartCoroutine(Shot($"coast-driven-{driven.Substring(0, 4)}")); }
                 }
                 var there = Other();
-                if (there) { otherTop = Mathf.Max(otherTop, there.transform.position.y - sea); inside &= InsideWalls(there.transform.position); }
+                if (!there) return;
+                seen = there;
+                otherTop = Mathf.Max(otherTop, there.transform.position.y - sea);
+                inside &= InsideWalls(there.transform.position);
+                if (!emptyPictured && there.transform.position.y - sea >= 10f) { emptyPictured = true; StartCoroutine(Shot($"coast-empty-{empty.Substring(0, 4)}")); }
             }, () => thrown && body && body.worldCenterOfMass.y < sea + 3f && otherTop > 10f && Other() && Other().transform.position.y < sea + 3f);
             _throttle = 0f;
             Engine.End();
@@ -184,6 +196,7 @@ namespace DisastersSelfTest
                 _throttle = 0f;
             }
             var last = Other();
+            if (!last) last = seen;
             Info($"DATA {id}: driven boat {top:F1} m over the sea, lifted {liftedAt:F0} m from the axis, ends {end.y - sea:F1} m over it; "
                  + $"empty boat {otherTop:F1} m over the sea, ends {(last ? (last.transform.position.y - sea).ToString("F1") : "gone")}; {speed:F1} m/s under power afterwards");
             Check($"{id}: the driven boat flies", lifted && thrown && top >= 15f, $"{top:F1} m over the sea");
@@ -201,7 +214,7 @@ namespace DisastersSelfTest
             var plan = Aim(Whole(OpenSea), 70, 8, 9, out var meets);
             int picked = PlayerCatch.Picked;
             Engine.Start(plan, _lead);
-            bool dropped = false;
+            bool dropped = false, pictured = false;
             float top = 0f, lowest = 100f;
             yield return Watching(35f, () =>
             {
@@ -216,6 +229,7 @@ namespace DisastersSelfTest
                 }
                 lowest = Mathf.Min(lowest, Hip().y - (float)PathBuilder.SeaLevel);
                 if (PlayerCatch.Picked > picked) top = Mathf.Max(top, Hip().y - (float)PathBuilder.SeaLevel);
+                if (!pictured && top >= 8f) { pictured = true; StartCoroutine(Shot("coast-swimmer")); }
             }, () => top > 12f);
             Info($"DATA {id} in the water down to {lowest:F1} m, then {top:F1} m over the sea, {(Character().IsDead() ? "dead" : "alive")}");
             Check($"{id} someone in the sea is lifted out of it", PlayerCatch.Picked > picked && top >= 8f, $"{top:F1} m");
