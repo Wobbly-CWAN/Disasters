@@ -52,6 +52,9 @@ internal static class EventTests
     private static void Conditions()
     {
         _check("B36 none with Off", Until(new EventSchedule(2), Frequency.Off, 20000) < 0, "20000 s");
+        var off = new EventSchedule(2);
+        Until(off, Frequency.Off, 1800);
+        _check("B36 time with Off doesn't count", off.Tick(1, Frequency.Sometimes, true, false, false) == EventTrigger.None, "after 30 min Off");
         _check("B36 none on a job or the menu", Until(new EventSchedule(2), Frequency.Often, 20000, eligible: false) < 0, "20000 s");
         _check("B36 none while one is live", Until(new EventSchedule(2), Frequency.Often, 20000, busy: true) < 0, "20000 s");
 

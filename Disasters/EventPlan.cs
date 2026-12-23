@@ -37,7 +37,7 @@ namespace Disasters
         /// <param name="naturalStorm">The weather is a storm that isn't the mod's.</param>
         internal EventTrigger Tick(double seconds, Frequency f, bool eligible, bool busy, bool naturalStorm)
         {
-            if (eligible && !busy)
+            if (eligible && !busy && f != Frequency.Off)
             {
                 _elapsed += seconds;
                 _cooldown = Math.Max(0, _cooldown - seconds);
