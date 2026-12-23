@@ -26,7 +26,7 @@ A normal tornado is about 145 to 325 m tall and throws you from 45 m up at most.
 
 **Driving:** a car or boat with someone in it is pulled less. Keep driving and you can get away. Stop close to the tornado and it takes the car with you in it. A boat gets away only from the edge: near the funnel it goes up, however fast it is, and comes down on the water if it can.
 
-**Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot, and you survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
+**Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot. A plane whose pilot does nothing usually crashes. You survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
 
 ## Summon and stop
 
@@ -50,7 +50,7 @@ Tornados also come by themselves, in free roam and during many jobs.
 | Garbage, harvesting, wood cutting, all building jobs | Vehicles and players fly, loose things stay |
 | All other jobs, and any job a story task asks for | None come by themselves. A summoned one takes only traffic and players |
 
-You can lose a pizza in the sea or run out of time. Then the job fails and you can start it again. What lands where nobody gets to it comes back after 20 seconds to where the tornado took it: goods, tools, and your taxi or race vehicle when it's stuck on a roof or on its side. Fire engines, ambulances, garbage and furniture trucks and farm vehicles do too, job or not. If you stand beside it, it takes a minute. So every job can still be finished or fails by itself, also with its clock stopped by a cheat. A wrecked ambulance or tractor stands at its place again once you have been a few hundred metres away.
+You can lose a pizza in the sea or run out of time. Then the job fails and you can start it again. What lands where nobody gets to it comes back after 20 seconds to where the tornado took it: goods, tools, and your taxi or race vehicle when it's stuck on a roof or on its side. Fire engines, ambulances, garbage and furniture trucks and farm vehicles do too, job or not. If you stand beside it, it takes a minute. So every job can still be finished or fails by itself, also with its clock stopped by a cheat. When a tornado wrecks or sinks one of those vehicles, another one stands where the tornado took it about half a minute later.
 
 With several players on different jobs, the strictest one counts for everyone. You can turn all this off with the setting "Tornados during jobs".
 
@@ -92,7 +92,7 @@ These are for all your worlds on this PC. Each one is a multiplier, and 1 is the
 
 ## Your save
 
-The mod backs up your world before the first tornado each time you load it. The backup goes to `CWAN-backups`, next to your saves.
+The mod backs up your world before the first tornado each time you load it. The backup goes to `CWAN-backups`, next to your saves. A new world that was never saved has nothing to back up yet, so that happens at its first save.
 
 ## Known limits
 

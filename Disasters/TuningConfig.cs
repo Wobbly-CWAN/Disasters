@@ -23,7 +23,7 @@ namespace Disasters
             Add(mod, "drag", 0.2f, 3f, "How far out it drags you. 1 is 117 m for a 78 m one, 308 m for a 440 m super." + Live, v => Tuning.Drag = v);
             Add(mod, "wind", 0f, 3f, "How far its gusts shove loose things. 1 is 195 m for a 78 m one, 528 m for a 440 m super." + Live, v => Tuning.Wind = v);
             Add(mod, "strength", 0.2f, 3f, "How hard it drags and lifts. 1 beats a runner (8 m/s) from 0.9 heights in." + Live, v => Tuning.Strength = v);
-            Add(mod, "aircraft", 0f, 2f, "How rough it is on planes and helicopters. 1: about one in three taken by a normal one blows up, half for a super. 0 leaves them alone." + Live, v => Tuning.Aircraft = v);
+            Add(mod, "aircraft", 0f, 2f, "How rough it is on planes and helicopters. 1: about one in three taken by a normal one blows up, half for a super, most planes whose pilot does nothing. 0 leaves them alone." + Live, v => Tuning.Aircraft = v);
             Add(mod, "sound", 0f, 1.4f, "How loud the wind is. Above 1.4 it would crackle." + Live, v => Tuning.Sound = v);
             Add(mod, "hearing", 0.2f, 5f, "How far the wind carries. 1: at 500 m a third of full level, for a super about two thirds." + Live, v => Tuning.Hearing = v);
             Add(mod, "rumble", 0f, 2f, "How loud the deep rumble under the wind is. 2 is 6 dB up; 0 is none." + Live, v => Tuning.Rumble = v);
