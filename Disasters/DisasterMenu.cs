@@ -8,8 +8,9 @@ namespace Disasters
     /// <summary>The page in the in-game mods menu, and the console command.</summary>
     internal static class DisasterMenu
     {
-        private const string SummonHelp = "It starts where you look and comes toward you.";
-        private const string SuperHelp = " Once in a while, a supertornado.";
+        private const string SummonHelp = "It forms somewhere around you and comes toward you. About a minute.";
+        private const string SuperHelp = "A huge one, alone. It starts far off: about two minutes until it reaches you.";
+        private const float MostHeight = 260f;
 
         internal static void Bind(ToolkitMod mod)
         {
@@ -21,14 +22,8 @@ namespace Disasters
         private static void Build(MenuPage page)
         {
             page.Info(Engine.Info());
-            var refusal = Engine.Refusal(page.Player);
-            var summon = page.AddButton("Summon a tornado", () =>
-            {
-                if (Summon(page.Player) != null) ModMenu.Close(page.Player);
-            });
-            summon.Enabled = refusal == null;
-            summon.Help = refusal ?? (Candidates.AnyJob() ? "Someone is on a job: only traffic and players get picked up"
-                : SummonHelp + (Settings.Supertornados.Value ? SuperHelp : ""));
+            SummonButton(page, "Summon a tornado", TornadoKind.Normal, SummonHelp);
+            SummonButton(page, "Summon a supertornado", TornadoKind.Super, SuperHelp);
             var stop = page.AddButton("Stop all", () =>
             {
                 Engine.StopAll();
@@ -40,6 +35,18 @@ namespace Disasters
                 i => Settings.Frequency.Value = Settings.Frequencies[i],
                 readOnly: page.Player == null || !page.Player.CanChangeHostRules || !Settings.File.CanEdit);
             often.Help = "Tornados that come in free roam, never during a job.";
+        }
+
+        private static void SummonButton(MenuPage page, string label, TornadoKind kind, string help)
+        {
+            var refusal = Engine.Refusal(page.Player, kind);
+            var button = page.AddButton(label, () =>
+            {
+                // Asked again: things may have changed since the page was built.
+                if (Summon(page.Player, kind: kind) != null) ModMenu.Close(page.Player);
+            });
+            button.Enabled = refusal == null;
+            button.Help = refusal ?? (Candidates.AnyJob() ? "Someone is on a job: only traffic and players get picked up" : help);
         }
 
         internal static TornadoPlan Summon(ModPlayer player, uint? seed = null, TornadoKind? kind = null, double? height = null)
@@ -72,15 +79,16 @@ namespace Disasters
             }
             if (!super && args.Count > 1)
             {
-                if (!call.TryFloat(1, out var h) || h < 10f || h > 200f) { call.Error("height: 10 to 200"); return; }
+                if (!call.TryFloat(1, out var h) || h < 10f || h > MostHeight) { call.Error($"height: 10 to {MostHeight:F0}"); return; }
                 height = h;
             }
             var player = call.Player;
             if (player == null) { call.Error("no player"); return; }
-            var refusal = Engine.Refusal(player);
+            var kind = super ? TornadoKind.Super : TornadoKind.Normal;
+            var refusal = Engine.Refusal(player, kind);
             if (refusal != null) { call.Error(refusal); return; }
-            var plan = Summon(player, seed, super ? TornadoKind.Super : height.HasValue ? TornadoKind.Normal : (TornadoKind?)null, height);
-            if (plan == null) call.Error("no tornado");
+            var plan = Summon(player, seed, kind, height);
+            if (plan == null) call.Error(Engine.LastRefusal ?? "no tornado");
             else call.Reply($"{plan.Kind} tornado, seed {plan.Seed}, {plan.Height:F0} m");
         }
     }

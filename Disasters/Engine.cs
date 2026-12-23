@@ -205,8 +205,11 @@ namespace Disasters
 
         // ------------------------------------------------------------------ starting
 
-        /// <summary>Why nothing can be started now, or null.</summary>
-        internal static string Refusal(ModPlayer presser)
+        /// <summary>Why the last summon started nothing, or null.</summary>
+        internal static string LastRefusal { get; private set; }
+
+        /// <summary>Why one of this kind can't be started now, or null. Stopped ones don't count for a supertornado.</summary>
+        internal static string Refusal(ModPlayer presser, TornadoKind kind = TornadoKind.Normal)
         {
             if (!Settings.File.ActiveHere) return "Disasters is off in this world";
             if (!OnlineGate.Allows(out var reason)) return reason;
@@ -214,8 +217,13 @@ namespace Disasters
             if (!Settings.Tornados.Value) return "Tornados are off in this world";
             if (_loadFailed) return "The tornado model didn't load";
             if (!TornadoModel.Prefab) return "Still loading";
-            if (Vortexes.Any(v => v.Vortex.Entry.Plan.Kind == TornadoKind.Super)) return "One supertornado is enough";
-            if (Vortexes.Count >= MostAtOnce) return MostAtOnce == 1 ? "One tornado is enough" : $"{MostAtOnce} tornados are enough";
+            bool super = kind == TornadoKind.Super;
+            if (super && !Settings.Supertornados.Value) return "Supertornados are off in this world";
+            var running = Vortexes.Where(v => !v.Vortex.Entry.EndedAt.HasValue).ToList();
+            if (running.Any(v => v.Vortex.Entry.Plan.Kind == TornadoKind.Super)) return "One supertornado is enough. Stop all ends it.";
+            if (super && running.Count > 0) return "A supertornado comes alone. Stop all first, or wait for the others.";
+            if (!super && Vortexes.Count >= MostAtOnce)
+                return MostAtOnce == 1 ? "One tornado is enough" : $"{MostAtOnce} tornados are enough";
             if (presser != null && Targets.Tier(Read(presser)) == TargetTier.None) return "Go outside first";
             return null;
         }
@@ -226,12 +234,11 @@ namespace Disasters
         internal static TornadoPlan Summon(ModPlayer presser, double yaw, Vector3 camera, uint? seed = null,
                                            TornadoKind? kind = null, double? height = null)
         {
-            var refusal = Refusal(presser);
-            if (refusal != null) { Plugin.Write.LogInfo("no tornado: " + refusal); return null; }
-            uint s = seed ?? NextSeed();
             var chosen = kind ?? TornadoKind.Normal;
-            // A supertornado is alone.
-            if (Vortexes.Count > 0) chosen = TornadoKind.Normal;
+            LastRefusal = null;
+            var refusal = Refusal(presser, chosen);
+            if (refusal != null) return Refuse(presser, refusal);
+            uint s = seed ?? NextSeed();
             var at = Read(presser).Point;
             var players = Points();
             var avoid = StartsToAvoid();
@@ -246,14 +253,20 @@ namespace Disasters
             };
             var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, players, avoid, arrivals);
             if (chosen == TornadoKind.Super && plan.Path.Faults >= PathBuilder.TooCloseFault)
-            {
-                Plugin.Write.LogInfo("no start far enough for a supertornado: a normal one instead");
-                plan = TornadoPlan.Summon(s, TornadoKind.Normal, at, yaw, Ground.Terrain, clear, null, players, avoid, arrivals);
-            }
+                return Refuse(presser, "No room for a supertornado here: someone is too close to every start");
             if (!Start(plan, target: (int)presser.NetworkId)) return null;
             Announce(presser, plan, at, yaw, avoid);
             Storm.Request();
             return plan;
+        }
+
+        private static TornadoPlan Refuse(ModPlayer presser, string reason)
+        {
+            LastRefusal = reason;
+            Plugin.Write.LogInfo("no tornado: " + reason);
+            if (presser != null) ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter, reason);
+            ModMenu.Refresh();
+            return null;
         }
 
         // Every live tornado's foot and start, and the last few summons' starts.
@@ -312,6 +325,7 @@ namespace Disasters
             if (Refusal(null) != null) return null;
             uint s = seed ?? NextSeed();
             var chosen = kind ?? (Settings.Supertornados.Value ? KindRoll.Pick(s, KindRoll.RandomEventChance) : TornadoKind.Normal);
+            // A supertornado is alone.
             if (Vortexes.Count > 0) chosen = TornadoKind.Normal;
             var targets = Targets.Deal(Players(), 1, new Rng(s ^ 0x1b873593));
             if (targets.Count == 0) return null;
@@ -474,7 +488,7 @@ namespace Disasters
         {
             if (Clock.Now < _nextRefresh) return;
             _nextRefresh = Clock.Now + 0.5;
-            string info = Info(), refusal = Refusal(null);
+            string info = Info(), refusal = Refusal(null) + "|" + Refusal(null, TornadoKind.Super);
             if (info == _info && refusal == _refusal) return;
             _info = info;
             _refusal = refusal;
