@@ -1,6 +1,7 @@
 // The dust along the ground in the game (Mode = dust): B235 it is there, within its limits, in the colour of the ground, and
 // the air keeps the weather's colour; pictures of a 78 m tornado at 30, 80 and 150 m and a 440 m one at 150 and 300 m, by day
 // and at night in the storm, on grass, on a road and at the shore; B236 what it costs. Not judged here: look at the pictures.
+using HarmonyLib;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -126,6 +127,9 @@ namespace DisastersSelfTest
             Engine.End();
         }
 
+        private static int _groundLooks;
+        private static void CountGroundLook() => _groundLooks++;
+
         // Frame time with it drawn and not, in the thick of it, vsync off. Logged, not judged.
         private IEnumerator DustCost(Vector3 stage)
         {
@@ -136,6 +140,14 @@ namespace DisastersSelfTest
             var plan = Standing(TornadoKind.Normal, 78);
             Engine.Start(plan, plan.PlannedArrival + 5);
             yield return Wait(4f);
+            // How often the dust looks at the ground, counted over five seconds.
+            _groundLooks = 0;
+            var counter = new Harmony("cwan.disasters.selftest.dustrays");
+            counter.Patch(AccessTools.Method(typeof(Ground), nameof(Ground.Surface)), postfix: new HarmonyMethod(typeof(SelfTest), nameof(CountGroundLook)));
+            float from = Time.realtimeSinceStartup;
+            yield return Wait(5f);
+            Info($"DATA B236 ground looks {_groundLooks / (Time.realtimeSinceStartup - from):F0} a second, {GroundDust.Shown} puffs");
+            counter.UnpatchSelf();
             var renderer = GroundDust.System ? GroundDust.System.GetComponent<ParticleSystemRenderer>() : null;
             if (!renderer) { Check("B236 there is dust to measure", false); yield break; }
             _vsync = QualitySettings.vSyncCount;

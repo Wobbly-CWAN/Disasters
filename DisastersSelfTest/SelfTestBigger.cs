@@ -41,6 +41,51 @@ namespace DisastersSelfTest
             yield return Guard("bigger cleanup", CleanUp(start), 400f);
         }
 
+        // Mode = playtest: what is new in the playtest candidate, most important first; Only picks the sections. Rooms are off
+        // except in their own section and in B133's last group, so a fault there doesn't blur the rest.
+        private IEnumerator Playtest()
+        {
+            yield return Wait(5f);
+            var start = Character().GetPlayerPosition();
+            Tuning.Rooms = 0;
+            yield return Ready();
+            HookLog(null);
+            yield return Guard("B161 reach of a 440 m super", Reach(TornadoKind.Super, 440, 7, 132, 308, 132, 242), 230f);
+            yield return BigDone();
+            yield return Guard("B133 frame times", CityCost(), 520f);
+            yield return BigDone();
+            yield return Guard("B199 the warning", WarningSection(), 260f);
+            Tuning.Warning = 0;
+            yield return BigDone();
+            yield return Guard("B195 sirens", SirensSection(), 200f);
+            yield return BigDone();
+            yield return Guard("B138 the menus", TwoMenus(), 90f);
+            Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+            UnhookLog();
+            yield return Guard("dust", DustSection(), 700f);
+            Tuning.Rooms = 0;
+            yield return CleanUp(start);
+            yield return Guard("rooms", RoomsSection(), 1100f);
+            yield return CleanUp(start);
+            HookLog(null);
+            _aimKind = TornadoKind.Super;
+            try
+            {
+                yield return Guard("B152 a super throws a car with its driver", SuperThrownDriver(), 220f);
+                yield return DrivenDone();
+            }
+            finally { _aimKind = TornadoKind.Normal; }
+            UnhookLog();
+            Check("D no exception from the mod, at the end", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+        }
+
+        private IEnumerator CityCost()
+        {
+            yield return Teleport(City);
+            yield return Wait(5f);
+            yield return FiveCost();
+        }
+
         private IEnumerator Bigger()
         {
             if (!_defaultChecked) yield return Guard("B160 on by default", OnByDefault(), 40f);
@@ -588,8 +633,10 @@ namespace DisastersSelfTest
                 float median = none, slow = 0f;
                 Sky.Off = false;
                 Bangs.MostAtOnce = 0;
-                foreach (var (kind, count) in new[] { (TornadoKind.Normal, 5), (TornadoKind.Super, 1), (TornadoKind.Super, 5) })
+                foreach (var (kind, count, rooms) in new[] { (TornadoKind.Normal, 5, false), (TornadoKind.Super, 1, false), (TornadoKind.Super, 5, false), (TornadoKind.Normal, 5, true) })
                 {
+                    double roomsWere = Tuning.Rooms;
+                    if (rooms) Tuning.Rooms = 1;
                     Engine.End();
                     yield return Frames(2);
                     w.Set(w.Calm);
@@ -610,15 +657,18 @@ namespace DisastersSelfTest
                     Sky.Request();
                     WindPush.LongestMs = 0;
                     WindPush.Over = 0;
-                    string what = $"{count} {(super ? "supers" : "tornados")}";
+                    string what = $"{count} {(super ? "supers" : "tornados")}{(rooms ? " with rooms on" : "")}";
                     Check($"B133 {what}", Engine.Vortexes.Count == count, $"{Engine.Vortexes.Count}");
                     // The rain starts some 10 s after the storm.
                     yield return Wait(13f);
+                    long rays = Rooms.Rays;
+                    float counted = Time.realtimeSinceStartup;
                     yield return FrameTimes(frames);
+                    if (rooms) Info($"DATA B252 {what}: {(Rooms.Rays - rays) / Math.Max(1f, Time.realtimeSinceStartup - counted):F0} room rays a second, {Rooms.Tiles} tiles held");
                     float high = frames[frames.Count * 95 / 100], with = frames[frames.Count / 2];
                     Info($"DATA B133 {what}: median {frames[frames.Count / 2]:F2} ms, 95th {high:F2} ms, longest look round {ObjectCatch.LongestScan:F1} ms, longest wind look {WindPush.LongestMs:F2} ms ({WindPush.Longest})");
                     Check($"B133 {what}: a wind step is under 2 ms", WindPush.LongestMs < 2, $"{WindPush.LongestMs:F2} ms, {WindPush.Longest}");
-                    if (!super)
+                    if (!super && !rooms)
                     {
                         median = frames[frames.Count / 2];
                         slow = high;
@@ -652,6 +702,7 @@ namespace DisastersSelfTest
                          $"physics step {step:F3} ms on average, look rounds over 3 ms {rounds}, wind steps over 2 ms {winds}" + (busy2 ? "; BUSY PC, doesn't count" : ""));
                     if (!busy2) Check($"B252 {what} cost at most 3 ms", cost <= 3f, $"{cost:F2} ms");
                     else Info($"DATA B252 {what}: not judged, run it again on a quiet PC");
+                    Tuning.Rooms = roomsWere;
                 }
                 Info($"DATA B133 five against none in another view: {median - none:F2} ms");
                 Check("B133 no look round over 3 ms", ObjectCatch.LongestScan < 3f, $"{ObjectCatch.LongestScan:F1} ms");
@@ -787,6 +838,7 @@ namespace DisastersSelfTest
             bool unseen = true, siren = false, taken = false;
             float rainAt = -1f, wind = 0f, litter = 0f;
             float sirenAt = -1f, skyAt = -1f, thunderAt = -1f, gustAt = -1f, lateGust = 0f, cloudAt = -1f, downAt = -1f;
+            float sirenOff = -1f, silentAt = -1f;
             int thunders = StormBolts.Thunders, warnShot = 0;
             float[] shotAt = { 2f, 20f, 37f };
             string[] shotName = { "warn-0-start", "warn-1-middle", "warn-2-before" };
@@ -795,6 +847,8 @@ namespace DisastersSelfTest
                 var v = vortex.Vortex;
                 double gust = v.Gusts.Level(v.Age);
                 if (sirenAt < 0f && Sirens.Heard > 0) sirenAt = t;
+                if (sirenOff < 0f && sirenAt >= 0f && !Sirens.Sounding) sirenOff = t;
+                if (silentAt < 0f && sirenAt >= 0f && Sirens.Voices == 0) silentAt = t;
                 if (skyAt < 0f && Engine.WarningLevel > 0.05) skyAt = t;
                 if (rainAt < 0f && weather.IsStorm()) rainAt = t;
                 if (thunderAt < 0f && StormBolts.Thunders > thunders) thunderAt = t;
@@ -840,7 +894,7 @@ namespace DisastersSelfTest
             StartCoroutine(Shot("warn-3-forming"));
             yield return Watching(90f, () => Times(Time.time - began), () => downAt >= 0f);
             Info($"DATA B199 timeline, s after the press: sirens {sirenAt:F1}, sky {skyAt:F1}, rain {rainAt:F1}, thunder {thunderAt:F1}, first gust {gustAt:F1}, " +
-                 $"first cloud {cloudAt:F1}, touchdown {downAt:F1}; strongest gust from 24 to 41 s {lateGust:F2}; moved " +
+                 $"sirens wind down {sirenOff:F1}, silent {silentAt:F1}, first cloud {cloudAt:F1}, touchdown {downAt:F1}; strongest gust from 24 to 41 s {lateGust:F2}; moved " +
                  string.Join(", ", all.Select(x => $"{x.Name} {x.Moved:F1} m")));
             Check("B199 a real gust late in the warning", lateGust >= 0.8f, $"{lateGust:F2}");
             Engine.StopAll();
