@@ -22,6 +22,7 @@ internal static class ReachTests
     {
         _check = check;
         Radii();
+        FogForAll();
         Finding();
         OnFoot();
         Driving();
@@ -30,6 +31,14 @@ internal static class ReachTests
         Banging();
         ThrowTests.Run(check);
         Wind();
+    }
+
+    // The view takes the farthest of what each tornado needs, so a super behind a normal one stays in sight.
+    private static void FogForAll()
+    {
+        double near = NearMath.PushedFogEnd(0, 100, false, 120), far = NearMath.PushedFogEnd(0, 450, true, 440);
+        _check("B171 the nearest tornado's fog alone would hide a super behind it", near < 450 && far > 450 && NearMath.FarPlane(450, 440) > 450,
+               $"fog end {near:F0} m for the near one, {far:F0} m for the super 450 m off");
     }
 
     private static Twister Still(TornadoKind kind, double height) => new Twister

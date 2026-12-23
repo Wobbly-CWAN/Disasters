@@ -22,6 +22,8 @@ namespace Disasters
             /// <summary>0 to 1: how far the fog is pushed, and toward what.</summary>
             internal float Push;
             internal double Distance, Height;
+            /// <summary>The farthest any tornado needs the fog and the far plane to reach.</summary>
+            internal double FogEnd, Far;
             internal bool Super;
             internal float Closeness;
             /// <summary>0 to 1: how far the storm has darkened the sky.</summary>
@@ -98,7 +100,7 @@ namespace Disasters
             var player = camera.Player;
             var position = player?.Position;
             var at = position ?? camera.Camera.transform.position;
-            double nearest = double.MaxValue, close = 0, height = 0;
+            double nearest = double.MaxValue, close = 0, height = 0, far = 0, fog = 0;
             bool super = false;
             foreach (var live in Engine.Vortexes)
             {
@@ -109,10 +111,20 @@ namespace Disasters
                 double d = new Vector2(at.x - v.Foot.x, at.z - v.Foot.z).magnitude;
                 bool isSuper = plan.Kind == TornadoKind.Super;
                 if (d < nearest) { nearest = d; super = isSuper; height = v.Life.Height; }
+                far = Math.Max(far, NearMath.FarPlane(d, v.Life.Height));
+                fog = Math.Max(fog, NearMath.PushedFogEnd(0, d, isSuper, v.Life.Height));
                 close = Math.Max(close, NearMath.Closeness(d, NearMath.DustRadius(v.Life.Height, v.Life.Power, isSuper), v.Life.Power, isSuper));
             }
             bool there = nearest < double.MaxValue;
-            if (there) { view.Distance = nearest; view.Super = super; view.Height = height; }
+            if (there)
+            {
+                view.Distance = nearest;
+                view.Super = super;
+                view.Height = height;
+                view.Far = far;
+                // Eased, so that one more starting doesn't move the fog in one frame. Before Push moves.
+                view.FogEnd = view.Push <= 0 ? fog : Mathf.MoveTowards((float)view.FogEnd, (float)fog, 400f * seconds);
+            }
             view.Push = Mathf.MoveTowards(view.Push, there ? 1f : 0f, seconds / (float)NearMath.PushEaseSeconds);
 
             if (close > 0 && player != null && Time.unscaledTime >= view.NextShelter)
@@ -260,8 +272,8 @@ namespace Disasters
             _savedColour = RenderSettings.fogColor;
             _saved = true;
             // The game sets the far plane again every frame, so there is nothing to put back.
-            camera.Camera.farClipPlane = Mathf.Max(camera.Camera.farClipPlane, (float)NearMath.FarPlane(view.Distance, view.Height));
-            double pushed = NearMath.PushedFogEnd(_savedEnd, view.Distance, view.Super, view.Height);
+            camera.Camera.farClipPlane = Mathf.Max(camera.Camera.farClipPlane, (float)view.Far);
+            double pushed = Math.Max(_savedEnd, view.FogEnd);
             float end = Mathf.Lerp(_savedEnd, (float)pushed, view.Push);
             RenderSettings.fogEndDistance = Mathf.Lerp(end, (float)NearMath.NearFogEnd(view.Distance, view.Super, view.Height), view.Closeness);
             RenderSettings.fogColor = Color.Lerp(_savedColour, Color.Lerp(Day, Night, SkyColours.NightShare()), view.Closeness);
