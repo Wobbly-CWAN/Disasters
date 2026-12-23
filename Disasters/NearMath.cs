@@ -44,6 +44,8 @@ namespace Disasters
         internal static Jolt Gust(double strength, double length, double nearness, bool super) =>
             new Jolt { Strength = (super ? 0.16 : 0.11) * strength * nearness * Tuning.Shake, Hold = Math.Min(0.5, 0.3 * length), Fade = 0.3 };
 
+        internal static Jolt WarningJolt() => new Jolt { Strength = 0.04 * Tuning.Shake, Hold = 0.2, Fade = 0.3 };
+
         internal static Jolt Lifted(bool super) => new Jolt { Strength = (super ? 0.26 : 0.20) * Tuning.Shake, Hold = 0.5, Fade = 0.35 };
 
         internal static Jolt Touchdown(double distance, bool super) =>

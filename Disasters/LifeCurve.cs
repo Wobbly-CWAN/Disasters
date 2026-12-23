@@ -2,7 +2,7 @@ using System;
 
 namespace Disasters
 {
-    internal enum TornadoPhase { Gone, Buildup, Growth, Hold, Dissipation, Ending }
+    internal enum TornadoPhase { Gone, Warning, Buildup, Growth, Hold, Dissipation, Ending }
 
     /// <summary>One tornado at one moment; the model, clouds, sound and physics all read it.</summary>
     internal struct LifeState
@@ -21,6 +21,10 @@ namespace Disasters
         internal double Wind;
         /// <summary>Times the material's own wobble.</summary>
         internal double Wobble;
+        /// <summary>The warning's wind on things, 0 to 1; 0 for a tornado that had none.</summary>
+        internal double Breeze;
+        /// <summary>Nothing of it is to be seen: it has not begun to form, or was stopped before it did.</summary>
+        internal bool Unseen;
         /// <summary>The funnel's colour, 0 its own to 1 the cloud's.</summary>
         internal double Tint;
         internal double Cow;
@@ -65,7 +69,8 @@ namespace Disasters
         /// <summary>The force model's s.</summary>
         internal static double Strength(LifeState s) => Math.Sqrt(s.Slim * s.Height / 70) * s.Power;
 
-        private const double BreakAt = 0.60, BreakRamp = 0.57, RopeWidth = 0.14, RopePower = 0.15, FeintFrom = 0.38, FeintTo = 0.58;
+        internal const double RopePower = 0.15;
+        private const double BreakAt = 0.60, BreakRamp = 0.57, RopeWidth = 0.14, FeintFrom = 0.38, FeintTo = 0.58;
 
         internal static double Lerp(double a, double b, double t) => a + (b - a) * t;
 
@@ -167,6 +172,7 @@ namespace Disasters
             state.Length = from.Length * (1 - lift);
             state.Cloud = from.Cloud * (1 - S(3.6, 5, t));
             state.Wind = from.Wind * (1 - fade);
+            state.Breeze = from.Breeze * (1 - fade);
             return state;
         }
 

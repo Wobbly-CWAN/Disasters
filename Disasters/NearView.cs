@@ -35,6 +35,8 @@ namespace Disasters
             internal readonly Dictionary<int, int> LastGust = new Dictionary<int, int>();
             internal readonly HashSet<int> Landed = new HashSet<int>();
             internal bool WasLifted;
+            /// <summary>This warning has had its one soft jolt.</summary>
+            internal bool Warned;
             internal double NextFlyby;
             internal int Thunder = StormBolts.Thunders, Bang = Bangs.Bigs;
         }
@@ -79,13 +81,17 @@ namespace Disasters
                 if (_scope == null) return;
             }
             bool anything = Engine.Vortexes.Count > 0;
+            double level = Engine.WarningLevel;
             foreach (var camera in ModCameras.All)
             {
                 if (!camera.IsValid) continue;
                 if (!Views.TryGetValue(camera.LocalPlayerId, out var view)) Views[camera.LocalPlayerId] = view = new View();
                 Follow(camera, view, seconds);
                 bool storm = Storm.State == StormState.Ours || Storm.State == StormState.Borrowed;
-                view.Dark = Mathf.MoveTowards(view.Dark, storm ? 1f : 0f, seconds / (float)BoltPlan.DarkenSeconds);
+                // In a warning the sky darkens with it, before the storm's own weather is set.
+                bool warning = level > 0 && level < 1 && Storm.State != StormState.Refused && !Storm.Off;
+                float dark = warning ? (float)level : storm ? 1f : 0f;
+                view.Dark = Mathf.MoveTowards(view.Dark, dark, seconds / (float)(warning ? BoltPlan.DarkenSeconds / 3 : BoltPlan.DarkenSeconds));
                 StormVolume?.SetWeight(camera, camera.InAmbientTrigger ? 0f
                     : BoltPlan.StormWeight(view.Dark, SkyColours.NightShare(), StormBolts.Flashing));
                 anything |= view.Push > 0 || view.Closeness > 0 || view.Dark > 0;
@@ -107,7 +113,7 @@ namespace Disasters
                 var v = live.Vortex;
                 var plan = v.Entry.Plan;
                 // Not yet begun, or already over.
-                if (v.Life.Phase == TornadoPhase.Gone) continue;
+                if (v.Life.Phase == TornadoPhase.Gone || v.Life.Unseen) continue;
                 double d = new Vector2(at.x - v.Foot.x, at.z - v.Foot.z).magnitude;
                 bool isSuper = plan.Kind == TornadoKind.Super;
                 if (d < nearest) { nearest = d; super = isSuper; height = v.Life.Height; }
@@ -149,6 +155,9 @@ namespace Disasters
             bool lifted = PlayerCatch.Entries.TryGetValue(player.NetworkId, out var one) && one.State.State == PlayerState.Lifted;
             if (lifted && !view.WasLifted) Shake(player, view, NearMath.Lifted(view.Super), true);
             view.WasLifted = lifted;
+            double level = Engine.WarningLevel;
+            bool warning = level > 0 && level < 1;
+            if (!warning) view.Warned = false;
             foreach (var live in Engine.Vortexes)
             {
                 var v = live.Vortex;
@@ -162,6 +171,14 @@ namespace Disasters
                 bool begins = !view.LastGust.TryGetValue(id, out int last) || gust != last;
                 view.LastGust[id] = gust;
                 if (!begins || gust < 0 || ended || inside) continue;
+                if (v.Waiting)
+                {
+                    // One soft jolt, with a late gust, and no other.
+                    if (!warning || view.Warned || v.Life.Breeze < Warning.PlayerFrom) continue;
+                    view.Warned = true;
+                    Shake(player, view, NearMath.WarningJolt());
+                    continue;
+                }
                 var g = v.Gusts.All[gust];
                 double near = NearMath.Nearness(d, LifeCurve.PullRadius(v.Entry.Plan, v.Life) / Math.Max(1e-6, v.Life.Power), v.Life.Power);
                 Shake(player, view, NearMath.Gust(g.Strength, g.Length, near, super));
@@ -169,7 +186,7 @@ namespace Disasters
             if (view.Thunder != StormBolts.Thunders)
             {
                 view.Thunder = StormBolts.Thunders;
-                if (!inside) Shake(player, view, NearMath.Thunder(new Vector2(at.x - StormBolts.At.x, at.z - StormBolts.At.z).magnitude));
+                if (!inside && !warning) Shake(player, view, NearMath.Thunder(new Vector2(at.x - StormBolts.At.x, at.z - StormBolts.At.z).magnitude));
             }
             if (view.Bang != Bangs.Bigs)
             {

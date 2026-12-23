@@ -27,6 +27,7 @@ namespace Disasters
             Add(mod, "hearing", 0.2f, 5f, "How far the wind carries. 1: at 500 m a third of full level, for a super about two thirds." + Live, v => Tuning.Hearing = v);
             Add(mod, "rumble", 0f, 2f, "How loud the deep rumble under the wind is. 2 is 6 dB up; 0 is none." + Live, v => Tuning.Rumble = v);
             Add(mod, "sirens", 0f, 2f, "How loud the air raid sirens are. 2 is 6 dB up; 0 is none." + Live, v => Tuning.Sirens = v);
+            Add(mod, "warning", 0f, 4f, "How long the sirens sound, with wind and weather rising, before a tornado starts to form. 1 is 15 s when you summon one and 40 s when one comes by itself; 0 is none." + Next, v => Tuning.Warning = v);
             Add(mod, "bangs", 0f, 3f, "How often it bangs and crashes. 1 is about every 5 s close by; 0 is never." + Live, v => Tuning.Bangs = v);
             Add(mod, "shake", 0f, 3f, "Strength of the camera shakes. 0 is none, and no rumble from them either." + Live, v => Tuning.Shake = v);
             Add(mod, "buildup", 0.2f, 4f, "Time it takes to form. 1 is 26 to 38 s, twice that for a super." + Next, v => Tuning.Buildup = v);

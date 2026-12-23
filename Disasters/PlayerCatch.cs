@@ -39,6 +39,8 @@ namespace Disasters
 
         internal static readonly Dictionary<uint, Local> Entries = new Dictionary<uint, Local>();
         private static readonly List<Pulling> Running = new List<Pulling>();
+        // The warnings far enough on to be felt: the wind ring, and the gust times the breeze.
+        private static readonly List<(Twister Ring, double Level)> Breezes = new List<(Twister, double)>();
         private static readonly HashSet<uint> Here = new HashSet<uint>();
         private static readonly List<uint> Gone = new List<uint>();
         // Players an error was about: left alone until everyone is let go.
@@ -61,7 +63,14 @@ namespace Disasters
             foreach (var live in Engine.Vortexes)
                 if (ObjectCatch.Active(live))
                     Running.Add(new Pulling { Id = live.Vortex.Entry.Id, Twister = ObjectCatch.Twister(live), Gust = live.Vortex.Gust });
-            if (Running.Count == 0 && Entries.Count == 0) return;
+            Breezes.Clear();
+            foreach (var live in Engine.Vortexes)
+            {
+                var v = live.Vortex;
+                if (v.Entry.EndedAt.HasValue || v.Life.Breeze < Warning.PlayerFrom) continue;
+                Breezes.Add((Warning.Ring(ObjectCatch.Twister(live), v.Entry.Plan), v.Gusts.Level(v.Age) * v.Life.Breeze));
+            }
+            if (Running.Count == 0 && Entries.Count == 0 && Breezes.Count == 0) return;
             Here.Clear();
             foreach (var player in Net.LocalPlayers)
             {
@@ -96,7 +105,7 @@ namespace Disasters
         {
             if (!Entries.TryGetValue(id, out var local))
             {
-                if (Running.Count == 0) return;
+                if (Running.Count == 0 && Breezes.Count == 0) return;
                 Entries[id] = local = new Local { State = new PlayerEntry(unchecked((uint)DateTime.UtcNow.Ticks) ^ (id * 0x9e3779b9u)) };
             }
             var hip = character.GetHipRigidbody();
@@ -135,7 +144,17 @@ namespace Disasters
                 local.State.Told = true;
                 Plugin.Write.LogInfo($"the tornado skips player {id}: sheltered by {local.State.Why}");
             }
-            if (move.Act == PlayerAct.Nothing) return;
+            if (move.Act == PlayerAct.Nothing)
+            {
+                var light = default(V3);
+                foreach (var breeze in Breezes)
+                {
+                    var one = PlayerRules.LightPush(local.State, facts, breeze.Ring, breeze.Level);
+                    if (one.Length > light.Length) light = one;
+                }
+                if (light.Length > 0.05) Push(character, Unity(light), ForceMode.Acceleration);
+                return;
+            }
 
             var t = move.Twister;
             if (move.Act == PlayerAct.Lift || move.Act == PlayerAct.Throw) local.FallUntil = now + FallCare;

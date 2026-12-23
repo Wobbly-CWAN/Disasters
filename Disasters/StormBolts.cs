@@ -72,6 +72,8 @@ namespace Disasters
                 _thunderAt = null;
                 Thunder();
             }
+            // In a warning, thunder only in its second half.
+            if (Engine.WarningLevel < Warning.ThunderFrom) _next = Math.Max(_next, now + _rng.Range(0.5, 3));
             if (now < _next) return;
             _next = now + BoltPlan.Gap(_rng);
             Strike(now);

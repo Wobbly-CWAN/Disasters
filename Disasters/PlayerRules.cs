@@ -157,6 +157,18 @@ namespace Disasters
             return move;
         }
 
+        private const double LightAccel = 3;
+
+        /// <summary>The light push a player on foot feels late in a warning, an acceleration; nothing where a tornado would
+        /// not move them.</summary>
+        /// <param name="level">The gust now times the warning's breeze.</param>
+        internal static V3 LightPush(PlayerEntry e, PlayerFacts f, Twister ring, double level)
+        {
+            if (f.NoKnockout || f.Seated || f.Dead || f.InCutscene || f.Locked || f.KnockedOut || e.Sheltered
+                || e.State != PlayerState.Free || !(f.Grounded || f.Moving) || Catch.NearEdge(f.Position)) return default;
+            return Catch.WindWay(ring, f.Position) * (LightAccel * Math.Min(1, level) * Catch.WindShare(ring, Catch.Distance(ring, f.Position)));
+        }
+
         private static PlayerMove Carried(PlayerEntry e, PlayerFacts f, IReadOnlyList<Pulling> running, double now)
         {
             var move = default(PlayerMove);

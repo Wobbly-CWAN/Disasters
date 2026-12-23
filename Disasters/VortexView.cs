@@ -10,10 +10,10 @@ namespace Disasters
         private const double MooMin = 25, MooMax = 70;
 
         private readonly Vortex _vortex;
-        private readonly TornadoModel _model;
+        private TornadoModel _model;
         private readonly TornadoSound _sound;
-        private readonly AnimationSound _cow;
-        private readonly Scenery _scenery;
+        private AnimationSound _cow;
+        private Scenery _scenery;
         private readonly Rng _rng;
         private double? _nextMoo;
 
@@ -26,20 +26,9 @@ namespace Disasters
             _vortex = vortex;
             var plan = vortex.Entry.Plan;
             _rng = new Rng(plan.Seed ^ 0x5bd1e995);
-            _model = TornadoModel.Create(vortex.Foot, (float)vortex.Life.Height);
             try
             {
-                _model.SetKind(plan);
-                foreach (var c in _model.Root.GetComponentsInChildren<MonoBehaviour>(true))
-                {
-                    var found = ModInterop.As<AnimationSound>(c);
-                    if (found == null) continue;
-                    _cow = found;
-                    // The clip asks for the moo five times every 30 s; a disabled component ignores it.
-                    _cow.enabled = false;
-                }
                 _sound = new TornadoSound(plan);
-                _scenery = new Scenery(vortex, _model.Holder);
                 Update(vortex.Entry.Born, order, soundPlace);
             }
             catch
@@ -49,13 +38,30 @@ namespace Disasters
             }
         }
 
+        // Not before it begins to form: in the warning there is only its wind to hear.
+        private void Show()
+        {
+            _model = TornadoModel.Create(_vortex.Foot, (float)_vortex.Life.Height);
+            _model.SetKind(_vortex.Entry.Plan);
+            foreach (var c in _model.Root.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                var found = ModInterop.As<AnimationSound>(c);
+                if (found == null) continue;
+                _cow = found;
+                // The clip asks for the moo five times every 30 s; a disabled component ignores it.
+                _cow.enabled = false;
+            }
+            _scenery = new Scenery(_vortex, _model.Holder);
+        }
+
         /// <param name="order">Its place in the live list now, for what is seen.</param>
         /// <param name="soundPlace">Its place by distance to the nearest camera: all but the nearest are quieter.</param>
         internal void Update(double now, int order, int soundPlace)
         {
             var life = _vortex.Life;
-            _model.Apply(_vortex.Foot, life);
-            _scenery.Apply();
+            if (_model == null && !life.Unseen) Show();
+            _model?.Apply(_vortex.Foot, life);
+            _scenery?.Apply();
             _sound.Update(_vortex.Foot, life, soundPlace, _vortex.Gust);
             Moo(life);
         }
@@ -76,7 +82,7 @@ namespace Disasters
         {
             // Also reached from a constructor that failed, before there is a sound.
             try { _sound?.Stop(); }
-            finally { _model.Destroy(); }
+            finally { _model?.Destroy(); }
         }
     }
 }

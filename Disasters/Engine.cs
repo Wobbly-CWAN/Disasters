@@ -32,6 +32,8 @@ namespace Disasters
         }
 
         internal static readonly List<Live> Vortexes = new List<Live>();
+        /// <summary>The event's warning level (<see cref="Warning"/>): what the storm and the sky go by.</summary>
+        internal static double WarningLevel => Warning.Level(Vortexes.Select(v => v.Vortex.Entry), Clock.Now);
         internal static EnginePhase Phase { get; private set; }
 
         private static ModScope _scope;
@@ -136,7 +138,9 @@ namespace Disasters
                 double before = vortex.Age;
                 vortex.Update(Clock.Now, seconds);
                 if (before < 0 && vortex.Age >= 0 && !vortex.Entry.EndedAt.HasValue) ReAim(vortex.Entry);
-                if (live.View == null) live.View = new VortexView(vortex, i, SoundPlaces[i]);
+                // A later one of a random group, before its own warning: there is nothing of it yet.
+                if (live.View == null && vortex.Waiting && vortex.Life.Phase == TornadoPhase.Gone) { }
+                else if (live.View == null) live.View = new VortexView(vortex, i, SoundPlaces[i]);
                 else live.View.Update(Clock.Now, i, SoundPlaces[i]);
                 over |= vortex.Over;
             }
@@ -173,7 +177,8 @@ namespace Disasters
                     var eye = camera.Camera.transform.position;
                     nearest = Math.Min(nearest, new Vector2(eye.x - foot.x, eye.z - foot.z).magnitude);
                 }
-                CameraDistances.Add(nearest);
+                // One that hasn't begun to form never makes a nearer live one quieter.
+                CameraDistances.Add(live.Vortex.Waiting ? 1e7f + Math.Min(nearest, 1e6f) : nearest);
             }
             for (int i = 0; i < CameraDistances.Count; i++)
             {
@@ -279,7 +284,9 @@ namespace Disasters
             var at = Read(presser).Point;
             var players = Points();
             var avoid = StartsToAvoid(out var heights);
-            var arrivals = Arrivals();
+            double warning = WarningFor(true);
+            // Spacing goes by when they arrive, this one's warning included.
+            var arrivals = Arrivals(warning);
             Func<TornadoPath, bool> clear = path =>
             {
                 var start = path.Start;
@@ -291,8 +298,8 @@ namespace Disasters
             var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, players, avoid, arrivals, heights);
             if (chosen == TornadoKind.Super && plan.Path.Faults >= PathBuilder.TooCloseFault)
                 return Refuse(presser, "No room for a supertornado here: someone is too close to every start");
-            if (!Start(plan, target: (int)presser.NetworkId)) return null;
-            Announce(presser, plan, at, yaw, avoid);
+            if (!Start(plan, target: (int)presser.NetworkId, warning: warning)) return null;
+            Announce(presser, plan, at, yaw, avoid, warning);
             Storm.Request();
             return plan;
         }
@@ -327,8 +334,12 @@ namespace Disasters
             return avoid;
         }
 
-        // Seconds from now until each live tornado is closest to its player.
-        private static List<double> Arrivals()
+        /// <summary>Seconds of warning a tornado started now would get.</summary>
+        internal static double WarningFor(bool summoned) =>
+            Warning.Seconds(summoned, Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue), Sirens.Wanted);
+
+        // Seconds from the end of the new one's warning until each live tornado is closest to its player.
+        private static List<double> Arrivals(double warning)
         {
             var arrivals = new List<double>();
             foreach (var live in Vortexes)
@@ -336,13 +347,13 @@ namespace Disasters
                 var e = live.Vortex.Entry;
                 if (e.EndedAt.HasValue) continue;
                 double wait = e.Born + e.Plan.Buildup + e.Plan.Path.ArrivalAge - Clock.Now;
-                if (wait > 0) arrivals.Add(wait);
+                if (wait > 0) arrivals.Add(wait - warning);
             }
             return arrivals;
         }
 
         // It can start behind the player, so a message says which side.
-        private static void Announce(ModPlayer presser, TornadoPlan plan, Point2 at, double yaw, List<Point2> avoid)
+        private static void Announce(ModPlayer presser, TornadoPlan plan, Point2 at, double yaw, List<Point2> avoid, double warning)
         {
             var start = plan.Path.Start;
             RecentStarts.Enqueue(start);
@@ -356,7 +367,9 @@ namespace Disasters
             Plugin.Write.LogInfo($"summon: start: {(plan.Path.Faults == 0 ? "no faults" : plan.Path.Why)}; " +
                 (nearest < 0 ? "no other start" : $"{nearest:F0} m from the nearest other start") + $"; {compass} of the player, {side}");
             string what = plan.Kind == TornadoKind.Super ? "A supertornado" : "A tornado";
-            ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter, $"{what} is forming {side}");
+            string from = side == "ahead" ? "from ahead" : side == "behind you" ? "from behind you" : "from your " + side.Substring("to your ".Length);
+            ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter,
+                warning > 0 ? $"Sirens! {what} is coming {from}" : $"{what} is forming {side}");
         }
 
         private static readonly string[] Compass = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" };
@@ -370,13 +383,14 @@ namespace Disasters
             var targets = Targets.Deal(Players(), 1, new Rng(s ^ 0x1b873593));
             if (targets.Count == 0) return null;
             var plan = TornadoPlan.Natural(s, chosen, targets[0].Point, Ground.Terrain, height, Points());
-            if (!Start(plan, target: targets[0].Key)) return null;
+            if (!Start(plan, target: targets[0].Key, warning: WarningFor(false))) return null;
             Storm.Request();
             return plan;
         }
 
-        /// <summary>Starts a plan as it is; <paramref name="age"/> skips into its life (negative is the buildup).</summary>
-        internal static bool Start(TornadoPlan plan, double? age = null, int target = 0)
+        /// <summary>Starts a plan as it is; <paramref name="age"/> skips into its life (negative is the buildup). Without
+        /// one, the buildup begins after <paramref name="warning"/> seconds; with one, the caller has put the wait in.</summary>
+        internal static bool Start(TornadoPlan plan, double? age = null, int target = 0, double warning = 0)
         {
             if (_scope == null)
             {
@@ -403,7 +417,8 @@ namespace Disasters
                 Order = next.Vortexes.Count(v => !v.EndedAt.HasValue),
                 Plan = plan,
                 Target = target,
-                Born = age.HasValue ? Clock.Now - plan.Buildup - age.Value : Clock.Now,
+                Born = age.HasValue ? Clock.Now - plan.Buildup - age.Value : Clock.Now + warning,
+                Warning = warning,
             };
             next.Vortexes.Add(entry);
             Apply(next);
@@ -411,7 +426,8 @@ namespace Disasters
             if (Vortexes.Count == 1 && Net.IsAuthority) ObjectCatch.Warm(Vortexes[0]);
             Plugin.Write.LogInfo($"tornado {entry.Id}: {plan.Kind}{(plan.Summoned ? " summoned" : "")}, seed {plan.Seed}, " +
                 $"{plan.Height:F0} m, starts at ({plan.Path.Start.X:F0}, {plan.Path.Start.Z:F0}), {plan.Path.Speed:F1} m/s, " +
-                $"arrives {plan.Path.ArrivalAge:F0} s after touchdown, lasts {plan.Life:F0} s");
+                $"arrives {plan.Path.ArrivalAge:F0} s after touchdown, lasts {plan.Life:F0} s; " +
+                $"warning {warning:F0} s, then forms for {plan.Buildup:F0} s");
             return true;
         }
 
@@ -516,6 +532,7 @@ namespace Disasters
             {
                 var v = live.Vortex;
                 yield return $"{v.Entry.Id} {v.Entry.Plan.Kind} {v.Life.Phase} age {v.Age:F1}/{v.Entry.Plan.Life:F0} h {v.Life.Height:F0} " +
+                             $"wind {v.Life.Wind:F2} breeze {v.Life.Breeze:F2} " +
                              $"w {v.Life.Width:F2} l {v.Life.Length:F2} power {v.Life.Power:F2} at ({v.Foot.x:F0}, {v.Foot.y:F0}, {v.Foot.z:F0})";
             }
         }

@@ -58,9 +58,11 @@ namespace Disasters
                 var v = live.Vortex;
                 int gust = v.Gusts.Index(v.Age);
                 bool begins = gust >= 0 && (!LastGust.TryGetValue(v.Entry.Id, out int last) || last != gust);
-                if (!begins || now < _nextLook || !ObjectCatch.Active(live)) continue;
+                if (!begins || now < _nextLook || !Blows(live)) continue;
                 LastGust[v.Entry.Id] = gust;
                 _nextLook = now + Every;
+                // In a warning no look round is running to keep this fresh.
+                Candidates.Joints(now);
                 Look(live, gust);
                 break;
             }
@@ -105,9 +107,31 @@ namespace Disasters
         private static V3 Plain(Vector3 v) => new V3(v.x, v.y, v.z);
         private static Vector3 Unity(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
 
-        private static void Look(Engine.Live live, int gust)
+        // The tornado's own wind zone, or its warning's before and just after it forms.
+        private static bool Blows(Engine.Live live) => ObjectCatch.Active(live) || Breezes(live);
+
+        private static bool Breezes(Engine.Live live) =>
+            Engine.Vortexes.Contains(live) && !live.Vortex.Entry.EndedAt.HasValue && live.Vortex.Life.Breeze >= Warning.SlideFrom;
+
+        // A gust's strength at a place, from whichever of the two is stronger there.
+        private static double Strength(Engine.Live live, V3 at)
+        {
+            var v = live.Vortex;
+            var t = ObjectCatch.Twister(live);
+            double own = ObjectCatch.Active(live) ? v.Gust * Catch.WindShare(t, Catch.Distance(t, at)) : 0;
+            return Breezes(live) ? Warning.Push(own, v.Gusts.Level(v.Age), v.Life.Breeze, Warning.Ring(t, v.Entry.Plan), at) : own;
+        }
+
+        // In reach of a wind zone, gusting or not.
+        private static bool InRing(Engine.Live live, V3 at)
         {
             var t = ObjectCatch.Twister(live);
+            if (Breezes(live)) t = Warning.Ring(t, live.Vortex.Entry.Plan);
+            return Catch.WindShare(t, Catch.Distance(t, at)) > 0;
+        }
+
+        private static void Look(Engine.Live live, int gust)
+        {
             Seen.Clear();
             foreach (var player in Net.LocalPlayers)
             {
@@ -117,20 +141,20 @@ namespace Disasters
                 var took = new Count();
                 // Only the layer loose things are on: a wide search of every layer costs too much in town.
                 foreach (var c in Physics.OverlapSphere(at.Value, Round, LayerMask.GetMask("DynamicObject"), QueryTriggerInteraction.Ignore))
-                    if (c) Find(c.attachedRigidbody, null, at.Value, t, live, gust, took);
+                    if (c) Find(c.attachedRigidbody, null, at.Value, live, gust, took);
                 // A parked car's colliders can be off, so cars come from the game's own list.
                 foreach (var v in ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles()))
                     if (v && v.gameObject.activeInHierarchy && Vector3.Distance(v.transform.position, at.Value) <= Round)
-                        Find(v.GetComponent<Rigidbody>(), v, at.Value, t, live, gust, took);
+                        Find(v.GetComponent<Rigidbody>(), v, at.Value, live, gust, took);
                 Found.Sort((x, y) => x.Distance.CompareTo(y.Distance));
                 foreach (var thing in Found) Waiting.Enqueue(thing);
             }
         }
 
-        private static void Find(Rigidbody body, PlayerVehicle vehicle, Vector3 player, Twister t, Engine.Live live, int gust, Count took)
+        private static void Find(Rigidbody body, PlayerVehicle vehicle, Vector3 player, Engine.Live live, int gust, Count took)
         {
             if (!body || body.isKinematic || Blown.ContainsKey(body.GetInstanceID()) || !Seen.Add(body.GetInstanceID())) return;
-            if (Catch.WindShare(t, Catch.Distance(t, Plain(body.position))) <= 0) return;
+            if (!InRing(live, Plain(body.position))) return;
             var owner = vehicle ? vehicle.GetWorldDynamicObject() : body.GetComponentInParent<WorldDynamicObject>();
             if (!vehicle && body.GetComponentInParent<PlayerVehicle>()) return;
             if (!owner && !Hangs(body)) return;
@@ -167,7 +191,7 @@ namespace Disasters
             if (!body || body.isKinematic || Blown.ContainsKey(body.GetInstanceID())) return;
             if (!thing.Owner)
             {
-                if (took.Hung >= MostHung) return;
+                if (took.Hung >= MostHung || (!ObjectCatch.Active(thing.Live) && thing.Live.Vortex.Life.Breeze < Warning.HangFrom)) return;
                 took.Hung++;
                 Swung++;
                 thing.Way = Way.Hang;
@@ -206,7 +230,7 @@ namespace Disasters
         {
             var body = thing.Body;
             var v = thing.Live.Vortex;
-            if (!body || !body.gameObject.activeInHierarchy || body.isKinematic || !ObjectCatch.Active(thing.Live)
+            if (!body || !body.gameObject.activeInHierarchy || body.isKinematic || !Blows(thing.Live)
                 || v.Gusts.Index(v.Age) != thing.Gust || v.Age > v.Gusts.All[thing.Gust].Start + v.Gusts.All[thing.Gust].Length
                 || Dragged(thing)) return false;
             if (thing.Unpinning)
@@ -218,7 +242,7 @@ namespace Disasters
             }
             var t = ObjectCatch.Twister(thing.Live);
             var at = Plain(body.worldCenterOfMass);
-            double level = v.Gust * Catch.WindShare(t, Catch.Distance(t, at)) * Tuning.Strength;
+            double level = Strength(thing.Live, at) * Tuning.Strength;
             if (level < Catch.LeastWind) return true;
             var way = Unity(Catch.WindWay(t, at));
             switch (thing.Way)
