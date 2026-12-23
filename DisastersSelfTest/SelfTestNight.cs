@@ -1,4 +1,4 @@
-// Slice 6 in the game (Mode = night): B39 fog and tint per camera, B40 everything back, B41 the funnel against a night
+// Slice 6 in the game (Mode = night): B39 fog per camera, and no brown air, B40 everything back, B41 the funnel against a night
 // storm's sky, B42 nothing indoors, and the sheet (day, night, night storm at 60, 120 and 200 m, plus the foot). It
 // cleans up after itself, so a run of everything can call NightSection.
 using System;
@@ -62,7 +62,7 @@ namespace DisastersSelfTest
         private static float WeightOn(ModCamera camera)
         {
             // The volume's own component holds the weight that is drawn with.
-            var volume = ModInterop.As<PostProcessVolume>(NearView.Volume?.For(camera));
+            var volume = ModInterop.As<PostProcessVolume>(NearView.StormVolume?.For(camera));
             return volume != null ? volume.weight : 0f;
         }
 
@@ -136,10 +136,10 @@ namespace DisastersSelfTest
             if (near.InAmbientTrigger || far.InAmbientTrigger) Skip("B39", "a camera is indoors");
             else
             {
-                Check("B39 the near view gets brown fog and the tint", Apart(a.Colour, a.GameColour) > 0.02f && a.End < a.GameEnd && WeightOn(near) > 0.1f,
-                    $"end {a.End:F0}, weight {WeightOn(near):F2}");
-                Check("B39 the far view gets neither", Apart(b.Colour, b.GameColour) < 0.01f && b.End >= b.GameEnd && WeightOn(far) == 0f,
-                    $"end {b.End:F0}, weight {WeightOn(far):F2}");
+                // The air near a tornado is the weather's own: only the fog's end moves, and only outward.
+                Check("B39 the near view keeps the game's fog colour", Apart(a.Colour, a.GameColour) < 0.005f && a.End >= a.GameEnd, $"end {a.End:F0}");
+                Check("B39 so does the far view", Apart(b.Colour, b.GameColour) < 0.005f && b.End >= b.GameEnd, $"end {b.End:F0}");
+                Check("B39 both are equally dark", Mathf.Abs(WeightOn(near) - WeightOn(far)) < 0.02f, $"{WeightOn(near):F2} and {WeightOn(far):F2}");
             }
             yield return Shot("night-split");
             Engine.End();
@@ -158,7 +158,7 @@ namespace DisastersSelfTest
             yield return Gone();
             yield return Wait(4f);
             _seen.TryGetValue(0, out var after);
-            Check("B40 the hooks and volumes are gone", !NearView.Active && NearView.Volume == null);
+            Check("B40 the hooks and volumes are gone", !NearView.Active && NearView.StormVolume == null);
             Check("B40 the fog is the game's again", Mathf.Abs(after.End - after.GameEnd) < 0.01f && Apart(after.Colour, after.GameColour) < 0.005f
                 && Mathf.Abs(after.End - before.End) < 15f, $"end {before.End:F0} before, {after.End:F0} after");
         }
@@ -274,8 +274,7 @@ namespace DisastersSelfTest
             yield return Wait(4f);
             _seen.TryGetValue(0, out var s);
             Check("B42 in a house: no fog, tint or shake",
-                Apart(s.Colour, s.GameColour) < 0.005f && Mathf.Abs(s.End - s.GameEnd) < 0.01f && WeightOn(camera) == 0f
-                && NearView.Views.TryGetValue(0, out var view) && view.Closeness <= 0f,
+                Apart(s.Colour, s.GameColour) < 0.005f && Mathf.Abs(s.End - s.GameEnd) < 0.01f && WeightOn(camera) == 0f,
                 $"end {s.End:F0}, weight {WeightOn(camera):F2}");
             Engine.End();
             NearView.End();

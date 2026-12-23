@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Disasters
@@ -18,6 +19,49 @@ namespace Disasters
                                       LayerMask.GetMask("Terrain"), QueryTriggerInteraction.Ignore);
             height = hit ? info.point.y : double.NaN;
             return hit;
+        }
+
+        private const float NewTileEvery = 1f;
+        private static readonly HashSet<int> Tiles = new HashSet<int>();
+        private static float _nextTile;
+
+        /// <summary>What lies under a point, looked for from a height down, and what dust it gives. The sea counts, at its level.</summary>
+        internal static bool Surface(double x, double z, double from, out double height, out DustGround ground)
+        {
+            height = PathBuilder.SeaLevel;
+            ground = DustGround.Water;
+            if (!Physics.Raycast(new Vector3((float)x, (float)from, (float)z), Vector3.down, out var hit, 90f, Solid, QueryTriggerInteraction.Ignore)) return false;
+            if (hit.point.y < PathBuilder.SeaLevel) return true;
+            height = hit.point.y;
+            ground = hit.collider.gameObject.layer == LayerMask.NameToLayer("Road") ? DustGround.Road : Painted(hit);
+            return true;
+        }
+
+        // The terrain's paint, as the game's own footsteps read it.
+        private static DustGround Painted(RaycastHit hit)
+        {
+            var terrain = hit.collider.GetComponent<Terrain>();
+            if (!terrain) return DustGround.Plain;
+            // The game reads a tile's whole paint the first time it is asked: one tile at a time.
+            int tile = terrain.GetInstanceID();
+            if (!Tiles.Contains(tile))
+            {
+                if (Time.unscaledTime < _nextTile) return DustGround.Plain;
+                _nextTile = Time.unscaledTime + NewTileEvery;
+                Tiles.Add(tile);
+            }
+            var layer = WobblyTerrainSurfaceMaterial.GetTerrainLayer(terrain, hit.point);
+            if (!layer) return DustGround.Plain;
+            switch (UnitySingleton<TerrainLayerSurfaceManager>.Instance.GetWobblySurface(layer))
+            {
+                case WobblySurface.Grass:
+                case WobblySurface.JungleGrass: return DustGround.Grass;
+                case WobblySurface.Sand: return DustGround.Sand;
+                case WobblySurface.Dirt: return DustGround.Dirt;
+                case WobblySurface.Snow:
+                case WobblySurface.Ice: return DustGround.Snow;
+                default: return DustGround.Plain;
+            }
         }
 
         /// <summary>The height the funnel stands at, moving toward the ground at up to 14 m/s; snapped with

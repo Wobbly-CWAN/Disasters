@@ -157,7 +157,7 @@ namespace Disasters
             double omega = 1.2 + 1.2 * s.Omega;
             double angle = s.Phase + FlyingPlan.Spin * omega * (_super ? 0.6 : 1) * (fed + 0.25 * since);
             var at = _plan.Path.At(fed);
-            double y = (0.01 + 0.07 * s.V + 0.015 * Math.Sin(1.7 * fed + s.Phase)) * h;
+            double y = (0.01 + 0.07 * s.V + 0.015 * Math.Sin(1.7 * fed + s.Phase)) * Math.Min(h, 200);   // a supertornado's is no wall
             return new Speck
             {
                 X = at.X + r * Math.Cos(angle),
