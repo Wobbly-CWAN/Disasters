@@ -269,19 +269,22 @@ namespace DisastersSelfTest
             Aim(0, Above(foot + _away * 180f), look);
             yield return Compare("reading d=180", s => { });
             var life = live.Vortex.Life;
-            int last = WindDistances.Length - 1;
+            // Each distance against the mean offset from Gain over the steady ones: one 3 s reading of the loop swings by dB.
+            var gains = WindDistances.Select(d => Db((float)TornadoSound.Gain(d, life.Height, life.Wind, false))).ToArray();
+            var calm = Enumerable.Range(0, WindDistances.Length).Where(i => drift[i] <= Steady).ToList();
+            float offset = calm.Count > 0 ? calm.Average(i => Db(added[i]) - gains[i]) : 0f;
             for (int i = 0; i < WindDistances.Length; i++)
             {
                 float d = WindDistances[i];
-                double gain = TornadoSound.Gain(d, life.Height, life.Wind, false), near = TornadoSound.Gain(WindDistances[last], life.Height, life.Wind, false);
-                float predicted = Db((float)(gain / near)), got = Db(added[i]) - Db(added[last]);
+                float predicted = gains[i] + offset, got = Db(added[i]);
                 float offline = Meter(OfflineFull[i]);
                 bool steady = drift[i] <= Steady;
                 if (!steady) Skip($"B44 {d:F0} m", "the background changed");
                 if (i > 0 && steady && drift[i - 1] <= Steady)
                     Check($"B44 {d:F0} m is louder than {WindDistances[i - 1]:F0} m", added[i] > added[i - 1], $"{added[i]:F5} against {added[i - 1]:F5}");
-                if (i < last && steady && drift[last] <= Steady)
-                    Check($"B44 {d:F0} m against 10 m within {Within:F0} dB of Gain", Mathf.Abs(got - predicted) <= Within, $"{got:F1} dB, predicted {predicted:F1}");
+                if (steady)
+                    Check($"B44 {d:F0} m within {Within:F0} dB of Gain at the mean offset", Mathf.Abs(got - predicted) <= Within,
+                        $"{got:F1} dB, predicted {predicted:F1}, offset {offset:F1}");
                 if (steady)
                     Check($"B44 {d:F0} m within {Within:F0} dB of the offline level", Mathf.Abs(Db(added[i]) - Db(offline)) <= Within,
                         $"{Db(added[i]):F1} dB against {Db(offline):F1} dB");
