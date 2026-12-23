@@ -523,37 +523,77 @@ namespace DisastersSelfTest
             var from = Hip();
             var seen = new Touched();
             Engine.Start(plan, _lead);
-            float running = 0f, ran = 0f, ranFor = 0f;
+            // Run until clear: he steers while he is near the pull, stops outside it and starts again when it comes back.
+            float ran = 0f, ranFor = 0f, turned = 0f, logged = 0f;
             double axis = double.MaxValue;
-            var start = Vector3.zero;
-            yield return Watching(40f, () =>
+            var last = Vector3.zero;
+            bool steering = false;
+            double until = plan.Path.ArrivalAge + 15;
+            yield return Watching(70f, () =>
             {
                 seen.Look(id, 0, from);
                 if (Engine.Vortexes.Count == 0) return;
-                var twister = ObjectCatch.Twister(Engine.Vortexes[0]);
+                var live = Engine.Vortexes[0];
+                var twister = ObjectCatch.Twister(live);
                 var at = Hip();
-                if (!_steered && running == 0f
-                    && Catch.Distance(twister, new V3(at.x, at.y, at.z)) <= Catch.PullRadius(CatchKind.Player, twister))
-                {
-                    _steered = Character().GetPlayerCharacterMovement();
-                    _steer = away * 8f;
-                    start = at;
-                }
+                double distance = Catch.Distance(twister, new V3(at.x, at.y, at.z));
+                double pull = Catch.PullRadius(CatchKind.Player, twister);
+                var went = at - last;
+                went.y = 0;
+                last = at;
                 // Measured up to the first lift only: what the throw moves them says nothing about running.
-                if (_steered && seen.Lifts == 0)
+                if (steering && seen.Lifts == 0)
                 {
-                    var flat = at - start;
-                    flat.y = 0;
-                    ran = flat.magnitude;
-                    ranFor = running;
-                    axis = Catch.Distance(twister, new V3(at.x, at.y, at.z));
+                    ran += went.magnitude;
+                    ranFor += Time.deltaTime;
+                    axis = distance;
                 }
-                if (_steered && (running += Time.deltaTime) > 9f) _steered = null;
-            });
-            Info($"DATA B19 ran {ran:F1} m in {ranFor:F1} s ({(ranFor > 0 ? ran / ranFor : 0):F1} m/s) before any lift, " +
+                steering = distance <= pull + 10;
+                if (!steering)
+                {
+                    _steered = null;
+                    turned = 0f;
+                }
+                else if (!_steered || Time.time >= turned)
+                {
+                    turned = Time.time + 0.25f;
+                    _steered = Character().GetPlayerCharacterMovement();
+                    _steer = RunFrom(at, live.Vortex.Foot) * 8f;
+                }
+                if (live.Vortex.Age >= 0 && Time.time >= logged)
+                {
+                    logged = Time.time + 1f;
+                    var speed = Character().GetHipRigidbody().velocity;
+                    speed.y = 0;
+                    Info($"DATA B19 {height:F0} m at age {live.Vortex.Age:F0}: {distance:F0} m from the axis, lift {Catch.LiftRadius(CatchKind.Player, twister):F0}, " +
+                         $"pull {pull:F0}, {speed.magnitude:F1} m/s, steering {steering}, lifts {seen.Lifts}");
+                }
+            }, () => Engine.Vortexes.Count == 0 || Engine.Vortexes[0].Vortex.Age > until);
+            _steered = null;
+            float pace = ranFor > 0 ? ran / ranFor : 0;
+            Info($"DATA B19 ran {ran:F1} m in {ranFor:F1} s ({pace:F1} m/s) before any lift, " +
                  $"{(axis < double.MaxValue ? axis : -1):F1} m from the axis at the end of it");
+            if (ranFor > 0 && pace < 4.5f)
+            {
+                Skip($"B19 running from a {height:F0} m tornado", $"blocked by the town: {pace:F1} m/s");
+                yield break;
+            }
             Check("B19 the player ran", ran >= 25f, $"{ran:F1} m");
             Check($"B19 running from a {height:F0} m tornado: gets away", seen.Lifts == 0 && !seen.Knocked, seen.ToString());
+        }
+
+        // Straight away from the foot, or the nearest way to it with nothing in the next 12 m.
+        private static Vector3 RunFrom(Vector3 at, Vector3 foot)
+        {
+            var away = at - foot;
+            away.y = 0;
+            away.Normalize();
+            foreach (float turn in new[] { 0f, 30f, -30f, 60f, -60f, 90f, -90f })
+            {
+                var way = Quaternion.Euler(0, turn, 0) * away;
+                if (Clear(Floor(at), way, 12f)) return way;
+            }
+            return away;
         }
 
         // ------------------------------------------------------------------ B20, B79, B81

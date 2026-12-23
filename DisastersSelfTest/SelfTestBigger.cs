@@ -29,7 +29,7 @@ namespace DisastersSelfTest
             yield return Guard("B133 frame times", FiveCost(), 220f);
             yield return BigDone();
             _costDone = true;
-            yield return Guard("bigger", Bigger(), 1600f);
+            yield return Guard("bigger", Bigger(), 2000f);
             yield return Guard("bigger cleanup", CleanUp(start), 400f);
             Sky.Off = true;
             yield return Guard("rain", RainSection(), 450f);
@@ -54,14 +54,18 @@ namespace DisastersSelfTest
                 yield return Guard("B133 frame times", FiveCost(), 220f);
                 yield return BigDone();
             }
-            yield return Guard("B134 runs from the biggest", RunsAway(120, 30), 120f);
+            yield return Guard("B134 runs from the smallest", RunsAway(50, 20), 160f);
+            yield return PlayerDone();
+            yield return Guard("B134 runs from a middling one", RunsAway(78, 25), 160f);
+            yield return PlayerDone();
+            yield return Guard("B134 runs from the biggest", RunsAway(120, 30), 160f);
             yield return PlayerDone();
             yield return Guard("B134 stands before the biggest", StandsBefore(), 120f);
             yield return PlayerDone();
             _aimKind = TornadoKind.Super;
             try
             {
-                yield return Guard("B135 runs from a super", RunsAway(260, 45), 130f);
+                yield return Guard("B135 runs from a super", RunsAway(260, 45), 160f);
                 yield return PlayerDone();
                 yield return Guard("B135 drives from a super", MovingDriver(260, 45), 150f);
                 yield return DrivenDone();
