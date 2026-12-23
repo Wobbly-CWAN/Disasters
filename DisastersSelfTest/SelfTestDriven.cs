@@ -190,7 +190,9 @@ namespace DisastersSelfTest
             yield return InThePath(Across, (p, at) => plan = p, 0f, 440, 45);
             if (!_driven) yield break;
             float top = 0f, fastest = 0f;
-            bool lifted = false;
+            bool lifted = false, sea = false;
+            int shot = 0;
+            float apexAt = -1f;
             double draggedAt = -1, dragWant = 0;
             var body = _driven.GetComponent<Rigidbody>();
             Engine.Start(plan, _lead);
@@ -203,16 +205,22 @@ namespace DisastersSelfTest
                 if (draggedAt < 0) FirstDrag(held, at, ref draggedAt, ref dragWant);
                 top = Mathf.Max(top, at.y - Floor(at).y);
                 fastest = Mathf.Max(fastest, -body.velocity.y);
+                sea |= lifted && InSea(at);
+                if (lifted && held == null && apexAt < 0f && body.velocity.y <= 0f) apexAt = Time.time;
+                bool due = shot == 0 && lifted || shot == 1 && at.y - Floor(at).y >= 40f || shot == 2 && apexAt >= 0f
+                    || shot == 3 && apexAt >= 0f && Time.time >= apexAt + 2f || shot == 4 && apexAt >= 0f && at.y - Floor(at).y < 15f;
+                if (due) StartCoroutine(Shot($"throw-car-{shot++}"));
             }, () => lifted && HeldCar() == null && body && !ObjectCatch.FallingAt(body.worldCenterOfMass) && body.velocity.magnitude < 2f);
             Info($"DATA B152 highest {top:F0} m over the ground, fastest fall {fastest:F1} m/s, seated {Presser.IsSeated}, health {Health(_driven)}");
             Check("B152 first dragged within 15% of the table", Near(draggedAt, dragWant), $"{draggedAt:F0} m, table {dragWant:F0}");
             Check("B152 a 440 m super lifts the car 70 m up or higher", lifted && top >= 70f, $"lifted {lifted}, {top:F0} m");
             Check("B152 and it never falls faster than 37 m/s", fastest <= 37f, $"{fastest:F1} m/s");
-            Check("B152 the driver is alive", !Character().IsDead());
+            if (sea) Info($"DATA B152 into the sea, driver {(Character().IsDead() ? "dead" : "alive")}");
+            else Check("B152 the driver is alive", !Character().IsDead());
             if (_driven)
             {
                 var here = body.worldCenterOfMass;
-                Check("B152 down inside the map and on the ground", !Catch.NearEdge(new V3(here.x, here.y, here.z)) && here.y - Floor(here).y < 20f, $"{here}");
+                Check("B152 down inside the map and on the ground", !Catch.NearEdge(new V3(here.x, here.y, here.z)) && (InSea(here) || here.y - Floor(here).y < 20f && here.y - Floor(here).y > -0.5f), $"{here}");
                 NotUnderGround("B152", here);
                 _driven.GetActionEnterExitInteract().RequestExit(LocalPc(0));
                 yield return Wait(3f);

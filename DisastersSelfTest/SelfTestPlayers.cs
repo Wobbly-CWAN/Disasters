@@ -734,7 +734,9 @@ namespace DisastersSelfTest
             uint id = IdOfPlayer(0);
             var from = Hip();
             var seen = new Touched();
-            float top = 0f, fastest = 0f, thrown = -1f;
+            float top = 0f, fastest = 0f, thrown = -1f, apexAt = -1f;
+            bool sea = false;
+            int shot = 0;
             Engine.Start(plan, _lead);
             yield return Watching(100f, () =>
             {
@@ -744,6 +746,12 @@ namespace DisastersSelfTest
                 fastest = Mathf.Max(fastest, -Character().GetHipRigidbody().velocity.y);
                 var one = Caught(id);
                 if (one != null && one.Throws > 0 && thrown < 0f) thrown = (float)one.ThrownHeight;
+                sea |= seen.Throws > 0 && InSea(at);
+                if (thrown >= 0f && apexAt < 0f && Character().GetHipRigidbody().velocity.y <= 0f) apexAt = Time.time;
+                // In order: just lifted, thrown, at the top, on the way down, nearly or just down.
+                bool due = shot == 0 && seen.Lifts > 0 || shot == 1 && thrown >= 0f || shot == 2 && apexAt >= 0f
+                    || shot == 3 && apexAt >= 0f && Time.time >= apexAt + 2f || shot == 4 && apexAt >= 0f && at.y - Floor(at).y < 15f;
+                if (due) StartCoroutine(Shot($"throw-player-{shot++}"));
             }, () => seen.Throws > 0 && Caught(id) != null && Caught(id).FallUntil == 0);
             Info($"DATA B151 thrown at {thrown:F0} m, highest {top:F0} m over the ground, fastest fall {fastest:F1} m/s; {seen}");
             Check("B151 a 440 m super throws a player 100 m up or higher", thrown >= 100f, $"{thrown:F0} m");
@@ -751,11 +759,21 @@ namespace DisastersSelfTest
             var here = Hip();
             Check("B151 down inside the map", !Catch.NearEdge(new V3(here.x, here.y, here.z)), $"{here}");
             NotUnderGround("B151", here);
-            yield return StandsUp("B151");
+            sea |= InSea(here);
+            Info($"DATA B151 ended {(sea ? "in the sea" : "on land")}, {(Character().IsDead() ? "dead" : "alive")}, {here.y - Floor(here).y:F1} m over the terrain");
+            if (!sea) yield return StandsUp("B151");
+        }
+
+        // Being thrown into the sea is part of the risk. Under the seabed still doesn't count.
+        private static bool InSea(Vector3 at)
+        {
+            bool known = Ground.Terrain(at.x, at.z, out var ground);
+            return at.y < PathBuilder.SeaLevel + 3 && (!known || ground < PathBuilder.SeaLevel && at.y > ground - 0.5);
         }
 
         private void NotUnderGround(string id, Vector3 at)
         {
+            if (InSea(at)) { Info($"DATA {id} landed in the sea at {at}"); return; }
             bool known = Ground.Terrain(at.x, at.z, out var ground);
             Check($"{id} not under the ground", known && at.y > ground - 0.5, known ? $"{at.y - ground:F1} m over the terrain" : "no terrain here");
         }

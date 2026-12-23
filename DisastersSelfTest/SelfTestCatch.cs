@@ -362,17 +362,25 @@ namespace DisastersSelfTest
                         aloft.Add($"{one.Name} is gone, last at {one.Last}");
                     else Info($"DATA {id} {one.Name} went with an unloaded chunk, last at {one.Last}");
                 }
+                else if (InSea(At(one.Now))) Info($"DATA {id} {one.Name} landed in the sea at {At(one.Now)}");
                 else if (!Landed(one, out var how)) aloft.Add($"{one.Name} {how}");
             }
             Check($"{id} everything lands", aloft.Count == 0, string.Join("; ", aloft));
         }
 
-        // Slower than 1 m/s, with something solid that isn't itself within 1 m under its bounds.
+        private static Vector3 At(GameObject thing)
+        {
+            var body = thing.GetComponentInChildren<Rigidbody>();
+            return body ? body.position : thing.transform.position;
+        }
+
+        // In the sea, or slower than 1 m/s with something solid that isn't itself within 1 m under its bounds.
         private static bool Landed(Tracked one, out string how)
         {
             var now = one.Now;
             var body = now.GetComponentInChildren<Rigidbody>();
             var at = body ? body.position : now.transform.position;
+            if (InSea(at)) { how = "in the sea"; return true; }
             var bounds = new Bounds(at, Vector3.zero);
             bool any = false;
             foreach (var c in now.GetComponentsInChildren<Collider>())

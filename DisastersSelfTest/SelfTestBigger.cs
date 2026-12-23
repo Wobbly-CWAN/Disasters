@@ -3,7 +3,8 @@
 // (B163), a live change through the config command (B164), a mix of five (B132), a building beside the player (B169),
 // frame times with five normal and five supers (B133), a super against a runner, a driver and shelter (B134, B135),
 // the far wind sound (B167), the menus (B138), pictures of supers from near and far (B137) and the ending (B166).
-// About 20 minutes.
+// A super behind a normal one (B175), our lightning (B176), switched off mid-tornado (B170), wind in town (B174).
+// About 25 minutes.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -38,7 +39,7 @@ namespace DisastersSelfTest
             yield return Guard("B133 frame times", FiveCost(), 270f);
             yield return BigDone();
             _costDone = true;
-            yield return Guard("bigger", Bigger(), 1500f);
+            yield return Guard("bigger", Bigger(), 1900f);
             yield return Guard("bigger cleanup", CleanUp(start), 400f);
         }
 
@@ -95,6 +96,10 @@ namespace DisastersSelfTest
             yield return Guard("B167 the wind far off", FarSound(), 60f);
             yield return BigDone();
             yield return Guard("B137 pictures", BigPictures(), 140f);
+            yield return BigDone();
+            yield return Guard("B175 a super behind a normal one", Both(), 90f);
+            yield return BigDone();
+            yield return Guard("B176 our lightning", BoltPicture(), 200f);
             yield return BigDone();
             yield return Guard("B166 the ending", Ending(), 100f);
             yield return BigDone();
@@ -513,7 +518,7 @@ namespace DisastersSelfTest
                 float median = none, slow = 0f;
                 Sky.Off = false;
                 Bangs.MostAtOnce = 0;
-                foreach (var (kind, count) in new[] { (TornadoKind.Normal, 5), (TornadoKind.Super, 5) })
+                foreach (var (kind, count) in new[] { (TornadoKind.Normal, 5), (TornadoKind.Super, 1), (TornadoKind.Super, 5) })
                 {
                     Engine.End();
                     yield return Frames(2);
@@ -547,7 +552,7 @@ namespace DisastersSelfTest
                             Info($"DATA B133 wind of {v.Vortex.Entry.Id}: gusts {State(v.View.Sound.Gusts)}, roar {State(v.View.Sound.Roar)}");
                         Check("B133 the roar on all five, the gusts on two", roar == 5 && gusts == 2, $"roar {roar}, gusts {gusts}");
                     }
-                    else
+                    else if (count == 5)
                     {
                         yield return Shot("bigger-five-supers");
                         Check("B133 five supers: 95th at most 1.5 times five normal ones", high <= 1.5f * slow, $"{high:F2} ms, five normal {slow:F2} ms");
@@ -626,10 +631,82 @@ namespace DisastersSelfTest
             Unpin();
         }
 
+        // The owner's mix: a normal one 110 m off and a super 450 m off behind it, seen from where the player stands.
+        private IEnumerator Both()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return Stand(spot);
+            var forward = Flat(ClearYaw(spot, 150f));
+            var right = Vector3.Cross(Vector3.up, forward);
+            yield return SetTimeAndWait(DayTime);
+            Engine.End();
+            yield return Frames(2);
+            _stage = OnGround(spot + forward * 110f - right * 45f);
+            var near = Standing(TornadoKind.Normal, 78);
+            _stage = OnGround(spot + forward * 450f + right * 90f);
+            var far = Standing(TornadoKind.Super, 440, LookSeed + 1);
+            Engine.Start(near, near.PlannedArrival + 5);
+            Engine.Start(far, far.PlannedArrival + 5);
+            Sky.Off = false;
+            Sky.Request();
+            yield return Pin(Lifted(spot - forward * 20f + Vector3.up * 12f), spot + forward * 300f + Vector3.up * 110f);
+            yield return Wait(4f);
+            var view = NearView.Views.Values.FirstOrDefault();
+            Info($"DATA B175 {Engine.Vortexes.Count} live, nearest {view?.Distance:F0} m, fog end {view?.FogEnd:F0} m, far plane {view?.Far:F0} m");
+            Check("B175 both are there and the fog reaches the super", Engine.Vortexes.Count == 2 && view != null && view.FogEnd > 450 && view.Far > 450,
+                  $"{Engine.Vortexes.Count}, fog end {view?.FogEnd:F0} m");
+            yield return Shot("both-0");
+            yield return Wait(4f);
+            yield return Shot("both-1");
+            Unpin();
+        }
+
+        // The last bolt, held in the picture: the real flash is too short to catch.
+        private IEnumerator BoltPicture()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return Stand(spot);
+            _stage = OnGround(spot + Flat(ClearYaw(spot, 150f)) * 200f);
+            foreach (bool night in new[] { false, true })
+            {
+                Engine.End();
+                yield return SetTimeAndWait(night ? NightTime : DayTime);
+                var plan = Standing(TornadoKind.Normal, 78);
+                Engine.Start(plan, plan.PlannedArrival + 5);
+                Sky.Off = false;
+                Sky.Request();
+                var struck = new Outcome();
+                yield return Until(() => StormBolts.Flashing, 60f, struck);
+                yield return Until(() => !StormBolts.Flashing, 5f, new Outcome());
+                var line = GameObject.Find("disasters bolt")?.GetComponent<LineRenderer>();
+                Check("B176 a bolt of ours to picture", struck.Ok && line, $"struck {struck.Ok}");
+                if (!struck.Ok || !line) continue;
+                // A copy: the mod switches its own line off again on the next step.
+                var points = new Vector3[line.positionCount];
+                line.GetPositions(points);
+                var copy = new GameObject("DisastersSelfTest bolt").AddComponent<LineRenderer>();
+                copy.sharedMaterial = line.sharedMaterial;
+                copy.widthMultiplier = line.widthMultiplier;
+                copy.startColor = line.startColor;
+                copy.endColor = line.endColor;
+                copy.positionCount = points.Length;
+                copy.SetPositions(points);
+                var here = Character().GetPlayerPosition();
+                yield return Pin(Lifted(here + Vector3.up * 14f), points[points.Length - 1] + Vector3.up * 30f);
+                yield return Shot("bolt-" + (night ? "night" : "day"));
+                UnityEngine.Object.Destroy(copy.gameObject);
+                Unpin();
+            }
+        }
+
         // The end of a normal one and of a super, from where the whole of it shows.
         private IEnumerator Ending()
         {
-            var player = Character().GetPlayerPosition();
+            var player = Vector3.zero;
+            yield return OpenSpot(at => player = at);
+            yield return Stand(player);
             _view = Flat(ClearYaw(player, 150f));
             _stage = OnGround(player + _view * 130f);
             yield return SetTimeAndWait(DayTime);
@@ -638,7 +715,7 @@ namespace DisastersSelfTest
                 var from = OnGround(_stage - _view * distance);
                 Character().SetPlayerPositionAndRotation(from + Vector3.up * 1.5f, Character().GetPlayerRotation(), true);
                 yield return Wait(3f);
-                yield return Eye(distance, (float)height);
+                yield return Pin(Lifted(_stage - _view * distance + Vector3.up * 60f), _stage + Vector3.up * (0.5f * (float)height));
                 var plan = Standing(kind, height);
                 int i = 0;
                 foreach (double x in new[] { 0.2, 0.5, 0.65, 0.85 })
