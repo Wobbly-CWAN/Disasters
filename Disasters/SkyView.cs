@@ -151,10 +151,10 @@ namespace Disasters
         internal Puffs Dust => _dust;
         internal Puffs Debris => _debris;
 
-        internal DustRing(Transform holder, PuffLook look, SkyPlan plan)
+        internal DustRing(Transform holder, PuffLook dustLook, PuffLook debrisLook, SkyPlan plan)
         {
-            _dust = new Puffs(holder, "dust", look, plan.Dusts);
-            _debris = new Puffs(holder, "debris", look, plan.Debris);
+            _dust = new Puffs(holder, "dust", dustLook, plan.Dusts);
+            _debris = new Puffs(holder, "debris", debrisLook, plan.Debris);
         }
 
         internal void Apply(SkyPlan plan, Vortex vortex, double? stopAge, float fade)

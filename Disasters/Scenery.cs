@@ -55,7 +55,8 @@ namespace Disasters
                 {
                     Test("dust");
                     var look = LookAssets.Puff;
-                    if (Ring == null && look != null) Ring = new DustRing(_holder, look, _plan);
+                    // Soft puffs for the dust; the bits stay cut-outs.
+                    if (Ring == null && look != null) Ring = new DustRing(_holder, LookAssets.Cloud ?? look, look, _plan);
                     Ring?.Apply(_plan, _vortex, stopAge, Fade(ref _dustFrom));
                 }
                 catch (Exception e) { _dustBroken = Broken("dust", e); Quietly(() => { Ring?.Dust.Hide(); Ring?.Debris.Hide(); }); }

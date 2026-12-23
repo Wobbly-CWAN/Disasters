@@ -149,8 +149,9 @@ namespace Disasters
                 X = at.X + r * Math.Cos(angle),
                 Z = at.Z + r * Math.Sin(angle),
                 Y = y * (1 - 0.8 * LifeCurve.S(0, Settle, since)),
-                Size = (0.05 + 0.06 * s.Size) * h * LifeCurve.Lerp(0.5, 1, amount) * (1 + 0.6 * burst),
-                Alpha = 0.85 * LifeCurve.S(0.8 * share, 0.8 * share + 0.2, amount) * (1 - LifeCurve.S(0, Settle, since)),
+                // Capped, so a supertornado's puffs don't grow as big as houses.
+                Size = (0.08 + 0.07 * s.Size) * Math.Min(h, 90) * LifeCurve.Lerp(0.5, 1, amount) * (1 + 0.4 * burst),
+                Alpha = 0.45 * LifeCurve.S(0.8 * share, 0.8 * share + 0.2, amount) * (1 - LifeCurve.S(0, Settle, since)),
                 Shade = s.Shade,
                 Turn = s.Phase * 180 / Math.PI + 40 * fed,
             };
