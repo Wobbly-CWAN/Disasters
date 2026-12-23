@@ -129,7 +129,7 @@ namespace DisastersSelfTest
                 $"{plan.Kind} {plan.Height:F0} m");
             double storm = -1, funnel = -1, closestAt = -1, cleared = -1, gone = -1;
             float closest = float.MaxValue;
-            double nextShot = 4, ending = -1;
+            double nextShot = 4, ending = -1, shotAt = -1;
             var phase = TornadoPhase.Gone;
             while (Engine.Clock.Now - pressed < 300 && gone < 0)
             {
@@ -147,17 +147,32 @@ namespace DisastersSelfTest
                     if (phase == TornadoPhase.Dissipation && ending < 0) { ending = since; nextShot = since; }
                     Info($"DATA B130 phase {phase} at {since:F0} s");
                 }
-                if (since >= nextShot)
+                if (shotAt < 0 && since >= nextShot)
                 {
                     bool building = phase == TornadoPhase.Buildup;
                     nextShot = since + (building || ending >= 0 ? 7 : 20);
                     var foot = live.Vortex.Foot;
-                    yield return Pin(Lifted(spot + Vector3.up * 14f), foot + Vector3.up * (0.4f * (float)plan.Height));
+                    var eye = spot + Vector3.up * 14f;
+                    if (ending >= 0)
+                    {
+                        // The town hides the ending from where the player stands: 130 m off, on the clearest side.
+                        eye = foot + Flat(ClearYaw(foot, 130f)) * 130f;
+                        eye.y = (Ground.Terrain(eye.x, eye.z, out var h) ? (float)h : foot.y) + 25f;
+                    }
+                    yield return Pin(Lifted(eye), foot + Vector3.up * (0.4f * (float)plan.Height));
+                    // Held a moment, so the rain has filled in round the camera. The loop goes on watching meanwhile.
+                    shotAt = since + 1.5;
+                }
+                else if (shotAt >= 0 && since >= shotAt)
+                {
+                    shotAt = -1;
+                    var foot = live.Vortex.Foot;
                     yield return Shot($"bigger-life-{since:000}s-{phase}-{Vector3.Distance(new Vector3(foot.x, spot.y, foot.z), spot):F0}m");
                     Unpin();
                 }
                 yield return null;
             }
+            Unpin();
             Info($"DATA B130 storm {storm:F0} s, funnel {funnel:F0} s, buildup {plan.Buildup:F0} s, closest {closest:F0} m at {closestAt:F0} s, " +
                  $"storm cleared {cleared:F0} s, gone {gone:F0} s after the button");
             Info($"DATA B130 buildup {plan.Buildup:F0} s, ending from {ending:F0} s to {gone:F0} s = {(ending >= 0 && gone >= 0 ? gone - ending : -1):F0} s, height {plan.Height:F0} m");
