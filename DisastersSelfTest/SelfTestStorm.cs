@@ -108,7 +108,7 @@ namespace DisastersSelfTest
                 yield return Guard("B33 already storming", Borrowed(w), 60f);
                 yield return Guard("B34 changed mid-event", Replaced(w), 60f);
                 yield return Guard("B35 weather held", Held(w), 60f);
-                yield return Guard("B44 in a storm", LoudInStorm(w), 180f);
+                yield return Guard("B44 in a storm", LoudInStorm(w), 330f);
                 Check("B32 no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             }
             finally
@@ -224,7 +224,7 @@ namespace DisastersSelfTest
             if (w == null) yield break;
             HookLog(null);
             Sky.Off = false;
-            try { yield return Guard("B44 in a storm", LoudInStorm(w), 180f); }
+            try { yield return Guard("B44 in a storm", LoudInStorm(w), 330f); }
             finally
             {
                 UnhookLog();

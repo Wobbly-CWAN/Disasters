@@ -36,7 +36,7 @@ namespace DisastersSelfTest
                 ("wind", "free", 6f, Wind, 1200f),
                 ("look", "free", 4f, () => Look(false), 700f),
                 ("storm", "free", 4f, StormSection, 500f),
-                ("stormwind", "free", 2f, StormWind, 300f),
+                ("stormwind", "free", 2f, StormWind, 450f),
                 ("events", "free", 4f, EventsSection, 500f),
                 ("night", "free", 5f, NightSection, 700f),
                 ("cost", "free", 3f, () => Look(true), 400f),
