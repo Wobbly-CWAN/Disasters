@@ -16,7 +16,8 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        private const float DayTime = 180f, NightTime = 0f;
+        // The game's clock: 0 is 6:00, 90 noon, 180 18:00, 270 midnight.
+        private const float DayTime = 90f, NightTime = 250f;
         private ModCameraHook _seeBefore, _seeAfter;
 
         private struct Seen

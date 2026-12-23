@@ -111,7 +111,7 @@ namespace DisastersSelfTest
             _view = Flat(ClearYaw(player, 100f));
             _stage = player + _view * 100f;
             if (Ground.Terrain(_stage.x, _stage.z, out var h)) _stage.y = Mathf.Max((float)h, 6.5f);
-            yield return SetTimeAndWait(180f);
+            yield return SetTimeAndWait(DayTime);
 
             if (cost) yield return Guard("B54 cost", Cost(), 300f);
             else
@@ -120,9 +120,9 @@ namespace DisastersSelfTest
                 yield return Guard("B13 missing pieces", Fallbacks(), 240f);
                 yield return Guard("strip day", Strips("day", TornadoKind.Normal, 45, 100f, true), 300f);
                 yield return Guard("strip super", Strips("super", TornadoKind.Super, 160, 230f, true), 300f);
-                yield return SetTimeAndWait(0f);
+                yield return SetTimeAndWait(NightTime);
                 yield return Guard("strip night", Strips("night", TornadoKind.Normal, 45, 100f, false), 200f);
-                yield return SetTimeAndWait(180f);
+                yield return SetTimeAndWait(DayTime);
                 yield return Guard("strip props", PropPictures(), 200f);
                 yield return Guard("B12 the end", AfterStop(), 60f);
             }
