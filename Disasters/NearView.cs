@@ -37,6 +37,9 @@ namespace Disasters
             internal int Thunder = StormBolts.Thunders, Bang = Bangs.Bigs;
         }
 
+        /// <summary>Shakes given so far, over all views; for the log.</summary>
+        internal static int Shaken;
+
         internal static readonly Dictionary<int, View> Views = new Dictionary<int, View>();
         internal static ModVolume Volume { get; private set; }
         internal static ModVolume StormVolume { get; private set; }
@@ -175,8 +178,9 @@ namespace Disasters
         private static void Shake(ModPlayer player, View view, NearMath.Jolt jolt, bool urgent = false)
         {
             // The game fades it out for as long again as it took to build up.
-            if (view.Shakes.Ask(Engine.Clock.Now, jolt.Strength, jolt.Seconds, urgent))
-                player.ShakeCamera((float)jolt.Hold, (float)jolt.Strength, (float)jolt.Fade);
+            if (!view.Shakes.Ask(Engine.Clock.Now, jolt.Strength, jolt.Seconds, urgent)) return;
+            player.ShakeCamera((float)jolt.Hold, (float)jolt.Strength, (float)jolt.Fade);
+            Shaken++;
         }
 
         private static void Begin()
