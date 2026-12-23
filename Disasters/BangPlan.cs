@@ -48,11 +48,11 @@ namespace Disasters
         private double Wait(double often) =>
             Math.Min(20, LeastGap - MeanGap / 2 / Math.Max(0.05, often) * Math.Log(1 - 0.98 * _rng.Next01()));
 
-        /// <summary>0 to 1: a hit's strength is how much speed it took off.</summary>
+        /// <summary>The event's volume: up to 1, a big one up to 2. A hit's strength is how much speed it took off.</summary>
         internal static double Volume(BangKind kind, double distance, double height, double hit = 0)
         {
             double near = Math.Max(0, 1 - distance / Reach(height));
-            double own = kind == BangKind.Big ? 1 : kind == BangKind.Hit ? Math.Min(1, 0.4 + hit / 40) : 0.55;
+            double own = kind == BangKind.Big ? 2 : kind == BangKind.Hit ? Math.Min(1, 0.4 + hit / 40) : 0.55;
             return own * near * near;
         }
 

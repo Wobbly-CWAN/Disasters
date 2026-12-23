@@ -29,6 +29,9 @@ namespace Disasters
 
         private static readonly string[] Groans = { Big[0], Big[1] };
         private const double GroanPitch = 0.6;
+        // The wrecking ball is faint unless told how hard it hit, and then so much louder that it takes less volume.
+        private const float BallImpact = 30f;
+        private const double BallVolume = 0.35;
 
         private static readonly Dictionary<string, bool> Known = new Dictionary<string, bool>();
         private static readonly Dictionary<int, BangPlan> Plans = new Dictionary<int, BangPlan>();
@@ -74,7 +77,9 @@ namespace Disasters
                     double pitch = plan.Between(0.8, 1.1);
                     // The game has no creak or groan of metal by name: these two, played low, stand in for one.
                     if (path == Groans[0] || path == Groans[1]) pitch = GroanPitch;
-                    if (!Play(path, at, BangPlan.Volume(kind, Distance(at), h), pitch)) continue;
+                    bool ball = path == Big[0];
+                    double volume = BangPlan.Volume(kind, Distance(at), h) * (ball ? BallVolume : 1);
+                    if (!Play(path, at, volume, pitch, ball ? BallImpact : 0f)) continue;
                     if (kind == BangKind.Big) { Bigs++; tally.Bigs++; BigAt = at; } else { Loose++; tally.Loose++; }
                     tally.MostAtOnce = Math.Max(tally.MostAtOnce, Playing.Count);
                 }
@@ -172,7 +177,7 @@ namespace Disasters
             return Known[path] = ok;
         }
 
-        private static bool Play(string path, Vector3 at, double volume, double pitch)
+        private static bool Play(string path, Vector3 at, double volume, double pitch, float impact = 0f)
         {
             if (volume < 0.03 || Playing.Count >= BangPlan.MostVoices || !Usable(path)) return false;
             var instance = RuntimeManager.CreateInstance(path);
@@ -180,8 +185,9 @@ namespace Disasters
             instance.setProperty(EVENT_PROPERTY.MINIMUM_DISTANCE, 40f);
             instance.setProperty(EVENT_PROPERTY.MAXIMUM_DISTANCE, 4000f);
             instance.set3DAttributes(RuntimeUtils.To3DAttributes(at));
-            instance.setVolume((float)Math.Min(1, volume));
+            instance.setVolume((float)Math.Min(2, volume));
             instance.setPitch((float)pitch);
+            if (impact > 0f) instance.setParameterByName("ImpactVelocity", impact);
             instance.start();
             instance.release();
             Playing.Add(instance);
