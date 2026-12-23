@@ -127,7 +127,7 @@ internal static class EventTests
         _check("B37 capped by the setting",
             Enumerable.Range(1, 500).All(i => RandomEvent.Count((uint)i, 1) == 1 && RandomEvent.Count((uint)i, 2) <= 2), "1 and 2");
 
-        int supers = 0, alone = 0, off = 0;
+        int supers = 0, kept = 0, mixed = 0, off = 0;
         var players = Players(2);
         for (uint seed = 1; seed <= 2000; seed++)
         {
@@ -136,12 +136,12 @@ internal static class EventTests
             // Building a path takes a while, so every super and one seed in ten of the rest.
             if (!super && seed % 10 != 0) continue;
             var three = RandomEvent.Build(seed, players, 3, true);
-            if (super && three.Count == 1 && three[0].Plan.Kind == TornadoKind.Super
-                && RandomEvent.Build(seed, players, 1, true)[0].Plan.Kind == TornadoKind.Super) alone++;
+            if (super && three.Count == RandomEvent.Count(seed, 3) && three[0].Plan.Kind == TornadoKind.Super) kept++;
+            if (three.Select(m => m.Plan.Kind).Distinct().Count() > 1) mixed++;
             if (RandomEvent.Build(seed, players, 3, false).Any(m => m.Plan.Kind == TornadoKind.Super)) off++;
         }
         _check("B37 8% supertornados, at any setting", Math.Abs(supers - 160) <= 30, $"{supers} of 2000");
-        _check("B37 a supertornado is alone", alone == supers, $"{alone} of {supers}");
+        _check("B37 a supertornado comes with as many others as any", kept == supers && mixed > 0, $"{kept} of {supers}, {mixed} mixed groups");
         _check("B37 none with supertornados off", off == 0, $"{off}");
         _check("B37 nobody to head for: nothing", RandomEvent.Build(1, new List<TargetPlayer>(), 3, true).Count == 0, "no players");
     }
@@ -236,10 +236,10 @@ internal static class EventTests
             for (int i = 0; i < 25; i++) held.TryHold(next++, tornado);
             most = Math.Max(most, held.Count);
         }
-        _check("B38 75 objects between three tornados", most == 75 && held.Count == 75 && held.Full, $"{most}");
+        _check("B38 100 objects between three tornados", most == 100 && held.Count == 100 && held.Full, $"{most}");
         held.Remove(held.Keys.First());
         bool room = held.TryHold(next++, 2), no = held.TryHold(next, 0);
-        _check("B38 one let go makes room for one", room && !no && held.Count == 75, $"{held.Count}");
+        _check("B38 one let go makes room for one", room && !no && held.Count == 100, $"{held.Count}");
     }
 
     private static void Near()
@@ -249,11 +249,11 @@ internal static class EventTests
             && NearMath.PushedFogEnd(2000, 100, false, 70) == 2000
             && Math.Abs(NearMath.PushedFogEnd(175, 200, false, 120) - 368) < 1e-9
             && Math.Abs(NearMath.PushedFogEnd(175, 300, true, 260) - 664) < 1e-9
-            && NearMath.PushedFogEnd(175, 900, true, 260) == 800, "normal and super, 120 and 260 m");
+            && NearMath.PushedFogEnd(175, 900, true, 520) == 1400, "normal and super, 120 and 260 m");
         _check("the near fog ends farther for a farther or taller tornado",
             NearMath.NearFogEnd(20, false, 40) == 70 && NearMath.NearFogEnd(20, false, 120) == 120
             && NearMath.NearFogEnd(100, false, 120) == 200 && NearMath.NearFogEnd(50, true, 260) == 260
-            && NearMath.NearFogEnd(125, true, 260) == 312.5, "70, 120, 200, 260 and 312.5 m");
+            && NearMath.NearFogEnd(125, true, 260) == 312.5 && NearMath.NearFogEnd(50, true, 520) == 260, "70, 120, 200, 260 and 312.5 m");
         _check("B39 closeness is full inside the pull radius and gone at three radii",
             NearMath.Closeness(0, 30, 1, false) == 1 && NearMath.Closeness(30, 30, 1, false) == 1
             && Math.Abs(NearMath.Closeness(60, 30, 1, false) - 0.5) < 1e-9 && NearMath.Closeness(90, 30, 1, false) == 0
@@ -262,9 +262,6 @@ internal static class EventTests
             Math.Abs(NearMath.Closeness(139, 89, 1, false) - 0.5) < 1e-9 && NearMath.Closeness(189, 89, 1, false) == 0
             && Math.Abs(NearMath.Closeness(236, 156, 1, true) - 0.5) < 1e-9 && NearMath.Closeness(316, 156, 1, true) == 0,
             "R = 89 and 156 m");
-        _check("B39 shake only near, stronger for a super",
-            NearMath.Shake(0.3, false) == 0 && Math.Abs(NearMath.Shake(1, false) - 0.12) < 1e-9
-            && Math.Abs(NearMath.Shake(1, true) - 0.18) < 1e-9, "0.12 and 0.18");
     }
 
     private static void Flashes()

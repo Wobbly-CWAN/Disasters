@@ -33,9 +33,9 @@ namespace Disasters
         {
             _plan = plan;
             _super = plan.Kind == TornadoKind.Super;
-            _cloud = Draw(new Rng(plan.Seed ^ 0x1c2b3a49), _super ? 80 : order > 1 ? 40 : 60);
-            _dust = Draw(new Rng(plan.Seed ^ 0x7a5e3c11), _super ? 180 : order > 1 ? 70 : 120);
-            _debris = Draw(new Rng(plan.Seed ^ 0x39d1f0b7), _super ? 90 : order > 1 ? 30 : 60);
+            _cloud = Draw(new Rng(plan.Seed ^ 0x1c2b3a49), _super ? Fewer(100, order, 1) : order > 1 ? 40 : 60);
+            _dust = Draw(new Rng(plan.Seed ^ 0x7a5e3c11), _super ? Fewer(240, order, Tuning.Debris) : Fewer(order > 1 ? 70 : 120, 0, Tuning.Debris));
+            _debris = Draw(new Rng(plan.Seed ^ 0x39d1f0b7), _super ? Fewer(120, order, Tuning.Debris) : Fewer(order > 1 ? 30 : 60, 0, Tuning.Debris));
 
             var rng = new Rng(plan.Seed ^ 0x51f15eed);
             // A supertornado flashes in its cloud; a normal one inside its funnel, shown at night only.
@@ -53,6 +53,10 @@ namespace Disasters
                 at += rng.Range(min, max);
             }
         }
+
+        // Several supertornados share the cost: the second has 0.7 of the first's, the rest half.
+        private static int Fewer(int count, int order, double times) =>
+            (int)Math.Round(count * times * (order > 1 ? 0.5 : order > 0 ? 0.7 : 1));
 
         private static Seeded[] Draw(Rng rng, int count)
         {
@@ -160,7 +164,7 @@ namespace Disasters
                 Z = at.Z + r * Math.Sin(angle),
                 Y = y * (1 - 0.8 * LifeCurve.S(0, Settle, since)),
                 // Capped, so a supertornado's puffs don't grow as big as houses.
-                Size = (0.08 + 0.07 * s.Size) * Math.Min(h * _plan.Spec.Slim, _super ? 120 : 100) * LifeCurve.Lerp(0.5, 1, amount) * (1 + 0.4 * burst),
+                Size = (0.08 + 0.07 * s.Size) * Math.Min(h * _plan.Spec.Slim, _super ? 220 : 100) * LifeCurve.Lerp(0.5, 1, amount) * (1 + 0.4 * burst),
                 Alpha = 0.45 * LifeCurve.S(0.8 * share, 0.8 * share + 0.2, amount) * (1 - LifeCurve.S(0, Settle, since)),
                 Shade = s.Shade,
                 Turn = s.Phase * 180 / Math.PI + 40 * fed,
@@ -182,7 +186,7 @@ namespace Disasters
             var at = _plan.Path.At(fed);
             double share = (double)i / _debris.Length;
             // Fades by size, which works for a cut-out puff too.
-            double size = (0.008 + 0.007 * s.Size) * Math.Min(h * _plan.Spec.Slim, _super ? 120 : 100) * LifeCurve.S(0, 0.1, f) * (1 - LifeCurve.S(0.85, 1, f))
+            double size = (0.008 + 0.007 * s.Size) * Math.Min(h * _plan.Spec.Slim, _super ? 220 : 100) * LifeCurve.S(0, 0.1, f) * (1 - LifeCurve.S(0.85, 1, f))
                           * LifeCurve.S(0.8 * share, 0.8 * share + 0.2,
                                       LifeCurve.At(_plan, Math.Min(fed, _plan.Life - 0.43 * _plan.Dissipation)).Power)
                           * (1 - LifeCurve.S(2, 3.5, since));

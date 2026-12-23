@@ -102,8 +102,8 @@ namespace DisastersSelfTest
             Check("B0 the world is the island", ModWorld.Kind == WorldKind.Island, ModWorld.Kind.ToString());
             Settings.Active.Value = true;
             var ready = new Outcome();
-            yield return Until(() => file.ActiveHere && TornadoModel.Prefab && LookAssets.Done, 600f, ready);
-            Check("B0 active, the model and the looks loaded", ready.Ok, $"activeHere={file.ActiveHere} done={LookAssets.Done}");
+            yield return Until(() => Settings.ActiveHere && TornadoModel.Prefab && LookAssets.Done, 600f, ready);
+            Check("B0 active, the model and the looks loaded", ready.Ok, $"activeHere={Settings.ActiveHere} done={LookAssets.Done}");
             if (!ready.Ok)
             {
                 Settings.Active.Value = wasActive;

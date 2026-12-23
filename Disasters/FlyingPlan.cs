@@ -87,8 +87,9 @@ namespace Disasters
         /// <summary>How many props one tornado has; <paramref name="order"/> is its place among the live ones.</summary>
         internal static int Count(TornadoPlan plan, int order)
         {
-            double n = plan.Kind == TornadoKind.Super ? 40
+            double n = plan.Kind == TornadoKind.Super ? 60
                      : Math.Round(LifeCurve.Lerp(18, 30, Math.Max(0, Math.Min(1, (plan.Height - 50) / 70))));
+            n *= Tuning.Props;
             return (int)(order > 1 ? Math.Round(0.4 * n) : order > 0 ? Math.Round(0.6 * n) : n);
         }
 

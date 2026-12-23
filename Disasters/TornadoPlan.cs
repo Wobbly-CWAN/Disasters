@@ -54,7 +54,7 @@ namespace Disasters
             var plan = Start(seed, kind, false, height, out var d);
             var spec = plan.Spec;
             plan.Miss = d.MissShare * plan.Height;
-            plan.Buildup = spec.BuildupRandom * d.Stretch;
+            plan.Buildup = spec.BuildupRandom * d.Stretch * Tuning.Buildup;
             plan.Aim = target;
             // The path's length depends on the life, so the drawn parts of it are set first.
             plan.Hold = d.After;
@@ -77,17 +77,17 @@ namespace Disasters
         internal static TornadoPlan Summon(uint seed, TornadoKind kind, Point2 presser, double yaw, TerrainProbe terrain = null,
                                            Func<TornadoPath, bool> clear = null, double? height = null,
                                            IReadOnlyList<Point2> players = null, IReadOnlyList<Point2> avoid = null,
-                                           IReadOnlyList<double> arrivals = null)
+                                           IReadOnlyList<double> arrivals = null, IReadOnlyList<double> avoidHeights = null)
         {
             var plan = Start(seed, kind, true, height, out var d);
             var spec = plan.Spec;
-            double start = Math.Max(d.StartDistance, spec.StartPerHeight * plan.Height);
+            double start = Math.Max(d.StartDistance, spec.StartPerHeight * plan.Height) * Tuning.Distance;
             plan.Miss = Math.Min(d.MissShare * plan.Height,
                                  Math.Min(spec.SummonMissMaxOfHeight * plan.Height, spec.SummonMissMaxOfStart * start));
-            plan.Buildup = spec.BuildupSummoned * d.Stretch;
+            plan.Buildup = spec.BuildupSummoned * d.Stretch * Tuning.Buildup;
             plan.Aim = presser;
             plan.Hold = d.After;
-            plan.Path = PathBuilder.Summon(plan, presser, yaw, start, d.Speed, d.After, terrain, clear, players, avoid);
+            plan.Path = PathBuilder.Summon(plan, presser, yaw, start, d.Speed, d.After, terrain, clear, players, avoid, avoidHeights);
             plan.PlannedArrival = plan.Path.ArrivalAge;
             if (arrivals != null) plan.Buildup += Wait(plan.Buildup + plan.PlannedArrival, arrivals);
             if (plan.HasHold) plan.TimeFromArrival(plan.PlannedArrival);
@@ -95,7 +95,8 @@ namespace Disasters
             {
                 plan.Life = plan.PlannedArrival + d.After;
                 plan.Growth = spec.GrowthOfArrival * plan.PlannedArrival;
-                plan.Dissipation = spec.SummonDissipation;
+                plan.Dissipation = spec.SummonDissipation * Tuning.Ending;
+                plan.Life += plan.Dissipation - spec.SummonDissipation;
             }
             return plan;
         }
@@ -166,7 +167,7 @@ namespace Disasters
         private void TimeFromArrival(double arrival)
         {
             Growth = Spec.GrowthOfArrival * arrival;
-            Dissipation = Spec.LongDissipation;
+            Dissipation = Spec.LongDissipation * Tuning.Ending;
             Life = arrival + Hold + Dissipation;
         }
 
@@ -195,7 +196,8 @@ namespace Disasters
                 Summoned = summoned,
                 Side = side,
                 BreathePeriod = d.BreathePeriod,
-                Height = height ?? spec.HeightMin + spec.HeightRange * Math.Pow(d.Height, spec.HeightPower),
+                Height = height ?? (spec.HeightMin + spec.HeightRange * Math.Pow(d.Height, spec.HeightPower))
+                                   * (kind == TornadoKind.Super ? Tuning.SuperSize : Tuning.Size),
             };
         }
     }

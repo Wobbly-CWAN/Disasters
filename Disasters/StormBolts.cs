@@ -28,6 +28,8 @@ namespace Disasters
         private static double _next;
         private static double? _flashFrom, _thunderAt;
         private static Vector3 _at;
+        /// <summary>Where the last one struck.</summary>
+        internal static Vector3 At => _at;
         private static LineRenderer _line;
         private static Material _material;
         private static bool _noLine, _noThunder, _broken;

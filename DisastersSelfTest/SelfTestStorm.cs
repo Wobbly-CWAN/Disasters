@@ -48,8 +48,8 @@ namespace DisastersSelfTest
             Check("B0 the world is the island", ModWorld.Kind == WorldKind.Island, ModWorld.Kind.ToString());
             Settings.Active.Value = true;
             _activated = true;
-            yield return Until(() => Settings.File.ActiveHere && TornadoModel.Prefab, 60f, ready);
-            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.File.ActiveHere}");
+            yield return Until(() => Settings.ActiveHere && TornadoModel.Prefab, 60f, ready);
+            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.ActiveHere}");
         }
 
         private sealed class Weathers

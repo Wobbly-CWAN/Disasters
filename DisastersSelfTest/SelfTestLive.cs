@@ -94,8 +94,8 @@ namespace DisastersSelfTest
             Settings.Active.Value = true;
             _activated = true;
             var ready = new Outcome();
-            yield return Until(() => file.ActiveHere && TornadoModel.Prefab, 60f, ready);
-            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={file.ActiveHere}");
+            yield return Until(() => Settings.ActiveHere && TornadoModel.Prefab, 60f, ready);
+            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.ActiveHere}");
             if (!ready.Ok) yield break;
             HookLog(null);
             // Once a launch: the toolkit keeps a group's name, so a second one of it throws. AfterMoo ignores cows that aren't ours.
@@ -284,7 +284,7 @@ namespace DisastersSelfTest
             yield return Gone("mod off", 0.6f);
             CheckStopped("mod off", gusts, roar);
             Settings.Active.Value = true;
-            yield return WaitFor(() => Settings.File.ActiveHere, 10f);
+            yield return WaitFor(() => Settings.ActiveHere, 10f);
         }
 
         // ------------------------------------------------------------------ B6, B8, B9

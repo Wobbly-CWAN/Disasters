@@ -50,7 +50,7 @@ namespace Disasters
 
         internal static bool Eligible()
         {
-            if (!Settings.File.ActiveHere || !Settings.Tornados.Value || ModWorld.Kind != WorldKind.Island || !ModWorld.IsFreeRoam
+            if (!Settings.ActiveHere || !Settings.Tornados.Value || ModWorld.Kind != WorldKind.Island || !ModWorld.IsFreeRoam
                 || !OnlineGate.Allows(out _)) return false;
             bool anyone = false;
             foreach (var player in Net.LocalPlayers)
@@ -89,7 +89,7 @@ namespace Disasters
             if (started == 0) { Schedule.Nobody(); return; }
             Schedule.Started();
             Events++;
-            Plugin.Write.LogInfo($"random event ({trigger}): {started} {members[0].Plan.Kind}");
+            Plugin.Write.LogInfo($"random event ({trigger}): {string.Join(", ", members.ConvertAll(m => m.Plan.Kind.ToString()))}, {started} started");
             Storm.Request();
         }
     }

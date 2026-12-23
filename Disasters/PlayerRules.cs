@@ -13,6 +13,8 @@ namespace Disasters
     {
         internal int Id;
         internal Twister Twister;
+        /// <summary>How hard it gusts now, 0 to 1.</summary>
+        internal double Gust;
     }
 
     /// <summary>What the rules need to know about one player on foot, this step.</summary>
@@ -32,6 +34,7 @@ namespace Disasters
         internal PlayerAct Act;
         /// <summary>The tornado that acts, for every act but <see cref="PlayerAct.Nothing"/>.</summary>
         internal Twister Twister;
+        internal double Gust;
         /// <summary>Picked up in this step.</summary>
         internal bool Grabbed;
         /// <summary>A tornado would have reached them, but they are sheltered.</summary>
@@ -45,6 +48,8 @@ namespace Disasters
         internal int Owner;
         internal double LiftedAt, RetryAt, RefusedUntil, RestUntil, ThrowAt, ThrowAfter, Spread;
         internal bool Sheltered, Told;
+        /// <summary>Throws so far: each rest is twice the last, so nobody is juggled.</summary>
+        internal int Throws;
         /// <summary>The signal that last said "sheltered"; null once they are out.</summary>
         internal string Why;
         internal readonly Rng Luck;
@@ -69,7 +74,7 @@ namespace Disasters
     internal static class PlayerRules
     {
         internal const int RoofRaysNeeded = 3;
-        private const double Retry = 0.6, RefusedFor = 5, Under = 3;
+        private const double Retry = 0.6, RefusedFor = 5, Under = 3, LongestRest = 40;
 
         /// <summary>An ambient trigger alone only sets light and fog, so it needs one ray of roof with it.</summary>
         /// A special scene's trigger is a loading zone that reaches far outside, so it says nothing about being inside.
@@ -103,14 +108,19 @@ namespace Disasters
             if (f.Seated || f.Dead || f.InCutscene || f.Locked || Catch.NearEdge(f.Position)) return move;
             double deepest = 0, lift = 0, distance = 0;
             int owner = -1;
+            bool pulled = false;
             for (int i = 0; i < running.Count; i++)
             {
                 var t = running[i].Twister;
                 if (f.Position.Y < t.Foot.Y - Under || f.Position.Y > t.Foot.Y + t.Height) continue;
                 double inner = Catch.LiftRadius(CatchKind.Player, t);
-                double reach = Math.Max(inner, Catch.PullRadius(CatchKind.Player, t)), d = Catch.Distance(t, f.Position);
-                if (d > reach || reach <= 0 || (owner >= 0 && 1 - d / reach <= deepest)) continue;
-                deepest = 1 - d / reach;
+                double drag = Math.Max(inner, Catch.PullRadius(CatchKind.Player, t)), reach = Math.Max(drag, Catch.WindRadius(t));
+                double d = Catch.Distance(t, f.Position), hold = Catch.Hold(d, inner, drag);
+                // The wind counts only where nothing drags.
+                if (hold <= 0 && d <= reach && running[i].Gust > 0) hold = 1e-3 * (1 - d / reach);
+                if (hold <= deepest) continue;
+                deepest = hold;
+                pulled = d <= drag;
                 owner = i;
                 lift = inner;
                 distance = d;
@@ -118,10 +128,11 @@ namespace Disasters
             if (owner < 0) return move;
             if (e.Sheltered)
             {
-                move.Skipped = true;
+                move.Skipped = pulled;
                 return move;
             }
             move.Twister = running[owner].Twister;
+            move.Gust = running[owner].Gust;
             if (distance <= lift)
             {
                 if (now < e.RetryAt) return move;
@@ -141,7 +152,7 @@ namespace Disasters
                 move.Grabbed = true;
                 return move;
             }
-            if (now >= e.RefusedUntil && f.Grounded && !f.KnockedOut && !f.Moving) move.Act = PlayerAct.Outer;
+            if (now >= e.RefusedUntil && (f.Grounded || f.Moving) && !f.KnockedOut) move.Act = PlayerAct.Outer;
             return move;
         }
 
@@ -162,7 +173,7 @@ namespace Disasters
             move.Act = PlayerAct.Lift;
             if (!Catch.HighEnough(CatchKind.Player, t, f.Position, e.ThrowAt) && now - e.LiftedAt < LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, e.ThrowAfter)) return move;
             e.State = PlayerState.Thrown;
-            e.RestUntil = now + row.Rest;
+            e.RestUntil = now + Math.Min(LongestRest, row.Rest * Math.Pow(2, e.Throws++));
             move.Act = PlayerAct.Throw;
             return move;
         }

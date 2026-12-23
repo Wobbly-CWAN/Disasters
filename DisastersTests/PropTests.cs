@@ -94,7 +94,7 @@ internal static partial class Tests
             long inside = 0, samples = 0;
             for (int seed = 1; seed <= 200; seed++)
             {
-                var plan = LookPlan(seed, super, seed <= 4 ? (super ? 260 : 120) : (double?)null);
+                var plan = LookPlan(seed, super, seed <= 4 ? (super ? 520 : 120) : (double?)null);
                 double? stop = seed % 5 == 0 ? 20 + seed % 60 : (double?)null;
                 // Level ground, and every third one over a slope of 17 degrees either way.
                 TerrainProbe terrain = null;
@@ -103,7 +103,7 @@ internal static partial class Tests
                     double slope = seed % 2 == 0 ? 0.3 : -0.3;
                     terrain = (double x, double z, out double h) => { h = slope * (x - 10); return true; };
                 }
-                Fly(plan, terrain, stop, super ? 1.8 : 1.3, ref worst, ref pops, ref inside, ref samples);
+                Fly(plan, terrain, stop, super ? 2.5 : 1.3, ref worst, ref pops, ref inside, ref samples);
             }
             var kind = super ? "super" : "normal";
             Check($"B50 {kind}: no prop jumps between frames", worst <= 1, $"worst step {worst:F2} of the limit");
@@ -116,8 +116,8 @@ internal static partial class Tests
     {
         var at = new[] { (50.0, 18), (85.0, 24), (120.0, 30) };
         bool counts = at.All(p => FlyingPlan.Count(LookPlan(2, false, p.Item1), 0) == p.Item2)
-                      && FlyingPlan.Count(LookPlan(2, true), 0) == 40 && FlyingPlan.Count(LookPlan(2, false, 120), 1) == 18;
-        Check("B52 counts", counts, "18, 24, 30; super 40; a second one 0.6 times");
+                      && FlyingPlan.Count(LookPlan(2, true), 0) == 60 && FlyingPlan.Count(LookPlan(2, false, 120), 1) == 18;
+        Check("B52 counts", counts, "18, 24, 30; super 60; a second one 0.6 times");
         bool before = true, after = true, stopped = true, unique = true, replaced = true;
         for (int seed = 1; seed <= 200; seed++)
         {

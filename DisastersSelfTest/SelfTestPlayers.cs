@@ -776,7 +776,7 @@ namespace DisastersSelfTest
             yield return StandsUp("B81");
             Settings.Active.Value = true;
             var back = new Outcome();
-            yield return Until(() => Settings.File.ActiveHere, 10f, back);
+            yield return Until(() => Settings.ActiveHere, 10f, back);
             Check("B81 the mod is on again", back.Ok);
         }
     }

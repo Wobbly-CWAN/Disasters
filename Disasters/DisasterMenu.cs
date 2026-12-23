@@ -9,12 +9,12 @@ namespace Disasters
     {
         private const string SummonHelp = "Forms near you. Takes about a minute";
         private const string SuperHelp = "Huge, far off. About two minutes";
-        private const float MostHeight = 260f;
+        private const float MostHeight = 260f, LeastSuper = 180f, MostSuper = 520f;
 
         internal static void Bind(ToolkitMod mod)
         {
             ModMenu.Add(mod, "Disasters", Build);
-            ModConsole.Add(mod, "tornado", "tornado [seed] [height] | tornado super [seed] | tornado stop | tornado info", Command);
+            ModConsole.Add(mod, "tornado", "tornado [seed] [height] | tornado super [seed] [height] | tornado stop | tornado info", Command);
             DebugScreen.AddSection(mod, "Disasters", Engine.Debug);
         }
 
@@ -70,9 +70,10 @@ namespace Disasters
                 if (!uint.TryParse(args[next], out var s)) { call.Error("seed: a whole number"); return; }
                 seed = s;
             }
-            if (!super && args.Count > 1)
+            if (args.Count > next + 1)
             {
-                if (!call.TryFloat(1, out var h) || h < 10f || h > MostHeight) { call.Error($"height: 10 to {MostHeight:F0}"); return; }
+                float least = super ? LeastSuper : 10f, most = super ? MostSuper : MostHeight;
+                if (!call.TryFloat(next + 1, out var h) || h < least || h > most) { call.Error($"height: {least:F0} to {most:F0}"); return; }
                 height = h;
             }
             var player = call.Player;

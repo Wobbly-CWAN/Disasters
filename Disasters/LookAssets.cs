@@ -64,7 +64,7 @@ namespace Disasters
             {
                 if (_loading == null)
                 {
-                    if (!Settings.File.ActiveHere) return;
+                    if (!Settings.ActiveHere) return;
                     _loading = Load();
                 }
                 if (!_loading.MoveNext()) Done = true;

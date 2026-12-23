@@ -55,7 +55,7 @@ namespace Disasters
             var life = _vortex.Life;
             _model.Apply(_vortex.Foot, life);
             _scenery.Apply();
-            _sound.Update(_vortex.Foot, life, place);
+            _sound.Update(_vortex.Foot, life, place, _vortex.Gust);
             Moo(life);
         }
 

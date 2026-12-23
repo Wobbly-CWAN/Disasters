@@ -11,6 +11,7 @@ internal static class SpawnTests
     internal static void Run(Action<string, bool, string> check)
     {
         Around(check);
+        Mixed(check);
         foreach (var land in new[] { "flat", "coast", "edge" }) Five(check, land);
     }
 
@@ -35,6 +36,34 @@ internal static class SpawnTests
         check("B101 travels every way", ways.All(n => n > Seeds / 8 * 0.75 && n < Seeds / 8 * 1.25), string.Join(",", ways));
         check("B101 passes on both sides", left > 0.45 * Seeds && left < 0.55 * Seeds, $"{left} of {Seeds} on one side");
         check("B102 every summoned one pulls at its player", reached == Seeds, $"{reached} of {Seeds}");
+    }
+
+    // Supers and normal ones by turns, for a player who stands still: their funnels' tops start clear of each other.
+    private static void Mixed(Action<string, bool, string> check)
+    {
+        foreach (bool all in new[] { true, false })
+        {
+            int close = 0;
+            var waits = new List<double>();
+            for (uint s = 1; s <= 300; s++)
+            {
+                var plans = new List<TornadoPlan>();
+                for (uint i = 0; i < 5; i++)
+                {
+                    var plan = TornadoPlan.Summon((s * 7919 + i) * 2654435761u, all || i % 2 == 0 ? TornadoKind.Super : TornadoKind.Normal,
+                        new Point2(100, 0), 0, null, players: new[] { new Point2(100, 0) }, avoid: plans.Select(p => p.Path.Start).ToList(),
+                        avoidHeights: plans.Select(p => p.Height).ToList());
+                    foreach (var other in plans)
+                        if (plan.Path.Start.DistanceTo(other.Path.Start) < PathBuilder.Apart(plan.Height, other.Height)) { close++; break; }
+                    if (plan.Kind == TornadoKind.Super) waits.Add(plan.Buildup + plan.Path.ArrivalAge);
+                    plans.Add(plan);
+                }
+            }
+            waits.Sort();
+            check($"B105 five {(all ? "supers" : "mixed")}: starts apart", close <= 75, $"{close} of 1500 nearer than wanted");
+            check($"B105 five {(all ? "supers" : "mixed")}: a super takes about two minutes", waits[0] > 90 && waits[waits.Count - 1] < 165,
+                $"{waits[0]:F0} / {waits[waits.Count / 2]:F0} / {waits[waits.Count - 1]:F0} s");
+        }
     }
 
     // Five in a row, six seconds apart, by someone who doesn't move.

@@ -111,13 +111,12 @@ namespace Disasters
             return Math.Max(1, Math.Min(count, most));
         }
 
-        /// <summary>Empty when there is nobody to head for. A supertornado is alone.</summary>
+        /// <summary>Empty when there is nobody to head for. Each one is rolled on its own, so any mix can come.</summary>
         /// <param name="all">Every living local player.</param>
         internal static List<EventMember> Build(uint seed, IReadOnlyList<TargetPlayer> players, int most, bool supers,
                                                 TerrainProbe terrain = null, IReadOnlyList<Point2> all = null)
         {
-            var kind = supers ? KindRoll.Pick(seed, KindRoll.RandomEventChance) : TornadoKind.Normal;
-            int count = kind == TornadoKind.Super ? 1 : Count(seed, most);
+            int count = Count(seed, most);
             var targets = Targets.Deal(players, count, new Rng(seed ^ 0x1b873593));
             var members = new List<EventMember>();
             var steps = new Rng(seed ^ 0x6c8e9cf5);
@@ -125,7 +124,9 @@ namespace Disasters
             for (int i = 0; i < targets.Count; i++)
             {
                 var target = targets[i];
-                var plan = Apart(seed + (uint)i * 0x9e3779b9u, kind, target, members, terrain, all);
+                uint own = seed + (uint)i * 0x9e3779b9u;
+                var kind = supers ? KindRoll.Pick(own, KindRoll.RandomEventChance) : TornadoKind.Normal;
+                var plan = Apart(own, kind, target, members, terrain, all);
                 if (i > 0) delay += steps.Range(MinStep, MaxStep);
                 // Only later, never sooner, so this settles.
                 for (bool moved = true; moved;)
@@ -194,7 +195,8 @@ namespace Disasters
                 double apart = 2;
                 foreach (var other in others)
                 {
-                    apart = Math.Min(apart, plan.Path.Start.DistanceTo(other.Plan.Path.Start) / PathBuilder.StartApart);
+                    apart = Math.Min(apart, plan.Path.Start.DistanceTo(other.Plan.Path.Start)
+                                            / PathBuilder.Apart(plan.Height, other.Plan.Height));
                     if (other.Target == target.Key)
                         apart = Math.Min(apart, Between(Heading(plan, target.Point), Heading(other.Plan, target.Point)) / HeadingApart);
                 }

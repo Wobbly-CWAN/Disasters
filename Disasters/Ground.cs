@@ -7,7 +7,7 @@ namespace Disasters
     /// across the sea at its level.</summary>
     internal static class Ground
     {
-        private const float From = 600f, Depth = 900f, EaseSpeed = 8f, HeadRadius = 0.7f, RoofReach = 60f;
+        private const float From = 600f, Depth = 900f, EaseSpeed = 14f, HeadRadius = 0.7f, RoofReach = 60f;
 
         internal static bool Terrain(double x, double z, out double height)
         {
@@ -17,7 +17,7 @@ namespace Disasters
             return hit;
         }
 
-        /// <summary>The height the funnel stands at, moving toward the ground at up to 8 m/s; snapped with
+        /// <summary>The height the funnel stands at, moving toward the ground at up to 14 m/s; snapped with
         /// <paramref name="snap"/>. Where no terrain is loaded it keeps the last height.</summary>
         internal static float Base(Point2 at, float last, bool snap, float seconds)
         {

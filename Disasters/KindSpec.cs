@@ -22,19 +22,19 @@ namespace Disasters
 
         internal static readonly KindSpec Super = new KindSpec
         {
-            HeightMin = 180, HeightRange = 80, HeightPower = 1.5, Slim = 0.84,
+            HeightMin = 360, HeightRange = 160, HeightPower = 1.5, Slim = 0.84,
             BuildupRandom = 90, BuildupSummoned = 60,
-            StartMinRandom = 300, StartMaxRandom = 400, StartMinSummoned = 250, StartMaxSummoned = 310,
-            SpeedMinRandom = 3.5, SpeedMaxRandom = 4.5, SpeedMinSummoned = 3.5, SpeedMaxSummoned = 4.2,
+            StartMinRandom = 480, StartMaxRandom = 600, StartMinSummoned = 420, StartMaxSummoned = 500, StartPerHeight = 0.95,
+            SpeedMinRandom = 6, SpeedMaxRandom = 7.5, SpeedMinSummoned = 6.5, SpeedMaxSummoned = 7.8,
             ArrivalMin = 0, ArrivalMax = 0,
             HoldMin = 30, HoldMax = 50, LongDissipation = 90, GrowthOfArrival = 0.5,
             DirectShare = 0.30, NearShare = 0.50,
             DirectMissMax = 0.08, NearMissMin = 0.16, NearMissMax = 0.4, CloseMissMin = 0.4, CloseMissMax = 0.6,
             SummonMissMaxOfHeight = 0.6,
-            BendRadius = 250, SummonApproachRadius = 250, PullFactor = 0.60, InnerFactor = 0.20, FullWidth = 1.05,
+            BendRadius = 400, SummonApproachRadius = 400, PullFactor = 0.70, InnerFactor = 0.30, FullWidth = 1.05,
             FunnelStartX = 0.60, GrowWidthFrom = 0.2, CloudUntilX = 0.5, BuildupWind = 0.7, EndScale = 1.6,
-            RetargetMin = 250, RetargetMinSummoned = 210, RetargetMax = 600,
-            PlayerClearRandom = 250, PlayerClearSummoned = 210,
+            RetargetMin = 380, RetargetMinSummoned = 340, RetargetMax = 850,
+            PlayerClearRandom = 380, PlayerClearSummoned = 340,
         };
 
         internal static KindSpec Of(TornadoKind kind) => kind == TornadoKind.Super ? Super : Normal;
@@ -69,8 +69,8 @@ namespace Disasters
         // The path's tightest bends, as radii: in general, and a summoned one's before it reaches its player.
         internal double BendRadius = 150, SummonApproachRadius = 150;
 
-        // Pull and inner radius in heights.
-        internal double PullFactor = 0.74, InnerFactor = 0.23;
+        // Where a player on foot is dragged and lifted, in heights: the same as Catch's player row.
+        internal double PullFactor = 1.5, InnerFactor = 0.50;
 
         // The curves.
         internal double FullWidth = 0.82, FunnelStartX = 0.60, GrowWidthFrom, CloudUntilX = 0.5, BuildupWind = 0.6, EndScale = 1;

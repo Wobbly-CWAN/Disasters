@@ -6,7 +6,7 @@ namespace Disasters
     /// <summary>What all the tornados hold between them: one set, so the limit counts them together (B38).</summary>
     internal sealed class HeldSet<T> : Dictionary<int, T>
     {
-        internal const int Most = 75;
+        internal static int Most => (int)Math.Round(100 * Tuning.Objects);
 
         internal bool Full => Count >= Most;
 
@@ -45,10 +45,12 @@ namespace Disasters
     /// <summary>One column of the strength table. Factors are shares of the tornado's height.</summary>
     internal sealed class CatchRow
     {
-        internal double Pull = 0.89, SuperPull = 0.60, Lift = 0.33, SuperLift = 0.23, LeastLift = 5;
+        internal double Pull = 1.2, SuperPull = 0.55, Lift = 0.50, SuperLift = 0.30, LeastLift = 5;
+        /// <summary>From here in the drag beats someone running or driving away.</summary>
+        internal double Win, SuperWin;
         internal double Up = 5, UpPerStrength = 2.5;
         internal double ThrowFrom, ThrowTo, SuperThrowFrom, SuperThrowTo;
-        internal double SecondsFrom = 7, SecondsTo = 11;
+        internal double SecondsFrom = 9, SecondsTo = 13;
         internal double Out = 9, OutPerStrength = 5, ThrowUp = 5;
         internal double Rest = 3;
         /// <summary>The share of its weight taken off in the outer ring, and that pull's limit.</summary>
@@ -73,7 +75,7 @@ namespace Disasters
         internal const double HeavyMass = 1400;
 
         /// <summary>How many things one tornado may hold while this many run.</summary>
-        internal static int Share(int tornados) => tornados <= 1 ? 60 : Math.Max(15, HeldSet<object>.Most / tornados);
+        internal static int Share(int tornados) => tornados <= 1 ? HeldSet<object>.Most * 4 / 5 : Math.Max(15, HeldSet<object>.Most / tornados);
 
         /// <summary>Whether a tornado holding this many takes one more. Things not yet near enough to lift may use only two
         /// thirds of the share, so the nearest always fit.</summary>
@@ -90,17 +92,17 @@ namespace Disasters
         // A player on foot: nothing of their weight is taken off outside, so a jump feels normal.
         private static readonly CatchRow Player = new CatchRow
         {
-            Pull = 0.74, SuperPull = 0.60, Lift = 0.27, SuperLift = 0.20, LeastLift = 4, Up = 6, UpPerStrength = 3,
-            ThrowFrom = 0.37, ThrowTo = 0.57, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 4, SecondsTo = 6,
-            Out = 9, OutPerStrength = 0, ThrowUp = 4, Rest = 8, OuterLift = 0,
+            Pull = 1.5, SuperPull = 0.70, Win = 0.9, SuperWin = 0.45, Lift = 0.50, SuperLift = 0.30, LeastLift = 4, Up = 6, UpPerStrength = 3,
+            ThrowFrom = 0.37, ThrowTo = 0.57, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 7, SecondsTo = 10,
+            Out = 9, OutPerStrength = 0, ThrowUp = 4, Rest = 10, OuterLift = 0,
         };
 
-        // A vehicle with someone in it, whatever its mass: a weak outer pull, so a driver who keeps going gets away.
+        // A vehicle with someone in it, whatever its mass: a tug at first, then more than an engine can hold against.
         private static readonly CatchRow Occupied = new CatchRow
         {
-            Pull = 0.63, SuperPull = 0.46, Lift = 0.32, SuperLift = 0.23, Up = 5, UpPerStrength = 2.5,
-            ThrowFrom = 0.29, ThrowTo = 0.45, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 6, SecondsTo = 8,
-            Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.3, OuterBase = 3, OuterPerStrength = 2,
+            Pull = 1.2, SuperPull = 0.60, Win = 0.75, SuperWin = 0.40, Lift = 0.45, SuperLift = 0.27, Up = 5, UpPerStrength = 2.5,
+            ThrowFrom = 0.29, ThrowTo = 0.45, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 8, SecondsTo = 11,
+            Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.6, OuterBase = 10, OuterPerStrength = 8,
             SpinFrom = 0.5, SpinTo = 1,
         };
 
@@ -113,6 +115,9 @@ namespace Disasters
         internal static bool HighEnough(CatchKind kind, Twister t, V3 position, double at)
         {
             var row = Row(kind);
+            // Not on the way in: from there a throw would only drop it.
+            if (Distance(t, position) > Orbit(t, Math.Min(1, Math.Max(0, Share(t, position))), 4, 1.25) + FarOut
+                && !(row.ThrowMetresTo > 0 && position.Y - t.Foot.Y >= row.ThrowMetresTo)) return false;
             // Someone aboard is thrown at a height in metres by a super, whose own height is far too much.
             if (row.ThrowMetresFrom > 0 && position.Y - t.Foot.Y >= LifeCurve.Lerp(row.ThrowMetresFrom, row.ThrowMetresTo, at)) return true;
             if (t.Super && row.ThrowMetresFrom > 0) return false;
@@ -124,14 +129,28 @@ namespace Disasters
         {
             if (t.Power <= 0) return 0;
             var row = Row(kind);
-            return (t.Super ? row.SuperPull : row.Pull) * t.Height * t.Power;
+            return (t.Super ? row.SuperPull : row.Pull) * t.Height * t.Power * Tuning.Drag;
         }
+
+        /// <summary>The wide wind zone: it lifts nobody, but its gusts shove what stands loose.</summary>
+        internal static double WindRadius(Twister t) => Math.Max(0, (t.Super ? 1.2 : 2.5) * t.Height * t.Power * Tuning.Wind);
+
+        internal static double WinRadius(CatchKind kind, Twister t)
+        {
+            var row = Row(kind);
+            return Math.Max(LiftRadius(kind, t), (t.Super ? row.SuperWin : row.Win) * t.Height * t.Power * Tuning.Drag);
+        }
+
+        /// <summary>Which of several tornados has it: a lift before a drag, then the one it is deepest in. 0 for out of
+        /// reach.</summary>
+        internal static double Hold(double distance, double lift, double reach) =>
+            distance <= lift ? 2 - distance / lift : distance <= reach ? 1 - 0.999 * distance / reach : 0;
 
         internal static double LiftRadius(CatchKind kind, Twister t)
         {
             if (t.Power <= 0) return 0;
             var row = Row(kind);
-            return Math.Max(row.LeastLift, (t.Super ? row.SuperLift : row.Lift) * t.Height * t.Power);
+            return Math.Max(row.LeastLift, (t.Super ? row.SuperLift : row.Lift) * t.Height * t.Power * Tuning.Lift);
         }
 
         private static readonly double[] FunnelAt = { 0, 0.2, 0.5, 0.6, 0.8, 1 };
@@ -164,20 +183,62 @@ namespace Disasters
 
         /// <summary>The outer pull, on what isn't lifted yet. Sideways only, so nothing falling or jumping is braked;
         /// part of its weight is taken off.</summary>
-        internal static V3 Outer(CatchKind kind, Twister t, V3 position, V3 velocity, double gravity)
+        internal static V3 Outer(CatchKind kind, Twister t, V3 position, V3 velocity, double gravity, double gust = 0)
         {
             double reach = PullRadius(kind, t);
+            if (kind == CatchKind.Player && gust > 0) reach = Math.Max(reach, WindRadius(t));
             Around(t, position, out var d, out var inward, out var round);
             if (d > reach || reach <= 0) return default;
             var row = Row(kind);
-            double s = t.Strength, k = 1 - d / reach;
-            // Nobody is pushed harder than by a 70 m tornado, so a runner or a driver still gets away.
-            if (kind == CatchKind.Player || kind == CatchKind.Occupied) s = Math.Min(1, s);
+            if (kind == CatchKind.Player)
+            {
+                // Follows the pace closely, or the ground's grip would eat most of a gentle one.
+                double pace = Pace(t, d, gust);
+                return (((inward + round * 0.35) * pace - velocity.Flat) * 8).Clamped(30);
+            }
+            double s = t.Strength * Tuning.Strength, k = 1 - d / reach;
+            if (kind == CatchKind.Occupied)
+            {
+                double win = WinRadius(kind, t), near = reach > win ? Math.Min(1, Math.Max(0, (reach - d) / (reach - win))) : 1;
+                s = Math.Min(1, s);
+                var toward = inward * LifeCurve.Lerp(4, 14, near) + round * (4 * near);
+                var drag = ((toward - velocity.Flat) * Gain).Clamped(LifeCurve.Lerp(3, row.OuterBase + row.OuterPerStrength * s, near));
+                drag.Y = gravity * row.OuterLift * near;
+                return drag;
+            }
             var wanted = inward * (6 + 8 * s) + round * (8 * s);
             var a = ((wanted - velocity.Flat) * Gain).Clamped(row.OuterBase + row.OuterPerStrength * s);
             a.Y = gravity * row.OuterLift * Math.Min(1, Math.Max(0, 1.5 * k));
             return a;
         }
+
+        private const double EdgePace = 2.5, WinPace = 10, LiftPace = 14, WindPace = 2.2;
+
+        /// <summary>How fast a player on foot is drawn in, m/s: a tug at the edge of the ring, faster than anyone runs (8,
+        /// or 9.6 on low physics) from the win radius in. In the wind zone only gusts push, and never faster than a
+        /// walk.</summary>
+        internal static double Pace(Twister t, double distance, double gust)
+        {
+            double lift = LiftRadius(CatchKind.Player, t), win = WinRadius(CatchKind.Player, t);
+            double reach = Math.Max(win, PullRadius(CatchKind.Player, t)), wind = WindRadius(t);
+            double pace = distance <= win ? LifeCurve.Lerp(LiftPace, WinPace, Math.Max(0, distance - lift) / Math.Max(1e-6, win - lift))
+                : distance <= reach ? LifeCurve.Lerp(WinPace, EdgePace, (distance - win) / (reach - win))
+                : distance <= wind ? WindPace * gust * LifeCurve.Lerp(1, 0.3, (distance - reach) / (wind - reach)) : 0;
+            return pace * Tuning.Strength;
+        }
+
+        /// <summary>What is added to the speed of a player who walks or runs, every physics step, as the game's moving
+        /// platforms do: the game sets a walker's speed itself, so a force on them is lost.</summary>
+        internal static V3 Drift(Twister t, V3 position, double gust)
+        {
+            Around(t, position, out var d, out var inward, out var round);
+            return (inward + round * 0.35) * Pace(t, d, gust);
+        }
+
+        private static double Orbit(Twister t, double f, double half, double spread) =>
+            (1.1 * t.Width * t.Height * Funnel(f) + half + 1.5) * spread;
+
+        private const double FarOut = 12, FarHeight = 15, ClosingIn = 16;
 
         /// <summary>The lift: round the funnel, up, and along with the tornado. <paramref name="half"/> is half the
         /// object's width, <paramref name="spread"/> (1 to 1.25) its own place in the whirl.</summary>
@@ -186,9 +247,15 @@ namespace Disasters
             var row = Row(kind);
             Around(t, position, out var d, out var inward, out var round);
             double s = t.Strength, f = Math.Min(1, Math.Max(0, Share(t, position)));
-            double orbit = (1.1 * t.Width * t.Height * Funnel(f) + half + 1.5) * spread;
-            var wanted = round * (14 + 6 * s) + inward * Math.Min(12, Math.Max(-12, 2 * (d - orbit)))
-                         + new V3(0, row.Up + row.UpPerStrength * s, 0) + t.Velocity;
+            double orbit = Orbit(t, f, half, spread), up = (row.Up + row.UpPerStrength * s) * Tuning.Strength, turn = 1;
+            // Picked up far out: over the houses first, then in toward the funnel, and only there all the way up.
+            if (d > orbit + FarOut)
+            {
+                if (position.Y - t.Foot.Y > FarHeight) up *= 0.25;
+                turn = Math.Min(1, Math.Max(0.35, 1.5 * orbit / d));
+            }
+            var wanted = round * ((14 + 6 * s) * turn) + inward * Math.Min(ClosingIn, Math.Max(-12, 2 * (d - orbit)))
+                         + new V3(0, up, 0) + t.Velocity;
             var a = ((wanted - velocity) * Gain).Clamped(LiftLimit);
             a.Y += gravity;
             return a;
@@ -199,6 +266,20 @@ namespace Disasters
         {
             var row = Row(kind);
             return outward * (row.Out + row.OutPerStrength * strength) + new V3(0, row.ThrowUp, 0);
+        }
+
+        private const double Disc = 80;
+        private const int Discs = 7;
+
+        /// <summary>A wide ring is searched in turns, one disc of at most 80 m each: the middle, then seven round it.</summary>
+        /// <returns>The disc's middle, from the foot, and its radius.</returns>
+        internal static (double x, double z, double radius) Search(double reach, int turn)
+        {
+            if (reach <= Disc) return (0, 0, reach);
+            int i = turn % (Discs + 1);
+            if (i == 0) return (0, 0, Disc);
+            double a = i * 2 * Math.PI / Discs, out_ = 0.75 * Math.Min(reach, 170);
+            return (out_ * Math.Cos(a), out_ * Math.Sin(a), Disc);
         }
 
         internal static V3 Outward(Twister t, V3 position)

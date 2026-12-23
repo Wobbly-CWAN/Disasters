@@ -57,7 +57,7 @@ namespace Disasters
             Running.Clear();
             foreach (var live in Engine.Vortexes)
                 if (ObjectCatch.Active(live))
-                    Running.Add(new Pulling { Id = live.Vortex.Entry.Id, Twister = ObjectCatch.Twister(live) });
+                    Running.Add(new Pulling { Id = live.Vortex.Entry.Id, Twister = ObjectCatch.Twister(live), Gust = live.Vortex.Gust });
             if (Running.Count == 0 && Entries.Count == 0) return;
             Here.Clear();
             foreach (var player in Net.LocalPlayers)
@@ -116,8 +116,7 @@ namespace Disasters
                 KnockedOut = ragdoll.IsKnockedout(),
                 Grounded = movement && movement.IsGrounded(),
                 NoKnockout = NoKnockout.On(now),
-                // No push while they move: it goes on every part, and those would drag a runner in through the joints.
-                Moving = movement && movement.bPlayerMoved,
+                                Moving = movement && movement.bPlayerMoved,
             };
             var move = PlayerRules.Step(local.State, facts, Running, now, () =>
             {
@@ -153,10 +152,16 @@ namespace Disasters
                 Plugin.Write.LogInfo($"the tornado threw player {id} at {local.ThrownHeight:F0} m after {now - local.State.LiftedAt:F1} s");
                 return;
             }
+            if (move.Act == PlayerAct.Outer && facts.Moving)
+            {
+                local.Pushes++;
+                hip.AddForce(Unity(Catch.Drift(t, facts.Position, move.Gust)), ForceMode.VelocityChange);
+                return;
+            }
             // Everything from the hip's place and speed, so the body isn't pulled apart.
             var a = move.Act == PlayerAct.Lift
                 ? Catch.Lifted(CatchKind.Player, t, facts.Position, velocity, Half, local.State.Spread, gravity)
-                : Catch.Outer(CatchKind.Player, t, facts.Position, velocity, gravity);
+                : Catch.Outer(CatchKind.Player, t, facts.Position, velocity, gravity, move.Gust);
             if (move.Act == PlayerAct.Outer) local.Pushes++;
             Push(character, Unity(a), ForceMode.Acceleration);
         }

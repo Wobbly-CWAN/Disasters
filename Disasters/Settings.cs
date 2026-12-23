@@ -17,16 +17,21 @@ namespace Disasters
         internal static WorldSetting<int> MostAtOnce { get; private set; }
         internal static WorldSetting<bool> Supertornados { get; private set; }
 
+        /// <summary>On in this world, and the player is in free roam.</summary>
+        internal static bool ActiveHere => File.ActiveHere && Active.Value;
+
         internal static void Bind(ToolkitMod mod)
         {
             File = WorldConfig.For(mod);
-            Active = File.UseActivation("Disasters on in this world");
+            // On in every world until someone switches it off. The toolkit's own activation starts off, so this is an ordinary
+            // setting under the same name: a world where it was switched off stays off.
+            Active = File.Bind("Toolkit", "Active", true, "Whether Disasters is on in this world");
             // The page shows no descriptions, so each one is also a note under its row.
-            const string activeHelp = "Nothing from this mod happens in this world until this is on.";
+            const string activeHelp = "Off: nothing from this mod happens in this world.";
             const string tornadosHelp = "Off: no tornados at all, not even from the buttons.";
             const string frequencyHelp = "How often tornados come by themselves in free roam, never during a job. " +
                 "Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. Off: only when you summon one.";
-            const string mostHelp = "How many tornados there can be together. A supertornado always comes alone.";
+            const string mostHelp = "How many tornados there can be together, supertornados included.";
             const string superHelp = "Huge ones: from the supertornado button, and now and then by themselves.";
             Frequency = File.Bind("Tornados", "Frequency", Disasters.Frequency.Sometimes, frequencyHelp);
             Tornados = File.Bind("Tornados", "Tornados", true, tornadosHelp);
@@ -35,6 +40,7 @@ namespace Disasters
             MostAtOnce = File.Bind("Tornados", "MostTornados", 5, mostHelp, new AcceptableValueRange<int>(1, 5));
             ModSettings.AddWorldPage(mod, "Disasters", page =>
             {
+                page.Toggle("Disasters on in this world", Active);
                 page.Note(activeHelp);
                 page.Toggle("Tornados", Tornados);
                 page.Note(tornadosHelp);

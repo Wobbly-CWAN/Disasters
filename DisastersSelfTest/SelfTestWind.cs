@@ -148,8 +148,8 @@ namespace DisastersSelfTest
             Settings.Active.Value = true;
             _activated = true;
             var ready = new Outcome();
-            yield return Until(() => Settings.File.ActiveHere && TornadoModel.Prefab, 60f, ready);
-            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.File.ActiveHere}");
+            yield return Until(() => Settings.ActiveHere && TornadoModel.Prefab, 60f, ready);
+            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.ActiveHere}");
             if (!ready.Ok) yield break;
             HookLog(null);
             yield return Guard("B45 forming", Forming(), 90f);
@@ -170,8 +170,8 @@ namespace DisastersSelfTest
             Settings.Active.Value = true;
             _activated = true;
             var ready = new Outcome();
-            yield return Until(() => Settings.File.ActiveHere && TornadoModel.Prefab, 60f, ready);
-            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.File.ActiveHere}");
+            yield return Until(() => Settings.ActiveHere && TornadoModel.Prefab, 60f, ready);
+            Check("B0 active here and the model loaded", ready.Ok, $"activeHere={Settings.ActiveHere}");
             if (!ready.Ok) yield break;
             HookLog(null);
             yield return Guard("M19 engine and music", EngineAndMusic(), 240f);

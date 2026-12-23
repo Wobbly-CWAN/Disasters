@@ -25,6 +25,8 @@ namespace Disasters
             Instance = this;
             Log.LogInfo($"Disasters on game {GameInfo.Version} ({GameInfo.Flavour})");
             Settings.Bind(this);
+            TuningConfig.Bind(this);
+            Log.LogInfo(TuningConfig.Changed());
             DisasterMenu.Bind(this);
             // Builds the rules' lists now, while the game starts: at the first tornado it is a visible hitch.
             CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });

@@ -96,7 +96,7 @@ namespace Disasters
             }
         }
 
-        internal void Update(Vector3 foot, LifeState life, int place)
+        internal void Update(Vector3 foot, LifeState life, int place, double gust)
         {
             float h = (float)life.Height;
             var position = foot + Vector3.up * (0.3f * h);
@@ -135,11 +135,12 @@ namespace Disasters
 
             float gusts = Roar.isValid() ? GustsVolume : GustsAlone;
             float roar = Gusts.isValid() ? RoarVolume : RoarAlone;
-            float level = Muted ? 0f : Own;
+            float level = Muted ? 0f : Own * (float)(GustLevel(gust) * Math.Min(1.4, Tuning.Sound));
+            float far = (float)(FarPitch(nearestDistance, h) * GustPitch(gust));
             // With no camera the sounds stay where they were.
             bool move = listeners > 0 || !_pull;
-            Set(Gusts, move, position, level * gusts, _super ? 0.6f : 0.8f);
-            Set(Roar, move, position, level * roar, _super ? 0.7f : Mathf.Lerp(1.15f, 0.85f, strength));
+            Set(Gusts, move, position, level * gusts * (float)Hiss(nearestDistance, h), (_super ? 0.6f : 0.8f) * far);
+            Set(Roar, move, position, level * roar, (_super ? 0.7f : Mathf.Lerp(1.15f, 0.85f, strength)) * far);
         }
 
         private static void Set(EventInstance instance, bool move, Vector3 position, float volume, float pitch)

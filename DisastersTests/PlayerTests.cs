@@ -15,122 +15,25 @@ internal static class PlayerTests
         _check = check;
         B70();
         B71();
-        B72();
         B72Ring();
+        ReachTests.Run(check);
         B74();
         B75();
         B76();
         B77();
         AtTheEdge();
         NoKnockout();
-        B73();
         Occupied();
-    }
-
-    // A car crossing the path, at speed when the pull arrives: its engine holds that speed, its tyres hold sideways and it
-    // rolls freely ahead. The tornado travels along X, the car along Z.
-    private static (bool lifted, double seconds) Drive(double height, double speed, double engine, double travels)
-    {
-        const double Grip = 1.0;
-        var p = new V3(0, 0, 0);
-        var v = new V3(0, 0, speed);
-        var start = Twisting(height);
-        double axis = -Catch.PullRadius(CatchKind.Occupied, start) - 0.01, pulled = 0;
-        for (int step = 0; step < 3000; step++)
-        {
-            axis += travels * Dt;
-            var t = Twisting(height, axis);
-            if (Catch.Distance(t, p) <= Catch.LiftRadius(CatchKind.Occupied, t)) return (true, pulled);
-            var a = Catch.Outer(CatchKind.Occupied, t, p, v, G);
-            if (Catch.Distance(t, p) <= Catch.PullRadius(CatchKind.Occupied, t)) pulled = step * Dt;
-            else if (axis > 0) break;
-            double pressed = Math.Max(0, G - a.Y);
-            a.Z += Math.Max(-engine, Math.Min(engine, (speed - v.Z) * 3));
-            v += new V3(a.X, 0, a.Z) * Dt;
-            v.X = Math.Sign(v.X) * Math.Max(0, Math.Abs(v.X) - Grip * pressed * Dt);
-            p += v * Dt;
-        }
-        return (false, pulled);
-    }
-
-    private static void B73()
-    {
-        foreach (var (height, travels) in new[] { (25.0, 5.5), (45, 5.5), (70, 5.5), (260, 4.5), (120, 5.5) })
-            foreach (var (speed, engine) in new[] { (10.0, 5.0), (10, 7), (16, 5), (16, 7) })
-            {
-                var got = Drive(height, speed, engine, travels);
-                _check($"B73 {height} m, drives away at {speed} m/s with {engine} m/s2", !got.lifted, $"clear after {got.seconds:F1} s");
-            }
-        _check("B73 a driver who stops in the path is reached", Drive(45, 0, 0, 5.5).lifted, "");
-        foreach (var (kind, height) in new[] { (TornadoKind.Normal, 50.0), (TornadoKind.Normal, 78), (TornadoKind.Normal, 120),
-                     (TornadoKind.Super, 208), (TornadoKind.Super, 260) })
-        {
-            var plans = Enumerable.Range(1, 200)
-                .Select(seed => TornadoPlan.Summon((uint)seed, kind, new Point2(0, 0), 0, null, null, height)).ToList();
-            foreach (var engine in new[] { 5.0, 7 })
-            {
-                int lifted = plans.Count(plan => LiftedFromStandstill(plan, engine));
-                _check($"B73 {height} m, drives off from a standstill with {engine} m/s2", lifted <= 10, $"{lifted} of 200 lifted");
-            }
-        }
-    }
-
-    // A car standing with its driver in it, on a real path: at the first tug it drives straight away, up to 20 m/s. Its
-    // tyres hold sideways.
-    private static bool LiftedFromStandstill(TornadoPlan plan, double engine)
-    {
-        const double Top = 20;
-        var p = new V3(0, 1, 0);
-        var v = default(V3);
-        V3? heading = null;
-        for (double age = 0; age < plan.Life; age += Dt)
-        {
-            var t = At(plan, age);
-            if (t.Power <= 0) continue;
-            double distance = Catch.Distance(t, p), pull = Catch.PullRadius(CatchKind.Occupied, t);
-            if (distance <= Catch.LiftRadius(CatchKind.Occupied, t)) return true;
-            if (heading == null)
-            {
-                if (distance > pull) continue;
-                var from = (p - t.Foot).Flat;
-                heading = from * (1 / Math.Max(1e-6, from.Length));
-            }
-            else if (distance > pull + 10) return false;
-            var dir = heading.Value;
-            var a = Catch.Outer(CatchKind.Occupied, t, p, v, G);
-            double pressed = Math.Max(0, G - a.Y);
-            a += dir * Math.Max(-engine, Math.Min(engine, (Top - (v.X * dir.X + v.Z * dir.Z)) * 3));
-            v += a.Flat * Dt;
-            double along = v.X * dir.X + v.Z * dir.Z;
-            var side = v.Flat - dir * along;
-            double slide = side.Length;
-            if (slide > 0) side = side * (Math.Max(0, slide - pressed * Dt) / slide);
-            v = dir * along + side;
-            p += v.Flat * Dt;
-        }
-        return false;
-    }
-
-    private static Twister At(TornadoPlan plan, double age)
-    {
-        var state = LifeCurve.At(plan, age);
-        Point2 here = plan.Path.At(age), next = plan.Path.At(age + 0.1);
-        return new Twister
-        {
-            Foot = new V3(here.X, 0, here.Z), Velocity = new V3((next.X - here.X) * 10, 0, (next.Z - here.Z) * 10),
-            Height = state.Height, Width = state.Width, Power = state.Power, Strength = LifeCurve.Strength(state),
-            Super = plan.Kind == TornadoKind.Super,
-        };
     }
 
     private static void Occupied()
     {
         var super = Twisting(160);
         var car = Catch.Row(CatchKind.Occupied);
-        _check("the occupied row: pull and lift", Math.Abs(Catch.PullRadius(CatchKind.Occupied, Twisting(45)) - 0.63 * 45) < 1e-9
-            && Math.Abs(Catch.LiftRadius(CatchKind.Occupied, Twisting(45)) - 0.32 * 45) < 1e-9
-            && Math.Abs(Catch.PullRadius(CatchKind.Occupied, super) - 0.46 * 160) < 1e-9 && Math.Abs(Catch.LiftRadius(CatchKind.Occupied, super) - 0.23 * 160) < 1e-9
-            && car.Rest == 8 && car.SpinFrom == 0.5 && car.SpinTo == 1, "0.63 and 0.32 h, super 0.46 and 0.23 h");
+        _check("the occupied row: pull and lift", Math.Abs(Catch.PullRadius(CatchKind.Occupied, Twisting(45)) - 1.2 * 45) < 1e-9
+            && Math.Abs(Catch.LiftRadius(CatchKind.Occupied, Twisting(45)) - 0.45 * 45) < 1e-9
+            && Math.Abs(Catch.PullRadius(CatchKind.Occupied, super) - 0.60 * 160) < 1e-9 && Math.Abs(Catch.LiftRadius(CatchKind.Occupied, super) - 0.27 * 160) < 1e-9
+            && car.Rest == 8 && car.SpinFrom == 0.5 && car.SpinTo == 1, "1.2 and 0.45 h, super 0.60 and 0.27 h");
         var thrown = Catch.Throw(CatchKind.Occupied, 2, new V3(1, 0, 0));
         _check("the occupied row: thrown 8 out, 2 up", Math.Abs(thrown.X - 8) < 1e-9 && Math.Abs(thrown.Y - 2) < 1e-9, $"({thrown.X}, {thrown.Y})");
         _check("a super throws a car with a driver at 35 to 45 metres",
@@ -140,9 +43,9 @@ internal static class PlayerTests
         strong.Strength = 1;
         var at = new V3(50, 1, 0);
         var push = Catch.Outer(CatchKind.Occupied, super, at, default, G);
-        _check("a super pulls a car with a driver no harder than a 70 m one, and takes 0.3 of its weight at most",
-            (push - Catch.Outer(CatchKind.Occupied, strong, at, default, G)).Length < 1e-9 && push.Flat.Length <= 10 + 1e-9
-            && push.Y <= 0.3 * G + 1e-9 && push.Y > 0, $"{push.Flat.Length:F1} m/s2 sideways, {push.Y:F1} up");
+        _check("a super pulls a car with a driver no harder than a 70 m one, and takes 0.6 of its weight at most",
+            (push - Catch.Outer(CatchKind.Occupied, strong, at, default, G)).Length < 1e-9 && push.Flat.Length <= 18 + 1e-9
+            && push.Y <= 0.6 * G + 1e-9 && push.Y > 0, $"{push.Flat.Length:F1} m/s2 sideways, {push.Y:F1} up");
     }
 
     private static void NoKnockout()
@@ -334,7 +237,7 @@ internal static class PlayerTests
 
     private static void B71()
     {
-        foreach (var (height, speed) in new[] { (25.0, 4.5), (45, 4.5), (70, 4.5), (120, 4.5), (205, 4.2), (260, 4.2) })
+        foreach (var (height, speed) in new[] { (25.0, 4.5), (45, 4.5), (70, 4.5), (120, 4.5), (360, 7), (440, 7), (520, 7) })
         {
             var got = Fly(height, speed);
             string detail = $"{got.caught} of 300 caught, up {got.peak:F0} m, {got.air:F1} s in the air, lands {got.land:F0} m out, " +
@@ -348,32 +251,7 @@ internal static class PlayerTests
         }
     }
 
-    // Standing on the path, moving sideways at 5 m/s from the moment the pull arrives. The game overwrites a moving
-    // player's sideways speed, so the pull doesn't move them.
-    private static void B72()
-    {
-        foreach (var (height, speed) in new[] { (25.0, 5.5), (45, 5.5), (70, 5.5), (260, 4.5), (120, 5.5) })
-        {
-            var e = new PlayerEntry(72);
-            var p = new V3(0, 1, 0);
-            var start = Twisting(height);
-            double axis = -Catch.PullRadius(CatchKind.Player, start) - 5, nearest = double.MaxValue;
-            bool moving = false, lifted = false;
-            for (int step = 0; step < 6000; step++)
-            {
-                axis += speed * Dt;
-                var t = Twisting(height, axis);
-                moving |= Catch.Distance(t, p) <= Catch.PullRadius(CatchKind.Player, t);
-                if (moving) p.Z += 5 * Dt;
-                var move = PlayerRules.Step(e, new PlayerFacts { Position = p, Grounded = true, Moving = moving }, One(t), step * Dt, () => true);
-                lifted |= move.Grabbed;
-                nearest = Math.Min(nearest, Catch.Distance(t, p) - Catch.LiftRadius(CatchKind.Player, t));
-            }
-            _check($"B72 {height} m walks away", moving && !lifted, $"closest {nearest:F1} m outside the lift radius");
-        }
-    }
-
-    // The push of the outer ring is for someone who stands; the lift takes a runner too.
+    // The drag takes someone who stands and someone who runs, and so does the lift.
     private static void B72Ring()
     {
         var t = Twisting(45);
@@ -381,7 +259,7 @@ internal static class PlayerTests
         PlayerAct Act(double d, bool moving) => PlayerRules.Step(new PlayerEntry(72),
             new PlayerFacts { Position = new V3(d, 1, 0), Grounded = true, Moving = moving }, One(t), 0, () => true).Act;
         _check("B72 standing in the outer ring is pushed", Act(outer, false) == PlayerAct.Outer, $"{Act(outer, false)} at {outer:F0} m");
-        _check("B72 moving in the outer ring is not", Act(outer, true) == PlayerAct.Nothing, $"{Act(outer, true)}");
+        _check("B72 moving in the outer ring is too", Act(outer, true) == PlayerAct.Outer, $"{Act(outer, true)}");
         _check("B72 moving inside the lift radius is still lifted", Act(inner / 2, true) == PlayerAct.Lift, $"{Act(inner / 2, true)}");
     }
 
@@ -404,7 +282,7 @@ internal static class PlayerTests
             $"{forces} force steps in 20 s, {tries.Count} tries at least {closest:F2} s apart");
 
         var outer = near;
-        outer.Position = new V3(22, 1, 0);
+        outer.Position = new V3(40, 1, 0);
         double last = tries.Last();
         bool within = PlayerRules.Step(e, outer, One(t), last + 4.9, () => false).Act == PlayerAct.Nothing;
         bool after = PlayerRules.Step(e, outer, One(t), last + 5.1, () => false).Act == PlayerAct.Outer;
@@ -439,12 +317,12 @@ internal static class PlayerTests
             PlayerRules.Step(ended, aloft, new List<Pulling>(), 0.5, () => true).Act == PlayerAct.Nothing && ended.State == PlayerState.Free, "");
 
         var thrown = Up(t, near, out aloft);
-        var thrownMove = PlayerRules.Step(thrown, aloft, One(t), 6.1, () => true);
+        var thrownMove = PlayerRules.Step(thrown, aloft, One(t), 10.1, () => true);
         int moved = 0;
-        for (double now = 6.12; now < 14.09; now += Dt)
+        for (double now = 10.12; now < 20.09; now += Dt)
             if (PlayerRules.Step(thrown, near, One(t), now, () => true).Act != PlayerAct.Nothing) moved++;
-        bool again = PlayerRules.Step(thrown, near, One(t), 14.12, () => true).Grabbed;
-        _check("B74 rest is 8 s after a throw", thrownMove.Act == PlayerAct.Throw && moved == 0 && again,
+        bool again = PlayerRules.Step(thrown, near, One(t), 20.12, () => true).Grabbed;
+        _check("B74 rest is 10 s after a throw", thrownMove.Act == PlayerAct.Throw && moved == 0 && again,
             $"{thrownMove.Act}, {moved} acts during the rest, picked up after it {again}");
 
         var locked = near;

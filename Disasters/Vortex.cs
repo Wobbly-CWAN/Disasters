@@ -33,7 +33,15 @@ namespace Disasters
         private float _base = (float)PathBuilder.SeaLevel;
         private bool _grounded;
 
-        internal Vortex(VortexEntry entry) { Entry = entry; }
+        internal readonly Gusts Gusts;
+        /// <summary>How hard it gusts now, 0 to 1.</summary>
+        internal double Gust => Gusts.Level(Age) * Life.Power;
+
+        internal Vortex(VortexEntry entry)
+        {
+            Entry = entry;
+            Gusts = new Gusts(entry.Plan.Seed, -entry.Plan.Buildup);
+        }
 
         internal void Set(VortexEntry entry) => Entry = entry;
 

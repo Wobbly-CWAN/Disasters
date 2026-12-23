@@ -254,7 +254,7 @@ namespace DisastersSelfTest
             Settings.Active.Value = true;
             _activated = true;
             var ready = new Outcome();
-            yield return Until(() => Settings.File.ActiveHere && TornadoModel.Prefab, 60f, ready);
+            yield return Until(() => Settings.ActiveHere && TornadoModel.Prefab, 60f, ready);
             Check("D0 active here and the model loaded", ready.Ok);
         }
 

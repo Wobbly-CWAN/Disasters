@@ -46,8 +46,8 @@ internal static partial class Tests
             Check($"B11 {kind}: the cloud is at least 0.8 when the funnel shows or goes", cover, "200 seeds");
             Check($"B11 {kind}: the middle puff covers the funnel's top", top, "200 seeds");
             Check($"B11 {kind}: the top ring switches inside the disc", ring, "200 seeds");
-            // The super's own counts (80, 180, 90) are over the 250 written for a normal one.
-            Check($"B12 {kind}: puffs", most <= (super ? 350 : 250), most.ToString());
+            // The super's own counts (100, 240, 120) are over the 250 written for a normal one.
+            Check($"B12 {kind}: puffs", most <= (super ? 460 : 250), most.ToString());
             Check($"B12 {kind}: gone 5 s after the end", gone, "200 seeds");
         }
     }

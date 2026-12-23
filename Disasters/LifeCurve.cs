@@ -44,7 +44,7 @@ namespace Disasters
 
         // For a ring's value r: renderer on above 0, x and z scale, y scale (lifted as the funnel is), _Cutoff.
         internal static bool RingVisible(double r) => r > 0;
-        internal double RingWidth(double r) => LifeCurve.Lerp(0.3, 1, r) * (Width / FullWidth) * Slim;
+        internal double RingWidth(double r) => LifeCurve.Lerp(0.3, 1, r) * (Width / FullWidth) * Slim * Tuning.Width;
         internal static double RingLength(double r) => LifeCurve.Lerp(0.3, 1, r);
         internal static double RingCutoff(double r) => LifeCurve.Lerp(0.95, 0.5, r);
     }
@@ -57,10 +57,10 @@ namespace Disasters
         /// <summary>How long Stop all, or losing the storm, takes to end it.</summary>
         internal static double EndSeconds(TornadoPlan plan) => EndBase * plan.Spec.EndScale;
 
-        internal static double PullRadius(TornadoPlan plan, LifeState s) => plan.Spec.PullFactor * s.Height * s.Power;
+        internal static double PullRadius(TornadoPlan plan, LifeState s) => plan.Spec.PullFactor * s.Height * s.Power * Tuning.Drag;
 
         internal static double InnerRadius(TornadoPlan plan, LifeState s) =>
-            Math.Max(3, plan.Spec.InnerFactor * s.Height * s.Power);
+            Math.Max(3, plan.Spec.InnerFactor * s.Height * s.Power * Tuning.Lift);
 
         /// <summary>The force model's s.</summary>
         internal static double Strength(LifeState s) => Math.Sqrt(s.Slim * s.Height / 70) * s.Power;
@@ -79,7 +79,7 @@ namespace Disasters
         internal static LifeState At(TornadoPlan plan, double age)
         {
             var spec = plan.Spec;
-            var state = new LifeState { Height = 0.6 * plan.Height, Width = 0.08, Wobble = 1, FullWidth = spec.FullWidth, Slim = spec.Slim };
+            var state = new LifeState { Height = 0.6 * plan.Height, Width = 0.08, Wobble = 1, FullWidth = spec.FullWidth * Tuning.Width, Slim = spec.Slim };
             if (age < -plan.Buildup) return state;
 
             if (age < 0)
@@ -173,6 +173,7 @@ namespace Disasters
         // The cow comes and goes with the width instead of popping.
         private static LifeState Finish(LifeState state)
         {
+            state.Width *= Tuning.Width;
             state.Cow = S(0.7, 0.9, state.Width / state.FullWidth);
             return state;
         }

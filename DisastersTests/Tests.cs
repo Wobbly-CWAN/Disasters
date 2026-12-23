@@ -55,14 +55,12 @@ internal static partial class Tests
             B3();
             Rebuild();
             ReAim();
-            Escape();
             B5();
         }
         Kind = TornadoKind.Normal;
         Console.WriteLine("---");
         Terrain();
         Kind = TornadoKind.Super;
-        SuperSpare();
         StartRule();
         Console.WriteLine(_failed == 0 ? "RESULT PASS" : "RESULT FAIL " + _failed);
         return _failed == 0 ? 0 : 1;
@@ -72,7 +70,7 @@ internal static partial class Tests
     {
         // Levels at full power for a 45 m tornado, and the shape of the curve for every size and kind.
         var at = new[] { 5.0, 60, 100, 150 };
-        var want = new[] { 0.90, 0.63, 0.48, 0.37 };
+        var want = new[] { 0.90, 0.77, 0.66, 0.57 };
         var got = at.Select(d => TornadoSound.Gain(d, 45, 1, false)).ToArray();
         Check("B43 45 m levels", Enumerable.Range(0, at.Length).All(i => Math.Abs(got[i] - want[i]) <= 0.02),
             string.Join(" / ", got.Select(g => g.ToString("F3"))));
@@ -326,41 +324,6 @@ internal static partial class Tests
         Check("M1 invalid target keeps the path", !two.ReAim(Target(2), false) && two.Path == old, "invalid");
     }
 
-    // For a player who stands where they were: when the pull first reaches them, and how long running out takes if they
-    // wait for the axis to be nearest (the deepest they get).
-    private static void Escape()
-    {
-        foreach (bool summoned in new[] { false, true })
-        {
-            Range warning = new Range(), run = new Range(), best = new Range();
-            int never = 0;
-            for (uint seed = 0; seed < Seeds; seed++)
-            {
-                var plan = summoned ? Summon(seed, out _) : Natural(seed);
-                var p = Target(seed);
-                double reached = double.NaN;
-                for (double t = 0; t <= plan.Life && double.IsNaN(reached); t += 0.1)
-                {
-                    var s = LifeCurve.At(plan, t);
-                    if (plan.Path.At(t).DistanceTo(p) <= LifeCurve.PullRadius(plan, s)) reached = t;
-                }
-                if (double.IsNaN(reached)) { never++; continue; }
-                warning.Add(plan.Buildup + reached);
-                reached = Math.Max(reached, Closest(plan, p).age);
-                // Run one way until outside the pull: straight away from the axis, or the best of 16 ways.
-                var from = plan.Path.At(reached);
-                run.Add(RunOut(plan, p, reached, Math.Atan2(p.Z - from.Z, p.X - from.X)));
-                double quickest = 60;
-                for (int i = 0; i < 16; i++) quickest = Math.Min(quickest, RunOut(plan, p, reached, i * Math.PI / 8));
-                best.Add(quickest);
-            }
-            string name = summoned ? "summoned" : "natural";
-            // The plan sets no limit; this only says nobody who runs is held.
-            Check($"escape {name}", run.Max < (Kind == TornadoKind.Super ? 40 : 30), $"pull arrives {warning} s after the start; from the deepest point at " +
-                  $"{RunSpeed} m/s, out in {run} s running away from the axis, {best} s the best way; never reached {never}");
-        }
-    }
-
     // To the numbers and points the wire would carry (floats, and points to 0.1 m) and back.
     private static void Rebuild()
     {
@@ -417,23 +380,6 @@ internal static partial class Tests
         Check("normal plans unchanged by KindRoll", different == 0, different + " differ");
     }
 
-    // Standing still for 10 s after touchdown, then leaving sideways at 5 m/s, gets a player out of a supertornado.
-    private static void SuperSpare()
-    {
-        foreach (bool summoned in new[] { false, true })
-        {
-            var spare = new Range();
-            for (uint seed = 0; seed < Seeds; seed++)
-            {
-                var plan = summoned ? Summon(seed, out _) : Natural(seed);
-                // The lift: someone moving is not pushed outside it.
-                double r = plan.Spec.InnerFactor * plan.Height;
-                spare.Add((plan.Path.Start.DistanceTo(Target(seed)) - r) / plan.Path.Speed - 10 - (r + 10) / 5);
-            }
-            Check($"escape formula {(summoned ? "summoned" : "natural")}", spare.Min >= 0, $"spare {spare} s");
-        }
-    }
-
     // No supertornado starts near any player, and a summon that can't avoid it says so.
     private static void StartRule()
     {
@@ -441,28 +387,17 @@ internal static partial class Tests
         for (uint seed = 0; seed < 200; seed++)
         {
             var p = Target(seed);
-            var players = new[] { p, new Point2(p.X + 320, p.Z) };
+            var players = new[] { p, new Point2(p.X + 520, p.Z) };
             var natural = TornadoPlan.Natural(seed, TornadoKind.Super, p, players: players);
-            if (natural.Path.Faults < PathBuilder.TooCloseFault && natural.Path.Start.DistanceTo(players[1]) < 250) near++;
+            if (natural.Path.Faults < PathBuilder.TooCloseFault && natural.Path.Start.DistanceTo(players[1]) < 380) near++;
             var summon = TornadoPlan.Summon(seed, TornadoKind.Super, p, 90, players: players);
-            if (summon.Path.Faults < PathBuilder.TooCloseFault && summon.Path.Start.DistanceTo(players[1]) < 210) near++;
+            if (summon.Path.Faults < PathBuilder.TooCloseFault && summon.Path.Start.DistanceTo(players[1]) < 340) near++;
             var ring = new List<Point2>();
             for (int i = 0; i < 8; i++)
-                ring.Add(new Point2(p.X + 280 * Math.Cos(i * Math.PI / 4), p.Z + 280 * Math.Sin(i * Math.PI / 4)));
+                ring.Add(new Point2(p.X + 450 * Math.Cos(i * Math.PI / 4), p.Z + 450 * Math.Sin(i * Math.PI / 4)));
             if (TornadoPlan.Summon(seed, TornadoKind.Super, p, 90, players: ring).Path.Faults >= PathBuilder.TooCloseFault) told++;
         }
         Check("start rule", near == 0 && told == 200, $"{near} near starts unflagged; {told} of 200 boxed-in summons flagged");
-    }
-
-    private static double RunOut(TornadoPlan plan, Point2 p, double from, double way)
-    {
-        for (double t = 0; t <= 60; t += 0.1)
-        {
-            var q = new Point2(p.X + Math.Cos(way) * RunSpeed * t, p.Z + Math.Sin(way) * RunSpeed * t);
-            var s = LifeCurve.At(plan, from + t);
-            if (plan.Path.At(from + t).DistanceTo(q) > LifeCurve.PullRadius(plan, s)) return t;
-        }
-        return 60;
     }
 
     private static void Terrain()

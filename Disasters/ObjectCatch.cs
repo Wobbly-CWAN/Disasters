@@ -14,7 +14,7 @@ namespace Disasters
     internal static class ObjectCatch
     {
         internal const int SwapsPerFrame = 2;
-        private const float ScanEvery = 0.2f, MostScans = 0.1f, NormalReach = 80f, Beyond = 10f, Under = 10f, ShelterEvery = 0.25f;
+        private const float ScanEvery = 0.2f, MostScans = 0.1f, Highest = 120f, Beyond = 10f, Under = 10f, ShelterEvery = 0.25f;
         private const double SwapTimeout = 2;
 
         internal enum Stage { New, Waking, Swapping, Settling, Relocking, Ready }
@@ -45,6 +45,7 @@ namespace Disasters
         private static readonly HashSet<int> Ignored = new HashSet<int>();
         private static readonly Dictionary<int, double> Resting = new Dictionary<int, double>();
         private static readonly Dictionary<int, WorldDynamicObject> Owners = new Dictionary<int, WorldDynamicObject>();
+        private static readonly Dictionary<int, int> _discs = new Dictionary<int, int>();
         private static readonly List<Held> Work = new List<Held>();
         private static readonly List<V3> Sheltered = new List<V3>();
         private static readonly Rng Luck = new Rng((uint)DateTime.UtcNow.Ticks);
@@ -230,11 +231,11 @@ namespace Disasters
             Found.Clear();
             _judged = 0;
             var t = Twister(live);
-            // A supertornado's wide pull is left for later: it takes what is close to the lift.
+            // A supertornado's wide drag is left out: it takes what is close to the lift.
             float reach = dry ? DryReach
-                        : t.Super ? (float)Catch.LiftRadius(CatchKind.Prop, t) + Beyond
-                        : Math.Min(NormalReach, (float)Catch.PullRadius(CatchKind.Prop, t) + Beyond);
-            float height = dry ? DryHeight : (float)t.Height;
+                        : (float)(t.Super ? Catch.LiftRadius(CatchKind.Prop, t) : Catch.PullRadius(CatchKind.Prop, t)) + Beyond;
+            // What stands loose is near the ground, however tall the tornado.
+            float height = dry ? DryHeight : Math.Min(Highest, (float)t.Height);
             var foot = live.Vortex.Foot;
             var seen = new HashSet<int>();
 
@@ -249,7 +250,12 @@ namespace Disasters
                 var body = v.GetComponent<Rigidbody>();
                 if (owner && body && seen.Add(owner.GetInstanceID())) Found.Add((d, owner, body, v));
             }
-            foreach (var c in Physics.OverlapCapsule(foot + Vector3.down * Under, foot + Vector3.up * height, reach,
+            // A disc a turn, so one look round costs no more than a small tornado's.
+            _discs.TryGetValue(live.Vortex.Entry.Id, out int turn);
+            _discs[live.Vortex.Entry.Id] = turn + 1;
+            var (x0, z0, radius) = Catch.Search(reach, turn);
+            var middle = foot + new Vector3((float)x0, 0f, (float)z0);
+            foreach (var c in Physics.OverlapCapsule(middle + Vector3.down * Under, middle + Vector3.up * height, (float)radius,
                                                      ~0, QueryTriggerInteraction.Ignore))
             {
                 var body = c ? c.attachedRigidbody : null;
@@ -569,8 +575,8 @@ namespace Disasters
                     var other = Twister(live);
                     double d = Catch.Distance(other, position), reach = Catch.PullRadius(held.Kind, other);
                     near |= d <= reach + Beyond;
-                    double k = 1 - d / reach;
-                    if (d > reach || (held.Pull != null && k <= deepest)) continue;
+                    double k = Catch.Hold(d, Catch.LiftRadius(held.Kind, other), reach);
+                    if (k <= deepest) continue;
                     held.Pull = live;
                     deepest = k;
                 }
@@ -662,6 +668,7 @@ namespace Disasters
             Ignored.Clear();
             Resting.Clear();
             Owners.Clear();
+            _discs.Clear();
             Sheltered.Clear();
             Candidates.Forget();
             Copies.Clear();

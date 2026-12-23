@@ -17,7 +17,7 @@ internal static class CatchTests
     {
         var shares = new int[5];
         for (int n = 1; n <= 5; n++) shares[n - 1] = Catch.Share(n);
-        _check("B104 share per tornado", shares[0] == 60 && shares[1] == 37 && shares[2] == 25 && shares[3] == 18 && shares[4] == 15,
+        _check("B104 share per tornado", shares[0] == 80 && shares[1] == 50 && shares[2] == 33 && shares[3] == 25 && shares[4] == 20,
                string.Join(",", shares));
         _check("B104 the far ones leave room for the near", Catch.Takes(9, 15, false) && !Catch.Takes(10, 15, false)
                && Catch.Takes(14, 15, true) && !Catch.Takes(15, 15, true), "share 15");
@@ -124,8 +124,8 @@ internal static class CatchTests
         _check("no pull at power 0", Catch.PullRadius(CatchKind.Prop, still) == 0 && Catch.LiftRadius(CatchKind.Prop, still) == 0, "both radii");
         var super = t;
         super.Super = true;
-        _check("a supertornado's factors", Math.Abs(Catch.PullRadius(CatchKind.Prop, super) - 0.60 * 45) < 1e-9
-            && Math.Abs(Catch.LiftRadius(CatchKind.Prop, super) - 0.23 * 45) < 1e-9, "0.60 h and 0.23 h");
+        _check("a supertornado's factors", Math.Abs(Catch.PullRadius(CatchKind.Prop, super) - 0.55 * 45) < 1e-9
+            && Math.Abs(Catch.LiftRadius(CatchKind.Prop, super) - 0.30 * 45) < 1e-9, "0.55 h and 0.30 h");
         _check("the funnel's radius", Math.Abs(Catch.Funnel(0) - 0.104) < 1e-9 && Math.Abs(Catch.Funnel(1) - 0.4) < 1e-9
             && Math.Abs(Catch.Funnel(0.35) - 0.1725) < 1e-9, "from the plan's table");
 

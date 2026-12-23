@@ -1,0 +1,25 @@
+namespace Disasters
+{
+    /// <summary>The fine-tuning numbers, all multipliers with 1 as the design. Plain fields, so the tests read them without
+    /// the game; <c>TuningConfig</c> fills them from the mod's settings.</summary>
+    internal static class Tuning
+    {
+        /// <summary>A share of the design height, for normal ones and for supertornados.</summary>
+        internal static double Size = 1, SuperSize = 1;
+        /// <summary>How wide the funnel is for its height.</summary>
+        internal static double Width = 1;
+        /// <summary>The three rings' radii.</summary>
+        internal static double Lift = 1, Drag = 1, Wind = 1;
+        /// <summary>How hard it drags and lifts.</summary>
+        internal static double Strength = 1;
+        /// <summary>How loud the wind is, and how far it carries.</summary>
+        internal static double Sound = 1, Hearing = 1;
+        internal static double Bangs = 1, Shake = 1;
+        /// <summary>Seconds of buildup and ending; how fast it travels; how far off it starts.</summary>
+        internal static double Buildup = 1, Ending = 1, Speed = 1, Distance = 1;
+        /// <summary>Flying junk, and the dust and bits.</summary>
+        internal static double Props = 1, Debris = 1;
+        /// <summary>How many real things it may hold.</summary>
+        internal static double Objects = 1;
+    }
+}

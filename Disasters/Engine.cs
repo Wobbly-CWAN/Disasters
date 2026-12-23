@@ -93,6 +93,8 @@ namespace Disasters
             try
             {
                 ObjectCatch.Step(Clock.Now);
+                WindPush.Step(Clock.Now);
+                Bangs.Step();
             }
             catch (Exception e)
             {
@@ -103,7 +105,7 @@ namespace Disasters
 
         private static void Preload()
         {
-            if (TornadoModel.Prefab || _loadFailed || (_loading == null && !Settings.File.ActiveHere)) return;
+            if (TornadoModel.Prefab || _loadFailed || (_loading == null && !Settings.ActiveHere)) return;
             if (_loading == null)
                 _loading = TornadoModel.Load(error =>
                 {
@@ -140,6 +142,7 @@ namespace Disasters
                     if (live.Vortex.Over) next.Vortexes.Remove(live.Vortex.Entry);
                 Apply(next);
             }
+            Bangs.Tick();
             Phase = Vortexes.Count == 0 ? EnginePhase.Idle
                   : Vortexes.All(v => v.Vortex.Entry.EndedAt.HasValue) ? EnginePhase.Ending : EnginePhase.Running;
             if (Vortexes.Count == 0 && !ObjectCatch.Busy) End();
@@ -212,7 +215,7 @@ namespace Disasters
         /// <summary>Why one of this kind can't be started now, or null. Stopped ones don't count for a supertornado.</summary>
         internal static string Refusal(ModPlayer presser, TornadoKind kind = TornadoKind.Normal)
         {
-            if (!Settings.File.ActiveHere) return "Disasters is off in this world";
+            if (!Settings.ActiveHere) return "Disasters is off in this world";
             if (!OnlineGate.Allows(out var reason)) return reason;
             if (ModWorld.Kind != WorldKind.Island) return "Only on the island";
             if (!Settings.Tornados.Value) return "Tornados are off in this world";
@@ -220,10 +223,7 @@ namespace Disasters
             if (!TornadoModel.Prefab) return "Still loading";
             bool super = kind == TornadoKind.Super;
             if (super && !Settings.Supertornados.Value) return "Supertornados are off in this world";
-            var running = Vortexes.Where(v => !v.Vortex.Entry.EndedAt.HasValue).ToList();
-            if (running.Any(v => v.Vortex.Entry.Plan.Kind == TornadoKind.Super)) return "One supertornado is enough";
-            if (super && running.Count > 0) return "A supertornado must be alone";
-            if (!super && Vortexes.Count >= MostAtOnce)
+            if (Vortexes.Count >= MostAtOnce)
                 return MostAtOnce == 1 ? "One tornado is enough" : $"{MostAtOnce} tornados are enough";
             if (presser != null && Targets.Tier(Read(presser)) == TargetTier.None) return "Go outside first";
             return null;
@@ -242,7 +242,7 @@ namespace Disasters
             uint s = seed ?? NextSeed();
             var at = Read(presser).Point;
             var players = Points();
-            var avoid = StartsToAvoid();
+            var avoid = StartsToAvoid(out var heights);
             var arrivals = Arrivals();
             Func<TornadoPath, bool> clear = path =>
             {
@@ -252,7 +252,7 @@ namespace Disasters
                 return !Physics.Linecast(camera, new Vector3((float)start.X, ground + LinecastRise, (float)start.Z),
                     LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain"), QueryTriggerInteraction.Ignore);
             };
-            var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, players, avoid, arrivals);
+            var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, players, avoid, arrivals, heights);
             if (chosen == TornadoKind.Super && plan.Path.Faults >= PathBuilder.TooCloseFault)
                 return Refuse(presser, "No room for a supertornado here: someone is too close to every start");
             if (!Start(plan, target: (int)presser.NetworkId)) return null;
@@ -271,17 +271,22 @@ namespace Disasters
         }
 
         // Every live tornado's foot and start, and the last few summons' starts.
-        private static List<Point2> StartsToAvoid()
+        private static List<Point2> StartsToAvoid(out List<double> heights)
         {
             var world = UnitySingleton<WorldManager>.Instance;
             int id = world ? world.GetInstanceID() : 0;
             if (id != _startsWorld) { RecentStarts.Clear(); _startsWorld = id; }
             var avoid = new List<Point2>(RecentStarts);
+            // Those before have gone: only the least distance to them.
+            heights = avoid.Select(_ => 0.0).ToList();
             foreach (var live in Vortexes)
             {
                 var foot = live.Vortex.Foot;
                 avoid.Add(new Point2(foot.x, foot.z));
                 avoid.Add(live.Vortex.Entry.Plan.Path.Start);
+                // One for each of the two.
+                heights.Add(live.Vortex.Entry.Plan.Height);
+                heights.Add(live.Vortex.Entry.Plan.Height);
             }
             return avoid;
         }
@@ -326,8 +331,6 @@ namespace Disasters
             if (Refusal(null) != null) return null;
             uint s = seed ?? NextSeed();
             var chosen = kind ?? (Settings.Supertornados.Value ? KindRoll.Pick(s, KindRoll.RandomEventChance) : TornadoKind.Normal);
-            // A supertornado is alone.
-            if (Vortexes.Count > 0) chosen = TornadoKind.Normal;
             var targets = Targets.Deal(Players(), 1, new Rng(s ^ 0x1b873593));
             if (targets.Count == 0) return null;
             var plan = TornadoPlan.Natural(s, chosen, targets[0].Point, Ground.Terrain, height, Points());
@@ -417,6 +420,8 @@ namespace Disasters
         /// <summary>Removes everything at once.</summary>
         internal static void End()
         {
+            Bangs.End();
+            WindPush.End();
             _scope?.End();
             PlayerCatch.ReleaseAll();
             Phase = EnginePhase.Idle;

@@ -1,0 +1,69 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using BepInEx.Configuration;
+using ModdingToolkit;
+
+namespace Disasters
+{
+    /// <summary>The fine-tuning settings: multipliers in the mod's own config file on this PC, for the toolkit's
+    /// <c>config disasters</c> command and the "All worlds" page. Never in a save.</summary>
+    internal static class TuningConfig
+    {
+        private const string Section = "Fine-tuning", Live = " Works at once.", Next = " From the next tornado on.";
+        private static readonly List<ConfigEntry<float>> All = new List<ConfigEntry<float>>();
+
+        internal static void Bind(ToolkitMod mod)
+        {
+            Add(mod, "size", 0.3f, 2f, "Height of normal tornados. 1 is 50 to 120 m." + Next, v => Tuning.Size = v);
+            Add(mod, "supersize", 0.3f, 1.5f, "Height of supertornados. 1 is 360 to 520 m." + Next, v => Tuning.SuperSize = v);
+            Add(mod, "width", 0.3f, 2f, "Width of the funnel for its height. 1: a 78 m one is about 51 m wide at the top." + Live, v => Tuning.Width = v);
+            Add(mod, "lift", 0.2f, 3f, "How far out it lifts you. 1 is 39 m for a 78 m one, 132 m for a 440 m super." + Live, v => Tuning.Lift = v);
+            Add(mod, "drag", 0.2f, 3f, "How far out it drags you. 1 is 117 m for a 78 m one, 308 m for a 440 m super." + Live, v => Tuning.Drag = v);
+            Add(mod, "wind", 0f, 3f, "How far its gusts shove loose things. 1 is 195 m for a 78 m one, 528 m for a 440 m super." + Live, v => Tuning.Wind = v);
+            Add(mod, "strength", 0.2f, 3f, "How hard it drags and lifts. 1 beats a runner (8 m/s) from 0.9 heights in." + Live, v => Tuning.Strength = v);
+            Add(mod, "sound", 0f, 1.4f, "How loud the wind is. Above 1.4 it would crackle." + Live, v => Tuning.Sound = v);
+            Add(mod, "hearing", 0.2f, 5f, "How far the wind carries. 1: at 500 m a third of full level, for a super about two thirds." + Live, v => Tuning.Hearing = v);
+            Add(mod, "bangs", 0f, 3f, "How often it bangs and crashes. 1 is about every 5 s close by; 0 is never." + Live, v => Tuning.Bangs = v);
+            Add(mod, "shake", 0f, 3f, "Strength of the camera shakes. 0 is none, and no rumble from them either." + Live, v => Tuning.Shake = v);
+            Add(mod, "buildup", 0.2f, 4f, "Time it takes to form. 1 is 26 to 38 s, twice that for a super." + Next, v => Tuning.Buildup = v);
+            Add(mod, "ending", 0.3f, 4f, "Time it takes to die. 1 is 60 s, 90 s for a super." + Next, v => Tuning.Ending = v);
+            Add(mod, "speed", 0.3f, 3f, "How fast it travels. 1 is 3.5 to 5 m/s, 6.5 to 7.8 for a super." + Next, v => Tuning.Speed = v);
+            Add(mod, "distance", 0.5f, 2f, "How far off a summoned one starts. 1 is 110 to 170 m, 420 to 500 for a super." + Next, v => Tuning.Distance = v);
+            Add(mod, "props", 0f, 3f, "How much junk flies round it (look only). 1 is 18 to 30 pieces, 60 for a super." + Next, v => Tuning.Props = v);
+            Add(mod, "debris", 0f, 3f, "How much dust and small bits. 1 is 180 puffs, 360 for a super." + Next, v => Tuning.Debris = v);
+            Add(mod, "objects", 0.3f, 2f, "How many real things all tornados hold together. 1 is 100. More costs frame time." + Live, v => Tuning.Objects = v);
+            ModSettings.AddPage(mod, "Disasters", page =>
+            {
+                page.Header("Fine-tuning");
+                page.Note("Everything is 1 by default. For all worlds on this PC. In the console: config disasters <name> <value>");
+                foreach (var entry in All)
+                {
+                    var range = (AcceptableValueRange<float>)entry.Description.AcceptableValues;
+                    page.Slider(entry.Definition.Key, entry, range.MinValue, range.MaxValue);
+                }
+            });
+        }
+
+        private static void Add(ToolkitMod mod, string name, float least, float most, string help, Action<double> set)
+        {
+            var entry = mod.Config.Bind(Section, name, 1f, new ConfigDescription(help, new AcceptableValueRange<float>(least, most)));
+            All.Add(entry);
+            set(entry.Value);
+            entry.SettingChanged += (_, __) =>
+            {
+                set(entry.Value);
+                Plugin.Write.LogInfo(Changed());
+            };
+        }
+
+        /// <summary>The values that differ from the design, in one line.</summary>
+        internal static string Changed()
+        {
+            var changed = All.Where(e => e.Value != 1f)
+                .Select(e => e.Definition.Key + " " + e.Value.ToString("0.###", CultureInfo.InvariantCulture)).ToList();
+            return "fine-tuning: " + (changed.Count == 0 ? "all at 1" : string.Join(", ", changed));
+        }
+    }
+}

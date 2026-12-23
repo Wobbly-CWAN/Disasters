@@ -91,6 +91,9 @@ namespace Disasters
         internal const int TooCloseFault = 10000;
         internal const int NearAnotherFault = 4;
         internal const double StartApart = 80;
+
+        /// <summary>How far apart two should start: their funnels' tops don't overlap.</summary>
+        internal static double Apart(double height, double other) => Math.Max(StartApart, 0.45 * (height + other));
         private const uint ApproachNoise = 0x2545f491, DepartureNoise = 0x6a09e667, DirectionNoise = 0xbb67ae85;
 
         internal static TornadoPath Natural(TornadoPlan plan, Point2 target, double startDistance, double speedShare,
@@ -111,7 +114,8 @@ namespace Disasters
                 arc = shape.ArcAt(startDistance, 0);
                 speed = k.SpeedMinRandom + (k.SpeedMaxRandom - k.SpeedMinRandom) * speedShare;
             }
-            double length = k.HoldMax > 0 ? arc + speed * (k.HoldMax + k.LongDissipation) : speed * plan.Life;
+            speed *= Tuning.Speed;
+            double length = k.HoldMax > 0 ? arc + speed * (k.HoldMax + k.LongDissipation * Tuning.Ending) : speed * plan.Life;
             var directions = new Rng(plan.Seed ^ DirectionNoise);
             return Best(Tries, () => shape.Build(target, arc, directions.Range(0, 2 * Math.PI), speed, length),
                         terrain, null, players, k.PlayerClearRandom);
@@ -119,20 +123,22 @@ namespace Disasters
 
         internal static TornadoPath Summon(TornadoPlan plan, Point2 presser, double yaw, double startDistance, double speedShare,
                                            double after, TerrainProbe terrain, Func<TornadoPath, bool> clear,
-                                           IReadOnlyList<Point2> players, IReadOnlyList<Point2> avoid = null)
+                                           IReadOnlyList<Point2> players, IReadOnlyList<Point2> avoid = null,
+                                           IReadOnlyList<double> avoidHeights = null)
         {
             var k = plan.Spec;
             var shape = new Shape(plan, k.SummonApproachRadius);
             double arc = shape.ArcAt(startDistance, 0);
-            double speed = k.SpeedMinSummoned + (k.SpeedMaxSummoned - k.SpeedMinSummoned) * speedShare;
-            double length = arc + speed * (k.HoldMax > 0 ? after + k.LongDissipation : after);
+            double speed = (k.SpeedMinSummoned + (k.SpeedMaxSummoned - k.SpeedMinSummoned) * speedShare) * Tuning.Speed;
+            double length = arc + speed * (k.HoldMax > 0 ? after + k.LongDissipation * Tuning.Ending
+                                                         : after + k.SummonDissipation * Math.Max(0, Tuning.Ending - 1));
             var directions = new Rng(plan.Seed ^ DirectionNoise);
             return Best(SummonTries, () =>
             {
                 double a = (yaw + directions.Range(-k.SummonYaw, k.SummonYaw)) * Math.PI / 180;
                 // the direction from the presser to the start, as an angle from +x toward +z
                 return shape.Build(presser, arc, Math.Atan2(Math.Cos(a), Math.Sin(a)), speed, length);
-            }, terrain, clear, players, k.PlayerClearSummoned, avoid);
+            }, terrain, clear, players, k.PlayerClearSummoned, avoid, avoidHeights, plan.Height);
         }
 
         /// <summary>The same start aimed at a new position; false to keep the old path.</summary>
@@ -150,7 +156,7 @@ namespace Disasters
             var shape = new Shape(plan, plan.Summoned ? k.SummonApproachRadius : k.BendRadius);
             double arc = shape.ArcAt(distance, 0);
             // Long enough for the whole life, which grows with a new arrival: all of it with a hold, a later one without.
-            double length = k.HoldMax > 0 ? arc + old.Speed * (k.HoldMax + k.LongDissipation)
+            double length = k.HoldMax > 0 ? arc + old.Speed * (k.HoldMax + k.LongDissipation * Tuning.Ending)
                                           : old.Speed * (plan.Life + Math.Max(0, arc / old.Speed - old.ArrivalAge));
             path = StopAtEdge(shape.Build(target, arc, direction, old.Speed, length));
             return true;
@@ -180,7 +186,8 @@ namespace Disasters
         }
 
         private static TornadoPath Best(int tries, Func<TornadoPath> next, TerrainProbe terrain, Func<TornadoPath, bool> clear,
-                                        IReadOnlyList<Point2> players, double playerClear, IReadOnlyList<Point2> avoid = null)
+                                        IReadOnlyList<Point2> players, double playerClear, IReadOnlyList<Point2> avoid = null,
+                                        IReadOnlyList<double> avoidHeights = null, double height = 0)
         {
             TornadoPath best = null;
             double bestApart = 0;
@@ -190,8 +197,11 @@ namespace Disasters
                 Judge(path, terrain, clear);
                 if (players != null && NearAny(path.Start, players, playerClear)) Fault(path, TooCloseFault, "near a player");
                 double apart = double.MaxValue;
-                if (avoid != null) foreach (var p in avoid) apart = Math.Min(apart, path.Start.DistanceTo(p));
-                if (apart < StartApart) Fault(path, NearAnotherFault, "near another");
+                // 1 is far enough.
+                for (int k = 0; avoid != null && k < avoid.Count; k++)
+                    apart = Math.Min(apart, path.Start.DistanceTo(avoid[k])
+                                            / (avoidHeights != null ? Apart(height, avoidHeights[k]) : StartApart));
+                if (apart < 1) Fault(path, NearAnotherFault, "near another");
                 if (best == null || path.Faults < best.Faults || path.Faults == best.Faults && apart > bestApart) { best = path; bestApart = apart; }
                 if (best.Faults == 0) break;
             }

@@ -27,7 +27,14 @@ namespace Disasters
             /// <summary>0 to 1: how far the storm has darkened the sky.</summary>
             internal float Dark;
             internal bool Sheltered;
-            internal float NextShelter, NextShake;
+            internal float NextShelter;
+            internal readonly ShakeGate Shakes = new ShakeGate();
+            /// <summary>The last gust and life seen of each tornado, by its number.</summary>
+            internal readonly Dictionary<int, int> LastGust = new Dictionary<int, int>();
+            internal readonly HashSet<int> Landed = new HashSet<int>();
+            internal bool WasLifted;
+            internal double NextFlyby;
+            internal int Thunder = StormBolts.Thunders, Bang = Bangs.Bigs;
         }
 
         internal static readonly Dictionary<int, View> Views = new Dictionary<int, View>();
@@ -99,7 +106,7 @@ namespace Disasters
                 double d = new Vector2(at.x - v.Foot.x, at.z - v.Foot.z).magnitude;
                 bool isSuper = plan.Kind == TornadoKind.Super;
                 if (d < nearest) { nearest = d; super = isSuper; height = v.Life.Height; }
-                close = Math.Max(close, NearMath.Closeness(d, LifeCurve.PullRadius(plan, v.Life), v.Life.Power, isSuper));
+                close = Math.Max(close, NearMath.Closeness(d, NearMath.DustRadius(v.Life.Height, v.Life.Power, isSuper), v.Life.Power, isSuper));
             }
             bool there = nearest < double.MaxValue;
             if (there) { view.Distance = nearest; view.Super = super; view.Height = height; }
@@ -116,12 +123,60 @@ namespace Disasters
             if (view.Sheltered || camera.InAmbientTrigger) close = 0;
             view.Closeness = Mathf.MoveTowards(view.Closeness, (float)close, seconds / (float)NearMath.CloseEaseSeconds);
 
-            double shake = NearMath.Shake(view.Closeness, view.Super);
-            if (shake > 0 && player != null && Engine.Clock.Now >= view.NextShake)
+            if (player != null) Shakes(player, view, at, view.Sheltered || camera.InAmbientTrigger);
+        }
+
+        // Short shakes, each for something that happens: a gust, a touchdown, being lifted, thunder, a car going by.
+        private static void Shakes(ModPlayer player, View view, Vector3 at, bool inside)
+        {
+            double now = Engine.Clock.Now;
+            bool lifted = PlayerCatch.Entries.TryGetValue(player.NetworkId, out var one) && one.State.State == PlayerState.Lifted;
+            if (lifted && !view.WasLifted) Shake(player, view, NearMath.Lifted(view.Super), true);
+            view.WasLifted = lifted;
+            foreach (var live in Engine.Vortexes)
             {
-                view.NextShake = (float)(Engine.Clock.Now + NearMath.ShakeEvery);
-                player.ShakeCamera((float)NearMath.ShakeSeconds, (float)shake, (float)NearMath.ShakeBuildUp);
+                var v = live.Vortex;
+                int id = v.Entry.Id;
+                bool super = v.Entry.Plan.Kind == TornadoKind.Super;
+                double d = new Vector2(at.x - v.Foot.x, at.z - v.Foot.z).magnitude;
+                bool ended = v.Entry.EndedAt.HasValue;
+                if (v.Age >= 0 && view.Landed.Add(id) && v.Age < 1 && !ended && !inside)
+                    Shake(player, view, NearMath.Touchdown(d, super));
+                int gust = v.Gusts.Index(v.Age);
+                bool begins = !view.LastGust.TryGetValue(id, out int last) || gust != last;
+                view.LastGust[id] = gust;
+                if (!begins || gust < 0 || ended || inside) continue;
+                var g = v.Gusts.All[gust];
+                double near = NearMath.Nearness(d, LifeCurve.PullRadius(v.Entry.Plan, v.Life) / Math.Max(1e-6, v.Life.Power), v.Life.Power);
+                Shake(player, view, NearMath.Gust(g.Strength, g.Length, near, super));
             }
+            if (view.Thunder != StormBolts.Thunders)
+            {
+                view.Thunder = StormBolts.Thunders;
+                if (!inside) Shake(player, view, NearMath.Thunder(new Vector2(at.x - StormBolts.At.x, at.z - StormBolts.At.z).magnitude));
+            }
+            if (view.Bang != Bangs.Bigs)
+            {
+                view.Bang = Bangs.Bigs;
+                if (!inside) Shake(player, view, NearMath.Flyby(Vector3.Distance(Bangs.BigAt, at), BangPlan.BigReach));
+            }
+            if (lifted || inside || now < view.NextFlyby) return;
+            foreach (var held in ObjectCatch.Entries.Values)
+            {
+                if (!held.Lifted || !held.Main || (!held.Vehicle && held.Half < 1.5)) continue;
+                double d = Vector3.Distance(held.Main.position, at);
+                if (d >= NearMath.FlybyReach) continue;
+                view.NextFlyby = now + NearMath.FlybyEvery;
+                Shake(player, view, NearMath.Flyby(d, NearMath.FlybyReach));
+                break;
+            }
+        }
+
+        private static void Shake(ModPlayer player, View view, NearMath.Jolt jolt, bool urgent = false)
+        {
+            // The game fades it out for as long again as it took to build up.
+            if (view.Shakes.Ask(Engine.Clock.Now, jolt.Strength, jolt.Seconds, urgent))
+                player.ShakeCamera((float)jolt.Hold, (float)jolt.Strength, (float)jolt.Fade);
         }
 
         private static void Begin()
