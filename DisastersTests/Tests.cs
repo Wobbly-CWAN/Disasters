@@ -5,6 +5,23 @@ using Disasters;
 
 internal static partial class Tests
 {
+    // First of all, while the rules are untouched: the call Plugin.Awake makes must leave nothing to build for the first
+    // look round (limit 3 ms).
+    private static void WarmRules()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });
+        double first = clock.Elapsed.TotalMilliseconds;
+        clock.Restart();
+        var car = CatchRules.Judge(new ObjectFacts { Name = "Car_2.001", Vehicle = true, HasOwner = true,
+            Above = new HashSet<string> { "PlayerVehicleRoad" }, Below = new HashSet<string>(), Own = new HashSet<string>() });
+        var prop = CatchRules.Judge(new ObjectFacts { Name = "Barrel (2)", HasOwner = true, SceneChangeAllowed = true,
+            Above = new HashSet<string>(), Below = new HashSet<string>(), Own = new HashSet<string>() });
+        double next = clock.Elapsed.TotalMilliseconds;
+        Check("B56 warm: the rules' lists are built by the first call", next < 3,
+              $"first call {first:F1} ms, then {next:F2} ms ({car}, {prop})");
+    }
+
     private const int Seeds = 2000;
     private const double Frame = 1.0 / 30, RunSpeed = 8;
     private static TornadoKind Kind = TornadoKind.Normal;
@@ -13,6 +30,7 @@ internal static partial class Tests
 
     private static int Main()
     {
+        WarmRules();
         Rolls();
         B4();
         B43();
