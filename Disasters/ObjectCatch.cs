@@ -192,7 +192,11 @@ namespace Disasters
                     if (CatchRules.Lasting(verdict)) Ignored.Add(id);
                     if (!CatchRules.Takes(verdict)) continue;
                     if (verdict == Verdict.Driven ? Candidates.Sheltered(item.Owner, item.Main, now)
-                                                  : Candidates.Roofed(item.Owner, item.Main, now)) continue;
+                                                  : Candidates.Roofed(item.Owner, item.Main, now))
+                    {
+                        Candidates.Refuse("Roofed", item.Vehicle);
+                        continue;
+                    }
                     Take(item.Owner, item.Vehicle, verdict);
                 }
                 catch (Exception e)
@@ -349,6 +353,7 @@ namespace Disasters
                     if (Time.frameCount <= held.Frame) break;
                     if (Locked(held.Vehicle))
                     {
+                        Candidates.Refuse("Locked after our hold", false);
                         Ignored.Add(held.Id);
                         Release(held, now);
                     }
@@ -421,6 +426,7 @@ namespace Disasters
             // Known under the copy at once, so the next look round doesn't take it a second time.
             Entries.Remove(held.Id);
             Copies[held.Id] = copy;
+            Candidates.KnownAs[owner.GetInstanceID()] = held.Owner.gameObject.name;
             held.Id = owner.GetInstanceID();
             held.Copy = copy;
             Entries[held.Id] = held;
@@ -524,11 +530,14 @@ namespace Disasters
         /// <summary>Everything at once, when the event ends or the world or the mod goes away.</summary>
         internal static void ReleaseAll()
         {
-            if (Lifts > 0 || Candidates.Unknown.Count > 0 || Candidates.Unlisted.Count > 0)
+            // After every tornado, also one that lifted nothing: that is when the reasons matter.
+            if (_nextScan > 0)
                 Plugin.Write.LogInfo($"the tornado lifted {Lifts} times, replaced {Swapped}; traffic back {TrafficCare.Returned}, " +
                     $"recycled {TrafficCare.Recycled}; longest look round {LongestScan:F1} ms; left for their scripts: " +
                     (Candidates.Unknown.Count == 0 ? "none" : string.Join(", ", Candidates.Unknown)) +
-                    "; not on the harmless list: " + (Candidates.Unlisted.Count == 0 ? "none" : string.Join(", ", Candidates.Unlisted)));
+                    "; not on the harmless list: " + (Candidates.Unlisted.Count == 0 ? "none" : string.Join(", ", Candidates.Unlisted)) +
+                    "; refused: " + (Candidates.Refused.Count == 0 ? "none"
+                                     : string.Join(", ", Candidates.Refused.Select(r => $"{r.Key} {r.Value}"))));
             foreach (var held in Entries.Values) held.Replaced?.Dispose();
             Entries.Clear();
             foreach (var id in Holds.Keys.ToList())

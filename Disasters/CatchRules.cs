@@ -21,6 +21,8 @@ namespace Disasters
         internal bool HasOwner = true, Kinematic;
         /// <summary>The object's name in the world.</summary>
         internal string Name = "";
+        /// <summary>The world came with it, or it is our swap of one that did.</summary>
+        internal bool WorldsOwn = true;
         internal bool Vehicle, Occupied, Locked, Traffic;
         /// <summary>Some local player is on a job.</summary>
         internal bool AnyJob;
@@ -83,10 +85,17 @@ namespace Disasters
         {
             "DynamicObject", "DestructableDynamicObject", "WorldDynamicObject", "HawkTransformSync", "ToolChunkSorter", "GrabStat",
             "VanishComponent", "WobblySurfaceMaterial", "Food", "PropColour", "PropColourSelection", "BaseParticle", "WaterObject",
-            "Umbrella", "PlayImpactOnMove", "PlayImpactOnGrab", "DynamicObjectImpactMovementSound",
+            "Umbrella", "PlayImpactOnMove", "PlayImpactOnGrab", "DynamicObjectImpactMovementSound", "PlaySoundOnMove",
+            "Trampoline", "CollisionEvent", "ProcessLodGroupFade", "ActionEnterExitInteract", "PlayerSeat", "FloatyDuck",
+            "OverrideRagdollHandJointConnectedMassScale",
+            // Added by the game to what it spawns, and to colliders that enter its triggers.
+            "AddressablesReleaseHandleOnDestroy", "ColliderTriggerEventHandle",
         };
 
-        private const string Aircraft = "PlayerVehicleAir";
+        private const string Aircraft = "PlayerVehicleAir", Id = "GUIDComponent";
+        // Shops sell these, and a bought one looks like the world's own.
+        private static readonly HashSet<string> Bought =
+            new HashSet<string> { "Garden Gnome", "Floaty_Crocodile", "Lawn Flamingo Broken", "Prop_Fridge" };
 
         /// <summary>The loose things known to be harmless to throw about, by their plain name. Anything not here stays on the
         /// ground: the game finds many mission items by their prefab alone. The player paid for PropShop_ things.</summary>
@@ -105,15 +114,16 @@ namespace Disasters
             "Barrel", "Crate", "Pallet", "GasBottle", "BrickStack_Dynamic", "Bricks_1_Dynamic", "Bricks_2_Dynamic",
             "FenceSection_Dynamic",
             "Fence_BuildingSite_Dynamic", "Fence_BuildingSite_HardHat_Dynamic", "Fence_BuildingSite_WhithSign_Dynamic",
-            "ShoppingTrolly", "ShoppingTrolly_Dynamic",
+            "Trash Can", "ToolBox", "Trampoline", "Picnicbench", "picnicbench", "WireFence_Dynamic",
             // Garden and beach.
             "Patio Chair", "Patio Table", "Chair", "Chair_BeachHut", "DirectorsChair", "Garden Gnome", "Lawn Flamingo Broken",
-            "LobsterCage", "PoolNoodle",
+            "LobsterCage", "PoolNoodle", "SurfBoard", "Table_BeachHut", "WickerBasket", "Golf Bag", "Floaty_Duck",
             "Floaty_Bed", "Floaty_Crocodile", "RubberDucky", "RubberDucky_Giant", "RubberDucky_Huge", "RubberDucky_Large",
             "RubberDucky_Mid",
             "RubberDucky_Small", "Cow_Dynamic",
             // Furniture and household things.
-            "AmericanFridge", "Prop_Beachseat", "Prop_Big_Chair", "Prop_Big_Chair_03_Dynamic", "Prop_Big_Clock", "Prop_Chair",
+            "AmericanFridge", "Christmas_Present", "Grannys Sofa", "Horse on stick", "JellyChair", "JellySofa", "Rocking horse",
+            "Prop_Beachseat", "Prop_Big_Chair", "Prop_Big_Chair_03_Dynamic", "Prop_Big_Clock", "Prop_Chair",
             "Prop_Chest", "Prop_Couch",
             "Prop_Couch_02_Dynamic", "Prop_Cupboard", "Prop_Cushion", "Prop_Desk_Chair", "Prop_Draw", "Prop_Dryer",
             "Prop_Foot_Rest", "Prop_Fridge",
@@ -162,13 +172,17 @@ namespace Disasters
         internal static Verdict Judge(ObjectFacts f)
         {
             foreach (var name in f.Above)
-                if (Skip.TryGetValue(name, out var rule) && !(TakeAircraft && name == Aircraft)) return rule.Why;
+                // GetComponentsInParent includes the object itself, and every vehicle has its own GUIDComponent.
+                if (Skip.TryGetValue(name, out var rule) && !(TakeAircraft && name == Aircraft) && !(f.Vehicle && name == Id))
+                    return rule.Why;
             if (!f.HasOwner) return Verdict.NotLoose;
             if (f.Kinematic) return Verdict.Fixed;
             foreach (var name in f.Below)
                 if (Skip.TryGetValue(name, out var rule) && (f.Vehicle ? rule.Vehicles : rule.Below)) return rule.Why;
             if (f.Vehicle)
             {
+                if (!f.Above.Contains("PlayerVehicleRoad") && !f.Above.Contains("PlayerVehicleSea")
+                    && !(TakeAircraft && f.Above.Contains(Aircraft))) return Verdict.Ride;
                 if (f.HeldByPlayer) return Verdict.Occupied;
                 if (f.Occupied)
                 {
@@ -190,6 +204,7 @@ namespace Disasters
             foreach (var name in f.Own)
                 if (!Allowed.Contains(name)) return Verdict.UnknownScript;
             if (!Harmless.Contains(Plain(f.Name))) return Verdict.UnknownProp;
+            if (Bought.Contains(Plain(f.Name)) && !f.WorldsOwn) return Verdict.Precious;
             return Verdict.Prop;
         }
     }

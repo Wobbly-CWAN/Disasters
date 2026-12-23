@@ -26,6 +26,12 @@ namespace Disasters
                                              SatOn = new HashSet<int>();
         private static double _nextJoints;
 
+        /// <summary>A swap copy's instance ID to the name its original was judged by: a copy has its prefab's name, which
+        /// can differ.</summary>
+        internal static readonly Dictionary<int, string> KnownAs = new Dictionary<int, string>();
+        /// <summary>How often each reason kept something where it was, for the log.</summary>
+        internal static readonly SortedDictionary<string, int> Refused = new SortedDictionary<string, int>(StringComparer.Ordinal);
+
         /// <summary>The names of scripts that kept something loose on the ground, for the log.</summary>
         internal static readonly SortedSet<string> Unknown = new SortedSet<string>(StringComparer.Ordinal);
         /// <summary>The names of things kept on the ground for not being on the harmless list, for the log.</summary>
@@ -40,6 +46,8 @@ namespace Disasters
             SatOn.Clear();
             Unknown.Clear();
             Unlisted.Clear();
+            KnownAs.Clear();
+            Refused.Clear();
             _nextJoints = 0;
         }
 
@@ -145,9 +153,12 @@ namespace Disasters
         {
             Joints(now);
             var scripts = ScriptsOf(owner);
+            int id = owner.GetInstanceID();
+            bool copy = KnownAs.TryGetValue(id, out var was);
             var facts = new ObjectFacts
             {
-                Name = owner.gameObject.name,
+                Name = copy ? was : owner.gameObject.name,
+                WorldsOwn = owner.IsAllowedToBeReplaced() || copy,
                 Kinematic = main.isKinematic,
                 Above = scripts.Above,
                 Below = scripts.Below,
@@ -176,7 +187,15 @@ namespace Disasters
             var verdict = CatchRules.Judge(facts);
             if (verdict == Verdict.UnknownScript) Unknown.UnionWith(facts.Own.Where(n => !CatchRules.Allowed.Contains(n)));
             if (verdict == Verdict.UnknownProp) Unlisted.Add(CatchRules.Plain(facts.Name));
+            if (!CatchRules.Takes(verdict)) Refuse(verdict.ToString(), facts.Vehicle);
             return verdict;
+        }
+
+        internal static void Refuse(string why, bool vehicle)
+        {
+            if (vehicle) why += " vehicle";
+            Refused.TryGetValue(why, out int n);
+            Refused[why] = n + 1;
         }
 
         /// <summary>Whether whoever is aboard is under cover, by the players' own rule, taken at the vehicle's centre.</summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using Disasters;
 using DisastersSelfTest;
@@ -126,6 +127,57 @@ internal static class CatchTests
         _check("4.4 someone behind doesn't turn it", Math.Abs(free.X - 1) < 1e-9, $"({free.X:F2}, {free.Z:F2})");
     }
 
+    private static readonly string[] Road = { "PlayerVehicleRoad", "PlayerVehicle" };
+    // The game adds these to what it spawns and to colliders in its triggers, so no bundle holds them.
+    private static readonly string[] RunTime = { "AddressablesReleaseHandleOnDestroy", "ColliderTriggerEventHandle" };
+
+    // Every loose object and vehicle placed on the island (loose.tsv.gz), with its real scripts, base classes included.
+    private static void Placed(Action<string, ObjectFacts, Verdict> Is)
+    {
+        var rows = new List<string[]>();
+        using (var reader = new StreamReader(new GZipStream(typeof(CatchTests).Assembly.GetManifestResourceStream("loose.tsv.gz"),
+                                                           CompressionMode.Decompress)))
+        {
+            reader.ReadLine();
+            for (var line = reader.ReadLine(); line != null; line = reader.ReadLine()) rows.Add(line.Split('\t'));
+        }
+        _check("every placed object is read", rows.Count == 1928, rows.Count.ToString());
+        foreach (var (when, added) in new[] { ("with the scenes' scripts", Array.Empty<string>()), ("with the game's run-time scripts too", RunTime) })
+        {
+            int props = 0, cars = 0, wrong = 0;
+            string first = "";
+            foreach (var row in rows)
+            {
+                HashSet<string> Scripts(int column) => new HashSet<string>(row[column].Split('+').Concat(added));
+                var got = CatchRules.Judge(new ObjectFacts
+                {
+                    Name = row[1], Vehicle = row[2] == "1", Above = Scripts(3), Below = Scripts(4), Own = Scripts(5),
+                });
+                if (got == Verdict.Prop) props++;
+                if (got == Verdict.Car) cars++;
+                bool right = row[0] == "stay" ? !CatchRules.Takes(got) : got.ToString() == row[0];
+                if (!right && wrong++ == 0) first = $"; first: {row[1]} gave {got}, want {row[0]}";
+            }
+            _check($"placed, {when}: each as wanted", wrong == 0, $"{wrong} of {rows.Count} wrong{first}");
+            _check($"placed, {when}: 1197 props and 307 vehicles go", props == 1197 && cars == 307, $"{props} props, {cars} vehicles");
+        }
+
+        ObjectFacts Spawned(string name)
+        {
+            var scripts = new[] { "DynamicObject", "WorldDynamicObject" }.Concat(RunTime).ToArray();
+            return new ObjectFacts { Name = name + "(Clone)", Above = scripts, Below = scripts, Own = scripts };
+        }
+        foreach (var bought in new[] { "Garden Gnome", "Floaty_Crocodile", "Lawn Flamingo Broken", "Prop_Fridge" })
+        {
+            var f = Spawned(bought);
+            Is("the world's " + bought + " goes", f, Verdict.Prop);
+            f.WorldsOwn = false;
+            Is("a bought " + bought + " stays", f, Verdict.Precious);
+        }
+        foreach (var item in new[] { "dumpster_mesh", "Bar Bell", "ShoppingTrolly", "ShoppingTrolly_Dynamic" })
+            Is("mission delivery: " + item + " stays", Spawned(item), Verdict.UnknownProp);
+    }
+
     private static ObjectFacts Prop(params string[] scripts)
     {
         var all = new[] { "WorldDynamicObject", "DynamicObject" }.Concat(scripts).ToArray();
@@ -176,27 +228,30 @@ internal static class CatchTests
         var frozen = Prop();
         frozen.Kinematic = true;
         Is("a fixed body", frozen, Verdict.Fixed);
-        Is("a car a player hangs on to", new ObjectFacts { Vehicle = true, HeldByPlayer = true }, Verdict.Occupied);
+        Is("a car a player hangs on to", new ObjectFacts { Vehicle = true, Above = Road, HeldByPlayer = true }, Verdict.Occupied);
         var onJob = Prop();
         onJob.AnyJob = true;
         Is("M16 a prop during a job", onJob, Verdict.Job);
-        Is("M16 a parked car during a job", new ObjectFacts { Vehicle = true, AnyJob = true }, Verdict.Job);
-        Is("M16 traffic during a job", new ObjectFacts { Vehicle = true, AnyJob = true, Traffic = true }, Verdict.Traffic);
-        Is("a parked car with a hose", new ObjectFacts { Vehicle = true, Below = new[] { "PortableHosePipe", "GUIDComponent" } }, Verdict.Car);
+        Is("M16 a parked car during a job", new ObjectFacts { Vehicle = true, Above = Road, AnyJob = true }, Verdict.Job);
+        Is("M16 traffic during a job", new ObjectFacts { Vehicle = true, Above = Road, AnyJob = true, Traffic = true }, Verdict.Traffic);
+        Is("a parked car with a hose", new ObjectFacts { Vehicle = true, Above = Road, Below = new[] { "PortableHosePipe", "GUIDComponent" } }, Verdict.Car);
+        Is("a ride that isn't a road or sea vehicle", new ObjectFacts { Vehicle = true, Above = new[] { "PlayerVehicle" } }, Verdict.Ride);
+        Is("a car's own GUIDComponent", new ObjectFacts { Vehicle = true, Above = Road.Append("GUIDComponent").ToArray() }, Verdict.Car);
         Driven(Is);
-        Is("M17 a locked car", new ObjectFacts { Vehicle = true, Locked = true }, Verdict.Locked);
+        Placed(Is);
+        Is("M17 a locked car", new ObjectFacts { Vehicle = true, Above = Road, Locked = true }, Verdict.Locked);
         Is("a bumper car", new ObjectFacts { Vehicle = true, Above = new[] { "PlayerBumperCar", "PlayerVehicle" } }, Verdict.Ride);
-        Is("a car with money in it", new ObjectFacts { Vehicle = true, Below = new[] { "MoneyBag" } }, Verdict.Precious);
+        Is("a car with money in it", new ObjectFacts { Vehicle = true, Above = Road, Below = new[] { "MoneyBag" } }, Verdict.Precious);
     }
 
     private static void Driven(Action<string, ObjectFacts, Verdict> Is)
     {
         ObjectFacts Aboard(params string[] above) =>
-            new ObjectFacts { Vehicle = true, Occupied = true, Above = above.Concat(new[] { "PlayerVehicle" }).ToArray() };
+            new ObjectFacts { Vehicle = true, Occupied = true, Above = above.Concat(new[] { "PlayerVehicle", "GUIDComponent" }).ToArray() };
         ObjectFacts Car() => Aboard("PlayerVehicleRoad");
         Is("B78 a car with a driver", Car(), Verdict.Driven);
         Is("B78 a boat with a driver", Aboard("PlayerVehicleSea"), Verdict.Driven);
-        Is("B78 a hovercraft with a driver", Aboard("PlayerHovercraft"), Verdict.Occupied);
+        Is("B78 a hovercraft with a driver", Aboard("PlayerHovercraft"), Verdict.Ride);
         foreach (var air in new[] { "PlayerPlane", "PlayerHelicopter" })
             Is("B78 an occupied " + air, Aboard(air, "PlayerVehicleAir"), Verdict.Ride);
         var onJob = Car();
@@ -210,7 +265,7 @@ internal static class CatchTests
         var kept = Car();
         kept.NoKnockout = true;
         Is("B78 No knockout leaves a car with a driver", kept, Verdict.Occupied);
-        Is("B78 No knockout doesn't keep an empty car", new ObjectFacts { Vehicle = true, NoKnockout = true }, Verdict.Car);
+        Is("B78 No knockout doesn't keep an empty car", new ObjectFacts { Vehicle = true, Above = Road, NoKnockout = true }, Verdict.Car);
         var locked = Car();
         locked.Locked = true;
         Is("B78 a locked car with a driver", locked, Verdict.Locked);
