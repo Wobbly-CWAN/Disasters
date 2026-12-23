@@ -15,7 +15,12 @@ namespace Disasters
     {
         internal const int SwapsPerFrame = 2;
         private const float ScanEvery = 0.2f, MostScans = 0.1f, Highest = 120f, Beyond = 10f, Under = 10f, ShelterEvery = 0.25f;
-        private const double SwapTimeout = 2;
+        private const double SwapTimeout = 2, FallCare = 20;
+        private const float Down = 4f;
+
+        // Cars with a driver that a super had in the air, by the entry's ID, until they are down.
+        private struct Fall { internal Rigidbody Main; internal Rigidbody[] Bodies; internal double Until; }
+        private static readonly Dictionary<int, Fall> Falls = new Dictionary<int, Fall>();
 
         internal enum Stage { New, Waking, Swapping, Settling, Relocking, Ready }
 
@@ -76,7 +81,7 @@ namespace Disasters
         internal static readonly Dictionary<int, GameObject> Copies = new Dictionary<int, GameObject>();
 
         /// <summary>Something is still held or looked after.</summary>
-        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || TrafficCare.Count > 0 || PlayerCatch.Busy;
+        internal static bool Busy => Entries.Count > 0 || Holds.Count > 0 || Falls.Count > 0 || TrafficCare.Count > 0 || PlayerCatch.Busy;
 
         /// <summary>A copy of the world's save, once each time a world is loaded, before the first tornado in it.</summary>
         internal static void BackupOnce()
@@ -120,6 +125,7 @@ namespace Disasters
                     Release(held, now);
                 }
             }
+            if (Falls.Count > 0) Soften(now);
             TrafficCare.Step(now);
             StepMs += (Time.realtimeSinceStartup - started) * 1000.0;
             Steps++;
@@ -612,6 +618,8 @@ namespace Disasters
                 var spin = Catch.Row(held.Kind);
                 held.Main.AddTorque(axis.normalized * (float)Luck.Range(spin.SpinFrom, spin.SpinTo), ForceMode.VelocityChange);
             }
+            if (held.Lifted && t.Super && held.Kind == CatchKind.Occupied)
+                Falls[held.Id] = new Fall { Main = held.Main, Bodies = held.Bodies, Until = now + FallCare };
             var velocity = Plain(held.Main.velocity);
             var a = held.Lifted ? Catch.Lifted(held.Kind, t, position, velocity, held.Half, held.Spread, gravity)
                                 : Catch.Outer(held.Kind, t, position, velocity, gravity);
@@ -621,11 +629,13 @@ namespace Disasters
             if (!held.Lifted) return;
             var row = Catch.Row(held.Kind);
             if (!Catch.HighEnough(held.Kind, t, position, held.ThrowAt)
-                && now - held.LiftedAt < LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, held.ThrowAfter)) return;
+                && now - held.LiftedAt < Catch.HoldFor(held.Kind, t, held.ThrowAfter)) return;
             var outward = Catch.Clear(position, Catch.Outward(t, position), Sheltered);
             var thrown = Catch.Throw(held.Kind, t.Strength, outward);
             // With someone aboard, down on land inside the world if any direction has it.
-            if (held.Kind == CatchKind.Occupied) thrown = Catch.Landing(position, velocity, thrown, gravity, Ground.Terrain);
+            if (held.Kind == CatchKind.Occupied)
+                thrown = Catch.Landing(position, velocity, thrown, gravity, Ground.Terrain,
+                                       t.Super ? Catch.FallMost : double.PositiveInfinity);
             Push(held, Unity(thrown), ForceMode.VelocityChange);
             Resting[held.Id] = now + row.Rest;
             Release(held, now);
@@ -635,6 +645,43 @@ namespace Disasters
         {
             foreach (var body in held.Bodies)
                 if (body && !body.isKinematic) body.AddForce(force, mode);
+        }
+
+        // ------------------------------------------------------------------ falling
+
+        private static readonly List<int> Landings = new List<int>();
+
+        private static void Soften(double now)
+        {
+            Landings.Clear();
+            foreach (var pair in Falls)
+            {
+                var fall = pair.Value;
+                bool lifted = Entries.TryGetValue(pair.Key, out var held) && held.Lifted;
+                if (!fall.Main || (!lifted && (now > fall.Until || Landed(fall.Main))))
+                {
+                    Landings.Add(pair.Key);
+                    continue;
+                }
+                foreach (var body in fall.Bodies) PlayerCatch.Slow(body);
+            }
+            foreach (int id in Landings) Falls.Remove(id);
+        }
+
+        private static bool Landed(Rigidbody main)
+        {
+            if (main.velocity.y > 0.5f) return false;
+            foreach (var hit in Physics.RaycastAll(main.worldCenterOfMass, Vector3.down, Down, Ground.Solid, QueryTriggerInteraction.Ignore))
+                if (hit.collider.attachedRigidbody != main) return true;
+            return false;
+        }
+
+        /// <summary>Whether a car whose fall is held back is here.</summary>
+        internal static bool FallingAt(Vector3 at)
+        {
+            foreach (var fall in Falls.Values)
+                if (fall.Main && (fall.Main.worldCenterOfMass - at).sqrMagnitude < 36f) return true;
+            return false;
         }
 
         // ------------------------------------------------------------------ letting go
@@ -668,6 +715,7 @@ namespace Disasters
                 catch (Exception e) { Plugin.Write.LogError($"A vehicle kept the tornado's hold: {e}"); }
             }
             Holds.Clear();
+            Falls.Clear();
             TrafficCare.Clear();
             if (_handle) Object.Destroy(_handle);
             _handle = null;

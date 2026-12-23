@@ -27,6 +27,7 @@ internal static class ReachTests
         Search();
         Shaking();
         Banging();
+        ThrowTests.Run(check);
     }
 
     private static Twister Still(TornadoKind kind, double height) => new Twister
@@ -94,6 +95,7 @@ internal static class ReachTests
                         if (down && ground && e.State != PlayerState.Lifted && age > wakes) down = false;
                         bool moving = runs && tug >= 0 && !down && lifts == 0;
                         var running = new List<Pulling> { new Pulling { Id = 1, Twister = t, Gust = gusts.Level(age) * t.Power } };
+                        if (e.State == PlayerState.Thrown && t.Super) v.Y = Math.Max(v.Y, -Catch.FallMost);
                         var move = PlayerRules.Step(e, new PlayerFacts { Position = p, Grounded = ground, Moving = moving, KnockedOut = down },
                                                     running, age, () => down = true);
                         double d = Catch.Distance(t, p);
@@ -136,7 +138,9 @@ internal static class ReachTests
                     $"off the ground at {Mid(liftedAt):F0} m, {Mid(waits):F1} s later (longest {waits.DefaultIfEmpty(-1).Max():F0} s)");
                 if (runs) continue;
                 _check($"B142 {height} m: never juggled, never kept", most <= 5 && stuck == 0, $"lifted {moved.Average():F1} times on average, {most} at most");
-                _check($"B142 {height} m: thrown at 15 to 47 m, and lands", highest.Count > 0 && highest.Max() <= 47 && Mid(highest) >= 15 && lands.Count >= highest.Count - Seeds / 10,
+                // A super throws far higher (B153).
+                double from_ = kind == TornadoKind.Super ? 60 : 15, to = kind == TornadoKind.Super ? 160 : 47;
+                _check($"B142 {height} m: thrown at {from_} to {to} m, and lands", highest.Count > 0 && highest.Max() <= to && Mid(highest) >= from_ && lands.Count >= highest.Count - Seeds / 10,
                     $"thrown at {Mid(highest):F0} m, {highest.DefaultIfEmpty(0).Max():F0} at most; lands {Mid(lands):F0} m from the axis");
             }
     }

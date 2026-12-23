@@ -36,9 +36,10 @@ internal static class PlayerTests
             && car.Rest == 8 && car.SpinFrom == 0.5 && car.SpinTo == 1, "1.2 and 0.45 h, super 0.60 and 0.27 h");
         var thrown = Catch.Throw(CatchKind.Occupied, 2, new V3(1, 0, 0));
         _check("the occupied row: thrown 8 out, 2 up", Math.Abs(thrown.X - 8) < 1e-9 && Math.Abs(thrown.Y - 2) < 1e-9, $"({thrown.X}, {thrown.Y})");
-        _check("a super throws a car with a driver at 35 to 45 metres",
-            !Catch.HighEnough(CatchKind.Occupied, super, new V3(0, 34, 0), 0) && Catch.HighEnough(CatchKind.Occupied, super, new V3(0, 35, 0), 0)
-            && !Catch.HighEnough(CatchKind.Occupied, super, new V3(0, 44, 0), 1) && Catch.HighEnough(CatchKind.Occupied, super, new V3(0, 45, 0), 1), "");
+        var tall = Twisting(520);
+        _check("a super throws a car with a driver at 70 to 100 metres",
+            !Catch.HighEnough(CatchKind.Occupied, super, new V3(0, 69, 0), 0) && Catch.HighEnough(CatchKind.Occupied, super, new V3(0, 70, 0), 0)
+            && !Catch.HighEnough(CatchKind.Occupied, tall, new V3(0, 99, 0), 1) && Catch.HighEnough(CatchKind.Occupied, tall, new V3(0, 100.01, 0), 1), "");
         var strong = super;
         strong.Strength = 1;
         var at = new V3(50, 1, 0);
@@ -245,7 +246,7 @@ internal static class PlayerTests
             if (height == 45)
                 _check("B71 45 m player row", Within(got.peak, 30) && Within(got.air, 5.4) && Within(got.land, 63), detail + " (want 30, 5.4, 63)");
             else if (height > 125)
-                _check($"B71 {height} m super never throws above 45 m", got.caught > 0 && got.thrownAt <= 45.5, detail);
+                _check($"B71 {height} m super throws far up, never above 141 m", got.caught > 0 && got.thrownAt >= 100 && got.thrownAt <= 141, detail);
             else
                 _check($"B71 {height} m player row", got.caught > 0 && got.peak > 10 && !double.IsNaN(got.land), detail);
         }

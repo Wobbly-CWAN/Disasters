@@ -57,6 +57,9 @@ namespace Disasters
         internal double OuterLift = 0.7, OuterBase = 10, OuterPerStrength = 18;
         /// <summary>A super throws at this height in metres instead of a share of its own; 0 is unused.</summary>
         internal double ThrowMetresFrom, ThrowMetresTo;
+        /// <summary>A super throws what has someone in it far higher: from this height in metres to this, the higher the
+        /// taller it is, climbing at <see cref="SuperUp"/> m/s for up to these seconds. 0 is unused.</summary>
+        internal double SuperThrowMetresFrom, SuperThrowMetresTo, SuperUp, SuperSecondsFrom, SuperSecondsTo;
         /// <summary>The spin it is given when lifted, in rad/s.</summary>
         internal double SpinFrom = 1, SpinTo = 3;
     }
@@ -95,6 +98,7 @@ namespace Disasters
             Pull = 1.5, SuperPull = 0.70, Win = 0.9, SuperWin = 0.45, Lift = 0.50, SuperLift = 0.30, LeastLift = 4, Up = 6, UpPerStrength = 3,
             ThrowFrom = 0.37, ThrowTo = 0.57, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 7, SecondsTo = 10,
             Out = 9, OutPerStrength = 0, ThrowUp = 4, Rest = 10, OuterLift = 0,
+            SuperThrowMetresFrom = 100, SuperThrowMetresTo = 140, SuperUp = 14, SuperSecondsFrom = 9, SuperSecondsTo = 14,
         };
 
         // A vehicle with someone in it, whatever its mass: a tug at first, then more than an engine can hold against.
@@ -104,20 +108,47 @@ namespace Disasters
             ThrowFrom = 0.29, ThrowTo = 0.45, ThrowMetresFrom = 35, ThrowMetresTo = 45, SecondsFrom = 8, SecondsTo = 11,
             Out = 8, OutPerStrength = 0, ThrowUp = 2, Rest = 8, OuterLift = 0.6, OuterBase = 10, OuterPerStrength = 8,
             SpinFrom = 0.5, SpinTo = 1,
+            SuperThrowMetresFrom = 70, SuperThrowMetresTo = 100, SuperUp = 10, SuperSecondsFrom = 9, SuperSecondsTo = 14,
         };
 
         internal static CatchRow Row(CatchKind kind) =>
             kind == CatchKind.Prop ? Prop : kind == CatchKind.Car ? Car : kind == CatchKind.Player ? Player
             : kind == CatchKind.Occupied ? Occupied : Heavy;
 
+        // The supers the plan makes are this tall; the height within them says how high they throw.
+        private const double SmallestSuper = 360, TallestSuper = 520;
+        /// <summary>Nobody thrown by a super falls faster than this, m/s.</summary>
+        internal const double FallMost = 35;
+
+        private static bool ThrowsHigh(CatchRow row, Twister t) => t.Super && row.SuperThrowMetresTo > 0;
+
+        /// <summary>The height in metres a super throws at: mostly its own height, a little <paramref name="at"/>.</summary>
+        internal static double SuperThrowHeight(CatchKind kind, double height, double at)
+        {
+            var row = Row(kind);
+            double size = Math.Min(1, Math.Max(0, (height - SmallestSuper) / (TallestSuper - SmallestSuper)));
+            return LifeCurve.Lerp(row.SuperThrowMetresFrom, row.SuperThrowMetresTo, 0.7 * size + 0.3 * at);
+        }
+
+        /// <summary>The seconds after which it is thrown, however high it is.</summary>
+        internal static double HoldFor(CatchKind kind, Twister t, double at)
+        {
+            var row = Row(kind);
+            return ThrowsHigh(row, t) ? LifeCurve.Lerp(row.SuperSecondsFrom, row.SuperSecondsTo, at)
+                                      : LifeCurve.Lerp(row.SecondsFrom, row.SecondsTo, at);
+        }
+
         /// <summary>Whether what is lifted is high enough to be thrown; <paramref name="at"/> (0 to 1) is its own place in
         /// the row's range.</summary>
         internal static bool HighEnough(CatchKind kind, Twister t, V3 position, double at)
         {
             var row = Row(kind);
+            bool high = ThrowsHigh(row, t);
+            double metres = high ? row.SuperThrowMetresTo : row.ThrowMetresTo;
             // Not on the way in: from there a throw would only drop it.
             if (Distance(t, position) > Orbit(t, Math.Min(1, Math.Max(0, Share(t, position))), 4, 1.25) + FarOut
-                && !(row.ThrowMetresTo > 0 && position.Y - t.Foot.Y >= row.ThrowMetresTo)) return false;
+                && !(metres > 0 && position.Y - t.Foot.Y >= metres)) return false;
+            if (high) return position.Y - t.Foot.Y >= SuperThrowHeight(kind, t.Height, at);
             // Someone aboard is thrown at a height in metres by a super, whose own height is far too much.
             if (row.ThrowMetresFrom > 0 && position.Y - t.Foot.Y >= LifeCurve.Lerp(row.ThrowMetresFrom, row.ThrowMetresTo, at)) return true;
             if (t.Super && row.ThrowMetresFrom > 0) return false;
@@ -247,11 +278,12 @@ namespace Disasters
             var row = Row(kind);
             Around(t, position, out var d, out var inward, out var round);
             double s = t.Strength, f = Math.Min(1, Math.Max(0, Share(t, position)));
-            double orbit = Orbit(t, f, half, spread), up = (row.Up + row.UpPerStrength * s) * Tuning.Strength, turn = 1;
+            double climb = ThrowsHigh(row, t) ? row.SuperUp : row.Up + row.UpPerStrength * s;
+            double orbit = Orbit(t, f, half, spread), up = climb * Tuning.Strength, turn = 1;
             // Picked up far out: over the houses first, then in toward the funnel, and only there all the way up.
             if (d > orbit + FarOut)
             {
-                if (position.Y - t.Foot.Y > FarHeight) up *= 0.25;
+                if (position.Y - t.Foot.Y > FarHeight) up *= ThrowsHigh(row, t) ? 0.5 : 0.25;
                 turn = Math.Min(1, Math.Max(0.35, 1.5 * orbit / d));
             }
             var wanted = round * ((14 + 6 * s) * turn) + inward * Math.Min(ClosingIn, Math.Max(-12, 2 * (d - orbit)))
@@ -295,12 +327,16 @@ namespace Disasters
 
         /// <summary><paramref name="thrown"/> turned so that what is thrown comes down on land inside the world; kept as it
         /// is when none of the directions does. <paramref name="velocity"/> is what it has before the throw.</summary>
-        internal static V3 Landing(V3 from, V3 velocity, V3 thrown, double gravity, TerrainProbe ground)
+        internal static V3 Landing(V3 from, V3 velocity, V3 thrown, double gravity, TerrainProbe ground,
+                                   double fastest = double.PositiveInfinity)
         {
             double sea = PathBuilder.SeaLevel;
             double under = ground(from.X, from.Z, out var below) ? Math.Max(sea, below) : sea;
             double height = Math.Max(0, from.Y - under), up = velocity.Y + thrown.Y;
             double fall = (up + Math.Sqrt(up * up + 2 * gravity * height)) / gravity;
+            // A slowed fall takes longer, so it carries farther.
+            double apex = height + (up > 0 ? up * up / (2 * gravity) : 0), full = fastest * fastest / (2 * gravity);
+            if (apex > full) fall = Math.Max(0, up) / gravity + fastest / gravity + (apex - full) / fastest;
             foreach (int degrees in Turns)
             {
                 var turned = Turned(thrown, degrees);
