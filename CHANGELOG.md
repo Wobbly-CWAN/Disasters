@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-23)
 
 The first release: tornados on Wobbly Life's island. Single player and split screen; the mod stays off in online games.
 
