@@ -3,6 +3,7 @@ using BepInEx;
 using BepInEx.Logging;
 using ModdingToolkit;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // Lets the self-test project read the mod's internal members.
 [assembly: InternalsVisibleTo("DisastersSelfTest")]
@@ -34,6 +35,8 @@ namespace Disasters
             // Last, so a fault in the weather leaves the rest set up.
             Weather.WeatherModule.Start(this, Log, () => Settings.ActiveHere);
         }
+
+        protected override void OnSceneLoaded(Scene scene, LoadSceneMode mode) => Water.DryPlaces.Loaded(scene);
 
         private void Update()
         {

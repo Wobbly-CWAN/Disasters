@@ -36,6 +36,7 @@ internal static class FloodTests
         Picture();
         Box();
         Stops(roads);
+        WaterTests.Run(check);
     }
 
     private static void Plan()

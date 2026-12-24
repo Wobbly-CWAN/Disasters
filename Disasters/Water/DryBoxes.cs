@@ -1,3 +1,5 @@
+using System;
+
 namespace Disasters.Water
 {
     /// <summary>What lies under the ground and has no trigger of the game's to copy, as boxes baked out of the game's terrain:
@@ -6,6 +8,32 @@ namespace Disasters.Water
     internal static class DryBoxes
     {
         internal const double Wide = 10, Bottom = 26;
+
+        /// <summary>Rooms wholly under solid ground that have no trigger either, one box each: Mall_Cheese_Room and Cave_Louie, as
+        /// x from, x to, y from, y to, z from, z to.</summary>
+        internal static readonly int[] Rooms =
+        {
+            250, 267, 17, 38, -197, -171,
+            -782, -691, 20, 56, -361, -239,
+        };
+
+        // The game's ambient triggers that lie under the ground, by scene and path; and those that look like it and don't.
+        private static readonly string[] Under =
+        {
+            "Cave_", "Junge_Tunnel", "Temple/TunnelAmbient", "Sewer_Main", "Sewer_OldSewer", "MuseumBasement", "City Tunnel", "Monkey_Room",
+        };
+        private static readonly string[] Not = { "Ambient_Museum", "CinemaSystem", "Mission Lights", "MountainBasePlayerArea", "Easter Egg" };
+
+        /// <summary>A trigger whose volume stays dry.</summary>
+        /// <param name="sceneAndPath">The scene's name, a slash and the object's path in it.</param>
+        internal static bool Listed(string sceneAndPath)
+        {
+            foreach (var name in Not)
+                if (sceneAndPath.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            foreach (var name in Under)
+                if (sceneAndPath.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
 
         internal static readonly int[] Columns =
         {
