@@ -114,6 +114,17 @@ namespace Disasters
             return kind;
         }
 
+        /// <summary>Whether this player is on one of the jobs <see cref="Now"/> found.</summary>
+        internal static bool Working(ModPlayer player)
+        {
+            var controller = ModInterop.As<PlayerController>(player.GameController);
+            if (controller == null) return false;
+            foreach (var job in Active)
+                foreach (var other in ModInterop.Items<PlayerController>(job.GetControllersOnJob()))
+                    if (other == controller) return true;
+            return false;
+        }
+
         internal static string Debug()
         {
             var kind = Now();

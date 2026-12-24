@@ -33,6 +33,7 @@ namespace Disasters
             Island.Warm();
             CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });
             Water.HighWater.Bind();
+            Flood.FloodEvent.Bind();
             // Last, so a fault in the weather leaves the rest set up.
             Weather.WeatherModule.Start(this, Log, () => Settings.ActiveHere);
         }
@@ -48,12 +49,14 @@ namespace Disasters
         private void FixedUpdate()
         {
             Engine.FixedTick();
+            Flood.FloodEvent.FixedStep();
             Water.HighWater.FixedStep();
             Weather.WeatherModule.FixedUpdate();
         }
 
         private void OnDestroy()
         {
+            Flood.FloodEvent.Quit();
             Engine.End();
             NearView.End();
             Sirens.Silence();

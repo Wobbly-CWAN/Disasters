@@ -53,6 +53,9 @@ namespace Disasters.Weather
             set => Sea.Swim = value;
         }
 
+        /// <summary>The sea carries this player now.</summary>
+        internal static bool Swims(ModPlayer player) => SeaPeople.Floats(player);
+
         /// <summary>Where the raised sea leaves the world dry; null for nowhere.</summary>
         internal static Func<Vector3, bool> Dry
         {

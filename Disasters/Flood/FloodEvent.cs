@@ -1,25 +1,315 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Disasters.Water;
 using ModdingToolkit;
 using UnityEngine;
 
 namespace Disasters.Flood
 {
-    /// <summary>The flood on the game's side. Nothing starts one yet.</summary>
+    /// <summary>The flood on the game's side: asked for in a frame, begun and run in the physics step, over when the last
+    /// thing is back.</summary>
     internal static class FloodEvent
     {
-        internal static bool Live => false;
-        internal static bool StormWanted => false;
-        internal static bool Warned => false;
-        internal static double WarningLevel => 0;
-        /// <summary>Seconds it still wants the storm.</summary>
-        internal static double StormNeeded => 0;
-        /// <summary>Its warning has the sirens, and from where they start.</summary>
-        internal static bool Siren => false;
-        internal static Vector3 From => Vector3.zero;
+        private sealed class Request
+        {
+            internal uint Seed;
+            internal FloodSize Size;
+            internal bool? Village;
+            internal double Fast;
+            internal ModPlayer Presser;
+        }
 
-        internal static string Refusal(ModPlayer presser) => null;
-        internal static void Stop(FloodStop why) { }
-        internal static void StormLost() { }
-        internal static void Tick() { }
-        internal static string Debug() => "flood: none";
+        // Where a small flood is the village's: most players stand in this box, under this height.
+        private const float VillageWest = 230, VillageEast = 600, VillageSouth = -60, VillageNorth = 290, VillageUnder = 38;
+        private const float Shown = 6f;
+
+        private static Request _asked;
+        private static FloodRun _run;
+        private static StormAgain _storm;
+        private static bool _siren, _failed, _onJob;
+        private static Vector3 _from;
+        private static float _afterAt, _nextLook;
+        private static readonly HashSet<uint> Known = new HashSet<uint>();
+
+        /// <summary>From the press until the last thing is back.</summary>
+        internal static bool Live => _asked != null || _run != null;
+        internal static bool StormWanted => _run != null && _run.StormWanted;
+        internal static bool Warned => _run != null && _run.Warned;
+        internal static double WarningLevel => _run?.WarningLevel ?? 0;
+        /// <summary>Seconds it still wants the storm.</summary>
+        internal static double StormNeeded => StormWanted ? _run.Plan.Begins(FloodPhase.High) - _run.Age : 0;
+        /// <summary>Its warning has the sirens, and from where they start.</summary>
+        internal static bool Siren => _siren;
+        internal static Vector3 From => _from;
+        /// <summary>Why the last summon started nothing, or null.</summary>
+        internal static string LastRefusal { get; private set; }
+
+        internal static void Bind() => ModWorld.Unloading += _ =>
+        {
+            bool ran = _run != null;
+            _asked = null;
+            Over();
+            if (ran) Storm.End();
+            _failed = false;
+        };
+
+        /// <summary>The mod is going.</summary>
+        internal static void Quit()
+        {
+            bool ran = _run != null;
+            _asked = null;
+            Over();
+            if (ran) Storm.End();
+        }
+
+        // ------------------------------------------------------------------ starting
+
+        /// <summary>Why none can be called now, or null. Changes nothing.</summary>
+        internal static string Refusal(ModPlayer presser) => FloodRefusals.Of(Facts(presser));
+
+        /// <summary>For one that comes by itself.</summary>
+        internal static bool CanStart(out string why) => FloodRefusals.CanStart(Facts(null), Jobs.Now(), out why);
+
+        private static FloodFacts Facts(ModPlayer presser) => new FloodFacts
+        {
+            Active = Settings.ActiveHere, Online = OnlineGate.Allows(out var reason) ? null : reason ?? "Not in this online game",
+            Island = ModWorld.Kind == WorldKind.Island, Floods = Settings.Floods.Value, Failed = _failed || HighWater.Failed,
+            Mapped = Weather.ModSea.Mapped, Live = Live, PuttingBack = HighWater.Putting != null || _run != null && _run.Phase == FloodPhase.After,
+            HighWaterOn = HighWater.On, Asked = presser != null, Player = presser != null ? Engine.Read(presser) : default,
+        };
+
+        internal static bool Start(uint seed)
+        {
+            if (!CanStart(out _)) return false;
+            Ask(seed, Settings.FloodSize.Value, null, 1, null);
+            return true;
+        }
+
+        /// <summary>A flood a player asked for. It begins in the next physics step.</summary>
+        internal static bool Summon(ModPlayer presser, uint? seed = null, FloodSize? size = null, bool? village = null, double fast = 1)
+        {
+            LastRefusal = null;
+            var refusal = Refusal(presser);
+            if (refusal != null)
+            {
+                LastRefusal = refusal;
+                Plugin.Write.LogInfo($"no flood: {refusal}");
+                if (presser != null) Tell(presser, refusal);
+                ModMenu.Refresh();
+                return false;
+            }
+            Ask(seed ?? (uint)DateTime.UtcNow.Ticks, size ?? Settings.FloodSize.Value, village, fast, presser);
+            return true;
+        }
+
+        private static void Ask(uint seed, FloodSize size, bool? village, double fast, ModPlayer presser)
+        {
+            _asked = new Request { Seed = seed, Size = size, Village = village, Fast = fast, Presser = presser };
+            ModMenu.Refresh();
+        }
+
+        private static void Begin()
+        {
+            var asked = _asked;
+            if (!HighWater.Begin(at => Weather.ModSea.Depth(at.x, at.z) > 0.05, out var why))
+            {
+                _asked = null;
+                LastRefusal = why;
+                Plugin.Write.LogInfo($"no flood: {why}");
+                if (asked.Presser != null) Tell(asked.Presser, FloodTexts.NoFlood + why);
+                ModMenu.Refresh();
+                return;
+            }
+            bool village = asked.Village ?? MostInVillage();
+            var plan = new FloodPlan(asked.Seed, asked.Size, village, Settings.FloodLength.Value);
+            // Before there is a run: its own warning would count as one that is on.
+            _siren = Sirens.Free;
+            _from = (asked.Presser?.Position ?? Net.LocalPlayers.Select(p => p.Position).FirstOrDefault(p => p.HasValue)) ?? Vector3.zero;
+            _run = new FloodRun(plan, asked.Fast);
+            _asked = null;
+            _storm = default;
+            _onJob = Jobs.Now() != JobKind.None;
+            _nextLook = 0f;
+            Known.Clear();
+            foreach (var player in Net.LocalPlayers) Known.Add(player.NetworkId);
+            SafeGround.Need = plan.Peak;
+            Weather.ModSea.Ask(2);
+            Weather.ModSea.Swim = Tired.Lift;
+            Storm.Request();
+            All(_siren && Sirens.Audible ? FloodTexts.WarningSirens : FloodTexts.WarningQuiet);
+            Plugin.Write.LogInfo($"flood: {plan.Size}, {(plan.Village ? "village" : "city")}, seed {asked.Seed}, peak {plan.Peak:F1}, " +
+                $"length {Settings.FloodLength.Value:F2}{(asked.Fast > 1 ? $", x{Math.Min(asked.Fast, FloodRun.MostFast):F0} after the warning (testing)" : "")}; " +
+                string.Join(", ", new[] { FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall, FloodPhase.After }
+                    .Select(p => $"{p} at {plan.Begins(p):F0} s")) + (_siren ? "; with sirens" : ""));
+            ModMenu.Refresh();
+        }
+
+        private static bool MostInVillage()
+        {
+            int all = 0, there = 0;
+            foreach (var player in Net.LocalPlayers)
+            {
+                if (!(player.Position is Vector3 at)) continue;
+                all++;
+                if (at.x >= VillageWest && at.x <= VillageEast && at.z >= VillageSouth && at.z <= VillageNorth && at.y < VillageUnder) there++;
+            }
+            return there * 2 > all;
+        }
+
+        // ------------------------------------------------------------------ running
+
+        /// <summary>Right before <see cref="HighWater.FixedStep"/>.</summary>
+        internal static void FixedStep()
+        {
+            try
+            {
+                if (_asked != null) Begin();
+                if (_run == null) return;
+                if (!HighWater.On)
+                {
+                    Over();
+                    return;
+                }
+                if (HighWater.Failed) Stop(FloodStop.Error);
+                if (_run.Step(Time.fixedDeltaTime)) Entered(_run.Phase);
+                if (_run.Stopped == FloodStop.None && _run.Phase < FloodPhase.After) HighWater.Level(_run.Plan.LevelAt(_run.Age));
+                if (HighWater.Putting == null) SafeGround.Need = _run.Need(Weather.ModSea.Level);
+                if (_run.Phase == FloodPhase.After && Time.fixedTime - _afterAt >= FloodRun.AfterAtMost) HighWater.End(true);
+                if (_failed) return;
+                Tired.Step(Time.fixedDeltaTime, Settings.FloodSwim.Value,
+                           (player, spent) => Tell(player, spent ? FloodTexts.Spent : FloodTexts.Tired));
+                if (_storm.Due(Engine.Clock.Now) && StormWanted) Storm.Request();
+            }
+            catch (Exception e) { Fail(e); }
+        }
+
+        private static void Entered(FloodPhase phase)
+        {
+            Plugin.Write.LogInfo($"flood: {phase} at age {_run.Age:F0}, level {Weather.ModSea.Level:F1}");
+            switch (phase)
+            {
+                case FloodPhase.Streets:
+                    All(FloodTexts.Streets);
+                    break;
+                case FloodPhase.High:
+                    Weather.ModSea.Ask(null);
+                    All(Engine.Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue) ? FloodTexts.HighInStorm : FloodTexts.High);
+                    break;
+                case FloodPhase.Fall:
+                    All(FloodTexts.Fall);
+                    break;
+                case FloodPhase.After:
+                    _afterAt = Time.fixedTime;
+                    HighWater.End(false);
+                    All(FloodTexts.Over);
+                    break;
+            }
+            ModMenu.Refresh();
+        }
+
+        /// <summary>Every frame.</summary>
+        internal static void Tick()
+        {
+            if (_run == null) return;
+            try
+            {
+                if (_failed) return;
+                if (Time.unscaledTime < _nextLook) return;
+                _nextLook = Time.unscaledTime + 1f;
+                foreach (var player in Net.LocalPlayers)
+                    if (Known.Add(player.NetworkId)) Tell(player, FloodTexts.Joined);
+                bool onJob = Jobs.Now() != JobKind.None;
+                if (onJob && !_onJob)
+                    foreach (var player in Net.LocalPlayers)
+                        if (Jobs.Working(player)) Tell(player, FloodTexts.Job);
+                _onJob = onJob;
+            }
+            catch (Exception e) { Fail(e); }
+        }
+
+        // ------------------------------------------------------------------ stopping
+
+        internal static void Stop(FloodStop why)
+        {
+            if (_asked != null)
+            {
+                _asked = null;
+                Plugin.Write.LogInfo("flood: called off before it began");
+                ModMenu.Refresh();
+                return;
+            }
+            if (_run == null) return;
+            if (_run.Phase == FloodPhase.After)
+            {
+                HighWater.End(true);
+                return;
+            }
+            bool warning = _run.Phase == FloodPhase.Warning;
+            if (!_run.Stop(why)) return;
+            Plugin.Write.LogInfo($"flood: stopped ({why}) at age {_run.Age:F0}, level {Weather.ModSea.Level:F1}");
+            Weather.ModSea.Ask(null);
+            All(why == FloodStop.Error ? FloodTexts.Error
+                : why == FloodStop.Friend ? (warning ? FloodTexts.FriendInWarning : FloodTexts.Friend)
+                : warning ? FloodTexts.CalledOff : FloodTexts.Ending);
+            if (warning && Weather.ModSea.Level < 7.5) HighWater.End(true);
+            else HighWater.StopSoon();
+            ModMenu.Refresh();
+        }
+
+        /// <summary>The weather was changed, as by sleeping.</summary>
+        internal static void StormLost()
+        {
+            if (StormWanted) _storm.Lost(Engine.Clock.Now);
+        }
+
+        // Harmless when called twice. Each on its own, so one that fails leaves the rest.
+        private static void Over()
+        {
+            if (_run == null) return;
+            Try(() => Weather.ModSea.Ask(null));
+            Try(() => Weather.ModSea.Swim = null);
+            Try(Tired.Clear);
+            _run = null;
+            _siren = false;
+            _storm = default;
+            Known.Clear();
+            Plugin.Write.LogInfo("flood: over");
+            Try(() => ModMenu.Refresh());
+        }
+
+        private static void Try(Action step)
+        {
+            try { step(); }
+            catch (Exception e) { Plugin.Write.LogError($"flood: not put back: {e}"); }
+        }
+
+        // Once in a world: the flood ends, and no other starts until the world is loaded again.
+        private static void Fail(Exception e)
+        {
+            if (_failed) return;
+            _failed = true;
+            Plugin.Write.LogError($"The flood stopped after an error: {e}");
+            _asked = null;
+            // Nothing of it looks after swimmers any more, so nobody stays tired.
+            Try(() => Weather.ModSea.Swim = null);
+            Try(() => Stop(FloodStop.Error));
+        }
+
+        // ------------------------------------------------------------------ text
+
+        private static void All(string text)
+        {
+            foreach (var player in Net.LocalPlayers) Tell(player, text);
+        }
+
+        private static void Tell(ModPlayer player, string text) =>
+            ModNotify.Show(Plugin.Instance, player, ModNotifyPlace.UpperCenter, text, new ModNotifyOptions { Seconds = Shown });
+
+        internal static string Debug() =>
+            _run == null ? (_asked != null ? "flood: asked for" : "flood: none")
+            : $"flood: {_run.Phase} age {_run.Age:F0}, level {Weather.ModSea.Level:F2}, {_run.Plan.RateAt(_run.Age):F3} m/s, peak {_run.Plan.Peak:F1}" +
+              (_run.Stopped != FloodStop.None ? $", stopped ({_run.Stopped})" : "") +
+              $"; swimming: {Tired.Debug()}";
     }
 }

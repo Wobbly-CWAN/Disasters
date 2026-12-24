@@ -1,4 +1,5 @@
 using BepInEx.Configuration;
+using Disasters.Flood;
 using ModdingToolkit;
 
 namespace Disasters
@@ -18,6 +19,12 @@ namespace Disasters
         internal static WorldSetting<bool> Supertornados { get; private set; }
         internal static WorldSetting<bool> Sirens { get; private set; }
         internal static WorldSetting<bool> DuringJobs { get; private set; }
+
+        internal static WorldSetting<bool> Floods { get; private set; }
+        internal static WorldSetting<FloodSize> FloodSize { get; private set; }
+        internal static WorldSetting<float> FloodLength { get; private set; }
+        /// <summary>Seconds of swimming in a flood before one tires; 0 is never.</summary>
+        internal static WorldSetting<int> FloodSwim { get; private set; }
 
         /// <summary>On in this world, and the player is in free roam.</summary>
         internal static bool ActiveHere => File.ActiveHere && Active.Value;
@@ -46,6 +53,15 @@ namespace Disasters
             DuringJobs = File.Bind("Tornados", "DuringJobs", true, jobsHelp);
             // A new name: worlds that saved the old range's 3 would otherwise keep it.
             MostAtOnce = File.Bind("Tornados", "MostTornados", 5, mostHelp, new AcceptableValueRange<int>(1, 5));
+            const string floodsHelp = "Off: no floods at all, not even from the button.";
+            const string sizeHelp = "Small: the village's or the city's streets, by where you are. Medium: the city's first floors. " +
+                "Big: up to the farm. Random: mostly small.";
+            const string lengthHelp = "1 is about 23 minutes from the sirens to dry land.";
+            const string swimHelp = "How long you can swim before you tire. Holding on to something or standing rests you.";
+            Floods = File.Bind("Flood", "Floods", true, floodsHelp);
+            FloodSize = File.Bind("Flood", "Size", Disasters.Flood.FloodSize.Random, sizeHelp);
+            FloodLength = File.Bind("Flood", "Length", 1f, lengthHelp, new AcceptableValueRange<float>(0.5f, 1.5f));
+            FloodSwim = File.Bind("Flood", "Swim", 40, swimHelp);
             ModSettings.AddWorldPage(mod, "Disasters", page =>
             {
                 page.Toggle("Disasters on in this world", Active);

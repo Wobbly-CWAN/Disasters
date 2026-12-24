@@ -19,6 +19,7 @@ namespace Disasters.Water
 
         /// <summary>From <see cref="Begin"/> until the last thing is back.</summary>
         internal static bool On => Fired.On;
+        internal static bool Failed => _failed;
 
         /// <summary>Whether it is wet at a place now, as whoever began it says.</summary>
         internal static Func<Vector3, bool> Wet { get; private set; }

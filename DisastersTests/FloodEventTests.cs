@@ -24,6 +24,7 @@ internal static class FloodEventTests
         Texts();
         Shared();
         Siren();
+        NoWrites();
     }
 
     // B493: the one storm, as Storm and FloodEvent go by StormShare and StormAgain.
@@ -314,5 +315,20 @@ internal static class FloodEventTests
                wrong.Count == 0 && texts.Count > 20, wrong.Count == 0 ? $"{texts.Count} texts" : string.Join("; ", wrong));
         _check("B494 the button's help goes by the length", FloodTexts.Help(0.5).Contains("for 5 minutes and falls for 5")
                && FloodTexts.Help(1).Contains("for 10 minutes and falls for 10"), FloodTexts.Help(0.5));
+    }
+
+    // B481: asking whether one may start changes nothing. Read from the source, as it needs the game.
+    private static void NoWrites()
+    {
+        using var stream = typeof(FloodEventTests).Assembly.GetManifestResourceStream("rule/outside/Flood/FloodEvent.cs");
+        var source = stream == null ? "" : new System.IO.StreamReader(stream).ReadToEnd();
+        var bodies = new[] { "internal static string Refusal(", "internal static bool CanStart(", "private static FloodFacts Facts(" }.Select(head =>
+        {
+            int at = source.IndexOf(head, StringComparison.Ordinal);
+            return at < 0 ? null : source.Substring(at, source.IndexOf(';', at) - at);
+        }).ToList();
+        // A field of its own, written with or without an operator.
+        var writes = bodies.Where(b => b != null && System.Text.RegularExpressions.Regex.IsMatch(b, @"(\b_\w+\s*([-+|&]?=(?!=)|\+\+|--))|\bLastRefusal\s*=(?!=)")).ToList();
+        _check("B481 Refusal and CanStart assign no field", bodies.All(b => b != null) && writes.Count == 0, string.Join(" | ", writes));
     }
 }
