@@ -37,7 +37,78 @@ internal static class WaterTests
         Waits();
         PutBack();
         Timer();
+        Hidden();
+        Faults();
+        Whys();
+        Spawned();
+        Emptied();
     }
+
+    private static string Code(string name) => Regex.Replace(Source(name), @"//[^\n]*|/\*[\s\S]*?\*/", "");
+
+    // B555: five classes of the game have a field `transform` of their own, which the publicized build binds to instead of
+    // Unity's: null until the game first fills it.
+    private static void Hidden()
+    {
+        const string five = "(?:WorldDynamicObject|PlayerCharacterSpawnPoint|OcclusionComponent|RenderChunk|WobblySoundSingleTrigger)";
+        var declared = new Regex($@"\b{five} (\w+)\s*[;,)=]");
+        var taken = new Regex($@"\bvar (\w+) = [^;]*?(?:(?:GetComponent\w*<{five}>|GetWorldDynamicObject|GetSpawnPoint)\([^;()]*\)|\bAt\(stop\));");
+        var hits = new List<string>();
+        int files = 0, names = 0;
+        foreach (var file in typeof(WaterTests).Assembly.GetManifestResourceNames().Select(n => n.Replace('/', '.').Replace('\\', '.'))
+                     .Where(n => n.StartsWith("rule.", StringComparison.Ordinal)))
+        {
+            var code = Code(file);
+            files++;
+            foreach (var name in declared.Matches(code).Concat(taken.Matches(code)).Select(m => m.Groups[1].Value).Distinct())
+            {
+                names++;
+                foreach (Match hit in Regex.Matches(code, $@"\b{name}\.transform\b")) hits.Add($"{file}: {hit.Value}");
+            }
+        }
+        _check("B555 no `transform` is read off a game class that hides Unity's", hits.Count == 0 && files > 20 && names > 5,
+               hits.Count == 0 ? $"{names} names in {files} files" : $"{hits.Count}: {string.Join("; ", hits)}");
+    }
+
+    // B556: a fault at a respawn or with one thing doesn't end the flood.
+    private static void Faults()
+    {
+        var safe = Code("rule.outside.Water.SafeRespawn.cs");
+        var entering = Regex.Match(Code("rule.outside.Water.Guard.cs"), @"void Entering\([\s\S]*?static Record Remember\(").Value;
+        _check("B556 a fault at a respawn or in one thing's entering doesn't end high water",
+               safe.Contains("catch") && !safe.Contains("Fired.Failed") && entering.Contains("catch") && !entering.Contains("Fired.Failed"), "");
+    }
+
+    // B557: why a remembered thing isn't there, all 32 cases: C comes back, U used up, E left with its chunk, X lost.
+    private static void Whys()
+    {
+        // By spawned, scene loaded, switched off, place loaded, kept, the last counting fastest.
+        const string want = "CCCCCCCC" + "CCCCUUUU" + "EXXXUUUU" + "EXXXUUUU";
+        var got = new string(Enumerable.Range(0, 32).Select(i =>
+            "CUEX"[(int)GuardRules.Missing((i & 16) != 0, (i & 8) != 0, (i & 4) != 0, (i & 2) != 0, (i & 1) != 0)]).ToArray());
+        bool named = GuardRules.Missing(true, true, false, false, false) == GuardRules.Why.Left
+                     && GuardRules.Missing(true, true, false, false, true) == GuardRules.Why.Lost
+                     && GuardRules.Missing(true, true, false, true, false) == GuardRules.Why.Lost
+                     && GuardRules.Missing(false, true, true, true, true) == GuardRules.Why.Used;
+        for (int i = 0; i < 8; i++)
+            named &= GuardRules.Missing(false, false, (i & 4) != 0, (i & 2) != 0, (i & 1) != 0) == GuardRules.Why.Comes;
+        _check("B557 a missing thing comes back, was used up, left with its chunk or is lost (32 cases)", named && got == want, got);
+    }
+
+    // B558: a spawned thing is never looked for again, so nothing of the same name takes its record.
+    private static void Spawned()
+    {
+        var guard = Code("rule.outside.Water.Guard.cs");
+        int calls = Regex.Matches(guard, @"\bMiss\(r\);").Count, guarded = Regex.Matches(guard, @"if \(!r\.Spawned\) Miss\(r\);").Count;
+        var take = Regex.Match(guard, @"static void Take\([\s\S]*?\n        \}").Value;
+        _check("B558 only a scene's thing is missed and looked for, and every take says whether it is one",
+               calls > 0 && calls == guarded && take.Contains("record.Spawned ="), $"{calls} calls, {guarded} guarded");
+    }
+
+    // B559: the log says when the waiting list is empty.
+    private static void Emptied() =>
+        _check("B559 an emptied waiting list is logged",
+               Code("rule.outside.Water.Guard.cs").Contains("high water: nothing waits any more: "), "");
 
     private static string Source(string name)
     {

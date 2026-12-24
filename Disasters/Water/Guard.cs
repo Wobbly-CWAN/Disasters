@@ -17,6 +17,7 @@ namespace Disasters.Water
         private const float Every = 0.5f, Moved = 0.3f, Upright = 0.7f, SeenTo = 300f, Still2 = 0.25f;
         private const float Lift = 0.5f, Under = 2.5f, Deep = 80f;
         private const int Places = 3;
+        private const float LongWait = 60f;
         private const float Twin = 0.5f;
 
         private sealed class Record
@@ -37,8 +38,12 @@ namespace Disasters.Water
             /// <summary>Waiting: seconds it has lain still, and how often it was moved.</summary>
             internal float Calm;
             internal int Placed;
-            /// <summary>First seen as a copy: no scene brings it back.</summary>
-            internal bool Copy;
+            /// <summary>No scene file brings it back.</summary>
+            internal bool Spawned;
+            /// <summary>Since it was last there: it was seen switched off, and whether its chunk was loaded when first missed.
+            /// </summary>
+            internal bool Off;
+            internal bool? PlaceLoaded;
             internal bool InGone;
             internal float LookedAt;
             internal DynamicObject Loose;
@@ -69,6 +74,10 @@ namespace Disasters.Water
         private static readonly HashSet<string> Told = new HashSet<string>();
         private static float _next;
         private static bool _noTimer;
+        // Of the waiting list since the high water ended: how each thing left it, and whether the long wait was told.
+        private static int _back, _kept, _went;
+        private static float _waitingSince;
+        private static bool _toldWaiting;
 
         /// <summary>From <see cref="Begin"/> until the flags are given back or go to the waiting list.</summary>
         internal static bool On { get; private set; }
@@ -160,6 +169,14 @@ namespace Disasters.Water
             Gone.Clear();
             _turn = 0;
             Lost = 0;
+            ResetWaiting();
+        }
+
+        private static void ResetWaiting()
+        {
+            _back = _kept = _went = 0;
+            _waitingSince = Time.fixedTime;
+            _toldWaiting = false;
         }
 
         // Before the game's own, which starts the six seconds after which it deletes the thing.
@@ -173,7 +190,14 @@ namespace Disasters.Water
                 var car = __instance.GetComponentInParent<PlayerVehicle>();
                 if (Remember(car ? null : __instance, car) != null) __instance.SetOverrideDestroyInWater(true);
             }
-            catch (Exception e) { Fired.Failed(e); }
+            // One thing's fault is that thing's, and kept beats deleted: the flood goes on.
+            catch (Exception e)
+            {
+                Tell(__instance ? __instance.name : "a thing", e);
+                if (!__instance) return;
+                try { __instance.SetOverrideDestroyInWater(true); }
+                catch (Exception again) { Tell(__instance.name, again); }
+            }
         }
 
         private static Record Remember(DynamicObject loose, PlayerVehicle car)
@@ -204,7 +228,6 @@ namespace Disasters.Water
                 WasOverride = loose && loose.bOverrideDestoryInWater,
             };
             record.Facts.Owned = car && (car.IsPersonalVehicle() || Candidates.Occupied(car)) || Touched(loose);
-            record.Copy = owner && !owner.IsOrignalObject();
             record.LookedAt = Time.fixedTime;
             Records.Add(record);
             Take(record, loose, car);
@@ -261,6 +284,8 @@ namespace Disasters.Water
             if (record.Boat) record.Care = GuardRules.Care.Guarded;
             record.Owner = top.GetComponent<WorldDynamicObject>();
             record.Worlds = record.Owner;
+            // Here and not where it is first seen: a thing the game swaps for a copy changes sides.
+            record.Spawned = Spawned(record.Owner);
             record.Main = top.GetComponentInChildren<Rigidbody>();
             record.Stilled.Clear();
             ByObject[top.GetInstanceID()] = record;
@@ -271,6 +296,10 @@ namespace Disasters.Water
                 : null;
         }
 
+        // Made while the game runs, so it is in no scene file and its chunk doesn't bring it back.
+        private static bool Spawned(WorldDynamicObject owner) =>
+            owner && (owner.networkObject != null ? !owner.networkObject.IsSceneNetworkObject() : !owner.IsOrignalObject());
+
         // The game swapped it for a new object: the record and the flag go with it.
         private static void Replaced(Record record, HawkNetworkObject made)
         {
@@ -279,6 +308,8 @@ namespace Disasters.Water
             var car = behaviour.GetComponent<PlayerVehicle>();
             var loose = car ? null : behaviour.GetComponent<DynamicObject>();
             if (!car && !loose) return;
+            // The new object may not know who had the old one in their hands.
+            record.Facts.Owned |= Touched(record.Loose);
             Take(record, loose, car);
             if (loose) loose.SetOverrideDestroyInWater(true);
         }
@@ -370,8 +401,8 @@ namespace Disasters.Water
             foreach (var near in Physics.OverlapSphere(r.Start, Twin))
             {
                 var other = near.GetComponentInParent<WorldDynamicObject>();
-                if (!other || other.transform == r.At || (other.transform.position - r.Start).magnitude > Twin) continue;
-                if (other.gameObject.scene.name == r.Scene && DryPlaces.PathOf(other.transform) == r.Path) return true;
+                if (!other || other.gameObject.transform == r.At || (other.gameObject.transform.position - r.Start).magnitude > Twin) continue;
+                if (other.gameObject.scene.name == r.Scene && DryPlaces.PathOf(other.gameObject.transform) == r.Path) return true;
             }
             return false;
         }
@@ -428,19 +459,41 @@ namespace Disasters.Water
             {
                 Found(r);
                 r.Last = r.At.position;
+                r.Off = false;
+                r.PlaceLoaded = null;
             }
             // A thing without the game's world part is only kept while it is there.
             else if (!r.Worlds) return Drop(r);
             else
             {
-                loaded = SceneLoaded(r.Scene);
-                // A copy isn't in any scene file: gone with its scene, it went as it would without a flood.
-                if (r.Copy && !r.At && !loaded)
+                r.PlaceLoaded ??= Loaded(r.Last);
+                if (r.At)
                 {
-                    Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} left with its part of the world");
-                    return Drop(r);
+                    // Only switched off. A spawned one is never looked for, nor given up after 10 s, while it is there.
+                    r.Off |= (bool)r.Loose;
+                    if (!r.Spawned) Miss(r);
+                    else return true;
+                    loaded = SceneLoaded(r.Scene);
                 }
-                Miss(r);
+                else
+                {
+                    loaded = SceneLoaded(r.Scene);
+                    switch (GuardRules.Missing(r.Spawned, loaded, r.Off, r.PlaceLoaded.Value, r.WasAllowed != null))
+                    {
+                        case GuardRules.Why.Used:
+                            Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} was used up by the game");
+                            return Drop(r);
+                        case GuardRules.Why.Left:
+                            Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} left with its chunk, as without a flood");
+                            return Drop(r);
+                        case GuardRules.Why.Lost:
+                            GiveUp(r);
+                            return Drop(r);
+                        default:
+                            if (!r.Spawned) Miss(r);
+                            break;
+                    }
+                }
             }
             bool asleep = present && r.Main && r.Main.IsSleeping();
             var todo = GuardRules.Look(r.Facts, present, loaded, asleep,
@@ -449,12 +502,16 @@ namespace Disasters.Water
             if (held) Release(r);
             else if ((todo & GuardRules.Todo.Stop) != 0 && r.Owner) Still(r);
             if ((todo & GuardRules.Todo.Hold) != 0 && r.Owner) Keep(r);
-            if ((todo & GuardRules.Todo.Lost) != 0)
-            {
-                Lost++;
-                Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} is lost");
-            }
+            if ((todo & GuardRules.Todo.Lost) != 0) GiveUp(r);
             return true;
+        }
+
+        private static void GiveUp(Record r)
+        {
+            Lost++;
+            Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} is lost: last at {r.Last.ToString("F0")}, "
+                                    + $"scene {r.Scene}, spawned {r.Spawned}, place loaded {r.PlaceLoaded ?? Loaded(r.Last)}, "
+                                    + $"kept {r.WasAllowed != null}, player's {r.Facts.Owned}");
         }
 
         private static bool Drop(Record r)
@@ -486,6 +543,8 @@ namespace Disasters.Water
         private static void Reattach(DynamicObject loose, PlayerVehicle car, bool nearest)
         {
             var at = car ? car.transform : loose.transform;
+            // A spawned thing is never one that the world built anew.
+            if (Spawned(at.GetComponent<WorldDynamicObject>())) return;
             var r = Back(at.gameObject.scene.name, DryPlaces.PathOf(at), at.position, nearest, out bool there);
             if (r == null) return;
             Rejoin(r, loose, car, there);
@@ -606,6 +665,7 @@ namespace Disasters.Water
         internal static void GiveBack()
         {
             On = false;
+            ResetWaiting();
             foreach (var r in Records)
                 if (r.Present)
                 {
@@ -627,6 +687,21 @@ namespace Disasters.Water
         {
             _nextWaiting = Time.fixedTime + Every;
             PutBackRules.Each(Waiting, Work, Failed);
+            if (Waiting.Count == 0)
+                Plugin.Write.LogInfo($"high water: nothing waits any more: {_back} given back, {_kept} kept, {_went} gone");
+            else if (!_toldWaiting && Time.fixedTime - _waitingSince >= LongWait)
+            {
+                _toldWaiting = true;
+                PutBackRules.Each(Waiting.GetRange(0, Math.Min(5, Waiting.Count)), TellWaiting, Failed);
+            }
+        }
+
+        private static void TellWaiting(Record r)
+        {
+            if (!r.Present) return;
+            var at = r.At.position;
+            Plugin.Write.LogInfo($"high water: still waiting after {LongWait:F0} s: '{r.Name}' at {at.ToString("F0")}, "
+                                 + $"chunk loaded {Loaded(at)}, held {Held(r)}, calm {r.Calm:F1} s");
         }
 
         // One look at a waiting thing: its flags go back only when it is safe.
@@ -634,10 +709,13 @@ namespace Disasters.Water
         {
             if (!r.Present)
             {
+                // Its keep switch is on: the game had no rule to delete it by.
+                if (r.WasAllowed != null) GiveUp(r);
+                _went++;
                 Done(r);
                 return;
             }
-            var at = r.At.position;
+            var at = r.Last = r.At.position;
             bool loaded = Loaded(at);
             var body = r.Main;
             r.Calm = !body || body.IsSleeping() || body.velocity.sqrMagnitude < Still2 ? r.Calm + Every : 0f;
@@ -664,12 +742,14 @@ namespace Disasters.Water
             // Nor beside its double, unless it is a player's: it keeps its flag where it is.
             if (r.Loose && r.Start.y < GuardRules.Flat || !r.Facts.Owned && Doubled(r))
             {
+                _kept++;
                 Done(r);
                 return;
             }
             if (r.Placed >= Places)
             {
                 Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} stays under water and is kept");
+                _kept++;
                 Done(r);
                 return;
             }
@@ -690,6 +770,7 @@ namespace Disasters.Water
                 bool allowed = r.Car && !r.Car.IsPersonalVehicle() ? !Candidates.Occupied(r.Car) : r.WasAllowed.Value;
                 r.Owner.SetAllowedSceneChanged(allowed);
             }
+            _back++;
             Done(r);
         }
 

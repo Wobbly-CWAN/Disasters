@@ -26,6 +26,21 @@ namespace Disasters.Water
         /// it can stay, or give them back.</summary>
         internal enum Give { Wait, Place, Back }
 
+        /// <summary>Why a remembered thing isn't there.</summary>
+        internal enum Why { Comes, Used, Left, Lost }
+
+        /// <param name="spawned">No scene file brings it back.</param>
+        /// <param name="off">A loose thing the game had switched off before it went: smashed, sold, delivered.</param>
+        /// <param name="placeLoaded">The chunk where it was last seen was loaded when it was first missed.</param>
+        /// <param name="kept">Its keep switch was on.</param>
+        internal static Why Missing(bool spawned, bool sceneLoaded, bool off, bool placeLoaded, bool kept)
+        {
+            if (!spawned && !sceneLoaded) return Why.Comes;
+            if (off) return Why.Used;
+            if (!spawned) return Why.Comes;
+            return kept || placeLoaded ? Why.Lost : Why.Left;
+        }
+
         /// <summary>Under this a thing isn't safe: the game deletes a car from <see cref="CarGoes"/> down.</summary>
         internal static double Low(bool car) => car ? Flat - 2.5 : Flat;
 
