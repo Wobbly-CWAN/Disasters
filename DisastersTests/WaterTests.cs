@@ -42,6 +42,11 @@ internal static class WaterTests
         Whys();
         Spawned();
         Emptied();
+        Stops();
+        Reaches();
+        AsksAgain();
+        TakenApart();
+        Drove();
     }
 
     private static string Code(string name) => Regex.Replace(Source(name), @"//[^\n]*|/\*[\s\S]*?\*/", "");
@@ -83,7 +88,7 @@ internal static class WaterTests
     private static void Whys()
     {
         // By spawned, scene loaded, switched off, place loaded, kept, the last counting fastest.
-        const string want = "CCCCCCCC" + "CCCCUUUU" + "EXXXUUUU" + "EXXXUUUU";
+        const string want = "CCCCCCCC" + "CCCCCCUU" + "EXXXUUUU" + "EXXXUUUU";
         var got = new string(Enumerable.Range(0, 32).Select(i =>
             "CUEX"[(int)GuardRules.Missing((i & 16) != 0, (i & 8) != 0, (i & 4) != 0, (i & 2) != 0, (i & 1) != 0)]).ToArray());
         bool named = GuardRules.Missing(true, true, false, false, false) == GuardRules.Why.Left
@@ -110,6 +115,65 @@ internal static class WaterTests
         _check("B559 an emptied waiting list is logged",
                Code("rule.outside.Water.Guard.cs").Contains("high water: nothing waits any more: "), "");
 
+    private static string Method(string code, string head) => Regex.Match(code, head + @"\([\s\S]*?\n        \}").Value;
+
+    // B560: a thing with no ground under its start goes to the nearest stop, however low that lies.
+    private static void Stops()
+    {
+        var barrel = GuardRules.NearStop(849.9, -227.3);
+        int own = SafeGround.Stops.Count(s => { var at = GuardRules.NearStop(s.X, s.Z); return at.X == s.X && at.Y == s.Y && at.Z == s.Z; });
+        _check("B560 the bus stop for a sunk thing is the nearest one, also a low one",
+               barrel.X == 819.9 && barrel.Y == 9.2 && barrel.Z == -227.3 && own == SafeGround.Stops.Length,
+               $"({barrel.X}, {barrel.Y}, {barrel.Z}); {own} of {SafeGround.Stops.Length} at their own place");
+    }
+
+    // B561: a player's thing is moved even where nothing is loaded, and held there.
+    private static void Reaches()
+    {
+        var guard = Code("rule.outside.Water.Guard.cs");
+        _check("B561 a player's spawned thing is moved to an unloaded stop and held still there",
+               Method(guard, "static void Place").Contains("Reach(") && Method(guard, "static void MoveOneSunk").Contains("Reach(")
+               && Method(guard, "static bool Reach").Contains("Keep(r)") && Method(guard, "static void Move").Contains("Still(r)"), "");
+    }
+
+    // B562: whether a thing was spawned is asked at each look: at first it may have no network object yet.
+    private static void AsksAgain()
+    {
+        var look = Method(Code("rule.outside.Water.Guard.cs"), "static bool LookAt");
+        int asked = look.IndexOf("r.Spawned = Spawned(", StringComparison.Ordinal), gone = look.IndexOf("else if (!r.Worlds)", StringComparison.Ordinal);
+        _check("B562 a thing that is there is asked again whether it was spawned", asked >= 0 && asked < gone, $"{asked} before {gone}");
+    }
+
+    // B563: a scene the game takes apart piece by piece still says it is loaded; what goes with it isn't lost.
+    private static void TakenApart()
+    {
+        int Lost(Func<double, int> roots)
+        {
+            var kept = new GuardRules.Kept();
+            int before = -1, lost = 0;
+            for (double time = 0.5; time <= 15; time += 0.5)
+            {
+                int now = roots(time);
+                bool leaving = GuardRules.Leaving(before, now);
+                before = now;
+                if ((GuardRules.Look(kept, false, !leaving, false, false, false, 0.5) & GuardRules.Todo.Lost) != 0) lost++;
+            }
+            return lost;
+        }
+        int going = Lost(t => 100 - 10 * Math.Min(10, (int)(t * 11 / 15))), staying = Lost(_ => 100);
+        _check("B563 nothing of a scene that is being taken apart is lost, one gone from a staying scene is, once", going == 0 && staying == 1,
+               $"{going} and {staying}");
+    }
+
+    // B564: a car a player sat in during the flood stays theirs after they got out.
+    private static void Drove()
+    {
+        var guard = Code("rule.outside.Water.Guard.cs");
+        _check("B564 a car driven during high water counts as the player's",
+               Method(guard, "static void Gather").Contains("Driven.Add(") && Method(guard, "static Record Remember").Contains("Driven.Contains(id)")
+               && Method(guard, "internal static void Clear").Contains("Driven.Clear()"), "");
+    }
+
     private static string Source(string name)
     {
         var assembly = typeof(WaterTests).Assembly;
@@ -134,8 +198,8 @@ internal static class WaterTests
         var wrong = new List<string>();
         var rng = new Random(11);
         SafeGround.Stop Spot(bool car, double x, double y, double z, bool stood, double? bed) =>
-            GuardRules.Spot(car, new SafeGround.Stop(x, y, z), stood, bed, GuardRules.NearStop(x, y, z));
-        bool AtStop(SafeGround.Stop at) => SafeGround.Stops.Any(s => s.Y > 9.5 && s.X == at.X && s.Z == at.Z && s.Y + 0.5 == at.Y);
+            GuardRules.Spot(car, new SafeGround.Stop(x, y, z), stood, bed, GuardRules.NearStop(x, z));
+        bool AtStop(SafeGround.Stop at) => SafeGround.Stops.Any(s => s.Y > 6.5 && s.X == at.X && s.Z == at.Z && s.Y + 0.5 == at.Y);
         if (!AtStop(Spot(false, -100, 41, -500, false, -5))) wrong.Add("dropped over open sea: not a stop");
         var street = Spot(false, -283, 41, -212, false, 39.3);
         if (Math.Abs(street.Y - 39.8) > 1e-9 || street.X != -283) wrong.Add($"over a street: {street.Y}");
@@ -251,7 +315,7 @@ internal static class WaterTests
         if (one.Took.Count != 2 || one.Took.Single(t => t.Record == 1).Start != 20.0 || one.Took.Single(t => t.Record == 0).Start != 14.0)
             wrong.Add("one drifted of two: " + string.Join(" ", one.Took));
         var guard = Source("rule.outside.Water.Guard.cs");
-        if (!guard.Contains("GetSceneByName(scene).isLoaded")) wrong.Add("a missing thing's scene isn't asked");
+        if (!guard.Contains("GetSceneByName(r.Scene)") || !guard.Contains("if (!scene.isLoaded) return false;")) wrong.Add("a missing thing's scene isn't asked");
         _check("M4 a scene not there yet is no loss, and a thing seen first away from home is the same one, with that home", wrong.Count == 0,
                string.Join("; ", wrong.Take(4)));
     }

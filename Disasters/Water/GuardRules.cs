@@ -35,7 +35,8 @@ namespace Disasters.Water
         /// <param name="kept">Its keep switch was on.</param>
         internal static Why Missing(bool spawned, bool sceneLoaded, bool off, bool placeLoaded, bool kept)
         {
-            if (!spawned && !sceneLoaded) return Why.Comes;
+            // A scene's thing comes back unless it is gone from a place that is there and stays.
+            if (!spawned && (!sceneLoaded || !placeLoaded)) return Why.Comes;
             if (off) return Why.Used;
             if (!spawned) return Why.Comes;
             return kept || placeLoaded ? Why.Lost : Why.Left;
@@ -68,14 +69,25 @@ namespace Disasters.Water
             return new SafeGround.Stop(stop.X, stop.Y + Over, stop.Z);
         }
 
-        /// <summary>The bus stop for what was first seen with nothing under it.</summary>
-        internal static SafeGround.Stop NearStop(double x, double y, double z)
+        /// <summary>The bus stop for what was first seen with nothing under it: the nearest over the flat sea, however low. A
+        /// thing needs no height to spare, unlike a player in a flood.</summary>
+        internal static SafeGround.Stop NearStop(double x, double z)
         {
-            int stop = SafeGround.Choose(x, y, z, Flat);
-            // High itself, over open sea: the nearest over the flat sea.
-            if (stop < 0) stop = SafeGround.Choose(x, 0, z, Flat);
-            return SafeGround.Stops[stop];
+            int best = 0;
+            double nearest = double.MaxValue;
+            for (int i = 0; i < SafeGround.Stops.Length; i++)
+            {
+                var stop = SafeGround.Stops[i];
+                double dx = stop.X - x, dz = stop.Z - z, away = dx * dx + dz * dz;
+                if (stop.Y > Flat && away < nearest) { nearest = away; best = i; }
+            }
+            return SafeGround.Stops[best];
         }
+
+        /// <summary>A scene is being taken apart: the game destroys one root object a frame and unloads it only after the last,
+        /// and calls it loaded all that time.</summary>
+        /// <param name="before">Its roots at the last look; under 0 for no look yet.</param>
+        internal static bool Leaving(int before, int now) => now == 0 || before >= 0 && now < before;
 
         /// <summary>The game's sea level.</summary>
         internal const double Flat = 6.5;

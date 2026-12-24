@@ -46,6 +46,8 @@ namespace Disasters.Water
             internal bool? PlaceLoaded;
             internal bool InGone;
             internal float LookedAt;
+            /// <summary>Its scene's root objects at the last look, -1 while it is there.</summary>
+            internal int Roots = -1;
             internal DynamicObject Loose;
             internal PlayerVehicle Car;
             internal Rigidbody Main;
@@ -71,6 +73,8 @@ namespace Disasters.Water
         private static readonly Dictionary<int, Record> ByObject = new Dictionary<int, Record>();
         private static readonly HashSet<int> Sunk = new HashSet<int>();
         private static readonly List<PlayerVehicle> Cars = new List<PlayerVehicle>();
+        // Cars a player sat in since the high water began: theirs, also when they got out before the water came.
+        private static readonly HashSet<int> Driven = new HashSet<int>();
         private static readonly HashSet<string> Told = new HashSet<string>();
         private static float _next;
         private static bool _noTimer;
@@ -165,6 +169,7 @@ namespace Disasters.Water
             ByObject.Clear();
             Sunk.Clear();
             Cars.Clear();
+            Driven.Clear();
             Told.Clear();
             Gone.Clear();
             _turn = 0;
@@ -227,7 +232,7 @@ namespace Disasters.Water
                 Stood = Below(at, at.position, Under, GuardRules.Low(car)) != null,
                 WasOverride = loose && loose.bOverrideDestoryInWater,
             };
-            record.Facts.Owned = car && (car.IsPersonalVehicle() || Candidates.Occupied(car)) || Touched(loose);
+            record.Facts.Owned = car && (car.IsPersonalVehicle() || Candidates.Occupied(car) || Driven.Contains(id)) || Touched(loose);
             record.LookedAt = Time.fixedTime;
             Records.Add(record);
             Take(record, loose, car);
@@ -378,7 +383,11 @@ namespace Disasters.Water
             var manager = UnitySingleton<VehicleManager>.GetRawInstance();
             if (!manager) return;
             foreach (var car in ModInterop.Items<PlayerVehicle>(manager.GetVehicles()))
-                if (car && car.gameObject.activeInHierarchy) Cars.Add(car);
+            {
+                if (!car || !car.gameObject.activeInHierarchy) continue;
+                Cars.Add(car);
+                if (Candidates.Occupied(car) && !Candidates.TrafficDriver(car)) Driven.Add(car.gameObject.GetInstanceID());
+            }
         }
 
         internal static bool Loaded(Vector3 at)
@@ -463,6 +472,9 @@ namespace Disasters.Water
                 r.Last = r.At.position;
                 r.Off = false;
                 r.PlaceLoaded = null;
+                r.Roots = -1;
+                // A thing made under the raised sea touches it before it has its network object: asked again at each look.
+                if (r.Owner) r.Spawned = Spawned(r.Owner);
             }
             // A thing without the game's world part is only kept while it is there.
             else if (!r.Worlds) return Drop(r);
@@ -475,12 +487,13 @@ namespace Disasters.Water
                     r.Off |= (bool)r.Loose;
                     if (!r.Spawned) Miss(r);
                     else return true;
-                    loaded = SceneLoaded(r.Scene);
+                    loaded = Stays(r);
                 }
                 else
                 {
-                    loaded = SceneLoaded(r.Scene);
-                    switch (GuardRules.Missing(r.Spawned, loaded, r.Off, r.PlaceLoaded.Value, r.WasAllowed != null))
+                    loaded = Stays(r);
+                    bool placed = r.Spawned ? r.PlaceLoaded.Value : Loaded(r.Last);
+                    switch (GuardRules.Missing(r.Spawned, loaded, r.Off, placed, r.WasAllowed != null))
                     {
                         case GuardRules.Why.Used:
                             Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} was used up by the game");
@@ -524,8 +537,17 @@ namespace Disasters.Water
             return false;
         }
 
-        // Loaded, not only asked for. What is never unloaded is in no scene that can be asked.
-        private static bool SceneLoaded(string scene) => scene == "DontDestroyOnLoad" || SceneManager.GetSceneByName(scene).isLoaded;
+        // Its scene is there and stays, and so does its chunk. The game empties a scene bit by bit before it unloads it. Loaded,
+        // not only asked for; what is never unloaded is in no scene that can be asked.
+        private static bool Stays(Record r)
+        {
+            if (r.Scene == "DontDestroyOnLoad") return true;
+            var scene = SceneManager.GetSceneByName(r.Scene);
+            if (!scene.isLoaded) return false;
+            bool leaving = GuardRules.Leaving(r.Roots, scene.rootCount);
+            r.Roots = scene.rootCount;
+            return !leaving && Loaded(r.Last);
+        }
 
         // Something that should be there again: those at their old places first, then what had drifted when first seen.
         private static void Find()
@@ -609,7 +631,17 @@ namespace Disasters.Water
             // A loose thing first seen that low lay there in the sea already: it isn't deleted where it is.
             if (r.Loose && r.Start.y < GuardRules.Flat) return;
             var spot = Spot(r);
-            if (Loaded(spot) && (r.Facts.Owned || !Doubled(r))) Move(r, spot);
+            if (Reach(r, spot) && (r.Facts.Owned || !Doubled(r))) Move(r, spot);
+        }
+
+        // Where a thing may be moved to. A player's may also go where nothing is loaded: held there until someone comes. Only
+        // a spawned one: a scene's thing is built anew by its own chunk and would stand there twice.
+        private static bool Reach(Record r, Vector3 spot)
+        {
+            if (Loaded(spot)) return true;
+            if (!r.Spawned || !r.Facts.Owned || !r.Owner) return false;
+            Keep(r);
+            return true;
         }
 
         private static Vector3 Spot(Record r)
@@ -618,7 +650,7 @@ namespace Disasters.Water
             bool car = r.Car;
             double? ground = r.Stood ? null : Below(r.At, start, Deep, GuardRules.Low(car));
             var spot = GuardRules.Spot(car, new SafeGround.Stop(start.x, start.y, start.z), r.Stood, ground,
-                                       GuardRules.NearStop(start.x, start.y, start.z));
+                                       GuardRules.NearStop(start.x, start.z));
             return new Vector3((float)spot.X, (float)spot.Y, (float)spot.Z);
         }
 
@@ -647,6 +679,11 @@ namespace Disasters.Water
                 body.velocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
             }
+            var stop = GuardRules.NearStop(r.Start.x, r.Start.z);
+            if (r.Facts.Owned && to.x == (float)stop.X && to.z == (float)stop.Z)
+                Plugin.Write.LogInfo($"high water: '{r.Name}', a player's, was put by the bus stop at {to.ToString("F0")}");
+            // Nothing loaded there to stand on: held until it is.
+            if (!Loaded(to)) Still(r);
         }
 
         private static bool Seen(Vector3 at)
@@ -703,7 +740,17 @@ namespace Disasters.Water
             if (!r.Present) return;
             var at = r.At.position;
             Plugin.Write.LogInfo($"high water: still waiting after {LongWait:F0} s: '{r.Name}' at {at.ToString("F0")}, "
-                                 + $"chunk loaded {Loaded(at)}, held {Held(r)}, calm {r.Calm:F1} s");
+                                 + $"chunk loaded {Loaded(at)}, held {Held(r)}, calm {r.Calm:F1} s, from {r.Start.ToString("F0")}, "
+                                 + $"player's {r.Facts.Owned}, moved {r.Placed}x");
+        }
+
+        /// <summary>How many of the waiting things that are there lie within this of a place. For the self-test.</summary>
+        internal static int WaitsNear(Vector3 at, float far)
+        {
+            int count = 0;
+            foreach (var r in Waiting)
+                if (r.Present && (r.At.position - at).magnitude <= far) count++;
+            return count;
         }
 
         // One look at a waiting thing: its flags go back only when it is safe.
@@ -756,7 +803,7 @@ namespace Disasters.Water
                 return;
             }
             var spot = Spot(r);
-            if (!Loaded(spot)) return;
+            if (!Reach(r, spot)) return;
             Move(r, spot);
             r.Placed++;
             r.Calm = 0f;
