@@ -2,8 +2,8 @@
 
 ## 0.1.2
 
-- Needs ModdingToolkit 0.5.0.
-- Tornados tell other mods what they are carrying, so those can leave it alone, and leave alone what another mod is holding.
+- Needs ModdingToolkit 0.5.0. CWAN updates it for you.
+- Plays better beside other mods. A tornado tells them what it is carrying, so they can leave it alone, and it leaves alone what another mod is holding.
 - A tornado that is still forming takes low planes again.
 
 ## 0.1.1 (2026-12-23)
