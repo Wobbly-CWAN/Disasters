@@ -1,0 +1,43 @@
+namespace Disasters.Flood
+{
+    /// <summary>What decides whether a flood can be called now.</summary>
+    internal struct FloodFacts
+    {
+        internal bool Active, Island, Floods, Failed, Mapped, Live, PuttingBack, HighWaterOn;
+        /// <summary>Why not in this online game, or null.</summary>
+        internal string Online;
+        /// <summary>A player asks for it.</summary>
+        internal bool Asked;
+        internal TargetPlayer Player;
+    }
+
+    internal static class FloodRefusals
+    {
+        /// <summary>Why none can be called, or null. A cave or a closed room is fine: a flood isn't tied to a place.
+        /// </summary>
+        internal static string Of(FloodFacts f)
+        {
+            if (!f.Active) return FloodTexts.ModOff;
+            if (f.Online != null) return f.Online;
+            if (!f.Island) return FloodTexts.NotIsland;
+            if (!f.Floods) return FloodTexts.Off;
+            if (f.Failed) return FloodTexts.Failed;
+            if (!f.Mapped) return FloodTexts.NoMap;
+            if (f.Live && !f.PuttingBack) return FloodTexts.Already;
+            if (f.HighWaterOn) return FloodTexts.Clearing;
+            if (!f.Asked) return null;
+            if (!f.Player.HasPosition) return FloodTexts.NoPosition;
+            if (f.Player.Dead) return FloodTexts.Dead;
+            return f.Player.InCutscene ? FloodTexts.Cutscene : null;
+        }
+
+        /// <summary>Whether one may come by itself: never while anyone is on a job of any kind.</summary>
+        /// <param name="why">For the log.</param>
+        internal static bool CanStart(FloodFacts f, JobKind job, out string why)
+        {
+            why = Of(f);
+            if (why == null && job != JobKind.None) why = "someone is on a job";
+            return why == null;
+        }
+    }
+}
