@@ -57,6 +57,8 @@ namespace Disasters.Water
                 var driver = Candidates.TrafficDriver(car);
                 if (!driver || Candidates.Occupied(car) || ObjectCatch.Holding(car) || TrafficCare.Has(car)) continue;
                 if (!WetRules.Recycle(depth, depth <= WetRules.CarDeep && Townsfolk.Seen(at, SeenTo))) continue;
+                // A floating one stays while it is in sight.
+                if (Floaters.Has(car) && Townsfolk.Seen(at, SeenTo)) continue;
                 traffic.MakeAvaliable(driver);
                 Taken++;
             }

@@ -16,6 +16,8 @@ namespace Disasters.Water
         internal Floating F;
         internal StuckRule Stuck;
         internal double Share, Speed;
+        /// <summary>The car it is, or null.</summary>
+        internal Floaters.Car Ride;
         private ModSea.Meeting _sea;
         private bool _asked;
 
@@ -54,7 +56,29 @@ namespace Disasters.Water
     internal static class Floaters
     {
         private const float Every = 0.5f;
-        private const float Take = 70f, Keep = 80f, Close = 45f;
+        private const float Take = 70f, Keep = 80f, Close = 45f, SeenTo = 300f;
+
+        /// <summary>A car in our hands: its colliders kept on until we let it go.</summary>
+        internal sealed class Car
+        {
+            internal int Id;
+            internal PlayerVehicle Vehicle;
+            internal Rigidbody Body;
+            internal bool Traffic, Manned;
+            /// <summary>The step from which it is measured, and since when it has lain.</summary>
+            internal int Ready;
+            internal float Lain = -1f;
+        }
+
+        private const float CarWet = 0.6f, CarDry = 0.3f, LiesAfter = 3f, LockedFor = 10f, Slow = 0.3f;
+        private static readonly Vector3 MostCar = new Vector3(1.6f, 1.7f, 6f);
+
+        private static readonly Dictionary<int, Car> Cars = new Dictionary<int, Car>();
+        private static readonly List<Guard.Candidate> Wanted = new List<Guard.Candidate>();
+        private static readonly Dictionary<int, float> Refused = new Dictionary<int, float>();
+        private static readonly List<(float Distance, int Index)> FoundCars = new List<(float, int)>();
+        private static GameObject _handle;
+        private static uint _seed;
 
         private static readonly Dictionary<int, Buoyant> Held = new Dictionary<int, Buoyant>();
         private static readonly List<Buoyant> Work = new List<Buoyant>();
@@ -75,6 +99,12 @@ namespace Disasters.Water
         internal static int Count => Held.Count;
         internal static IEnumerable<Buoyant> All => Held.Values;
 
+        /// <summary>The car is in our hands.</summary>
+        internal static bool Has(PlayerVehicle car) => car && Cars.ContainsKey(car.gameObject.GetInstanceID());
+
+        /// <summary>For the self-test.</summary>
+        internal static int CarCount => Cars.Count;
+
         /// <summary>0 to 3: how many things float.</summary>
         internal static int Tier => Tuning.FloodTier >= 0 ? Math.Min(3, (int)Math.Round(Tuning.FloodTier)) : Math.Min(Level.Tier, Most);
         private static int Most => Settings.Floating.Value == FloatingThings.Few ? 1 : 3;
@@ -84,6 +114,7 @@ namespace Disasters.Water
         {
             LetGo();
             _on = true;
+            _seed = seed;
             _next = 0f;
         }
 
@@ -93,6 +124,7 @@ namespace Disasters.Water
             _failed = false;
             Own.Clear();
             Faulty.Clear();
+            Refused.Clear();
         }
 
         /// <summary>Everything let go, and nothing taken until the next <see cref="Begin"/>. Safe to call twice.</summary>
@@ -104,6 +136,9 @@ namespace Disasters.Water
 
         private static void ReleaseAll()
         {
+            foreach (var car in Cars.Values) Free(car);
+            Cars.Clear();
+            Wanted.Clear();
             Held.Clear();
             Work.Clear();
             Candidates.Clear();
@@ -170,6 +205,16 @@ namespace Disasters.Water
                 Choose();
             }
             _step++;
+            // One car a step: waking one's colliders is the dear part.
+            if (Wanted.Count > 0)
+            {
+                Wake(Wanted[Wanted.Count - 1]);
+                Wanted.RemoveAt(Wanted.Count - 1);
+            }
+            Gone.Clear();
+            foreach (var car in Cars.Values)
+                if (car.Ready == _step) Gone.Add(car.Id);
+            foreach (int id in Gone) Measured(id);
             double seconds = Time.fixedDeltaTime, gravity = Physics.gravity.magnitude;
             Gone.Clear();
             foreach (var thing in Work)
@@ -181,6 +226,11 @@ namespace Disasters.Water
                     var at = body.position;
                     // A tornado's claim wins, at the same step.
                     if (body.isKinematic || ModPhysics.IsClaimed(body) || ObjectCatch.Holding(thing.OwnerId) || ModSea.Dry?.Invoke(at) == true) continue;
+                    if (thing.Ride != null)
+                    {
+                        if (thing.Ride.Vehicle && ObjectCatch.Holding(thing.Ride.Vehicle)) continue;
+                        FloatRules.Leaning(ref thing.F, thing.Share, Time.fixedTime, thing.Ride.Manned, seconds);
+                    }
                     thing.Push(_step, Distance(at) <= Close, seconds, gravity);
                 }
                 catch (Exception e)
@@ -194,9 +244,136 @@ namespace Disasters.Water
 
         private static void Release(int id)
         {
+            if (Cars.TryGetValue(id, out var car))
+            {
+                Cars.Remove(id);
+                Free(car);
+            }
             if (!Held.TryGetValue(id, out var thing)) return;
             Held.Remove(id);
             Work.Remove(thing);
+        }
+
+        // Our own handle: the rest of the mod keeps one book per vehicle, and would give ours back.
+        private static void Wake(Guard.Candidate one)
+        {
+            if (!one.Car || !one.Body || Cars.ContainsKey(one.Id)) return;
+            try
+            {
+                if (!_handle)
+                {
+                    _handle = new GameObject("Disasters floating handle");
+                    UnityEngine.Object.DontDestroyOnLoad(_handle);
+                }
+                // In the books first: whatever fails after, the handle is taken back.
+                Cars[one.Id] = new Car { Id = one.Id, Vehicle = one.Car, Body = one.Body, Traffic = one.Traffic, Ready = _step + 2 };
+                VehicleWake.WakeNear(one.Car);
+                one.Car.AddNotAllowedOptimizationHandle(_handle);
+                one.Car.SetIsOptimized(false);
+            }
+            catch (Exception e)
+            {
+                if (Faulty.Add(one.Id)) Plugin.Write.LogError($"floating: '{(one.Car ? one.Car.name : "a car")}': {e}");
+                Release(one.Id);
+            }
+        }
+
+        private static void Free(Car car)
+        {
+            if (!car.Vehicle || !_handle) return;
+            try { car.Vehicle.RemoveNotAllowedOptimizationHandle(_handle); }
+            catch (Exception e) { Plugin.Write.LogError($"floating: a car wasn't let go: {e}"); }
+        }
+
+        // Two steps after it was woken: measured and floated, unless a mission or a shop has it.
+        private static void Measured(int id)
+        {
+            var car = Cars[id];
+            try
+            {
+                if (!car.Vehicle || !car.Body || VehicleWake.Locked(car.Vehicle) || !Measure(car.Body, true, out var floating))
+                {
+                    Refused[id] = Time.fixedTime + LockedFor;
+                    Release(id);
+                    return;
+                }
+                floating.Half = new V3(Math.Min(floating.Half.X, MostCar.x), Math.Min(floating.Half.Y, MostCar.y), Math.Min(floating.Half.Z, MostCar.z));
+                floating.High = FloatRules.Height(floating.Half, floating.Up);
+                floating.Mass = car.Body.mass;
+                car.Manned = VehicleWake.Occupied(car.Vehicle);
+                floating.Capacity = floating.Mass * (car.Manned ? FloatRules.MannedLift : FloatRules.CarLift);
+                FloatRules.DrawLean(ref floating, _seed, id, Tuning.FloodLean);
+                var owner = car.Vehicle.GetWorldDynamicObject();
+                var thing = new Buoyant
+                {
+                    Id = id, OwnerId = owner ? owner.GetInstanceID() : 0, Index = _index++, Name = car.Vehicle.name, Body = car.Body, F = floating,
+                    Ride = car,
+                };
+                Held[id] = thing;
+                Work.Add(thing);
+            }
+            catch (Exception e)
+            {
+                if (Faulty.Add(id)) Plugin.Write.LogError($"floating: '{(car.Vehicle ? car.Vehicle.name : "a car")}': {e}");
+                Release(id);
+            }
+        }
+
+        // Twice a second: who is in a car, and which cars have come to lie on dry ground again.
+        private static void Look(Buoyant thing)
+        {
+            var car = thing.Ride;
+            if (!car.Vehicle || !car.Body) return;
+            car.Manned = VehicleWake.Occupied(car.Vehicle);
+            thing.F.Capacity = thing.F.Mass * (car.Manned ? FloatRules.MannedLift : FloatRules.CarLift);
+            var at = car.Body.position;
+            bool lies = car.Body.velocity.magnitude < Slow && ModSea.Depth(at.x, at.z) < CarDry;
+            if (!lies) car.Lain = -1f;
+            else if (car.Lain < 0f) car.Lain = Time.fixedTime;
+        }
+
+        // Which cars are ours: those we have stay while they are near, new ones come with water at them. Over the tier's
+        // number one goes only when it lies still or nobody sees it.
+        private static void ChooseCars()
+        {
+            Wanted.Clear();
+            FoundCars.Clear();
+            for (int i = 0; i < Candidates.Count; i++)
+            {
+                var one = Candidates[i];
+                if (!one.Car || !one.Body || Faulty.Contains(one.Id)) continue;
+                var at = one.Body.position;
+                float distance = Distance(at);
+                bool ours = Cars.TryGetValue(one.Id, out var car);
+                if (distance > (ours ? Keep : Take)) continue;
+                if (ours)
+                {
+                    if (car.Lain >= 0f && Time.fixedTime - car.Lain >= LiesAfter) continue;
+                }
+                else if (Refused.TryGetValue(one.Id, out float until) && Time.fixedTime < until
+                         || ModSea.Depth(at.x, at.z) < CarWet || ModSea.Surface(at.x, at.z) <= at.y) continue;
+                FoundCars.Add((distance, i));
+            }
+            FoundCars.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            int cap = Tiers.Cars[Tier], kept = 0;
+            // Those we have count first.
+            foreach (var found in FoundCars)
+            {
+                var one = Candidates[found.Index];
+                if (!Cars.ContainsKey(one.Id)) continue;
+                var at = one.Body.position;
+                if (kept >= cap && (one.Body.velocity.magnitude < Slow || !Townsfolk.Seen(at, SeenTo))) continue;
+                Chosen.Add(one.Id);
+                kept++;
+            }
+            foreach (var found in FoundCars)
+            {
+                var one = Candidates[found.Index];
+                if (Cars.ContainsKey(one.Id) || kept >= cap) continue;
+                // The last is woken first.
+                Wanted.Insert(0, one);
+                kept++;
+            }
         }
 
         private static void Choose()
@@ -220,10 +397,16 @@ namespace Disasters.Water
             Chosen.Clear();
             int cap = Tiers.Things[Tier];
             for (int i = 0; i < Found.Count && Chosen.Count < cap; i++) Chosen.Add(Candidates[Found[i].Index].Id);
+            ChooseCars();
             Gone.Clear();
             foreach (int id in Held.Keys)
                 if (!Chosen.Contains(id)) Gone.Add(id);
+            foreach (int id in Cars.Keys)
+                if (!Chosen.Contains(id) && !Held.ContainsKey(id)) Gone.Add(id);
             foreach (int id in Gone) Release(id);
+            Gone.Clear();
+            foreach (var thing in Work)
+                if (thing.Ride != null) Look(thing);
             foreach (var found in Found)
             {
                 var one = Candidates[found.Index];
