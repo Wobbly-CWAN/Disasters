@@ -299,6 +299,11 @@ internal static class SeaPartsTests
         double nearest = Math.Min(button.X - fishingLow.X, fishingHigh.X - button.X) - 0.5;
         _check("B456 metres off the hull: 0 in the seats, 2 beside it; the fishing boat's button is over 2 m in from its sides",
                motorSeat == 0 && fishingSeat == 0 && Math.Abs(beside - 2) < 1e-9 && nearest > 2, $"{motorSeat} {fishingSeat} {beside} {nearest:F2}");
+        // By the fishing boat's tapered bow: off the hull itself, inside its box.
+        var byBow = new V3(3, 0, 9);
+        _check("B458 a swimmer inside the hull's box by a tapered bow is not on deck; anyone else there is",
+               !PeopleRules.OnDeck(true, byBow, fishingLow, fishingHigh) && PeopleRules.OnDeck(false, byBow, fishingLow, fishingHigh)
+               && !PeopleRules.OnDeck(false, new V3(fishingHigh.X + 2, 0, 0), fishingLow, fishingHigh), "");
     }
 
     // A tornado takes an anchored boat away: the old anchor never pulls it back.

@@ -71,6 +71,10 @@ namespace Disasters.Weather
         internal static bool Within(V3 p, V3 low, V3 high) =>
             p.X >= low.X && p.X <= high.X && p.Z >= low.Z && p.Z <= high.Z && p.Y >= low.Y && p.Y <= high.Y + OverHull;
 
+        /// <summary>Lying or standing in a boat. Afloat wins: beside a tapered bow or stern a swimmer is inside the box too.</summary>
+        /// <param name="swimmer">The waves hold them afloat.</param>
+        internal static bool OnDeck(bool swimmer, V3 p, V3 low, V3 high) => !swimmer && Within(p, low, high);
+
         /// <summary>Metres from a place in a boat's own space to the hull's box, 0 inside it.</summary>
         internal static double OffHull(V3 at, V3 low, V3 high)
         {

@@ -157,7 +157,7 @@ namespace Disasters.Weather
                 return;
             }
             var ragdoll = character.GetRagdollController();
-            if (OnDeck(hip.position))
+            if (OnDeck(Floating.ContainsKey(player), hip.position))
             {
                 // No buoyancy on a deck, but one knocked out there wakes too.
                 Floating.Remove(player);
@@ -278,13 +278,13 @@ namespace Disasters.Weather
             hip.AddForce(new Vector3((float)add.X, 0f, (float)add.Z), ForceMode.VelocityChange);
         }
 
-        private static bool OnDeck(Vector3 at)
+        private static bool OnDeck(bool swimmer, Vector3 at)
         {
             foreach (var boat in WaveBoats.All)
             {
                 if (!boat.Handed || boat.Points == null || !boat.Body || boat.Body.transform.up.y <= 0.5f) continue;
                 var p = Quaternion.Inverse(boat.Body.rotation) * (at - boat.Body.position);
-                if (PeopleRules.Within(new V3(p.x, p.y, p.z), boat.Low, boat.High)) return true;
+                if (PeopleRules.OnDeck(swimmer, new V3(p.x, p.y, p.z), boat.Low, boat.High)) return true;
             }
             return false;
         }
