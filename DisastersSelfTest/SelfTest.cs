@@ -62,6 +62,11 @@ namespace DisastersSelfTest
             RandomEvents.Off = true;
             // The other sections time their tornados from the press: only B199 warns.
             Tuning.Warning = 0;
+            if (_mode.Value == "joint1")
+            {
+                yield return Joint1();
+                yield break;
+            }
             if (_mode.Value == "flood4")
             {
                 yield return Flood4();

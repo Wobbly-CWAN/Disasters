@@ -28,6 +28,9 @@ namespace DisastersSelfTest
             internal int Troughs, Pulled;
         }
 
+        // Mode = joint1 asks only for spawning, riding, take-off and landing at 12 m.
+        private bool _planeShort;
+
         // Each row has its own limit and makes what it needs itself, so one that fails leaves the others to run.
         private IEnumerator PlaneSection(Weathers w)
         {
@@ -40,17 +43,17 @@ namespace DisastersSelfTest
             try
             {
                 yield return Guard("next S0 the sea plane spawned", PlaneMass(run), 60f);
-                yield return Guard("next S1 calm water", PlaneCalm(run), 90f);
-                yield return Guard("next S9 1.5 m", PlaneSmall(run), 120f);
+                if (!_planeShort) yield return Guard("next S1 calm water", PlaneCalm(run), 90f);
+                if (!_planeShort) yield return Guard("next S9 1.5 m", PlaneSmall(run), 120f);
                 yield return Guard("next S2 riding 12 m", PlaneRiding(run), 130f);
                 yield return Guard("next S3 take-off 12 m", PlaneTakeOffs(run), 120f);
                 yield return Guard("next S4 landing 12 m", PlaneLandings(run), 140f);
-                yield return Guard("next S5 take-off 16 m", PlaneDisaster(run), 100f);
-                yield return Guard("next S6 claim", PlaneClaimRow(run), 90f);
-                yield return Guard("next S7 empty", EmptyPlane(run), 200f);
+                if (!_planeShort) yield return Guard("next S5 take-off 16 m", PlaneDisaster(run), 100f);
+                if (!_planeShort) yield return Guard("next S6 claim", PlaneClaimRow(run), 90f);
+                if (!_planeShort) yield return Guard("next S7 empty", EmptyPlane(run), 200f);
                 Unpin();
-                yield return Guard("next S10 a boat as before", PlaneBoatRow(run), 100f);
-                yield return Guard("next S8 sea off", SeaOff(run), 150f);
+                if (!_planeShort) yield return Guard("next S10 a boat as before", PlaneBoatRow(run), 100f);
+                if (!_planeShort) yield return Guard("next S8 sea off", SeaOff(run), 150f);
             }
             finally
             {
