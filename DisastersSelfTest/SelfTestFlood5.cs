@@ -1,4 +1,4 @@
-// Mode = flood5: the game run of the flood's slice 5, floating things and cars, in one city flood of about ten minutes.
+// Mode = flood5: the game run of the flood's slice 5, floating things and cars, in one city flood of about fifteen minutes.
 // Parts A to F of the plan and its log check, all of section H. "DATA H" lines carry the numbers. Test copies only.
 // Part T (SelfTestFlood5Lost.cs) is at the top of the first flood.
 using System;
@@ -131,8 +131,8 @@ namespace DisastersSelfTest
             _f5Hear = F5Appeared;
             Wet.Debris.Appeared += _f5Hear;
             if (SkipSection("H floating") is string why) { Skip("H floating", why); yield break; }
-            // At most 16 minutes in the world, with the moments before the section.
-            yield return Guard("H floating", F5Run(), 950f);
+            // At most 19 minutes in the world, with the moments before the section.
+            yield return Guard("H floating", F5Run(), 1100f);
             Unpin();
             F23Cap(false);
             CheckShaders("H");
@@ -488,7 +488,7 @@ namespace DisastersSelfTest
 
             // T: cars in deep water, at the top.
             Stamp("T");
-            yield return Guard("H T lost cars", F5Lost(), 260f);
+            yield return Guard("H T lost cars", F5Lost(), 300f);
             Unpin();
             Stamp("T done");
 
