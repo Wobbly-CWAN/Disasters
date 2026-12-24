@@ -11,11 +11,13 @@
 - The storm sea has its own sound: wind, sea and breaking crests (`wavesound`).
 - A "Storm sea" group of settings on the mod's "All worlds" page, `config disasters <name> <value>` for each, and `waves` in the console for the state.
 
-## 0.1.2
+## 0.1.2 (2026-12-24)
 
-- Needs ModdingToolkit 0.5.0.
-- Tornados tell other mods what they are carrying, so those can leave it alone, and leave alone what another mod is holding.
+- Needs ModdingToolkit 0.5.0. CWAN updates it for you.
+- Plays better beside other mods. A tornado tells them what it is carrying, so they can leave it alone, and it leaves alone what another mod is holding.
 - A tornado that is still forming takes low planes again.
+
+Game versions: 1.2, 1.1, 1.0 and 0.9.6.5.
 
 ## 0.1.1 (2026-12-23)
 
