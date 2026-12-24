@@ -99,8 +99,8 @@ namespace Disasters.Weather
                     if (loops.Sea > surf) (surf, surfPitch) = (loops.Sea, loops.Pitch);
                     if (crests && !under) Break(ear.Crests, eye, height, inside, loud);
                 }
-            Wind = Mathf.MoveTowards(Wind, (float)(wind * StormMix.WindVolume * loud), Ease * seconds);
-            Surf = Mathf.MoveTowards(Surf, (float)(surf * StormMix.SeaVolume * loud), Ease * seconds);
+            Wind = Mathf.MoveTowards(Wind, (float)(wind * StormMix.WindVolume * StormMix.Loud(loud)), Ease * seconds);
+            Surf = Mathf.MoveTowards(Surf, (float)(surf * StormMix.SeaVolume * StormMix.Loud(loud)), Ease * seconds);
             Loop(ref _wind, WindEvent, Wind, (float)windPitch);
             Loop(ref _sea, SeaEvent, Surf, (float)surfPitch);
             Knock(loud);

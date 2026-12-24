@@ -7,7 +7,7 @@ namespace Disasters.Weather
     internal static class BoatRules
     {
         internal const double LiftSpin = 1, RightSpin = 1.2;
-        internal const double PitchDamp = 2.5, HighWeight = 0.25, HitForce = 6, MostHit = 2;   // 1/s, m, slam coefficient, g
+        internal const double PitchDamp = 2.5, HighWeight = 0.30, HitForce = 6, MostHit = 2;   // 1/s, m, slam coefficient, g
         /// <summary>The sea's heights, in metres, between which the raised weight and the pitch damping come in.</summary>
         private const double RoughFrom = 1, RoughFull = 6;
 

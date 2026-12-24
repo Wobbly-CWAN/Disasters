@@ -250,6 +250,7 @@ internal static class SeaPartsTests
                Wakes(true, 0.5, false, false, false) && !soon && !Wakes(true, 0.5, true, false, false) && !Wakes(true, 0.5, false, true, false)
                && !Wakes(true, 0.5, false, false, true) && !Wakes(true, 0.2, false, false, false) && !Wakes(false, 1, false, false, false), "");
         Tossed();
+        Hulls();
         _check("B450 a drowned body rises 2 m/s and the surface's speed, then stays on it",
                PeopleRules.Follow(0, 10, 3, 0.02) == 0.1 && PeopleRules.Follow(9.99, 10, 0, 0.02) == 10, "");
     }
@@ -284,6 +285,26 @@ internal static class SeaPartsTests
                tossed > 4 && tossed < 6 && About(deck, 4) && double.IsInfinity(dry) && About(First(held), 8) && About(locked, 7)
                && double.IsInfinity(dead) && twice.Count == 2 && About(twice[1] - twice[0], 2),
                $"tossed {tossed:F2}, deck {deck:F2}, holding {First(held):F2}, locked {locked:F2}, {twice.Count} tries");
+    }
+
+    private static void Hulls()
+    {
+        // The two boats' hull boxes, as measured in the game.
+        V3 motorLow = new V3(-1.55, 0.27, -4.07), motorHigh = new V3(1.55, 1.68, 4.39),
+           fishingLow = new V3(-3.5, -2.53, -5.35), fishingHigh = new V3(3.65, 3.47, 9.73);
+        double motorSeat = PeopleRules.OffHull(new V3(0, 0.65, -3.25), motorLow, motorHigh),
+               fishingSeat = PeopleRules.OffHull(new V3(0, 0.07, 4.9), fishingLow, fishingHigh),
+               beside = PeopleRules.OffHull(new V3(fishingHigh.X + 2, 0, 0), fishingLow, fishingHigh);
+        // The small fishing boat's own button, a 0.5 m ball in the wheelhouse: out of reach from anywhere beside the hull.
+        var button = new V3(0.02, 0.92, 5.14);
+        double nearest = Math.Min(button.X - fishingLow.X, fishingHigh.X - button.X) - 0.5;
+        _check("B456 metres off the hull: 0 in the seats, 2 beside it; the fishing boat's button is over 2 m in from its sides",
+               motorSeat == 0 && fishingSeat == 0 && Math.Abs(beside - 2) < 1e-9 && nearest > 2, $"{motorSeat} {fishingSeat} {beside} {nearest:F2}");
+        // By the fishing boat's tapered bow: off the hull itself, inside its box.
+        var byBow = new V3(3, 0, 9);
+        _check("B458 a swimmer inside the hull's box by a tapered bow is not on deck; anyone else there is",
+               !PeopleRules.OnDeck(true, byBow, fishingLow, fishingHigh) && PeopleRules.OnDeck(false, byBow, fishingLow, fishingHigh)
+               && !PeopleRules.OnDeck(false, new V3(fishingHigh.X + 2, 0, 0), fishingLow, fishingHigh), "");
     }
 
     // A tornado takes an anchored boat away: the old anchor never pulls it back.
@@ -354,6 +375,10 @@ internal static class SeaPartsTests
         _check("B453 a minute at 12 m: 3 to 40 splashes, none within 0.7 s; none at 1 m",
                splashes[0].Count >= 3 && splashes[0].Count <= 40 && closest >= 0.7 - 1e-9 && splashes[1].Count == 0,
                $"{splashes[0].Count} and {splashes[1].Count}, {closest:F1} s apart at least");
+        bool never = true;
+        for (double w = 0.05; w <= 2; w += 0.05) never &= StormMix.Loud(w) >= StormMix.Loud(w - 0.05);
+        _check("B457 the loops take all of wavesound up to 1 and 1.4 of 2, never falling",
+               StormMix.Loud(0) == 0 && StormMix.Loud(1) == 1 && Math.Abs(StormMix.Loud(2) - 1.4) < 1e-9 && never, $"{StormMix.Loud(2)}");
         _check("B454 another wind counts for 2 frames after it was last told",
                StormMix.Other(1, 0) == 1 && StormMix.Other(1, 1) == 1 && StormMix.Other(1, 2) == 0, "");
     }
