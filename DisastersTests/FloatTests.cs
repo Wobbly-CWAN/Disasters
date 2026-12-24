@@ -1,0 +1,416 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Disasters;
+using Disasters.Water;
+using Disasters.Weather;
+
+namespace DisastersTests;
+
+/// <summary>What floats in a flood, without the game: lift and ride (B482), the lean (B483), the current (B484), the tiers
+/// (B485), a tired swimmer who takes hold (B489), the stuck rule (B567), the forces' sum (B569), gravity (B570).</summary>
+internal static class FloatTests
+{
+    /// <summary>The game's gravity, not the earth's.</summary>
+    private const double G = 19.62, Dt = 1.0 / 60;
+    private static Action<string, bool, string> _check;
+
+    internal static void Run(Action<string, bool, string> check)
+    {
+        _check = check;
+        Rides();
+        Gravity();
+        Leans();
+        Flows();
+        Tiering();
+        Grabs();
+        Stuck();
+        Sums();
+    }
+
+    private static string Say(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
+
+    // ------------------------------------------------------------------ a rigid box in water
+
+    private sealed class Box
+    {
+        internal Floating F;
+        internal V3 At, Speed, Spin;
+        internal Q Turn = Q.Identity;
+        internal V3 Size, Inertia;
+        internal double Share;
+
+        // The body's place is its centre of mass, a quarter of its height under the middle.
+        internal Box(double x, double y, double z, double mass, double capacity, double righting)
+        {
+            Size = new V3(x, y, z);
+            F = new Floating
+            {
+                Middle = new V3(0, 0.25 * y, 0), Half = new V3(x / 2, y / 2, z / 2), Up = new V3(0, 1, 0), Mass = mass,
+                Capacity = capacity, Righting = righting, High = y,
+            };
+            Inertia = new V3(mass / 12 * (y * y + z * z), mass / 12 * (x * x + z * z), mass / 12 * (x * x + y * y));
+            At = new V3(0, 0.25 * y, 0);
+        }
+
+        internal V3 Up => Turn.Rotate(new V3(0, 1, 0));
+        internal double Tilt => Math.Acos(Math.Max(-1, Math.Min(1, Up.Y))) * 180 / Math.PI;
+        internal V3 Middle => At + Turn.Rotate(F.Middle);
+        internal V3 World(V3 local) => At + Turn.Rotate(local);
+
+        /// <summary>One step: the water's push, its weight, a ground at 0 and whatever else presses on it.</summary>
+        internal void Move(in ModSea.Meeting sea, double gravity, double t, V3 more, V3 moreTurn, double liftBy = G)
+        {
+            var push = FloatRules.Step(F, At, Turn, Speed, Spin, sea, default, liftBy, t);
+            Share = push.Share;
+            var force = push.Force + more + new V3(0, -F.Mass * gravity, 0);
+            var torque = push.Torque + moreTurn;
+            for (int i = 0; i < 8; i++)
+            {
+                var local = F.Middle + new V3((i & 1) == 0 ? -Size.X / 2 : Size.X / 2, (i & 2) == 0 ? -Size.Y / 2 : Size.Y / 2,
+                                              (i & 4) == 0 ? -Size.Z / 2 : Size.Z / 2);
+                var arm = Turn.Rotate(local);
+                double y = At.Y + arm.Y;
+                if (y >= 0) continue;
+                var v = Speed + FloatRules.Cross(Spin, arm);
+                double press = Math.Max(0, -y * 60 * F.Mass - v.Y * 4 * F.Mass);
+                var slide = new V3(v.X, 0, v.Z);
+                var hit = slide * (-press * 0.6 / (slide.Length + 0.05)) + new V3(0, press, 0);
+                force = force + hit;
+                torque = torque + FloatRules.Cross(arm, hit);
+            }
+            Speed = Speed + force * (Dt / F.Mass);
+            At = At + Speed * Dt;
+            var back = new Q(-Turn.X, -Turn.Y, -Turn.Z, Turn.W);
+            var w = back.Rotate(Spin);
+            var m = back.Rotate(torque);
+            var gyro = FloatRules.Cross(w, new V3(Inertia.X * w.X, Inertia.Y * w.Y, Inertia.Z * w.Z));
+            w = w + new V3((m.X - gyro.X) / Inertia.X, (m.Y - gyro.Y) / Inertia.Y, (m.Z - gyro.Z) / Inertia.Z) * Dt;
+            Spin = Turn.Rotate(w);
+            var s = Spin * (Dt / 2);
+            var q = Turn;
+            q = new Q(q.X + s.X * q.W + s.Y * q.Z - s.Z * q.Y, q.Y + s.Y * q.W + s.Z * q.X - s.X * q.Z,
+                      q.Z + s.Z * q.W + s.X * q.Y - s.Y * q.X, q.W - s.X * q.X - s.Y * q.Y - s.Z * q.Z);
+            double n = Math.Sqrt(q.X * q.X + q.Y * q.Y + q.Z * q.Z + q.W * q.W);
+            Turn = new Q(q.X / n, q.Y / n, q.Z / n, q.W / n);
+        }
+    }
+
+    private static ModSea.Meeting Still(double level) => new ModSea.Meeting { Surface = level };
+
+    private static Box Rest(Box box, double level = 6, double seconds = 40, double gravity = G, double liftBy = G)
+    {
+        box.At = new V3(0, level - box.Size.Y / 2, 0);
+        for (double t = 0; t < seconds; t += Dt) box.Move(Still(level), gravity, t, default, default, liftBy);
+        return box;
+    }
+
+    private static DebrisKind Kind(string name) => DebrisKind.All.Single(k => k.Name == name);
+
+    private static Box Debris(string name, double x, double y, double z)
+    {
+        var kind = Kind(name);
+        var box = new Box(x, y, z, kind.Mass, kind.Mass + kind.Extra, 0);
+        if (kind.Rights) box.F.Righting = FloatRules.RightingPerMetre * FloatRules.ShorterSide(box.F.Half, box.F.Up);
+        return box;
+    }
+
+    private static Box Car(double capacity) => new Box(1.9, 1.4, 4, 1000, 1000 * capacity, 0);
+
+    // ------------------------------------------------------------------ B482
+
+    private static void Rides()
+    {
+        var wrong = new List<string>();
+        var seen = new List<string>();
+        void Want(string what, Box box, double share)
+        {
+            Rest(box);
+            seen.Add($"{what} {Say(box.Share)}");
+            if (Math.Abs(box.Share - share) > 0.03) wrong.Add($"{what} {Say(box.Share)} for {Say(share)}");
+        }
+        Want("crate", Debris("crate", 0.9, 0.9, 0.9), 0.29);
+        Want("couch", Debris("couch", 3.7, 1.4, 1.6), 0.51);
+        Want("fridge", Debris("fridge", 1.1, 1.9, 1.0), 0.83);
+        Want("car", Car(FloatRules.CarLift), 0.77);
+        Want("manned car", Car(FloatRules.MannedLift), 0.56);
+
+        // A 24 kg person half a metre off the couch's middle.
+        var couch = Rest(Debris("couch", 3.7, 1.4, 1.6));
+        const double person = 24;
+        for (double t = 0; t < 30; t += Dt)
+        {
+            var at = couch.World(couch.F.Middle + new V3(0.5, couch.Size.Y / 2, 0));
+            var weight = new V3(0, -person * G, 0);
+            couch.Move(Still(6), G, t, weight, FloatRules.Cross(at - couch.At, weight));
+        }
+        double top = couch.World(couch.F.Middle + new V3(0, couch.Size.Y / 2, 0)).Y;
+        if (couch.Tilt >= 20 || top <= 6) wrong.Add($"person: tilt {couch.Tilt:F1}, top {Say(top - 6)} over");
+        seen.Add($"with a person tilt {couch.Tilt:F1}, top {Say(top - 6)} m out");
+
+        // World things ride by their mass, and those too heavy or with a heavy thing's name sink.
+        if (FloatRules.Ride(40) != 0.45 || Math.Abs(FloatRules.Ride(150) - 0.8) > 1e-9 || FloatRules.Capacity(20) < 50
+            || Math.Abs(FloatRules.Capacity(10) - 10 / 0.45) > 1e-9) wrong.Add("ride by mass");
+        if (!FloatRules.Sinks("Anvil_01", 10) || !FloatRules.Sinks("crate", 151) || FloatRules.Sinks("crate", 20)) wrong.Add("sinkers");
+        _check("B482 at gravity 19.62: how much of each lies under, and a person on the couch", wrong.Count == 0,
+               string.Join(", ", wrong.Count == 0 ? seen : wrong));
+    }
+
+    // B570: the spike's lift was written with 9.81 while the game has 19.62, so everything had half the lift.
+    private static void Gravity()
+    {
+        var car = Rest(Car(FloatRules.CarLift), liftBy: 9.81);
+        var couch = Rest(Debris("couch", 3.7, 1.4, 1.6), liftBy: 9.81);
+        bool sink = car.Share > 0.97 && couch.Share > 0.97;
+        var written = new List<string>();
+        foreach (var file in new[] { "FloatRules", "Floaters", "Debris" })
+        {
+            var source = Source($"rule.outside.Water.{file}.cs");
+            if (source != null && Regex.IsMatch(source, @"9\.81|19\.62")) written.Add(file);
+        }
+        _check("B570 lift by the earth's gravity sinks a car and a couch, and no gravity is written in the floating's sources",
+               sink && written.Count == 0 && Source("rule.outside.Water.FloatRules.cs") != null,
+               $"car {Say(car.Share)}, couch {Say(couch.Share)} under; {string.Join(" ", written)}");
+    }
+
+    internal static string Source(string name)
+    {
+        var assembly = typeof(FloatTests).Assembly;
+        var resource = assembly.GetManifestResourceNames().SingleOrDefault(n => n.Replace('/', '.').Replace('\\', '.') == name);
+        if (resource == null) return null;
+        using var reader = new StreamReader(assembly.GetManifestResourceStream(resource));
+        return reader.ReadToEnd();
+    }
+
+    // ------------------------------------------------------------------ B483
+
+    private static void Leans()
+    {
+        var wrong = new List<string>();
+        var seen = new List<string>();
+        foreach (var size in new[] { new V3(1.9, 1.4, 4), new V3(2.4, 2.6, 6) })
+            foreach (double depth in new[] { 2.0, 4.0 })
+            {
+                const int cars = 40;
+                const double rise = 60, hold = 150, fall = 80;
+                var random = new Rng(2);
+                int over = 0, unchosen = 0, chosen = 0;
+                double fastest = 0;
+                for (int n = 0; n < cars; n++)
+                {
+                    var car = new Box(size.X, size.Y, size.Z, 1000, 1000 * FloatRules.CarLift, 0);
+                    car.At = new V3(0, size.Y / 4, 0);
+                    FloatRules.DrawLean(ref car.F, 7, n * 37 + 1000, 1);
+                    bool picked = Math.Abs(car.F.Lean) > Math.PI / 4;
+                    double phase = random.Range(0, 6.28), yaw = random.Range(0, 6.28), k = 2 * Math.PI / 14;
+                    for (double t = 0; t < rise + hold + fall + 15; t += Dt)
+                    {
+                        double level = t < rise + hold ? depth * Math.Min(1, t / rise) : Math.Max(0, depth * (1 - (t - rise - hold) / fall));
+                        double amp = 0.2 * Math.Min(1, level / 2);
+                        var mid = car.Middle;
+                        double wave = k * (mid.X * Math.Cos(yaw) + mid.Z * Math.Sin(yaw)) - 2.9 * t + phase;
+                        var sea = new ModSea.Meeting
+                        {
+                            Surface = level + amp * Math.Sin(wave), Gx = amp * k * Math.Cos(yaw) * Math.Cos(wave),
+                            Gz = amp * k * Math.Sin(yaw) * Math.Cos(wave), Uy = -2.9 * amp * Math.Cos(wave),
+                        };
+                        FloatRules.Leaning(ref car.F, car.Share, t, false, Dt);
+                        car.Move(sea, G, t, default, default);
+                        fastest = Math.Max(fastest, car.Speed.Length);
+                    }
+                    if (picked) chosen++;
+                    if (car.Tilt > 60) over++;
+                    if (!picked && car.Tilt > 30) unchosen++;
+                }
+                seen.Add($"{size.Y} m in {depth} m: {over} over ({chosen} chosen), {fastest:F1} m/s");
+                if (over < 12 || over > 20) wrong.Add($"{size.Y} m in {depth} m: {over} of {cars} over");
+                if (unchosen > 0) wrong.Add($"{size.Y} m in {depth} m: {unchosen} unchosen over 30 degrees");
+                if (fastest > 4) wrong.Add($"{size.Y} m in {depth} m: {fastest:F1} m/s");
+            }
+        _check("B483 of 40 cars 30 to 50 % end over 60 degrees, no unchosen one over 30, none faster than 4 m/s", wrong.Count == 0,
+               string.Join("; ", wrong.Count == 0 ? seen : wrong));
+    }
+
+    // ------------------------------------------------------------------ B484
+
+    private static void Flows()
+    {
+        SeaDepth.Load();
+        Currents.Reset();
+        Currents.Build(SeaDepth.Bed, SeaDepth.Open);
+        var wrong = new List<string>();
+        var random = new Rng(5);
+        var inland = new List<V3>();
+        var sea = new List<V3>();
+        var shore = new List<V3>();
+        for (int i = 0; i < 4_000_000 && (inland.Count < 500 || sea.Count < 200 || shore.Count < 200); i++)
+        {
+            double x = random.Range(-1400, 1400), z = random.Range(-1400, 1400);
+            double open = SeaDepth.Open(x, z), bed = SeaDepth.Bed(x, z);
+            if (open >= 0.999 && sea.Count < 200) sea.Add(new V3(x, 0, z));
+            // 20 m inland of today's shore.
+            else if (open > 0.9 && open < 0.93 && shore.Count < 200) shore.Add(new V3(x, 0, z));
+            else if (open < 0.7 && bed > 7.5 && inland.Count < 500) inland.Add(new V3(x, 0, z));
+        }
+        int still = sea.Concat(shore).Count(p => Currents.At(p.X, p.Z).Length > 1e-9);
+        if (sea.Count < 200 || shore.Count < 200 || still > 0) wrong.Add($"{still} of {sea.Count} + {shore.Count} places carry");
+
+        // The share of places where the current goes uphill, by a bed 20 m either way.
+        double Uphill()
+        {
+            int up = 0, all = 0;
+            foreach (var p in inland)
+            {
+                var way = Currents.At(p.X, p.Z);
+                if (way.Length < 0.25) continue;
+                var to = way * (20 / way.Length);
+                all++;
+                if (SeaDepth.Bed(p.X + to.X, p.Z + to.Z) > SeaDepth.Bed(p.X - to.X, p.Z - to.Z)) up++;
+            }
+            return all == 0 ? 0 : (double)up / all;
+        }
+        for (double t = 0; t < 30; t += Dt) Currents.Step(0.05, Dt, t);
+        double rising = Uphill();
+        double turned = -1;
+        for (double t = 0; t < 10.01; t += Dt)
+        {
+            Currents.Step(-0.05, Dt, 30 + t);
+            if (turned < 0 && Uphill() < 0.5) turned = t;
+        }
+        double falling = Uphill();
+        if (rising < 0.8 || falling > 0.2 || turned < 0 || turned > 10) wrong.Add($"uphill {Say(rising)} rising, {Say(falling)} falling, turned at {turned:F1} s");
+
+        // 500 bodies carried for 600 s of the fall: none passes today's shore.
+        int passed = 0;
+        var bodies = inland.ToArray();
+        for (double t = 0; t < 600; t += 0.5)
+        {
+            Currents.Step(-0.05, 0.5, 40 + t);
+            for (int i = 0; i < bodies.Length; i++) bodies[i] = bodies[i] + Currents.At(bodies[i].X, bodies[i].Z) * 0.5;
+        }
+        foreach (var p in bodies)
+            if (SeaDepth.Open(p.X, p.Z) >= 0.97) passed++;
+        if (bodies.Length < 500 || passed > 0) wrong.Add($"{passed} of {bodies.Length} passed the shore");
+        _check("B484 the current goes uphill while rising, downhill while falling, turns within 10 s, and is nothing at sea and by the shore",
+               wrong.Count == 0, wrong.Count == 0 ? $"uphill {Say(rising)} rising, {Say(falling)} falling, turned in {turned:F1} s, {bodies.Length} bodies kept in" : string.Join("; ", wrong));
+    }
+
+    // ------------------------------------------------------------------ B485
+
+    private static void Tiering()
+    {
+        var wrong = new List<string>();
+        var tiers = new Tiers();
+        var seen = new HashSet<int>();
+        void Run(double seconds, double frame, int most = 3, double step = 0.1)
+        {
+            for (double t = 0; t < seconds; t += frame)
+            {
+                tiers.Frame(frame, step, most);
+                seen.Add(tiers.Tier);
+            }
+        }
+        if (tiers.Tier != 1) wrong.Add("starts at " + tiers.Tier);
+        Run(30, 0.040);
+        if (tiers.Tier != 0) wrong.Add("40 ms: " + tiers.Tier);
+        seen.Clear();
+        Run(30, 0.040);
+        if (seen.Count != 1 || tiers.Tier != 0) wrong.Add("40 ms doesn't stay at 0");
+        Run(90, 0.010);
+        if (tiers.Tier != 3) wrong.Add("10 ms: " + tiers.Tier);
+        seen.Clear();
+        Run(60, 0.020);
+        if (seen.Count != 1) wrong.Add("20 ms flaps");
+        Run(1, 0.010, 1);
+        if (tiers.Tier > 1) wrong.Add("over its most");
+        Run(10, 0.010, 3, 0.7);
+        if (tiers.Tier != 0) wrong.Add("a dear step: " + tiers.Tier);
+        Run(20, 0.010);
+        if (tiers.Tier != 0) wrong.Add("up within 30 s of a step down");
+        for (int i = 0; i < 4; i++)
+            if (Tiers.Debris[i] <= 0 || i > 0 && (Tiers.Debris[i] <= Tiers.Debris[i - 1] || Tiers.Cars[i] <= Tiers.Cars[i - 1] || Tiers.Things[i] <= Tiers.Things[i - 1]))
+                wrong.Add("caps");
+        _check("B485 40 ms frames go down to tier 0 and stay, 10 ms up to 3, 20 ms change nothing", wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    // ------------------------------------------------------------------ B489
+
+    private static void Grabs()
+    {
+        var clock = new SwimClock();
+        double lift = 1;
+        for (double t = 0; t < 70; t += 0.02) lift = clock.Step(0.02, true, false, false, 40);
+        double tired = lift, held = clock.Step(0.02, true, false, true, 40);
+        _check("B489 a tired swimmer who takes hold has all their lift back in the same step", tired == 0 && held == 1, $"{tired} then {held}");
+    }
+
+    // ------------------------------------------------------------------ B567
+
+    private static void Stuck()
+    {
+        var wrong = new List<string>();
+        foreach (int id in new[] { 4, 5 })
+        {
+            var rule = new StuckRule();
+            var drift = new V3(1, 0, 0);
+            double turned = -1, back = -1, side = 0;
+            for (double t = 0; t < 12; t += 0.02)
+            {
+                var use = rule.Step(0.02, 0.1, drift, id);
+                bool other = Math.Abs(use.Z) > 1e-6;
+                if (other && turned < 0) { turned = t; side = use.Z; }
+                if (!other && turned >= 0 && back < 0) back = t;
+            }
+            if (Math.Abs(turned - 3) > 0.05 || Math.Abs(back - turned - 5) > 0.05) wrong.Add($"{id}: turned at {turned:F2}, back at {back:F2}");
+            if (side > 0 != (id % 2 == 0)) wrong.Add($"{id}: to the wrong side");
+        }
+        var free = new StuckRule();
+        for (double t = 0; t < 10; t += 0.02)
+            if (free.Step(0.02, 0.5, new V3(1, 0, 0), 4).Z != 0 || free.Step(0.02, 0.1, new V3(0.3, 0, 0), 4).Z != 0) { wrong.Add("turned without being stuck"); break; }
+        _check("B567 a stuck body's drift turns after 3 s, for 5 s, left for even ids and right for odd", wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    // ------------------------------------------------------------------ B569
+
+    private static void Sums()
+    {
+        var random = new Rng(9);
+        double worst = 0;
+        for (int n = 0; n < 1000; n++)
+        {
+            var f = new Floating
+            {
+                Middle = new V3(random.Range(-1, 1), random.Range(-1, 1), random.Range(-1, 1)),
+                Half = new V3(random.Range(0.2, 2), random.Range(0.2, 2), random.Range(0.2, 2)),
+                Com = new V3(random.Range(-1, 1), random.Range(-1, 1), random.Range(-1, 1)), Up = new V3(0, 1, 0),
+                Mass = random.Range(5, 2000), Capacity = random.Range(5, 3000), High = random.Range(0.4, 4),
+            };
+            double x = random.Range(-1, 1), y = random.Range(-1, 1), z = random.Range(-1, 1), w = random.Range(-1, 1);
+            double norm = Math.Sqrt(x * x + y * y + z * z + w * w);
+            if (norm < 0.1) continue;
+            var turn = new Q(x / norm, y / norm, z / norm, w / norm);
+            var at = new V3(random.Range(-50, 50), random.Range(5, 9), random.Range(-50, 50));
+            var sea = new ModSea.Meeting { Surface = random.Range(5, 9), Gx = random.Range(-0.2, 0.2), Gz = random.Range(-0.2, 0.2) };
+            var push = FloatRules.Step(f, at, turn, default, default, sea, default, G, 0);
+            V3 force = default, torque = default;
+            var middle = at + turn.Rotate(f.Middle);
+            foreach (int a in new[] { -1, 1 })
+                foreach (int b in new[] { -1, 1 })
+                    foreach (int c in new[] { -1, 1 })
+                    {
+                        var p = at + turn.Rotate(f.Middle + new V3(a * f.Half.X / 2, b * f.Half.Y / 2, c * f.Half.Z / 2));
+                        double surface = sea.Surface + sea.Gx * (p.X - middle.X) + sea.Gz * (p.Z - middle.Z);
+                        double under = Math.Max(0, Math.Min(1, (surface - p.Y + f.High / 4) / (f.High / 2)));
+                        var one = new V3(0, f.Capacity * G * under / 8, 0);
+                        force = force + one;
+                        torque = torque + FloatRules.Cross(p - (at + turn.Rotate(f.Com)), one);
+                    }
+            // Still water and a still body: nothing but the lift.
+            worst = Math.Max(worst, Math.Max((push.Force - force).Length, (push.Torque - torque).Length) / Math.Max(1, force.Length));
+        }
+        _check("B569 the one force and torque are the eight points' summed", worst < 1e-9, $"worst {worst:E1} over 1000 poses");
+    }
+}
