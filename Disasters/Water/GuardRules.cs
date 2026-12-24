@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace Disasters.Water
@@ -147,6 +148,14 @@ namespace Disasters.Water
             }
             there = best >= 0 && least < Same;
             return there || nearest ? best : -1;
+        }
+
+        /// <summary>The last part of each scene and path: the names an object must have to be a missing thing.</summary>
+        internal static HashSet<string> Names(IEnumerable<string> homes)
+        {
+            var names = new HashSet<string>();
+            foreach (var home in homes) names.Add(home.Substring(home.LastIndexOf('/') + 1));
+            return names;
         }
 
         /// <summary>The same thing again after a load: by scene, path and start place, never by an instance id.</summary>

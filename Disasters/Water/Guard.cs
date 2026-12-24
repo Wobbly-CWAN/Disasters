@@ -555,30 +555,41 @@ namespace Disasters.Water
             return !leaving && Loaded(r.Last);
         }
 
-        // Something that should be there again: those at their old places first, then what had drifted when first seen.
+        // Something that should be there again: those at their old places first, then what had drifted when first seen. An object
+        // whose name is no missing thing's is left before its parents and path are asked for: each is a string of the game's.
         private static void Find()
         {
-            var loose = Object.FindObjectsOfType<DynamicObject>();
+            if (Gone.Count == 0) return;
+            // A name with a slash in it isn't the last part of its path: then every object is asked.
+            var names = GuardRules.Names(Gone.Keys);
+            foreach (var list in Gone.Values)
+                foreach (var r in list)
+                    if (r.Name.IndexOf('/') >= 0) names = null;
+            var sought = new List<(DynamicObject Loose, PlayerVehicle Car, Transform At, string Scene, string Path)>();
+            foreach (var one in Object.FindObjectsOfType<DynamicObject>()) Seek(one, null, names, sought);
+            foreach (var car in Cars) Seek(null, car, names, sought);
             foreach (bool nearest in new[] { false, true })
             {
                 if (Gone.Count == 0) return;
-                foreach (var one in loose)
-                    if (!ByObject.ContainsKey(one.gameObject.GetInstanceID()) && !one.GetComponentInParent<PlayerVehicle>())
-                        Reattach(one, null, nearest);
-                foreach (var car in Cars)
-                    if (!ByObject.ContainsKey(car.gameObject.GetInstanceID())) Reattach(null, car, nearest);
+                foreach (var one in sought)
+                {
+                    if (ByObject.ContainsKey(one.At.gameObject.GetInstanceID())) continue;
+                    var r = Back(one.Scene, one.Path, one.At.position, nearest, out bool there);
+                    if (r == null) continue;
+                    Rejoin(r, one.Loose, one.Car, there);
+                    if (one.Loose) one.Loose.SetOverrideDestroyInWater(true);
+                }
             }
         }
 
-        private static void Reattach(DynamicObject loose, PlayerVehicle car, bool nearest)
+        private static void Seek(DynamicObject loose, PlayerVehicle car, HashSet<string> names,
+                                 List<(DynamicObject, PlayerVehicle, Transform, string, string)> sought)
         {
             var at = car ? car.transform : loose.transform;
-            // A spawned thing is never one that the world built anew.
-            if (Spawned(at.GetComponent<WorldDynamicObject>())) return;
-            var r = Back(at.gameObject.scene.name, DryPlaces.PathOf(at), at.position, nearest, out bool there);
-            if (r == null) return;
-            Rejoin(r, loose, car, there);
-            if (loose) loose.SetOverrideDestroyInWater(true);
+            if (names != null && !names.Contains(at.name) || ByObject.ContainsKey(at.gameObject.GetInstanceID())) return;
+            // A car is looked for as a car. A spawned thing is never one that the world built anew.
+            if (loose && loose.GetComponentInParent<PlayerVehicle>() || Spawned(at.GetComponent<WorldDynamicObject>())) return;
+            sought.Add((loose, car, at, at.gameObject.scene.name, DryPlaces.PathOf(at)));
         }
 
         private static void Still(Record r)

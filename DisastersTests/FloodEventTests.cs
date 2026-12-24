@@ -28,7 +28,47 @@ internal static class FloodEventTests
         Words();
         Together();
         Caught();
+        Sought();
         NoWrites();
+    }
+
+    // B566: the search for missing things, with the objects filtered by name first, gives what asking every object gave.
+    private static void Sought()
+    {
+        // Missing: scene, path and where each started. The same name in two scenes, nested paths, two of one path.
+        var missing = new (string Home, double Start)[]
+        {
+            ("Town/Props/Stall/Crate", 0), ("Harbour/Props/Stall/Crate", 40), ("Town/Props/Crate/Lid", 5), ("Town/Bench", 10),
+            ("Town/Bench", 20), ("Town/Gone", 1),
+        };
+        var objects = new (string Name, string Home, double At)[]
+        {
+            ("Crate", "Town/Props/Stall/Crate", 0.1), ("Crate", "Harbour/Props/Stall/Crate", 55), ("Crate", "Town/Props/Crate", 5),
+            ("Lid", "Town/Props/Crate/Lid", 5.1), ("Bench", "Town/Bench", 19.9), ("Bench", "Town/Bench", 14), ("Bench", "Town/Bench", 300),
+            ("Barrel", "Town/Barrel", 2), ("Gone", "Town/Other/Gone", 1),
+        };
+        string Run(bool filtered)
+        {
+            var names = GuardRules.Names(missing.Select(m => m.Home));
+            var left = missing.Select((m, i) => (m.Home, m.Start, Index: i)).ToList();
+            var taken = new int[objects.Length];
+            Array.Fill(taken, -1);
+            foreach (bool nearest in new[] { false, true })
+                for (int i = 0; i < objects.Length; i++)
+                {
+                    var one = objects[i];
+                    if (taken[i] >= 0 || filtered && !names.Contains(one.Name)) continue;
+                    var list = left.Where(m => m.Home == one.Home).ToList();
+                    int match = GuardRules.Match(list.Count, n => Math.Abs(list[n].Start - one.At), nearest, out _);
+                    if (match < 0) continue;
+                    taken[i] = list[match].Index;
+                    left.Remove(list[match]);
+                }
+            return string.Join(",", taken);
+        }
+        string every = Run(false), named = Run(true);
+        _check("B566 the search by name first gives the same records as asking every object",
+               every == named && every == "0,1,-1,2,4,3,-1,-1,-1", $"every: {every}; by name: {named}");
     }
 
     // B481: asking whether one may start changes nothing. Read from the source, as it needs the game.
