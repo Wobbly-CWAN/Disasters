@@ -427,6 +427,8 @@ namespace Disasters
                 var scope = ModScope.Begin(Settings.File, "tornado");
                 if (scope.Ended) return false;
                 _scope = scope;
+                // Runs after the undo below: whatever that let go of has the game's controls back by now.
+                scope.OnEnd(Claims.EndAll);
                 ObjectCatch.BackupOnce();
                 Walls.Read();
                 scope.OnEnd(() =>
