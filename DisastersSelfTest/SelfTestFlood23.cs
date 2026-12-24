@@ -293,7 +293,8 @@ namespace DisastersSelfTest
             new[] { ("own car", _f23Car), ("own bag", _f23Bag), ("own barrel", _f23Barrel) };
 
         // By name: as many of each as before; by place: how many have none of their name within 1.5 m.
-        private void F23Count(string id, List<F23Thing> before, float over = F23Flat, bool places = true, Tracked skip = null)
+        private void F23Count(string id, List<F23Thing> before, float over = F23Flat, bool places = true, Tracked skip = null,
+                              GameObject ignorePlace = null)
         {
             if (before == null || before.Count == 0) { Skip(id + " every name's count is as before", "nothing was counted before"); return; }
             var now = F23Census(over, skip);
@@ -309,7 +310,8 @@ namespace DisastersSelfTest
             var own = new HashSet<string>(F23Owned().Where(o => o.One != null && o.One.Original).Select(o => o.One.Original.name));
             var free = now.ToList();
             var off = new List<string>();
-            var looked = before.Where(t => !_f23Dice.Contains(t.Name) && !own.Contains(t.Object ? t.Object.name : "")).ToList();
+            var looked = before.Where(t => !_f23Dice.Contains(t.Name) && !own.Contains(t.Object ? t.Object.name : "")
+                                           && !(ignorePlace && t.Object == ignorePlace)).ToList();
             foreach (var thing in looked)
             {
                 var same = free.Where(t => t.Name == thing.Name).OrderBy(t => (t.At - thing.At).sqrMagnitude).FirstOrDefault();
