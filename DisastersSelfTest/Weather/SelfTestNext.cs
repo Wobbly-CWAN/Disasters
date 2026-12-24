@@ -43,6 +43,7 @@ namespace DisastersSelfTest
             });
             yield return Guard("next A the save's baseline join", BaselineJoin(), 120f);
             int before = _unlocked.Count;
+            var handOut = _unlocked.ToList();
             Info($"DATA next A: the baseline join unlocked {before} things{(before == 0 ? ": the save was already dealt with" : "")}");
             foreach (var line in _unlocked) Info($"DATA next A baseline: {line}");
             _unlocked.Clear();
@@ -88,7 +89,7 @@ namespace DisastersSelfTest
             yield return DropJoinedPlayers();
             foreach (var boat in moored) _fleet.Add(boat);
             yield return ClearFleet();
-            yield return Guard("next save after", SaveAfter(copies), 90f);
+            yield return Guard("next save after", SaveAfter(copies, handOut), 90f);
             Check("next save: nothing was unlocked after the baseline", _unlocked.Count == 0,
                   _unlocked.Count == 0 ? $"{before} lines at the baseline join" : string.Join("; ", _unlocked.Take(8)));
             NextOff();
@@ -729,8 +730,8 @@ namespace DisastersSelfTest
                     var hip = other.GetHipRigidbody().position;
                     if (balls.Count > 0 && balls.All(b => Vector3.Distance(b, hip) > 25f))
                     {
-                        var middle = balls.Aggregate(Vector3.zero, (a, b) => a + b) / balls.Count;
-                        PutAt(other, middle.x, middle.z + 6f);
+                        // Beside one ball: the middle of two that drifted apart can be over 25 m from both, every step again.
+                        PutAt(other, balls[0].x, balls[0].z + 6f);
                         settled = Time.time + 1f;
                         Info($"DATA next E: the second player put back by the balls at {Time.time - began:F0} s");
                     }
@@ -877,6 +878,17 @@ namespace DisastersSelfTest
             }
             else Skip("next G picture of a floating player", "no living second player");
             var boat = moored.FirstOrDefault(b => b.Vehicle && HeldBoat(b) != null);
+            var drifted = boat == null ? moored.FirstOrDefault(b => b.Vehicle) : null;
+            var who = LocalPcs().Count > 1 && Character(1) && !Character(1).IsDead() ? Character(1) : Character(0);
+            if (drifted != null && who)
+            {
+                // With the anchors off the boats drift out of every player's reach: go to one.
+                var to = drifted.Vehicle.transform.position;
+                PutAt(who, to.x, to.z + 10f);
+                var near = new Outcome();
+                yield return Until(() => HeldBoat(drifted) != null, 15f, near);
+                if (near.Ok) boat = drifted;
+            }
             if (boat == null) { Skip("next G pictures of an anchored boat and the pale area", "no held boat"); Unpin(); yield break; }
             var middle = boat.Vehicle.transform.position;
             yield return Pin(middle + new Vector3(10f, 6f, -10f), middle);
