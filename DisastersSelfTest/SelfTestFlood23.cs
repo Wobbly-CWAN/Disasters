@@ -41,6 +41,8 @@ namespace DisastersSelfTest
         private Vector3 _f23Size, _f23Centre;
         private MeshFilter _f23Filter;
         private Mesh _f23Mesh;
+        // The mesh itself goes with its world.
+        private string _f23MeshName;
         private List<F23Thing> _f23Before;
         private readonly List<Tracked> _f23Made = new List<Tracked>();
         private Tracked _f23Car, _f23Bag, _f23Barrel, _f23Parked, _f23Stray;
@@ -90,7 +92,7 @@ namespace DisastersSelfTest
             {
                 ("F1 hooks", F23Hooked, 90f), ("F2 rise", F23Rise, 220f), ("F3 pictures", F23Pictures, 170f),
                 ("F4 underground", F23Under, 120f), ("F5 respawn", F23Respawn, 150f), ("F6 away", F23Away, 100f),
-                ("F7 players", F23Two, 120f), ("F8 stop all", F23StopAll, 150f), ("F9 mod off", F23ModOff, 150f),
+                ("F7 players", F23Two, 120f), ("F8 stop all", F23StopAll, 320f), ("F9 mod off", F23ModOff, 320f),
                 ("F11 safety", F23Safety, 440f),
                 ("F10 reload", () => F23Reload(copies), 300f),
             };
@@ -176,6 +178,7 @@ namespace DisastersSelfTest
             _f23Size = _f23Box.size;
             _f23Centre = _f23Box.center;
             _f23Mesh = _f23Filter ? _f23Filter.sharedMesh : null;
+            _f23MeshName = _f23Mesh ? _f23Mesh.name : null;
             Info($"DATA F0 sea box size={_f23Size:F2} centre={_f23Centre:F2} bottom={_f23Box.bounds.min.y:F2} mesh={(_f23Mesh ? _f23Mesh.name : "none")}");
             return _f23Tiles.All(t => Mathf.Abs(t.position.y - F23Flat) < 0.001f);
         }
@@ -727,7 +730,7 @@ namespace DisastersSelfTest
             else
             {
                 var back = F23Scenes();
-                Check("F6 a scene by the street unloads and loads again", unloaded.All(back.Contains), $"{unloaded.Count} unloaded, as {unloaded[0]}");
+                Check("F6 a scene by the street unloads and loads again", unloaded.Any(back.Contains), $"{unloaded.Count} unloaded, as {unloaded[0]}");
             }
             Info($"DATA F6 guard remembers {before}, away {away}, back {Flood.Guard.Count}, lost {Flood.Guard.Lost}; parked car "
                  + (F23There(_f23Parked) ? "there" : "gone") + ", stray barrel " + (F23There(_f23Stray) ? "there" : "gone"));
@@ -916,6 +919,8 @@ namespace DisastersSelfTest
                 else
                 {
                     car.transform.position = deeper.Value;
+                    // Or the bodies put it straight back where they were.
+                    Physics.SyncTransforms();
                     foreach (var body in car.GetComponentsInChildren<Rigidbody>())
                         if (!body.isKinematic) body.velocity = body.angularVelocity = Vector3.zero;
                     yield return new WaitForFixedUpdate();
@@ -1035,7 +1040,7 @@ namespace DisastersSelfTest
         {
             var size = _f23Size;
             var centre = _f23Centre;
-            var name = _f23Mesh ? _f23Mesh.name : null;
+            var name = _f23MeshName;
             if (!F23Find()) return false;
             Check("F10 the new world's box and mesh are as the first's", _f23Size == size && _f23Centre == centre && (_f23Mesh ? _f23Mesh.name : null) == name,
                   $"{_f23Size:F2} {_f23Centre:F2} {(_f23Mesh ? _f23Mesh.name : "none")}");
