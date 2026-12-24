@@ -8,12 +8,13 @@ using Disasters.Weather;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
+using Settings = Disasters.Settings;
 
 namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        private int _vsync, _rate;
+        private int _seaVsync, _rate;
         private bool _uncapped;
         private ModCameraHook _fogGame, _fogHad;
         // The fog's end as the game had it and as the camera drew with it, at the last render.
@@ -25,14 +26,14 @@ namespace DisastersSelfTest
             _uncapped = on;
             if (on)
             {
-                _vsync = QualitySettings.vSyncCount;
+                _seaVsync = QualitySettings.vSyncCount;
                 _rate = Application.targetFrameRate;
                 QualitySettings.vSyncCount = 0;
                 Application.targetFrameRate = -1;
             }
             else
             {
-                QualitySettings.vSyncCount = _vsync;
+                QualitySettings.vSyncCount = _seaVsync;
                 Application.targetFrameRate = _rate;
             }
         }

@@ -49,9 +49,9 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind, engine or census (slice 1c), look (slices 1c-2 and 2), cost (B54), coast (the outermost beaches, boats and the open sea), catch or saves (slice 4a; saves on a copy of a real save), players (players on foot and shelter), driven (cars with a driver), air (planes and helicopters), airfly (the flown ones many times, with what they hit), several (several tornados with two players in them), indoors (shelter in buildings and caves), storm or events (slice 5), night (slice 6), rain (the storm with a tornado), dust (the dust along the ground, with pictures), rooms (the storm kept out of buildings, with pictures), longer (how tornados end), bigger (the bigger tornados), playtest (the playtest candidate's sections, chosen by Only), fivecost (frame times with five), release (longer, then air), releaseshots (pictures for the release), compat (the short run for every game version), claims (airfly, then what is claimed for other mods), claims-short (airfly with its claims, then B56 three times), or all of them in one launch.");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind, engine or census (slice 1c), look (slices 1c-2 and 2), cost (B54), coast (the outermost beaches, boats and the open sea), catch or saves (slice 4a; saves on a copy of a real save), players (players on foot and shelter), driven (cars with a driver), air (planes and helicopters), airfly (the flown ones many times, with what they hit), several (several tornados with two players in them), indoors (shelter in buildings and caves), storm or events (slice 5), night (slice 6), rain (the storm with a tornado), dust (the dust along the ground, with pictures), rooms (the storm kept out of buildings, with pictures), longer (how tornados end), bigger (the bigger tornados), playtest (the playtest candidate's sections, chosen by Only), fivecost (frame times with five), release (longer, then air), releaseshots (pictures for the release), compat (the short run for every game version), claims (airfly, then what is claimed for other mods), claims-short (airfly with its claims, then B56 three times), waves (the storm sea), joint (waves, then compat), or all of them in one launch.");
             _skip = Config.Bind("SelfTest", "Skip", "", "Mode = claims: airfly leaves the flights out. Mode = all: comma list of runs or tags (seed, free) to leave out (saves, tornado, live, super, wind, engine, census, look, catch, players, indoors, driven, several, storm, stormwind, events, night, rain, dust, rooms, bigger, cost).");
-            _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11); empty = all.");
+            _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11; waves and joint: R10 to R14, P1 to P4; compat and joint: K1 to K7); empty = all.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
             bool loaded = PluginLoaded("cwan.disasters");
@@ -62,6 +62,17 @@ namespace DisastersSelfTest
             RandomEvents.Off = true;
             // The other sections time their tornados from the press: only B199 warns.
             Tuning.Warning = 0;
+            if (_mode.Value == "waves" || _mode.Value == "joint")
+            {
+                // The storm sea (Weather/); "joint" then runs the short tornado run in the same launch.
+                yield return WavesRun();
+                if (_mode.Value == "joint")
+                {
+                    AfterWaves();
+                    yield return Compat();
+                }
+                yield break;
+            }
             if (_mode.Value == "storm" || _mode.Value == "events" || _mode.Value == "night" || _mode.Value == "rain" || _mode.Value == "dust" || _mode.Value == "rooms" || _mode.Value == "longer")
             {
                 yield return _mode.Value == "storm" ? StormSection() : _mode.Value == "events" ? EventsSection()
@@ -235,6 +246,7 @@ namespace DisastersSelfTest
 
         protected override void Restore()
         {
+            RestoreWaves();
             RestoreClaims();
             RestoreLive();
             RestoreLook();

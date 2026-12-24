@@ -10,6 +10,7 @@ using ModdingToolkit.Testing;
 using NWH.DWP2.WaterObjects;
 using UnityEngine;
 using Object = UnityEngine.Object;
+using Settings = Disasters.Settings;
 
 namespace DisastersSelfTest
 {
@@ -96,8 +97,18 @@ namespace DisastersSelfTest
             };
         }
 
+        // Between the sea's run and another: its settings and its weather go back.
+        private void AfterWaves()
+        {
+            RestoreWaves();
+            _skyBack?.Invoke();
+            _skyBack = null;
+        }
+
+        // Also after a run without the sea, which it leaves alone.
         private void RestoreWaves()
         {
+            if (_tuningBack == null) return;
             _tuningBack?.Invoke();
             _tuningBack = null;
             _throttle = _rudder = 0f;
@@ -143,7 +154,7 @@ namespace DisastersSelfTest
         // Somewhere dry to stand by the boats: nothing of it can be seen.
         private void Platform()
         {
-            _platform = new GameObject("WildWeatherSelfTest platform") { layer = LayerMask.NameToLayer("World") };
+            _platform = new GameObject("DisastersSelfTest sea platform") { layer = LayerMask.NameToLayer("World") };
             _platform.transform.position = Deck - Vector3.up * 0.5f;
             ModInterop.AddComponent<BoxCollider>(_platform).size = new Vector3(8f, 1f, 8f);
         }
@@ -240,7 +251,7 @@ namespace DisastersSelfTest
         private IEnumerator ClearFleet()
         {
             _throttle = _rudder = 0f;
-            if (_driven) yield return DrivenDone();
+            if (_driven) yield return SeaDrivenDone();
             foreach (var boat in _fleet)
             {
                 Refind(boat);
@@ -421,7 +432,7 @@ namespace DisastersSelfTest
             boat.Told = false;
             if (_pedal != null) yield break;
             _pedal = ModPatches.Group(this, "test throttle " + (++_groups), g => g.Patch(
-                g.Method(typeof(PlayerBoatMovement), "SimulateInput", typeof(BoatInput)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(Throttle))));
+                g.Method(typeof(PlayerBoatMovement), "SimulateInput", typeof(BoatInput)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(Helm))));
             Check($"{id}: the throttle patch applies", _pedal.Active, _pedal.Error);
         }
 
@@ -477,7 +488,7 @@ namespace DisastersSelfTest
             var times = new List<float>();
             int draws = WaveView.Draws, jobs = WaveView.Jobs, steps = WaveBoats.Steps;
             double main = WaveView.MainMs, job = WaveView.JobMs, boats = WaveBoats.StepMs;
-            yield return FrameTimes(times);
+            yield return FrameTimes(times, 20f);
             int drawn = WaveView.Draws - draws, done = WaveView.Jobs - jobs, stepped = WaveBoats.Steps - steps;
             double perDraw = drawn > 0 ? (WaveView.MainMs - main) / drawn : 0, perJob = done > 0 ? (WaveView.JobMs - job) / done : 0,
                    perStep = stepped > 0 ? (WaveBoats.StepMs - boats) / stepped : 0;
@@ -495,7 +506,7 @@ namespace DisastersSelfTest
                 .Select(t => (t.Tile, t.Box, t.Tile.position.y, t.Box ? t.Box.size : Vector3.zero, t.Box ? t.Box.center : Vector3.zero)).ToList();
 
         private static int FloatsOnOurs() => Object.FindObjectsOfType<WaterObject>()
-            .Count(f => f.CurrentWaterDataProvider && f.CurrentWaterDataProvider.gameObject.name == "Wild Weather sea waves");
+            .Count(f => f.CurrentWaterDataProvider && f.CurrentWaterDataProvider.gameObject.name == "Disasters sea waves");
 
         private IEnumerator SeaOff(List<(Transform Tile, BoxCollider Box, float Y, Vector3 Size, Vector3 Centre)> tiles)
         {
@@ -518,7 +529,7 @@ namespace DisastersSelfTest
                                                     && (!t.Box || t.Box.size == t.Size && t.Box.center == t.Centre)), $"{tiles.Count} tiles");
             Check("R9 the game's sea is shown", tiles.Count > 0 && tiles.All(t => t.Tile && t.Tile.GetComponentsInChildren<MeshRenderer>().All(r => !r.forceRenderingOff)));
             Check("R9 no float has our water, no handle is left, the hooks are gone",
-                  FloatsOnOurs() == 0 && !GameObject.Find("Wild Weather waves handle") && !WaveView.Hooked,
+                  FloatsOnOurs() == 0 && !GameObject.Find("Disasters waves handle") && !WaveView.Hooked,
                   $"{FloatsOnOurs()} floats, hooked {WaveView.Hooked}");
         }
     }

@@ -9,6 +9,7 @@ using System.Linq;
 using Disasters.Weather;
 using ModdingToolkit.Testing;
 using UnityEngine;
+using Settings = Disasters.Settings;
 
 namespace DisastersSelfTest
 {

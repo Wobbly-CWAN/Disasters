@@ -473,7 +473,7 @@ namespace DisastersSelfTest
 
         // ------------------------------------------------------------------ R8, and the costs
 
-        private IEnumerator TwoPlayers()
+        private IEnumerator SeaTwoPlayers()
         {
             yield return AtHeight("R8", High);
             yield return Launch("motorboat", MotorBoat, -20f, 30f, 90f);
