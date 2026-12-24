@@ -431,7 +431,7 @@ namespace Disasters.Weather
                 return;
             }
             // In high waves the weight sits higher. Not on the jet ski, which balances itself, or without a hull.
-            double rough = BoatRules.Rough(sea.Height, depth);
+            double rough = BoatRules.Rough(sea.Height, depth, SeaDepth.Open(com.x, com.z));
             if (rough > 0 && boat.Beam >= 2.5)
             {
                 var weight = BoatRules.WeightTurn(new V3(up.x, up.y, up.z), body.mass, Physics.gravity.magnitude, Tuning.WaveHighWeight * rough);

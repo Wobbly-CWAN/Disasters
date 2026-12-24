@@ -56,6 +56,7 @@ internal static partial class Tests
         Add("longer", 25, () => LongerTests.Run(Check));
         Add("sound", 2, () => { IconTests.Run(Check); Loudness(); });
         Add("unchanged", 8, Unchanged);
+        Add("flood", 6, () => DisastersTests.FloodTests.Run(Check));
         Add("weather-rule", 1, () => DisastersTests.Weather.RuleTests.Run(Check));
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {

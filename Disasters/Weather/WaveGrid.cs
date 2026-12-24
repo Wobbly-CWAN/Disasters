@@ -29,7 +29,8 @@ namespace Disasters.Weather
         };
         internal readonly WaveFoam Foam = new WaveFoam();
         // Every point's place in the world and the water's depth there, for the same centre.
-        internal readonly double[] Wx = new double[WaveGrid.Points], Wz = new double[WaveGrid.Points], Depth = new double[WaveGrid.Points];
+        internal readonly double[] Wx = new double[WaveGrid.Points], Wz = new double[WaveGrid.Points], Depth = new double[WaveGrid.Points],
+                                   Open = new double[WaveGrid.Points];
         /// <summary>The centre the places, coordinates and patches were worked out for: they depend on the place alone.</summary>
         internal double LaidX = double.NaN, LaidZ = double.NaN;
         /// <summary>Whether the last fill worked them out again.</summary>
@@ -340,8 +341,8 @@ namespace Disasters.Weather
 
         /// <summary>The chop's strength for <see cref="Chop"/>: <paramref name="ripples"/> over 1 only strengthens the
         /// pictures, so boats never float off the water.</summary>
-        internal static double ChopStrength(double height, double depth, double ripples) =>
-            height > 0 ? 0.09 * Smooth(0, 3, height) * Math.Min(1, 0.8 * depth / height) * Math.Min(1, ripples) : 0;
+        internal static double ChopStrength(double height, double depth, double ripples, double open = 1) =>
+            height > 0 ? 0.09 * Smooth(0, 3, height) * Math.Min(1, 0.8 * depth * open / height) * Math.Min(1, ripples) : 0;
 
         /// <summary>How far the water before a camera is kept under it: 1 above the flat level or above the water, and in a
         /// held boat; 0 for a diver.</summary>
@@ -410,7 +411,7 @@ namespace Disasters.Weather
                         if (k < NearPoints && away < ChopTo && depth > 0.05)
                         {
                             double close_ = 1 - Smooth(ChopFrom, ChopTo, away);
-                            Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * ChopStrength(height, depth, ripples), ref y, ref gx, ref gz);
+                            Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * ChopStrength(height, depth, ripples, sheet.Open[k]), ref y, ref gx, ref gz);
                         }
                         double edge = Edge[k] * (1 - Smooth(WorldFade, Rim, Math.Max(Math.Abs(wx), Math.Abs(wz))));
                         y *= edge;
@@ -520,7 +521,9 @@ namespace Disasters.Weather
                     wz += Math.Floor(cz / size + 0.5) * size;
                     wx = wx < -Rim ? -Rim : wx > Rim ? Rim : wx;
                     wz = wz < -Rim ? -Rim : wz > Rim ? Rim : wz;
-                    sheet.Depth[k] = SeaDepth.At(wx, wz);
+                    // Filled on another thread, which never reads the sea's level.
+                    sheet.Depth[k] = SeaDepth.At(wx, wz, Sea.Flat);
+                    if (k < NearPoints) sheet.Open[k] = SeaDepth.Open(wx, wz);
                 }
                 sheet.Wx[k] = wx;
                 sheet.Wz[k] = wz;
