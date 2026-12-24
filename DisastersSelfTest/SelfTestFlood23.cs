@@ -20,6 +20,7 @@ namespace DisastersSelfTest
     public partial class SelfTest
     {
         private const float F23Flat = 6.5f, F23Peak = 41.5f, F23Top = 48f;
+        private const string F23Ball = "699aa1bdd52eb604c8d90e10550c36ec", F23Cellar = "City_Underground";
         private static readonly Vector3 F23Street = new Vector3(-283.6f, 39.4f, -212.5f);
         private static readonly string[] F23Hooks =
         {
@@ -42,7 +43,12 @@ namespace DisastersSelfTest
         private Mesh _f23Mesh;
         private List<F23Thing> _f23Before;
         private readonly List<Tracked> _f23Made = new List<Tracked>();
-        private Tracked _f23Car, _f23Bag, _f23Barrel;
+        private Tracked _f23Car, _f23Bag, _f23Barrel, _f23Parked, _f23Stray;
+        private string _f23CarAddress;
+        /// <summary>Names whose number the game changes by itself: the control trip without a flood finds them.</summary>
+        private HashSet<string> _f23Dice;
+        private GameObject _f23Hold;
+        private string _f23Loaded;
         private static readonly Dictionary<int, string> F23Watched = new Dictionary<int, string>();
         private static readonly Dictionary<string, int> F23Events = new Dictionary<string, int>();
         private PatchGroup _f23Ears;
@@ -82,10 +88,10 @@ namespace DisastersSelfTest
             F23Ears();
             var sections = new (string Name, Func<IEnumerator> Run, float Limit)[]
             {
-                ("F1 hooks", F23Hooked, 90f), ("F2 rise", F23Rise, 220f), ("F3 pictures", F23Pictures, 120f),
-                ("F4 underground", F23Under, 90f), ("F5 respawn", F23Respawn, 130f), ("F6 away", F23Away, 100f),
-                ("F7 players", F23Two, 120f), ("F8 stop all", F23StopAll, 90f), ("F9 mod off", F23ModOff, 90f),
-                ("F11 safety", F23Safety, 420f),
+                ("F1 hooks", F23Hooked, 90f), ("F2 rise", F23Rise, 220f), ("F3 pictures", F23Pictures, 170f),
+                ("F4 underground", F23Under, 120f), ("F5 respawn", F23Respawn, 150f), ("F6 away", F23Away, 100f),
+                ("F7 players", F23Two, 120f), ("F8 stop all", F23StopAll, 150f), ("F9 mod off", F23ModOff, 150f),
+                ("F11 safety", F23Safety, 440f),
                 ("F10 reload", () => F23Reload(copies), 300f),
             };
             foreach (var section in sections)
@@ -94,6 +100,7 @@ namespace DisastersSelfTest
                 yield return Guard(section.Name, section.Run(), section.Limit);
                 Unpin();
                 F23Cap(false);
+                F23Release();
             }
             var silent = F23Hooks.Where(h => Flood.Fired.Count(h) == 0).ToList();
             Info("DATA F0 hooks " + string.Join(", ", F23Hooks.Select(h => $"{h} x{Flood.Fired.Count(h)}")));
@@ -112,6 +119,7 @@ namespace DisastersSelfTest
         private void RestoreFlood23()
         {
             if (_f23Waves < 0) return;
+            F23Release();
             if (Flood.HighWater.On) Flood.HighWater.End(true);
             Tuning.Waves = _f23Waves;
             Tuning.WaveNow = _f23Now;
@@ -263,45 +271,58 @@ namespace DisastersSelfTest
         private static List<PlayerVehicle> F23Vehicles() => ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
             .Where(v => v && v.gameObject.activeInHierarchy && !Candidates.TrafficDriver(v)).ToList();
 
-        // Loose things over the flat sea, and vehicles, within 60 m of the street.
-        private static List<F23Thing> F23Census()
+        // Loose things and vehicles within 60 m of the street, from a height up. The stray barrel is never counted: it may go.
+        private List<F23Thing> F23Census(float over = F23Flat, Tracked skip = null)
         {
             var all = new List<F23Thing>();
-            bool Near(Vector3 at) => at.y >= F23Flat && Vector3.Distance(at, F23Street) < 60f;
+            var stray = _f23Stray?.Now;
+            var skipped = skip?.Now;
+            bool Counts(GameObject go) => go.transform.position.y >= over && Vector3.Distance(go.transform.position, F23Street) < 60f
+                                          && go != stray && go != skipped;
             foreach (var loose in Object.FindObjectsOfType<DynamicObject>())
-                if (Near(loose.transform.position) && !loose.GetComponentInParent<PlayerVehicle>())
+                if (Counts(loose.gameObject) && !loose.GetComponentInParent<PlayerVehicle>())
                     all.Add(new F23Thing { Name = loose.name, Object = loose.gameObject, At = loose.transform.position });
             foreach (var car in F23Vehicles())
-                if (Near(car.transform.position)) all.Add(new F23Thing { Name = "vehicle " + car.name, Object = car.gameObject, At = car.transform.position });
+                if (Counts(car.gameObject)) all.Add(new F23Thing { Name = "vehicle " + car.name, Object = car.gameObject, At = car.transform.position });
             return all;
         }
 
-        // By name: how many of each there are now against before; by place: how many have none of their name within 1.5 m.
-        private void F23Count(string id)
+        private IEnumerable<(string What, Tracked One)> F23Owned() =>
+            new[] { ("own car", _f23Car), ("own bag", _f23Bag), ("own barrel", _f23Barrel) };
+
+        // By name: as many of each as before; by place: how many have none of their name within 1.5 m.
+        private void F23Count(string id, List<F23Thing> before, float over = F23Flat, bool places = true, Tracked skip = null)
         {
-            if (_f23Before == null || _f23Before.Count == 0) { Skip(id + " nothing missing", "nothing was counted before"); return; }
-            var own = new HashSet<string>(new[] { _f23Car, _f23Bag, _f23Barrel }.Where(t => t != null && t.Original).Select(t => t.Original.name));
-            var now = F23Census();
-            var missing = new List<string>();
-            foreach (var group in _f23Before.GroupBy(t => t.Name))
+            if (before == null || before.Count == 0) { Skip(id + " every name's count is as before", "nothing was counted before"); return; }
+            var now = F23Census(over, skip);
+            var differ = new List<string>();
+            foreach (var name in before.Concat(now).Select(t => t.Name).Distinct().OrderBy(n => n))
             {
-                int after = now.Count(t => t.Name == group.Key);
-                if (after < group.Count()) missing.Add($"{group.Key} {group.Count()}->{after}");
+                int n = before.Count(t => t.Name == name), m = now.Count(t => t.Name == name);
+                Info($"DATA {id} name {name} before {n} after {m}{(_f23Dice.Contains(name) ? " (the game's own dice)" : "")}");
+                if (n != m && !_f23Dice.Contains(name)) differ.Add($"{name} {n}->{m}");
             }
+            Check($"{id} every name's count is as before", differ.Count == 0, string.Join(", ", differ.Take(8)));
+            if (!places) return;
+            var own = new HashSet<string>(F23Owned().Where(o => o.One != null && o.One.Original).Select(o => o.One.Original.name));
             var free = now.ToList();
             var off = new List<string>();
-            foreach (var thing in _f23Before.Where(t => !own.Contains(t.Object ? t.Object.name : "")))
+            var looked = before.Where(t => !_f23Dice.Contains(t.Name) && !own.Contains(t.Object ? t.Object.name : "")).ToList();
+            foreach (var thing in looked)
             {
                 var same = free.Where(t => t.Name == thing.Name).OrderBy(t => (t.At - thing.At).sqrMagnitude).FirstOrDefault();
                 if (same != null && (same.At - thing.At).magnitude <= 1.5f) free.Remove(same);
                 else off.Add($"{thing.Name} from {thing.At:F0}" + (same == null ? "" : $" now {(same.At - thing.At).magnitude:F1} m off"));
             }
-            Info($"DATA {id} counted before {_f23Before.Count}, now {now.Count}; names short: {missing.Count}; out of place: {off.Count}");
-            foreach (var line in missing.Take(10)) Info($"DATA {id} missing {line}");
             foreach (var line in off.Take(10)) Info($"DATA {id} off {line}");
-            Check($"{id} no loose thing or vehicle is missing by name", missing.Count == 0, string.Join(", ", missing.Take(6)));
-            Check($"{id} nothing is over 1.5 m from its place", off.Count == 0, $"{off.Count} of {_f23Before.Count}: {string.Join("; ", off.Take(4))}");
-            foreach (var (what, one) in new[] { ("own car", _f23Car), ("own bag", _f23Bag), ("own barrel", _f23Barrel) })
+            if (looked.Count == 0) Skip($"{id} nothing is over 1.5 m from its place", "nothing but own things and the dice");
+            else Check($"{id} nothing is over 1.5 m from its place", off.Count == 0, $"{off.Count} of {looked.Count}: {string.Join("; ", off.Take(4))}");
+        }
+
+        // The player's own things, each by its object.
+        private void F23Own(string id)
+        {
+            foreach (var (what, one) in F23Owned())
             {
                 if (one == null) { Skip($"{id} the player's {what}", "it was never made"); continue; }
                 var go = one.Now;
@@ -310,26 +331,69 @@ namespace DisastersSelfTest
             }
         }
 
-        private IEnumerator F23Setup()
+        private static bool F23There(Tracked one) => one != null && one.Now && one.Now.activeInHierarchy;
+
+        // Makes what of the player's things and the parked car isn't there, at its old spot by the street.
+        private IEnumerator F23Replace(string id)
         {
             var character = Character();
-            float feet = character.GetCenterFeetPosition().y;
-            var street = new Vector3(F23Street.x, feet, F23Street.z);
+            var street = new Vector3(F23Street.x, character.GetCenterFeetPosition().y, F23Street.z);
             var way = new Vector3(10f, 0f, 4f).normalized;
             var side = new Vector3(-4f, 0f, 10f).normalized;
-            var address = VehicleAddress(PlainCar);
-            if (address != null)
+            if (_f23CarAddress != null)
             {
-                yield return Spawn(address, street + way * 8f + Vector3.up * 0.3f, _f23Made, "own car", false);
-                _f23Car = _f23Made.FirstOrDefault(t => t.Name == "own car");
-                if (_f23Car != null) LocalPc(0).GetPlayerControllerEmployment().SetPersonalVehicle(_f23Car.Original.GetComponent<PlayerVehicle>());
-                yield return Spawn(address, street - way * 10f + Vector3.up * 0.3f, _f23Made, "parked car", false);
+                if (!F23There(_f23Car))
+                {
+                    yield return F23Make(id, _f23CarAddress, street + way * 8f + Vector3.up * 0.3f, "own car", t => _f23Car = t);
+                    if (F23There(_f23Car)) LocalPc(0).GetPlayerControllerEmployment().SetPersonalVehicle(_f23Car.Original.GetComponent<PlayerVehicle>());
+                }
+                if (!F23There(_f23Parked))
+                    yield return F23Make(id, _f23CarAddress, street - way * 10f + Vector3.up * 0.3f, "parked car", t => _f23Parked = t);
             }
-            else Skip("F0 the cars", "no plain car loaded to copy");
-            yield return Spawn(Bag, street + side * 3f + Vector3.up * 0.5f, _f23Made, "own bag", false);
-            yield return Spawn(Barrel, street - way * 4f + side * 2f + Vector3.up * 0.3f, _f23Made, "own barrel", false);
-            _f23Bag = _f23Made.FirstOrDefault(t => t.Name == "own bag");
-            _f23Barrel = _f23Made.FirstOrDefault(t => t.Name == "own barrel");
+            if (!F23There(_f23Bag))
+            {
+                yield return F23Make(id, Bag, street + side * 3f + Vector3.up * 0.5f, "own bag", t => _f23Bag = t);
+                F23Touch(_f23Bag);
+            }
+            if (!F23There(_f23Barrel))
+            {
+                yield return F23Make(id, Barrel, street - way * 4f + side * 2f + Vector3.up * 0.3f, "own barrel", t => _f23Barrel = t);
+                F23Touch(_f23Barrel);
+            }
+        }
+
+        private IEnumerator F23Make(string id, string address, Vector3 at, string name, Action<Tracked> to)
+        {
+            Info($"DATA {id} makes the {name}");
+            _f23Made.RemoveAll(t => t.Name == name);
+            int before = _f23Made.Count;
+            yield return Spawn(address, at, _f23Made, name, false);
+            to(_f23Made.Count > before ? _f23Made[_f23Made.Count - 1] : null);
+        }
+
+        // Had in the player's hands: the player's from then on.
+        private void F23Touch(Tracked one)
+        {
+            if (!F23There(one)) return;
+            var loose = one.Now.GetComponent<DynamicObject>();
+            if (loose) loose.SetLastGrabber(LocalPc(0));
+            else Check($"{one.Name} can be touched", false, "no DynamicObject");
+        }
+
+        private IEnumerator F23Setup()
+        {
+            _f23Dice = new HashSet<string> { "CandyCane(Clone)" };
+            _f23Made.Clear();
+            _f23Car = _f23Bag = _f23Barrel = _f23Parked = _f23Stray = null;
+            _f23CarAddress = VehicleAddress(PlainCar);
+            if (_f23CarAddress == null) Skip("F0 the cars", "no plain car loaded to copy");
+            yield return F23Replace("F0");
+            yield return Settle(_f23Made);
+            yield return F23Control();
+            yield return F23Replace("F0");
+            var feet = Character().GetCenterFeetPosition().y;
+            yield return Spawn(Barrel, new Vector3(F23Street.x - 3f, feet + 0.3f, F23Street.z - 7f), _f23Made, "stray barrel", false);
+            _f23Stray = _f23Made.FirstOrDefault(t => t.Name == "stray barrel");
             yield return Settle(_f23Made);
             _f23Before = F23Census();
             Info($"DATA F0 counted {_f23Before.Count} within 60 m: "
@@ -341,6 +405,27 @@ namespace DisastersSelfTest
             Info($"DATA F0 still sea: {still}");
             yield return F23Frames("F0", "still sea, one player", 4f);
             F23Cap(false);
+        }
+
+        // The same trip as F6 without a flood: what changes in number here is the game's own doing.
+        private IEnumerator F23Control()
+        {
+            var own = new HashSet<GameObject>(_f23Made.Where(t => t.Now).Select(t => t.Now));
+            var before = F23Census().Where(t => !own.Contains(t.Object)).ToList();
+            yield return Teleport(F23Street + new Vector3(600f, F23Peak - F23Street.y, 0f));
+            yield return Wait(5f);
+            yield return Teleport(F23Street);
+            yield return Wait(13f);
+            own.UnionWith(_f23Made.Where(t => t.Now).Select(t => t.Now));
+            var after = F23Census().Where(t => !own.Contains(t.Object)).ToList();
+            foreach (var name in before.Concat(after).Select(t => t.Name).Distinct().OrderBy(n => n))
+            {
+                int n = before.Count(t => t.Name == name), m = after.Count(t => t.Name == name);
+                Info($"DATA F0 control name {name} before {n} after {m}");
+                if (n != m) _f23Dice.Add(name);
+            }
+            foreach (var one in _f23Made) Info($"DATA F0 control {one.Name}: {(F23There(one) ? "there" : "gone, without a flood")}");
+            Info($"DATA F0 control, {before.Count} then {after.Count} things; left out from here on: {string.Join(", ", _f23Dice)}");
         }
 
         // ------------------------------------------------------------------ who heard what
@@ -426,15 +511,33 @@ namespace DisastersSelfTest
             yield return Until(() => Sea.Drawn, 25f, drawn);
             yield return Wait(10f);
             var barrel = _f23Barrel?.Now;
-            if (!drawn.Ok || !barrel || !barrel.activeInHierarchy) { Skip("F2 the barrel moves with the waves", drawn.Ok ? "no barrel" : "the waves didn't come up"); yield break; }
-            float low = float.MaxValue, high = float.MinValue, until = Time.realtimeSinceStartup + 3f;
-            while (Time.realtimeSinceStartup < until && barrel)
+            if (barrel)
             {
-                low = Mathf.Min(low, barrel.transform.position.y);
-                high = Mathf.Max(high, barrel.transform.position.y);
-                yield return null;
+                // It has no float part: where it lies is told, not judged.
+                var body = barrel.GetComponentInChildren<Rigidbody>();
+                Info($"DATA F2 barrel y {barrel.transform.position.y:F2}, asleep {body && body.IsSleeping()}, kinematic {body && body.isKinematic}, level {Sea.Level:F1}");
             }
-            Check("F2 the barrel moves over 0.2 m up and down within 3 s", high - low > 0.2f, $"{high - low:F2} m at y {low:F1} to {high:F1}, level {Sea.Level:F1}");
+            if (!drawn.Ok) { Skip("F2 a beach ball moves with the waves", "the waves didn't come up"); yield break; }
+            var balls = new List<Tracked>();
+            yield return Spawn(F23Ball, new Vector3(F23Street.x + 3f, 42.5f, F23Street.z + 1f), balls, "beach ball", false);
+            yield return Wait(5f);
+            var ball = balls.Count > 0 ? balls[0].Now : null;
+            if (!ball || !ball.activeInHierarchy) Skip("F2 a beach ball moves with the waves", "no ball");
+            else
+            {
+                float low = float.MaxValue, high = float.MinValue, off = 0f, until = Time.realtimeSinceStartup + 3f;
+                while (Time.realtimeSinceStartup < until && ball)
+                {
+                    float y = ball.transform.position.y;
+                    low = Mathf.Min(low, y);
+                    high = Mathf.Max(high, y);
+                    off = Mathf.Max(off, Mathf.Abs(y - (float)Sea.Level));
+                    yield return null;
+                }
+                Check("F2 a beach ball moves over 0.2 m up and down within 3 s, within 1.5 m of the level",
+                      high - low > 0.2f && off <= 1.5f, $"{high - low:F2} m at y {low:F2} to {high:F2}, at most {off:F2} m off the level {Sea.Level:F1}");
+            }
+            Remove(balls);
         }
 
         // ------------------------------------------------------------------ F3 pictures
@@ -458,11 +561,23 @@ namespace DisastersSelfTest
             yield return Teleport(F23Street);
             yield return F23Shot("street-along", new Vector3(-283.6f, 45f, -212.5f), new Vector3(-263.6f, 40.5f, -204.5f));
             yield return F23Shot("street-across", new Vector3(-279f, 45f, -224f), new Vector3(-288f, 40.5f, -201f));
-            yield return F23Shot("shore-beach", new Vector3(-100f, 46f, -500f), new Vector3(-100f, 41f, -420f));
+            var eye = new Vector3(-140f, 47f, -500f);
+            if (Physics.CheckSphere(eye, 6f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                Skip("F3 picture shore-beach", "something solid within 6 m of the eye");
+            else yield return F23Shot("shore-beach", eye, new Vector3(-140f, 41f, -420f));
             yield return F23Shot("shore-above", new Vector3(-100f, 190f, -620f), new Vector3(-100f, 41f, -440f));
             var village = new Vector3(332f, 40f, 132f);
             yield return Teleport(new Vector3(332f, F23Peak, 132f));
             yield return F23Shot("village", village + new Vector3(-30f, 14f, -30f), village);
+            yield return F23Shot("village-street", new Vector3(285f, 48f, 125f), new Vector3(267f, 41f, 144f));
+            yield return Teleport(new Vector3(-175f, 39.5f, -100f));
+            var inside = Character().GetPlayerPosition();
+            float height = 42.2f;
+            if (Physics.Raycast(new Vector3(inside.x, 41.1f, inside.z), Vector3.up, out var ceiling, 2f, Disasters.Ground.Solid,
+                                QueryTriggerInteraction.Ignore) && ceiling.point.y < 42.45f)
+                height = ceiling.point.y - 0.25f;
+            var indoors = new Vector3(inside.x, height, inside.z);
+            yield return F23Shot("shop", indoors, indoors + new Vector3(6f, -0.8f, 2f));
         }
 
         // ------------------------------------------------------------------ F4 underground
@@ -471,10 +586,39 @@ namespace DisastersSelfTest
         {
             yield return F23To("F4", F23Peak, 8f);
             yield return Teleport(new Vector3(-299f, F23Peak, -14.5f));
+            // The game's own way to hold a part of the world without a player in it: the box at the stairs of the underground.
+            _f23Hold = new GameObject("DisastersSelfTest hold");
+            _f23Hold.transform.position = new Vector3(-274.5f, 35f, -11.6f);
+            _f23Hold.AddComponent<WorldKeepChunkLoadedLock>();
             var loaded = new Outcome();
-            yield return Until(() => Enumerable.Range(0, UnityEngine.SceneManagement.SceneManager.sceneCount)
-                .Select(UnityEngine.SceneManagement.SceneManager.GetSceneAt).Any(s => s.isLoaded && s.name.Contains("City_Underground")), 30f, loaded);
-            if (!loaded.Ok) { Skip("F4 the underground", "its scene didn't load in 30 s"); yield break; }
+            yield return Until(F23CellarThere, 15f, loaded);
+            if (loaded.Ok) Info($"DATA F4 the lock loaded the underground after {loaded.Seconds:F1} s");
+            else
+            {
+                var names = Object.FindObjectsOfType<SpecialSceneArea>().Where(a => a.specialScenes != null).SelectMany(a => a.specialScenes)
+                    .Where(n => n != null && n.Contains(F23Cellar)).Distinct().ToList();
+                if (names.Count > 0 && UnitySingleton<WorldManager>.Instance.LoadSpecialScene(names[0])) _f23Loaded = names[0];
+                Info($"DATA F4 the lock didn't load it in 15 s; LoadSpecialScene of {names.FirstOrDefault() ?? "no area found"}: {_f23Loaded != null}");
+                yield return Until(F23CellarThere, 30f, loaded);
+            }
+            if (!loaded.Ok) { Skip("F4 the underground", "its scene didn't load"); F23Release(); yield break; }
+            yield return F23Cellared();
+            F23Release();
+        }
+
+        private static bool F23CellarThere() => F23Scenes().Any(n => n.Contains(F23Cellar));
+
+        private void F23Release()
+        {
+            if (_f23Hold) Object.Destroy(_f23Hold);
+            _f23Hold = null;
+            var world = UnitySingleton<WorldManager>.GetRawInstance();
+            if (_f23Loaded != null && world) world.UnloadSpecialScene(_f23Loaded);
+            _f23Loaded = null;
+        }
+
+        private IEnumerator F23Cellared()
+        {
             if (!Physics.Raycast(new Vector3(-299f, 34f, -14.5f), Vector3.down, out var hit, 6f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                 || hit.point.y < 29f || hit.point.y > 32f)
             {
@@ -535,9 +679,19 @@ namespace DisastersSelfTest
             var feet = Character().GetCenterFeetPosition();
             bool ground = Physics.Raycast(feet + Vector3.up, Vector3.down, out var hit, 3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore);
             bool wet = Character().GetPlayerCharacterMovement().IsInWater();
-            Check($"F5 {where}: comes back on dry ground above the peak", ground && !wet && feet.y > level && !Character().IsDead(),
-                  $"at {at:F1}, level {level:F1}, in water {wet}, ground {(ground ? hit.point.y.ToString("F1") : "none")}, stop {Flood.SafeRespawn.Last} "
-                  + $"(before {stopBefore}), hook x{Flood.Fired.Count("GetPlayerRespawnPoint") - fired}");
+            int stop = Flood.SafeRespawn.Last;
+            string far = "no stop";
+            if (stop >= 0)
+            {
+                var place = Flood.SafeGround.Stops[stop];
+                far = $"{Vector3.Distance(at, new Vector3((float)place.X, (float)place.Y, (float)place.Z)):F1} m from the stop";
+            }
+            bool up = Flood.HighWater.On && Math.Abs(Sea.Level - level) < 0.1;
+            Check($"F5 {where}: comes back by a stop on dry ground above the peak, the sea still up",
+                  up && stop >= 0 && ground && !wet && feet.y > level && !Character().IsDead(),
+                  $"at {at:F1}, level {Sea.Level:F1} of {level:F1}, high water {Flood.HighWater.On}, in water {wet}, "
+                  + $"ground {(ground ? hit.point.y.ToString("F1") : "none")}, stop {stop} (before {stopBefore}), {far}, "
+                  + $"hook x{Flood.Fired.Count("GetPlayerRespawnPoint") - fired}");
         }
 
         private IEnumerator F23Respawn()
@@ -545,6 +699,8 @@ namespace DisastersSelfTest
             yield return F23Drown("village street at 42", new Vector3(332f, 0f, 132f), 42f);
             yield return F23Drown("city street at 48", F23Street, F23Top);
             yield return Teleport(F23Street);
+            yield return Wait(3f);
+            F23Own("F5");
         }
 
         // ------------------------------------------------------------------ F6 away
@@ -552,9 +708,13 @@ namespace DisastersSelfTest
         private IEnumerator F23Away()
         {
             yield return F23To("F6", F23Peak, 8f);
+            if (!Flood.HighWater.On) { Skip("F6 away and back", "high water didn't begin"); yield break; }
             yield return Teleport(F23Street);
+            yield return F23Replace("F6");
+            yield return Wait(3f);
+            // Under a raised sea a height says nothing: from the bed up. The parked car may go on a trip, flood or not.
+            var counted = F23Census(-10f, _f23Parked);
             int before = Flood.Guard.Count, lost = Flood.Guard.Lost;
-            if (before == 0) { Skip("F6 away and back", "the guard remembers nothing"); yield break; }
             var here = F23Scenes();
             yield return Teleport(F23Street + new Vector3(600f, F23Peak - F23Street.y, 0f));
             yield return Wait(5f);
@@ -569,8 +729,12 @@ namespace DisastersSelfTest
                 var back = F23Scenes();
                 Check("F6 a scene by the street unloads and loads again", unloaded.All(back.Contains), $"{unloaded.Count} unloaded, as {unloaded[0]}");
             }
-            Info($"DATA F6 guard remembers {before}, away {away}, back {Flood.Guard.Count}, lost {Flood.Guard.Lost}");
-            Check("F6 nothing is lost by going 600 m away and back", Flood.Guard.Lost == lost, $"{Flood.Guard.Lost - lost} lost of {before}");
+            Info($"DATA F6 guard remembers {before}, away {away}, back {Flood.Guard.Count}, lost {Flood.Guard.Lost}; parked car "
+                 + (F23There(_f23Parked) ? "there" : "gone") + ", stray barrel " + (F23There(_f23Stray) ? "there" : "gone"));
+            F23Count("F6", counted, -10f, false, _f23Parked);
+            F23Own("F6");
+            if (before == 0) Skip("F6 the guard gives nothing up", "it remembers nothing");
+            else Check("F6 nothing is lost by going 600 m away and back", Flood.Guard.Lost == lost, $"{Flood.Guard.Lost - lost} lost of {before}");
         }
 
         private static HashSet<string> F23Scenes() => new HashSet<string>(Enumerable.Range(0, UnityEngine.SceneManagement.SceneManager.sceneCount)
@@ -619,9 +783,21 @@ namespace DisastersSelfTest
 
         private IEnumerator F23Ends(string id, Action how, Action undo)
         {
-            yield return F23To(id, F23Peak, 8f);
-            if (!Flood.HighWater.On) yield break;
+            // Its own start: nothing of the sections before counts.
+            if (Flood.HighWater.On)
+            {
+                Flood.HighWater.End(true);
+                yield return Until(() => !Flood.HighWater.On, 30f, new Outcome());
+            }
             yield return Teleport(F23Street);
+            var empty = new Outcome();
+            yield return Until(() => Flood.Guard.Waits == 0, 60f, empty);
+            Info($"DATA {id} before the flood, waiting {Flood.Guard.Waits} after {empty.Seconds:F1} s");
+            yield return F23Replace(id);
+            yield return Settle(_f23Made);
+            var counted = F23Census();
+            yield return F23To(id, F23Peak, 8f);
+            if (!Flood.HighWater.On) { Skip(id + " ends", "high water didn't begin"); yield break; }
             yield return Wait(3f);
             float from = (float)Sea.Level, t0 = Time.realtimeSinceStartup;
             how();
@@ -634,10 +810,14 @@ namespace DisastersSelfTest
                  + $"putting {Flood.HighWater.Putting ?? "none"}, guard {Flood.Guard.Count}");
             Check($"{id} flat after about 30 s", flat.Ok && flat.Seconds > 25f && flat.Seconds < 36f, $"{flat.Seconds:F1} s from {from:F1}");
             Check($"{id} high water is over", over.Ok, $"putting {Flood.HighWater.Putting}, guard {Flood.Guard.Count}");
+            var done = new Outcome();
+            yield return Until(() => Flood.Guard.Waits == 0, 60f, done);
+            Check($"{id} the waiting list empties", over.Ok && done.Ok, $"{Flood.Guard.Waits} waiting after {done.Seconds:F1} s");
             yield return Teleport(F23Street);
             yield return Wait(3f);
             F23Flatness(id);
-            F23Count(id);
+            F23Count(id, counted);
+            F23Own(id);
         }
 
         private IEnumerator F23StopAll() => F23Ends("F8", Engine.StopAll, null);
@@ -699,13 +879,13 @@ namespace DisastersSelfTest
         // A car with its wheels in the surf as the water rises, with the player in it on the bed as it ends.
         private IEnumerator F23Surf(List<Tracked> made)
         {
-            yield return Teleport(new Vector3(-100f, 45f, -430f));
+            // A flat beach, 57 m from the stop at (1330.8, 7.5, 601.3): within 5 m the ground is 5.1 m or higher.
+            yield return Teleport(new Vector3(1340f, 7f, 545f));
             Vector3? beach = null;
-            for (float x = -100f; x <= -20f && beach == null; x += 10f)
-                for (float z = -540f; z <= -330f && beach == null; z += 2f)
-                    if (Disasters.Ground.Terrain(x, z, out var h) && h > 5.5 && h < 6.0) beach = new Vector3(x, (float)h, z);
-            var address = VehicleAddress(PlainCar);
+            if (Disasters.Ground.Terrain(1340f, 545f, out var sand)) beach = new Vector3(1340f, (float)sand, 545f);
+            var address = _f23CarAddress;
             if (beach == null || address == null) { Skip("F11 the car in the surf", beach == null ? "no beach found" : "no plain car to copy"); yield break; }
+            Info($"DATA F11 beach at {beach.Value:F1}");
             yield return Teleport(beach.Value + Vector3.up * 2f);
             yield return Spawn(address, beach.Value + Vector3.up * 0.8f, made, "surf car", false);
             var one = made.FirstOrDefault(t => t.Name == "surf car");
@@ -728,6 +908,22 @@ namespace DisastersSelfTest
                   $"{deep:F1} m deep at the start, " + (car ? $"now at {car.transform.position:F1}" : "gone"));
             if (!car) yield break;
             bool occupied = Candidates.Occupied(car);
+            if (seated.Ok && occupied)
+            {
+                // From the beach itself it can never be under y 4: down to the bed with its driver, then the end at once.
+                var deeper = F23Bed(car.transform.position);
+                if (deeper == null) Info("DATA F11 no bed under 2 within 60 m of the car");
+                else
+                {
+                    car.transform.position = deeper.Value;
+                    foreach (var body in car.GetComponentsInChildren<Rigidbody>())
+                        if (!body.isKinematic) body.velocity = body.angularVelocity = Vector3.zero;
+                    yield return new WaitForFixedUpdate();
+                    yield return new WaitForFixedUpdate();
+                    occupied = Candidates.Occupied(car);
+                    Info($"DATA F11 the car put to {car.transform.position:F1}, occupied {occupied}");
+                }
+            }
             float y = car.transform.position.y;
             Flood.HighWater.End(true);
             var over = new Outcome();
@@ -748,11 +944,25 @@ namespace DisastersSelfTest
                   car ? $"at {car.transform.position:F1}, {Flood.Guard.Waits} waiting" : "gone");
         }
 
+        // The nearest spot whose ground is under 2, a metre over it.
+        private static Vector3? F23Bed(Vector3 from)
+        {
+            for (float far = 5f; far <= 60f; far += 5f)
+                for (int turn = 0; turn < 16; turn++)
+                {
+                    float x = from.x + far * Mathf.Cos(turn * Mathf.PI / 8f), z = from.z + far * Mathf.Sin(turn * Mathf.PI / 8f);
+                    if (Disasters.Ground.Terrain(x, z, out var h) && h < 2.0) return new Vector3(x, (float)h + 1f, z);
+                }
+            return null;
+        }
+
         // "Stop all" while the put-back waits for what a camera sees.
         private IEnumerator F23Waiting()
         {
-            var parked = _f23Made.FirstOrDefault(t => t.Name == "parked car")?.Now;
             yield return Teleport(F23Street);
+            yield return F23Replace("F11");
+            yield return Settle(_f23Made);
+            var parked = _f23Parked?.Now;
             if (!parked || !parked.activeInHierarchy) { Skip("F11 Stop all while the put-back waits", "no parked car"); yield break; }
             var from = parked.transform.position;
             yield return F23To("F11", F23Peak, 8f);
@@ -792,7 +1002,7 @@ namespace DisastersSelfTest
             _f23Made.Clear();
             _spawned.Clear();
             _tracked.Clear();
-            _f23Car = _f23Bag = _f23Barrel = null;
+            _f23Car = _f23Bag = _f23Barrel = _f23Parked = _f23Stray = null;
             yield return Wait(10f);
             if (!F23FindAgain()) { Check("F10 the new world's sea is nine tiles", false, $"{_f23Tiles.Count}"); yield break; }
             Check("F10 high water is off in the new world", !Flood.HighWater.On && double.IsNaN(Flood.SafeGround.Need));
