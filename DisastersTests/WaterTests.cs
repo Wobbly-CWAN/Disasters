@@ -31,6 +31,8 @@ internal static class WaterTests
         Sorted(scan);
         Edges();
         Shallow();
+        Loads();
+        Slices();
         Spots();
         Waits();
         PutBack();
@@ -138,6 +140,81 @@ internal static class WaterTests
             wrong.Add("the waiting list reaches the next world");
         _check($"M2 M5 flags go back only to a thing that is safe ({cases} cases, a falling one, an occupied car), and a new flood keeps the first values",
                wrong.Count == 0 && cases == 64, string.Join("; ", wrong.Take(4)));
+    }
+
+    // M4: a scene that isn't there is never a loss, and a thing first seen away from its home is still itself.
+    private static void Loads()
+    {
+        var wrong = new List<string>();
+        // Asked for but not there for 60 s, the chunk or a building's own scene: away.
+        var kept = new GuardRules.Kept();
+        var todo = GuardRules.Todo.Nothing;
+        for (int i = 0; i < 120; i++) todo |= GuardRules.Look(kept, false, false, false, false, false, 0.5);
+        if (todo != GuardRules.Todo.Nothing || !kept.Away || kept.Lost) wrong.Add("a scene not loaded counts as lost");
+
+        // Missing records with the same scene and path, by their starts; then the new objects.
+        (List<(int Record, double Start)> Took, int Left) Join(double[] starts, double[] objects)
+        {
+            var gone = starts.Select((x, i) => (Record: i, Start: x)).ToList();
+            var took = new List<(int, double)>();
+            var free = objects.ToList();
+            foreach (bool nearest in new[] { false, true })
+                foreach (double x in free.ToList())
+                {
+                    int i = GuardRules.Match(gone.Count, n => Math.Abs(gone[n].Start - x), nearest, out bool there);
+                    if (i < 0) continue;
+                    took.Add((gone[i].Record, there ? gone[i].Start : x));
+                    gone.RemoveAt(i);
+                    free.Remove(x);
+                }
+            return (took, gone.Count);
+        }
+        var drifted = Join(new[] { 13.0 }, new[] { 10.0 });
+        if (drifted.Left != 0 || drifted.Took.Single() != (0, 10.0)) wrong.Add("first seen 3 m from home: " + string.Join(" ", drifted.Took));
+        var twins = Join(new[] { 10.0, 13.0 }, new[] { 13.05, 10.0 });
+        if (twins.Left != 0 || !twins.Took.OrderBy(t => t.Record).Select(t => t.Record).SequenceEqual(new[] { 0, 1 })
+            || twins.Took.Single(t => t.Record == 0).Start != 10.0 || twins.Took.Single(t => t.Record == 1).Start != 13.0)
+            wrong.Add("twins: " + string.Join(" ", twins.Took));
+        // The drifted twin is listed first: the other's own place is kept for it.
+        var one = Join(new[] { 11.0, 20.0 }, new[] { 14.0, 20.0 });
+        if (one.Took.Count != 2 || one.Took.Single(t => t.Record == 1).Start != 20.0 || one.Took.Single(t => t.Record == 0).Start != 14.0)
+            wrong.Add("one drifted of two: " + string.Join(" ", one.Took));
+        var guard = Source("rule.outside.Water.Guard.cs");
+        if (!guard.Contains("GetSceneByName(scene).isLoaded")) wrong.Add("a missing thing's scene isn't asked");
+        _check("M4 a scene not there yet is no loss, and a thing seen first away from home is the same one, with that home", wrong.Count == 0,
+               string.Join("; ", wrong.Take(4)));
+    }
+
+    // M7: the looks spread over the physics steps, and "lost" still after 10 s when they come unevenly.
+    private static void Slices()
+    {
+        var wrong = new List<string>();
+        foreach (int count in new[] { 0, 1, 24, 1300 })
+        {
+            var seen = new int[count];
+            int index = 0;
+            for (int step = 0; step < 26; step++)
+            {
+                int from = GuardRules.Slice(count, index, out int take);
+                if (from == 0 && index > 0) break;
+                for (int i = from; i < from + take; i++) seen[i]++;
+                index = from + take;
+                if (take > count / 25 + 1) wrong.Add($"{take} of {count} in one step");
+            }
+            if (seen.Any(n => n != 1)) wrong.Add($"of {count}: {seen.Count(n => n != 1)} not looked at once");
+        }
+        var rng = new Random(3);
+        var kept = new GuardRules.Kept();
+        double time = 0, lost = -1;
+        while (time < 30 && lost < 0)
+        {
+            double seconds = 0.02 + rng.NextDouble() * 0.9;
+            time += seconds;
+            if (GuardRules.Look(kept, false, true, false, false, false, seconds) == GuardRules.Todo.Lost) lost = time;
+        }
+        if (lost < 10 || lost > 10.93) wrong.Add($"lost after {lost:F2} s");
+        _check("M7 every remembered thing is looked at once in 26 physics steps, and lost still after 10 s", wrong.Count == 0,
+               string.Join("; ", wrong.Take(4)));
     }
 
     // B478: the put-back's order on fakes, from every phase, with a fault in each step in turn.

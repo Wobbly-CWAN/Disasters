@@ -95,6 +95,33 @@ namespace Disasters.Water
             return verdict == Verdict.Prop || verdict == Verdict.Car || verdict == Verdict.Driven ? Care.Movable : Care.Guarded;
         }
 
+        /// <summary>Which of <paramref name="count"/> remembered things to look at in this physics step, so that all are looked
+        /// at in turn within half a second.</summary>
+        /// <param name="index">The next one, as the last step left it.</param>
+        internal static int Slice(int count, int index, out int take)
+        {
+            int from = index >= 0 && index < count ? index : 0;
+            take = Math.Min(count / 25 + 1, count - from);
+            return from;
+        }
+
+        /// <summary>Which of the missing things with this scene and path a new object is: the one that started where it is, else,
+        /// with <paramref name="nearest"/>, the one that started nearest: seen first after it had drifted, so this is its home.
+        /// -1 for none.</summary>
+        /// <param name="away">How far the start of one is from the new object.</param>
+        internal static int Match(int count, Func<int, double> away, bool nearest, out bool there)
+        {
+            int best = -1;
+            double least = double.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                double far = away(i);
+                if (far < least) { least = far; best = i; }
+            }
+            there = best >= 0 && least < Same;
+            return there || nearest ? best : -1;
+        }
+
         /// <summary>The same thing again after a load: by scene, path and start place, never by an instance id.</summary>
         internal static string Key(string scene, string path, double x, double y, double z) =>
             string.Format(CultureInfo.InvariantCulture, "{0}/{1}@{2:F1},{3:F1},{4:F1}", scene, path, x, y, z);
@@ -105,17 +132,17 @@ namespace Disasters.Water
 
         /// <summary>One look at a remembered thing.</summary>
         /// <param name="present">There is an object for it.</param>
-        /// <param name="chunkLoaded">The chunk where it was last is loaded.</param>
+        /// <param name="sceneLoaded">Its scene is loaded: its chunk or building is there, not only asked for.</param>
         /// <param name="held">Someone holds it or sits in it.</param>
         /// <param name="seconds">Since the last look.</param>
         /// <param name="touched">A player has had it in their hands at some time.</param>
-        internal static Todo Look(Kept kept, bool present, bool chunkLoaded, bool asleep, bool atEdge, bool held, double seconds,
+        internal static Todo Look(Kept kept, bool present, bool sceneLoaded, bool asleep, bool atEdge, bool held, double seconds,
                                   bool touched = false)
         {
             if (!present)
             {
                 // Unloading isn't losing: it comes back with its chunk.
-                kept.Away = !chunkLoaded;
+                kept.Away = !sceneLoaded;
                 if (kept.Away) kept.Missing = 0;
                 else kept.Missing += seconds;
                 if (kept.Missing < LostAfter || kept.Lost) return Todo.Nothing;

@@ -5,6 +5,7 @@ using HarmonyLib;
 using HawkNetworking;
 using ModdingToolkit;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 namespace Disasters.Water
@@ -35,6 +36,10 @@ namespace Disasters.Water
             /// <summary>Waiting: seconds it has lain still, and how often it was moved.</summary>
             internal float Calm;
             internal int Placed;
+            /// <summary>First seen as a copy: no scene brings it back.</summary>
+            internal bool Copy;
+            internal bool InGone;
+            internal float LookedAt;
             internal DynamicObject Loose;
             internal PlayerVehicle Car;
             internal Rigidbody Main;
@@ -44,12 +49,17 @@ namespace Disasters.Water
             internal ModHook Replaced;
 
             internal bool Present => At && At.gameObject.activeInHierarchy;
+            internal string Home => Scene + "/" + Path;
         }
 
         private static readonly List<Record> Records = new List<Record>();
         // After the high water: what isn't safe to give its flags back yet. It outlives the high water.
         private static readonly List<Record> Waiting = new List<Record>();
         private static readonly RaycastHit[] Hits = new RaycastHit[16];
+        // The remembered things that a look found missing, by scene and path.
+        private static readonly Dictionary<string, List<Record>> Gone = new Dictionary<string, List<Record>>();
+        private static readonly Func<double, double, bool> LoadedPlace = LoadedAt;
+        private static int _turn;
         private static float _nextWaiting;
         private static int _ground;
         private static readonly Dictionary<int, Record> ByObject = new Dictionary<int, Record>();
@@ -110,6 +120,8 @@ namespace Disasters.Water
                 r.Facts.Owned = true;
                 r.Calm = 0f;
                 r.Placed = 0;
+                r.InGone = false;
+                r.LookedAt = Time.fixedTime;
                 if (r.Loose) r.Loose.SetOverrideDestroyInWater(true);
             }
             Waiting.Clear();
@@ -144,6 +156,8 @@ namespace Disasters.Water
             Sunk.Clear();
             Cars.Clear();
             Told.Clear();
+            Gone.Clear();
+            _turn = 0;
             Lost = 0;
         }
 
@@ -171,12 +185,12 @@ namespace Disasters.Water
             var scene = top.scene.name;
             var path = DryPlaces.PathOf(at);
             // Back after a load: the same record takes the new object.
-            foreach (var away in Records)
-                if (!away.Present && Matches(away, scene, path, at.position))
-                {
-                    Take(away, loose, car);
-                    return away;
-                }
+            var back = Back(scene, path, at.position, true, out bool there);
+            if (back != null)
+            {
+                Rejoin(back, loose, car, there);
+                return back;
+            }
             var owner = top.GetComponent<WorldDynamicObject>();
             var main = top.GetComponentInChildren<Rigidbody>();
             var verdict = owner && main ? Candidates.Judge(owner, main, car, JobKind.None, Time.timeAsDouble) : Verdict.NotLoose;
@@ -189,16 +203,53 @@ namespace Disasters.Water
                 WasOverride = loose && loose.bOverrideDestoryInWater,
             };
             record.Facts.Owned = car && (car.IsPersonalVehicle() || Candidates.Occupied(car)) || Touched(loose);
+            record.Copy = owner && !owner.IsOrignalObject();
+            record.LookedAt = Time.fixedTime;
             Records.Add(record);
             Take(record, loose, car);
             return record;
         }
 
-        private static bool Matches(Record record, string scene, string path, Vector3 at) =>
-            record.Worlds && record.Scene == scene && record.Path == path && (record.Start - at).magnitude < GuardRules.Same;
+        private static Record Back(string scene, string path, Vector3 at, bool nearest, out bool there)
+        {
+            there = false;
+            if (Gone.Count == 0 || !Gone.TryGetValue(scene + "/" + path, out var list)) return null;
+            int i = GuardRules.Match(list.Count, n => (list[n].Start - at).magnitude, nearest, out there);
+            return i < 0 ? null : list[i];
+        }
+
+        private static void Rejoin(Record record, DynamicObject loose, PlayerVehicle car, bool there)
+        {
+            Take(record, loose, car);
+            record.LookedAt = Time.fixedTime;
+            if (there) return;
+            // A world thing is built at its home: seen first after it had drifted, it has that home only now.
+            var at = record.At;
+            record.Start = record.Last = at.position;
+            record.Turn = at.rotation;
+            record.Stood = Below(at, at.position, Under, GuardRules.Low(record.Car)) != null;
+        }
+
+        private static void Miss(Record r)
+        {
+            if (r.InGone) return;
+            if (!Gone.TryGetValue(r.Home, out var list)) Gone[r.Home] = list = new List<Record>();
+            list.Add(r);
+            r.InGone = true;
+        }
+
+        private static void Found(Record r)
+        {
+            if (!r.InGone) return;
+            r.InGone = false;
+            if (!Gone.TryGetValue(r.Home, out var list)) return;
+            list.Remove(r);
+            if (list.Count == 0) Gone.Remove(r.Home);
+        }
 
         private static void Take(Record record, DynamicObject loose, PlayerVehicle car)
         {
+            Found(record);
             var top = car ? car.gameObject : loose.gameObject;
             record.At = top.transform;
             record.Loose = loose;
@@ -241,9 +292,12 @@ namespace Disasters.Water
             }
             if (!On) return;
             PutBackRules.Each(Cars, HoldCar, CarFailed);
-            if (Time.fixedTime < _next) return;
-            _next = Time.fixedTime + Every;
-            LookRound();
+            if (Time.fixedTime >= _next)
+            {
+                _next = Time.fixedTime + Every;
+                LookRound();
+            }
+            LookAtSome();
         }
 
         private static void HoldCar(PlayerVehicle car)
@@ -308,6 +362,7 @@ namespace Disasters.Water
 
         private static bool Held(Record r) => r.Loose && r.Loose.HasGrabbers() || r.Car && Candidates.Occupied(r.Car);
 
+        // Twice a second: the cars in the sea, and what should be there again.
         private static void LookRound()
         {
             Gather();
@@ -316,58 +371,109 @@ namespace Disasters.Water
                 var movement = car.GetVehicleMovementBase();
                 if (movement && movement.IsInWater() && InSea(movement) && !Candidates.TrafficDriver(car)) Remember(null, car);
             }
-            bool missing = false;
-            for (int i = Records.Count - 1; i >= 0; i--)
+            if (Missing()) Find();
+        }
+
+        private static bool Missing()
+        {
+            foreach (var list in Gone.Values)
+                foreach (var r in list)
+                    if (!r.Facts.Away && !r.Facts.Lost) return true;
+            return false;
+        }
+
+        // A few records in each physics step, so that many cost no hitch.
+        private static void LookAtSome()
+        {
+            int i = GuardRules.Slice(Records.Count, _turn, out int take);
+            for (int n = 0; n < take && i < Records.Count; n++)
             {
                 var r = Records[i];
-                bool present = r.Present, held = present && Held(r);
-                if (present) r.Last = r.At.position;
-                // A thing without the game's world part is only kept while it is there.
-                else if (!r.Worlds)
+                try
                 {
-                    Records.RemoveAt(i);
-                    continue;
+                    if (LookAt(r)) i++;
                 }
-                var todo = GuardRules.Look(r.Facts, present, Loaded(r.Last), present && r.Main && r.Main.IsSleeping(),
-                                           present && GuardRules.AtEdge(r.Last.x, r.Last.z, LoadedAt), held, Every,
-                                           present && Touched(r.Loose));
-                if (held) Release(r);
-                else if ((todo & GuardRules.Todo.Stop) != 0 && r.Owner) Still(r);
-                if ((todo & GuardRules.Todo.Hold) != 0 && r.Owner) Keep(r);
-                if ((todo & GuardRules.Todo.Lost) != 0)
+                catch (Exception e)
                 {
-                    Lost++;
-                    Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} is lost");
+                    Failed(r, e);
+                    i++;
                 }
-                missing |= !present && !r.Facts.Away && !r.Facts.Lost;
             }
-            if (missing) Find();
+            _turn = i;
         }
 
-        // Something that should be there again: looked for by where it started.
+        // False if the record is gone from the list.
+        private static bool LookAt(Record r)
+        {
+            double seconds = Time.fixedTime - r.LookedAt;
+            r.LookedAt = Time.fixedTime;
+            bool present = r.Present, held = present && Held(r), loaded = true;
+            if (present)
+            {
+                Found(r);
+                r.Last = r.At.position;
+            }
+            // A thing without the game's world part is only kept while it is there.
+            else if (!r.Worlds) return Drop(r);
+            else
+            {
+                loaded = SceneLoaded(r.Scene);
+                // A copy isn't in any scene file: gone with its scene, it went as it would without a flood.
+                if (r.Copy && !r.At && !loaded)
+                {
+                    Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} left with its part of the world");
+                    return Drop(r);
+                }
+                Miss(r);
+            }
+            bool asleep = present && r.Main && r.Main.IsSleeping();
+            var todo = GuardRules.Look(r.Facts, present, loaded, asleep,
+                                       present && !asleep && GuardRules.AtEdge(r.Last.x, r.Last.z, LoadedPlace), held, seconds,
+                                       present && Touched(r.Loose));
+            if (held) Release(r);
+            else if ((todo & GuardRules.Todo.Stop) != 0 && r.Owner) Still(r);
+            if ((todo & GuardRules.Todo.Hold) != 0 && r.Owner) Keep(r);
+            if ((todo & GuardRules.Todo.Lost) != 0)
+            {
+                Lost++;
+                Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} is lost");
+            }
+            return true;
+        }
+
+        private static bool Drop(Record r)
+        {
+            Found(r);
+            r.Replaced?.Dispose();
+            Records.Remove(r);
+            return false;
+        }
+
+        // Loaded, not only asked for. What is never unloaded is in no scene that can be asked.
+        private static bool SceneLoaded(string scene) => scene == "DontDestroyOnLoad" || SceneManager.GetSceneByName(scene).isLoaded;
+
+        // Something that should be there again: those at their old places first, then what had drifted when first seen.
         private static void Find()
         {
-            foreach (var loose in Object.FindObjectsOfType<DynamicObject>())
+            var loose = Object.FindObjectsOfType<DynamicObject>();
+            foreach (bool nearest in new[] { false, true })
             {
-                if (ByObject.ContainsKey(loose.gameObject.GetInstanceID()) || loose.GetComponentInParent<PlayerVehicle>()) continue;
-                Reattach(loose, null);
+                if (Gone.Count == 0) return;
+                foreach (var one in loose)
+                    if (!ByObject.ContainsKey(one.gameObject.GetInstanceID()) && !one.GetComponentInParent<PlayerVehicle>())
+                        Reattach(one, null, nearest);
+                foreach (var car in Cars)
+                    if (!ByObject.ContainsKey(car.gameObject.GetInstanceID())) Reattach(null, car, nearest);
             }
-            foreach (var car in Cars)
-                if (!ByObject.ContainsKey(car.gameObject.GetInstanceID())) Reattach(null, car);
         }
 
-        private static void Reattach(DynamicObject loose, PlayerVehicle car)
+        private static void Reattach(DynamicObject loose, PlayerVehicle car, bool nearest)
         {
             var at = car ? car.transform : loose.transform;
-            foreach (var r in Records)
-            {
-                if (r.Present || (r.Start - at.position).magnitude >= GuardRules.Same || r.Scene != at.gameObject.scene.name
-                    || r.Path != DryPlaces.PathOf(at))
-                    continue;
-                Take(r, loose, car);
-                if (loose) loose.SetOverrideDestroyInWater(true);
-                return;
-            }
+            var r = Back(at.gameObject.scene.name, DryPlaces.PathOf(at), at.position, nearest, out bool there);
+            if (r == null) return;
+            Rejoin(r, loose, car, there);
+            if (loose) loose.SetOverrideDestroyInWater(true);
         }
 
         private static void Still(Record r)
@@ -495,6 +601,7 @@ namespace Disasters.Water
             ByObject.Clear();
             Sunk.Clear();
             Cars.Clear();
+            Gone.Clear();
             WorkOff();
             Plugin.Write.LogInfo($"high water: over; {Waiting.Count} things wait for their chunk, their driver or to lie still");
         }
