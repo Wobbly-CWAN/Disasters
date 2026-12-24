@@ -27,7 +27,7 @@ namespace DisastersSelfTest
 
         private bool NextOnly => (_only?.Value ?? "").Split(',').Any(s => s.Trim() == "next");
 
-        // "noB" to "noG" in Only leave that part out; "R7", "P1", "R11", "R12" add those of the waves run.
+        // "noB" to "noG" in Only leave that part out; "R7", "P1", "R11", "R12" add those of the waves run, "plane" the sea plane's.
         private bool Listed(string word) => (_only?.Value ?? "").Split(',').Any(s => s.Trim() == word);
 
         private bool Part(string letter) => !Listed("no" + letter);
@@ -72,6 +72,14 @@ namespace DisastersSelfTest
                 Tuning.WaveStorm = High;
                 yield return Guard("R11 full rudder on calm water", Rudder(), 100f);
                 if (Listed("R12")) yield return Guard("R12 a boat let go", LetGo(), 90f);
+                Settings.Active.Value = true;
+                Tuning.WaveNow = 0;
+                Tuning.WaveStorm = High;
+                yield return ClearFleet();
+            }
+            if (Listed("plane"))
+            {
+                yield return Guard("next S the sea plane", PlaneSection(w), 480f);
                 Settings.Active.Value = true;
                 Tuning.WaveNow = 0;
                 Tuning.WaveStorm = High;

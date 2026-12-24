@@ -5,6 +5,7 @@
 - A storm sea: rain and the game's storms raise waves round the island, and clear weather lets them calm down. A tornado's storm raises them too. Boats climb, roll and can tip over; heavy ones feel short waves less, and an empty boat that lies upside down turns up again. In calm water boats handle as in the unmodded game.
 - A high sea looks like one: dark fronts, white breaking tops, lines of foam, spray and a longer view through the storm's fog.
 - A tornado takes a boat out of the waves' hands while it has it.
+- The sea plane rides the waves too.
 - Boats tip over more easily in high waves: `wavehighweight` is 0.3 by default.
 - People float in the waves and can swim back to their boat and climb aboard from any side (`waveswim`), and loose floating things ride along.
 - Empty boats lie at anchor in the waves (`waveanchor`); one a tornado dropped anchors where it comes down.
