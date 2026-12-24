@@ -249,6 +249,7 @@ internal static class SeaPartsTests
                Wakes(true, 0.5, false, false, false) && !soon && !Wakes(true, 0.5, true, false, false) && !Wakes(true, 0.5, false, true, false)
                && !Wakes(true, 0.5, false, false, true) && !Wakes(true, 0.2, false, false, false) && !Wakes(false, 1, false, false, false), "");
         Tossed();
+        Hulls();
         _check("B450 a drowned body rises 2 m/s and the surface's speed, then stays on it",
                PeopleRules.Follow(0, 10, 3, 0.02) == 0.1 && PeopleRules.Follow(9.99, 10, 0, 0.02) == 10, "");
     }
@@ -283,6 +284,21 @@ internal static class SeaPartsTests
                tossed > 4 && tossed < 6 && About(deck, 4) && double.IsInfinity(dry) && About(First(held), 8) && About(locked, 7)
                && double.IsInfinity(dead) && twice.Count == 2 && About(twice[1] - twice[0], 2),
                $"tossed {tossed:F2}, deck {deck:F2}, holding {First(held):F2}, locked {locked:F2}, {twice.Count} tries");
+    }
+
+    private static void Hulls()
+    {
+        // The two boats' hull boxes, as measured in the game.
+        V3 motorLow = new V3(-1.55, 0.27, -4.07), motorHigh = new V3(1.55, 1.68, 4.39),
+           fishingLow = new V3(-3.5, -2.53, -5.35), fishingHigh = new V3(3.65, 3.47, 9.73);
+        double motorSeat = PeopleRules.OffHull(new V3(0, 0.65, -3.25), motorLow, motorHigh),
+               fishingSeat = PeopleRules.OffHull(new V3(0, 0.07, 4.9), fishingLow, fishingHigh),
+               beside = PeopleRules.OffHull(new V3(fishingHigh.X + 2, 0, 0), fishingLow, fishingHigh);
+        // The small fishing boat's own button, a 0.5 m ball in the wheelhouse: out of reach from anywhere beside the hull.
+        var button = new V3(0.02, 0.92, 5.14);
+        double nearest = Math.Min(button.X - fishingLow.X, fishingHigh.X - button.X) - 0.5;
+        _check("B456 metres off the hull: 0 in the seats, 2 beside it; the fishing boat's button is over 2 m in from its sides",
+               motorSeat == 0 && fishingSeat == 0 && Math.Abs(beside - 2) < 1e-9 && nearest > 2, $"{motorSeat} {fishingSeat} {beside} {nearest:F2}");
     }
 
     // A tornado takes an anchored boat away: the old anchor never pulls it back.

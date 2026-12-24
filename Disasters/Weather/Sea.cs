@@ -86,6 +86,7 @@ namespace Disasters.Weather
                 if (Waves || WaveBoats.Righting) WaveBoats.Step(Waves);
                 else if (WaveBoats.Count > 0) WaveBoats.ReleaseAll();
                 SeaPeople.Step(Waves);
+                SeaClimb.Step();
                 if (Waves) SeaThings.Step(); else SeaThings.ReleaseAll();
                 // After every float has dropped it.
                 if (WaveBoats.Count == 0 && SeaThings.Count == 0) SeaWater.Drop();
@@ -115,6 +116,7 @@ namespace Disasters.Weather
             Waves = false;
             Try(WaveBoats.ReleaseAll);
             Try(SeaPeople.End);
+            Try(SeaClimb.End);
             Try(SeaThings.ReleaseAll);
             Try(SeaWater.Drop);
             Try(WaveView.Stop);
