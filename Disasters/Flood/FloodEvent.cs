@@ -29,7 +29,8 @@ namespace Disasters.Flood
         private static StormAgain _storm;
         private static bool _siren, _failed, _onJob;
         private static Vector3 _from;
-        private static float _afterAt, _nextLook;
+        private static float _afterAt, _nextLook, _rateAt;
+        private static double _rateLevel;
         private static readonly HashSet<uint> Known = new HashSet<uint>();
 
         /// <summary>For the self-test: the one that runs, or null.</summary>
@@ -115,7 +116,7 @@ namespace Disasters.Flood
         private static void Begin()
         {
             var asked = _asked;
-            if (!HighWater.Begin(at => Weather.ModSea.Depth(at.x, at.z) > 0.05, out var why))
+            if (!HighWater.Begin(at => Weather.ModSea.Depth(at.x, at.z) > 0.05, out var why, asked.Seed))
             {
                 _asked = null;
                 LastRefusal = why;
@@ -130,6 +131,9 @@ namespace Disasters.Flood
             _siren = Sirens.Free;
             _from = (asked.Presser?.Position ?? Net.LocalPlayers.Select(p => p.Position).FirstOrDefault(p => p.HasValue)) ?? Vector3.zero;
             _run = new FloodRun(plan, asked.Fast);
+            HighWater.DebrisFrom = plan.Streets;
+            _rateAt = Time.fixedTime;
+            _rateLevel = Weather.ModSea.Level;
             _asked = null;
             _storm = default;
             _onJob = Jobs.Now() != JobKind.None;
@@ -177,6 +181,13 @@ namespace Disasters.Flood
                 if (HighWater.Failed) Stop(FloodStop.Error);
                 if (_run.Step(Time.fixedDeltaTime)) Entered(_run.Phase);
                 if (_run.Stopped == FloodStop.None && _run.Phase < FloodPhase.After) HighWater.Level(_run.Plan.LevelAt(_run.Age));
+                float past = Time.fixedTime - _rateAt;
+                if (past >= 1f)
+                {
+                    HighWater.Rate = (Weather.ModSea.Level - _rateLevel) / past;
+                    _rateLevel = Weather.ModSea.Level;
+                    _rateAt = Time.fixedTime;
+                }
                 if (HighWater.Putting == null) SafeGround.Need = _run.Need(Weather.ModSea.Level);
                 if (_run.Phase == FloodPhase.After && Time.fixedTime - _afterAt >= FloodRun.AfterAtMost) HighWater.End(true);
                 if (_failed) return;
@@ -221,6 +232,7 @@ namespace Disasters.Flood
             {
                 if (_failed) return;
                 Townsfolk.Draw();
+                Floaters.Frame(Time.unscaledDeltaTime);
                 if (Time.unscaledTime < _nextLook) return;
                 _nextLook = Time.unscaledTime + 1f;
                 foreach (var player in Net.LocalPlayers)

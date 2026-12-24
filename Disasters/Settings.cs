@@ -4,6 +4,8 @@ using ModdingToolkit;
 
 namespace Disasters
 {
+    internal enum FloatingThings { Normal, Few, None }
+
     /// <summary>The per-world settings.</summary>
     internal static class Settings
     {
@@ -12,6 +14,8 @@ namespace Disasters
 
         private static readonly Disasters.Flood.FloodSize[] FloodSizes =
             { Disasters.Flood.FloodSize.Random, Disasters.Flood.FloodSize.Small, Disasters.Flood.FloodSize.Medium, Disasters.Flood.FloodSize.Big };
+
+        private static readonly FloatingThings[] FloatingChoices = { FloatingThings.Normal, FloatingThings.Few, FloatingThings.None };
 
         private static readonly int[] SwimTimes = { 20, 40, 60, 90, 120, 0 };
 
@@ -30,6 +34,8 @@ namespace Disasters
         internal static WorldSetting<float> FloodLength { get; private set; }
         /// <summary>Seconds of swimming in a flood before one tires; 0 is never.</summary>
         internal static WorldSetting<int> FloodSwim { get; private set; }
+
+        internal static WorldSetting<FloatingThings> Floating { get; private set; }
 
         /// <summary>On in this world, and the player is in free roam.</summary>
         internal static bool ActiveHere => File.ActiveHere && Active.Value;
@@ -63,6 +69,8 @@ namespace Disasters
                 "Big: up to the farm. Random: mostly small.";
             const string lengthHelp = "1 is about 23 minutes from the sirens to dry land.";
             const string swimHelp = "How long you can swim before you tire. Holding on to something or standing rests you.";
+            const string floatingHelp = "Cars, crates and other things that float in a flood. Fewer is lighter on a slow PC.";
+            Floating = File.Bind("Flood", "FloatingThings", FloatingThings.Normal, floatingHelp);
             Floods = File.Bind("Flood", "Floods", true, floodsHelp);
             FloodSize = File.Bind("Flood", "Size", Disasters.Flood.FloodSize.Random, sizeHelp);
             FloodLength = File.Bind("Flood", "Length", 1f, lengthHelp, new AcceptableValueRange<float>(0.5f, 1.5f));
@@ -92,6 +100,8 @@ namespace Disasters
                 page.Note(lengthHelp);
                 page.Choice("Swimming in a flood", FloodSwim, SwimTimes, s => s == 0 ? "Never tired" : s + " s");
                 page.Note(swimHelp);
+                page.Choice("Floating things", Floating, FloatingChoices);
+                page.Note(floatingHelp);
             });
         }
     }

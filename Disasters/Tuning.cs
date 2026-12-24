@@ -33,5 +33,7 @@ namespace Disasters
         internal static double Rooms = 1;
         /// <summary>How many real things it may hold.</summary>
         internal static double Objects = 1;
+        /// <summary>The flood's floating things: a tier 0 to 3, or -1 by the frame times; the current; the cars' lean.</summary>
+        internal static double FloodTier = -1, FloodCurrent = 1, FloodLean = 1;
     }
 }

@@ -93,6 +93,35 @@ namespace Disasters.Water
         internal static int Waits => Waiting.Count;
         internal static int Lost { get; private set; }
 
+        /// <summary>A thing or car that may float.</summary>
+        internal struct Candidate
+        {
+            internal int Id;
+            internal Rigidbody Body;
+            internal PlayerVehicle Car;
+            internal bool Traffic;
+        }
+
+        /// <summary>Adds those that may float: the world's loose things and cars that have a home to go back to, and the traffic
+        /// in the sea. Grabbed ones and cars with someone in them are among them; what a tornado holds isn't.</summary>
+        internal static void Floatable(List<Candidate> into)
+        {
+            foreach (var r in Records)
+            {
+                if (r.Care != GuardRules.Care.Movable || !r.Present || r.Boat || !r.Main || r.Stilled.Count > 0) continue;
+                if (r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Holding(r.Car)) continue;
+                into.Add(new Candidate { Id = r.At.gameObject.GetInstanceID(), Body = r.Main, Car = r.Car });
+            }
+            foreach (var car in Cars)
+            {
+                if (!car || !car.gameObject.activeInHierarchy || !Candidates.TrafficDriver(car)) continue;
+                var movement = car.GetVehicleMovementBase();
+                if (!movement || !movement.IsInWater() || !InSea(movement) || ObjectCatch.Holding(car)) continue;
+                var body = car.GetComponent<Rigidbody>();
+                if (body) into.Add(new Candidate { Id = car.gameObject.GetInstanceID(), Body = body, Car = car, Traffic = true });
+            }
+        }
+
         internal static void Patch(PatchGroup g) =>
             g.Patch(g.Method(typeof(DynamicObject), "OnEnteredWater", typeof(global::Water), typeof(Collider)),
                     prefix: new HarmonyMethod(typeof(Guard), nameof(Entering)));

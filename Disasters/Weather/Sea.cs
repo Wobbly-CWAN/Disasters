@@ -24,6 +24,8 @@ namespace Disasters.Weather
         internal static Func<Vector3, bool> Dry;
         /// <summary>0 to 1, how much of a swimmer's lift is left; null for all of it.</summary>
         internal static Func<PlayerCharacter, double> Swim;
+        /// <summary>A current that carries swimmers besides the waves' water; null for none.</summary>
+        internal static Func<double, double, V3> Drift;
 
         internal static bool IsDry(Vector3 at) => Dry != null && Dry(at);
 

@@ -46,6 +46,32 @@ namespace Disasters.Weather
             return BoatRules.Flow(water, 0, WaveField.Shape.Height, WaveField.Shape.CrestSpeed, 0);
         }
 
+        /// <summary>One question to the sea at a place, as of this physics step.</summary>
+        /// <param name="y">The body's middle, for the flow's fading with depth.</param>
+        internal static Meeting Meet(double x, double y, double z, double speedZ)
+        {
+            Sea.At(x, z, Sea.StepTime, null, out var water);
+            double surface = Sea.Level + water.Y;
+            return new Meeting
+            {
+                Surface = surface, Gx = water.Gx, Gz = water.Gz, Uy = water.Uy,
+                Flow = BoatRules.Flow(water, surface - y, WaveField.Shape.Height, WaveField.Shape.CrestSpeed, speedZ),
+            };
+        }
+
+        /// <summary>The bed's height at a place.</summary>
+        internal static double Bed(double x, double z) => SeaDepth.Bed(x, z);
+
+        /// <summary>1 over today's sea, down to 0.25 from 150 m inland of its shore.</summary>
+        internal static double Open(double x, double z) => SeaDepth.Open(x, z);
+
+        /// <summary>A current besides the waves' own water, which carries swimmers too; null for none.</summary>
+        internal static Func<double, double, V3> Drift
+        {
+            get => Sea.Drift;
+            set => Sea.Drift = value;
+        }
+
         /// <summary>0 to 1, how much of a swimmer's lift is left; null for all of it.</summary>
         internal static Func<PlayerCharacter, double> Swim
         {

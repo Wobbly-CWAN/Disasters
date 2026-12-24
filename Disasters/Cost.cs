@@ -7,7 +7,7 @@ namespace Disasters
     /// <summary>What the high water's parts take of the main thread, for the self-test.</summary>
     internal static class Cost
     {
-        internal enum Slot { HighWater, LookRound, Find, PeopleSearch, TrafficLook }
+        internal enum Slot { HighWater, LookRound, Find, PeopleSearch, TrafficLook, Floaters, Debris }
 
         private static readonly int Slots = Enum.GetValues(typeof(Slot)).Length;
         private static readonly long[] Total = new long[Slots], Worst = new long[Slots];

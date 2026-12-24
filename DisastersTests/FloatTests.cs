@@ -29,6 +29,8 @@ internal static class FloatTests
         Grabs();
         Stuck();
         Sums();
+        Held();
+        Sources();
     }
 
     private static string Say(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
@@ -371,6 +373,37 @@ internal static class FloatTests
         for (double t = 0; t < 10; t += 0.02)
             if (free.Step(0.02, 0.5, new V3(1, 0, 0), 4).Z != 0 || free.Step(0.02, 0.1, new V3(0.3, 0, 0), 4).Z != 0) { wrong.Add("turned without being stuck"); break; }
         _check("B567 a stuck body's drift turns after 3 s, for 5 s, left for even ids and right for odd", wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    // ------------------------------------------------------------------ B571 and B568
+
+    // B571: a held one is never given back to the pool, and on quit a hand lets go before the object goes.
+    private static void Held()
+    {
+        var debris = Source("rule.outside.Water.Debris.cs") ?? "";
+        var look = Regex.Match(debris, @"static void Look\(\)[\s\S]*?static void Rest\(").Value;
+        int held = look.IndexOf("if (held) continue;", StringComparison.Ordinal), back = look.IndexOf("Back(i)", StringComparison.Ordinal);
+        var destroy = Regex.Match(debris, @"static void Destroy\(Piece piece\)[\s\S]*?\n        \}").Value;
+        int ungrab = destroy.IndexOf("ForceUngrab()", StringComparison.Ordinal), gone = destroy.IndexOf("Object.Destroy", StringComparison.Ordinal);
+        _check("B571 a held one stays out of the pool, and ForceUngrab comes before Destroy",
+               held >= 0 && back > held && Regex.Matches(debris, @"(?<![\w.])Back\(i\)").Count == Regex.Matches(look, @"(?<![\w.])Back\(i\)").Count
+               && ungrab >= 0 && gone > ungrab && Regex.IsMatch(debris, @"foreach \(var piece in Out\) Try\(\(\) => Destroy\(piece\)\);"),
+               $"held {held}, back {back}, ungrab {ungrab}, destroy {gone}");
+    }
+
+    private static void Sources()
+    {
+        var wrong = new List<string>();
+        var high = Source("rule.outside.Water.HighWater.cs") ?? "";
+        if (!Regex.IsMatch(high, @"case PutBackRules\.Step\.Flat:\s*//[^\n]*\s*Floaters\.LetGo\(\);\s*Weather\.ModSea\.Lower\(\);")) wrong.Add("LetGo isn't before Lower");
+        if (!Regex.IsMatch(high, @"static void Drop\(bool quitting\)[\s\S]*?Weather\.ModSea\.Drift = null[\s\S]*?if \(On\)")) wrong.Add("Drop keeps the current");
+        foreach (var file in new[] { "FloatRules", "Floaters", "Debris", "Currents", "ClimbOn" })
+        {
+            var source = Source($"rule.outside.Water.{file}.cs");
+            if (source != null && Regex.IsMatch(source, "NonAlloc|AddForceAtPosition")) wrong.Add(file);
+        }
+        _check("B568 floating things are let go before the sea, the current goes with the world, no NonAlloc or AddForceAtPosition",
+               wrong.Count == 0 && Source("rule.outside.Water.Floaters.cs") != null, string.Join("; ", wrong));
     }
 
     // ------------------------------------------------------------------ B569
