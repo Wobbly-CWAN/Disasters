@@ -284,7 +284,7 @@ namespace Disasters.Weather
             {
                 if (!boat.Handed || boat.Points == null || !boat.Body || boat.Body.transform.up.y <= 0.5f) continue;
                 var p = Quaternion.Inverse(boat.Body.rotation) * (at - boat.Body.position);
-                if (PeopleRules.OnDeck(swimmer, new V3(p.x, p.y, p.z), boat.Low, boat.High)) return true;
+                if (PeopleRules.OnDeck(swimmer, new V3(p.x, p.y, p.z), new V3(boat.Low.X, boat.DeckLow, boat.Low.Z), boat.High)) return true;
             }
             return false;
         }

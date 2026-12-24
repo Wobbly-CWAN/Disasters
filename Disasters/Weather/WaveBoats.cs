@@ -26,7 +26,13 @@ namespace Disasters.Weather
         {
             internal int Id, OwnerId;
             internal PlayerVehicle Vehicle;
+            /// <summary>A boat's; null for a sea plane, which has <see cref="Plane"/> instead.</summary>
             internal PlayerBoatMovement Movement;
+            internal PlayerSeaPlaneMovement Plane;
+            /// <summary>A plane: whether it is on the water, and whether the game was told the wave instead of the flat sea.</summary>
+            internal bool Afloat, Told;
+            /// <summary>In the body's space: under this is between the floats or below the deck.</summary>
+            internal double DeckLow;
             internal Rigidbody Body;
             internal int BodyId;
             internal WaterObject[] Floats;
@@ -229,12 +235,17 @@ namespace Disasters.Weather
             if (manager)
                 foreach (var vehicle in ModInterop.Items<PlayerVehicle>(manager.GetVehicles()))
                 {
-                    if (!vehicle || !vehicle.gameObject.activeInHierarchy || !vehicle.GetComponent<PlayerBoatMovement>()) continue;
+                    if (!vehicle || !vehicle.gameObject.activeInHierarchy) continue;
+                    bool plane = !vehicle.GetComponent<PlayerBoatMovement>();
+                    if (plane && !vehicle.GetComponent<PlayerSeaPlaneMovement>()) continue;
                     var body = vehicle.GetComponent<Rigidbody>();
                     if (!body || body.isKinematic) continue;
                     int id = vehicle.GetInstanceID();
                     bool held = Held.ContainsKey(id);
                     if (!held && (!take || Refused.TryGetValue(id, out float until) && now < until)) continue;
+                    // One flown far up, or parked on land, is left alone.
+                    var place = body.position;
+                    if (plane && !PlaneRules.Near(held, place.y - Sea.Level, Sea.Depth(place.x, place.z))) continue;
                     // With nobody to measure from, what is held stays held; the world's end lets it go.
                     float distance = held && Players.Count == 0 ? 0f : Distance(body.position);
                     if (distance <= (held ? Keep : Take)) Found.Add((distance, vehicle));
@@ -269,7 +280,7 @@ namespace Disasters.Weather
             var boat = new Boat
             {
                 Id = vehicle.GetInstanceID(), OwnerId = owner ? owner.GetInstanceID() : 0, Vehicle = vehicle,
-                Movement = vehicle.GetComponent<PlayerBoatMovement>(), Body = vehicle.GetComponent<Rigidbody>(), Frame = Time.frameCount,
+                Movement = vehicle.GetComponent<PlayerBoatMovement>(), Plane = vehicle.GetComponent<PlayerSeaPlaneMovement>(), Body = vehicle.GetComponent<Rigidbody>(), Frame = Time.frameCount,
             };
             boat.BodyId = boat.Body.GetInstanceID();
             Held[boat.Id] = boat;
@@ -281,7 +292,7 @@ namespace Disasters.Weather
         private static void Hand(Boat boat)
         {
             boat.Floats = boat.Vehicle.GetComponentsInChildren<WaterObject>();
-            boat.Main = boat.Movement.mainWaterObject;
+            boat.Main = boat.Movement ? boat.Movement.mainWaterObject : boat.Floats.Length > 0 ? boat.Floats[0] : null;
             if (boat.Main && SeaWater.Elsewhere(boat.Main.CurrentWaterDataProvider))
             {
                 Refuse(boat, Time.fixedTime);
@@ -432,7 +443,8 @@ namespace Disasters.Weather
             }
             // In high waves the weight sits higher. Not on the jet ski, which balances itself, or without a hull.
             double rough = BoatRules.Rough(sea.Height, depth);
-            if (rough > 0 && boat.Beam >= 2.5)
+            // A plane is top-heavy as it is.
+            if (rough > 0 && boat.Beam >= 2.5 && !boat.Plane)
             {
                 var weight = BoatRules.WeightTurn(new V3(up.x, up.y, up.z), body.mass, Physics.gravity.magnitude, Tuning.WaveHighWeight * rough);
                 body.AddTorque(new Vector3((float)weight.X, (float)weight.Y, (float)weight.Z), ForceMode.Force);
@@ -443,7 +455,7 @@ namespace Disasters.Weather
             if (!boat.Moored)
             {
                 body.AddForce(drag, ForceMode.Acceleration);
-                if (aboard && up.y >= 0.5f && boat.Movement.IsEngineInWater()) body.AddForce(drag, ForceMode.Acceleration);
+                if (aboard && up.y >= 0.5f && boat.Movement && boat.Movement.IsEngineInWater()) body.AddForce(drag, ForceMode.Acceleration);
             }
             if (boat.Mooring.State == Anchor.Down && !boat.Moored) Pull(boat);
             // A heavy boat's own slowness. Never yaw: steering needs it.
@@ -539,7 +551,7 @@ namespace Disasters.Weather
 
         // The game's rudder is dead without throttle; what was last pressed stays there after the driver leaves.
         private static bool Idle(Boat boat) =>
-            !boat.Vehicle.GetDriverPlayerController() || Math.Abs(boat.Movement.previousInput.acceleration) < 0.05f;
+            !boat.Vehicle.GetDriverPlayerController() || boat.Movement && Math.Abs(boat.Movement.previousInput.acceleration) < 0.05f;
 
         // White water against the hull, at three places along the side it comes from: a push the way the crest runs.
         private static void Struck(Boat boat, SeaShape sea, double t)
@@ -698,6 +710,8 @@ namespace Disasters.Weather
             boat.HullTop = highY;
             boat.Low = new V3(lowX, lowY, lowZ);
             boat.High = new V3(highX, highY, highZ);
+            // A plane: between its floats is water, not deck; their top is here.
+            boat.DeckLow = boat.Plane ? 0.6 : lowY;
         }
 
         // Game Pass hands out the game's own kind of array.
