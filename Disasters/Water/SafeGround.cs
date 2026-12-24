@@ -5,6 +5,9 @@ namespace Disasters.Water
     /// <summary>Where a player can come back to life while water stands high: the bus stops over it. Without the game.</summary>
     internal static class SafeGround
     {
+        /// <summary>The highest the water will still get, without <see cref="Over"/>; NaN while there is no high water.</summary>
+        internal static double Need = double.NaN;
+
         /// <summary>A stop has to be this far over the highest the water will get.</summary>
         internal const double Over = 3;
 
