@@ -4,6 +4,7 @@
 
 - Needs ModdingToolkit 0.5.0.
 - Tornados tell other mods what they are carrying, so those can leave it alone, and leave alone what another mod is holding.
+- A tornado that is still forming takes low planes again.
 
 ## 0.1.1 (2026-12-23)
 
