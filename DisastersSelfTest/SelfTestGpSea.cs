@@ -95,6 +95,8 @@ namespace DisastersSelfTest
 
         private void GpTiles(string when)
         {
+            // F23Find also records what F23Flatness compares with; taken at high water that would be the flood's own box and mesh.
+            var (box, filter, size, centre, mesh, meshName) = (_f23Box, _f23Filter, _f23Size, _f23Centre, _f23Mesh, _f23MeshName);
             if (!F23Find()) Info($"DATA gpsea tiles {when}: {_f23Tiles.Count} tiles, not all at {F23Flat}");
             int i = 0;
             foreach (var tile in _f23Tiles.Where(t => t))
@@ -106,6 +108,7 @@ namespace DisastersSelfTest
                 Info($"DATA gpsea tile {i++} {when}: at {tile.position:F1}, isPartOfStaticBatch {batched}"
                      + (renderer ? $", drawn bounds centre {renderer.bounds.center:F1} size {renderer.bounds.size:F1}" : ""));
             }
+            (_f23Box, _f23Filter, _f23Size, _f23Centre, _f23Mesh, _f23MeshName) = (box, filter, size, centre, mesh, meshName);
         }
 
         // ------------------------------------------------------------------ 2
@@ -414,10 +417,12 @@ namespace DisastersSelfTest
                 Check(name, go && go.activeInHierarchy && Vector3.Distance(go.transform.position, one.From) <= 1f,
                       go ? $"{Vector3.Distance(go.transform.position, one.From):F2} m, at {go.transform.position:F2}" : "gone");
             }
+            // The flood's boat goes first: it was spawned after the count was taken.
+            foreach (var one in made) Despawn(one.Original);
+            yield return Wait(2f);
             F23Count("gpsea 5", counted, skip: _f23Parked);
             Check("gpsea 5 the guard says nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
             Check("gpsea 5 the weather is back", Sky.State == StormState.None && !F4Storming(_f4Sky), $"{Sky.State}");
-            foreach (var one in made) Despawn(one.Original);
         }
 
         // At the peak, the clock held: the tiles, a picture toward the outer ones, frame times with each part's, and a drowning.
@@ -444,6 +449,13 @@ namespace DisastersSelfTest
                     yield return Wait(1.5f);
                     Info($"DATA gpsea 5 picture {side}: eye {eye:F0}, the middle tile's edge at {edge:F0}, level {level:F1}");
                     yield return Shot("gpsea-outer-" + side);
+                    Unpin();
+                    // From above, a sea left at 6.5 looks like a raised one. From under the raised level, 200 m out, it
+                    // shows below the camera only if it stayed.
+                    var low = new Vector3(edge.x, 25f, edge.z) + way * 200f;
+                    yield return Pin(low, low + way * 60f + Vector3.down * 25f);
+                    yield return Wait(1.5f);
+                    yield return Shot("gpsea-under-" + side);
                     Unpin();
                 }
             }
@@ -477,12 +489,12 @@ namespace DisastersSelfTest
                 {
                     var from = new Vector3(F23Street.x + x, 120f, F23Street.z + z);
                     if (x * x + z * z >= best || !Physics.Raycast(from, Vector3.down, out var hit, 150f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
-                        || hit.point.y > level - 3.5f || hit.normal.y < 0.95f) continue;
+                        || hit.point.y > level - 1.8f || hit.normal.y < 0.95f) continue;
                     best = x * x + z * z;
                     spot = hit.point;
                 }
             var character = Living();
-            if (best == float.MaxValue || !character) { Skip(name, "no open ground 3.5 m under the water near the street, or nobody alive"); yield break; }
+            if (best == float.MaxValue || !character) { Skip(name, "no open ground 1.8 m under the water near the street, or nobody alive"); yield break; }
             var under = spot + Vector3.up * 0.8f;
             int fired = Wet.Fired.Count("GetPlayerRespawnPoint") + Wet.Fired.Count("GetPlayerSpawnPoint");
             float t0 = Time.realtimeSinceStartup;
