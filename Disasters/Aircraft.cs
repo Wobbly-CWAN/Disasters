@@ -30,6 +30,7 @@ namespace Disasters
             internal float PushedAt;
             internal Vector3 Before, Pushed;
             internal Flying.Knocks Knocks;
+            internal ModClaim Claim;
         }
 
         private static readonly Dictionary<int, Craft> All = new Dictionary<int, Craft>();
@@ -51,6 +52,17 @@ namespace Disasters
             {
                 foreach (var c in All.Values) if (c.Off || c.Falling) return true;
                 return false;
+            }
+        }
+
+        /// <summary>For the self-test: how many are claimed.</summary>
+        internal static int Claimed
+        {
+            get
+            {
+                int n = 0;
+                foreach (var c in All.Values) if (c.Claim != null) n++;
+                return n;
             }
         }
 
@@ -179,6 +191,7 @@ namespace Disasters
         {
             var c = Of(vehicle, body);
             c.Falling = false;
+            if (c.Claim == null) c.Claim = Claims.Open(body);
             // A helicopter needs its height told anew when it flies again, or it is shot back to the old one.
             if (!vehicle.IsVehicleEnabled() || (!c.Plane && HeightHere == null)) return;
             vehicle.SetVehicleEnabled(false);
@@ -233,7 +246,15 @@ namespace Disasters
             return movement;
         }
 
+        // Also when there is nothing to switch on: nobody at the controls, or it is gone.
         private static void GiveBack(Craft c)
+        {
+            try { Controls(c); }
+            // After the controls and in the same step: whoever waits for the claim starts from what the game has just set.
+            finally { Claims.Close(ref c.Claim); }
+        }
+
+        private static void Controls(Craft c)
         {
             if (!c.Off) return;
             c.Off = false;
@@ -279,7 +300,8 @@ namespace Disasters
             }
             foreach (int id in Done)
             {
-                GiveBack(All[id]);
+                try { GiveBack(All[id]); }
+                catch (Exception e) { Plugin.Write.LogError($"An aircraft kept its controls off: {e}"); }
                 All.Remove(id);
             }
         }
@@ -298,8 +320,9 @@ namespace Disasters
             if (body.velocity.magnitude > 1.5f) c.StillSince = -1;
             else if (c.StillSince < 0) c.StillSince = now;
             if (since > LongestFall || (c.StillSince >= 0 && now - c.StillSince > 1)) return false;
-            if (c.Off && since >= c.Way.ControlAfter) GiveBack(c);
+            if ((c.Off || c.Claim != null) && since >= c.Way.ControlAfter) GiveBack(c);
             bool flown = Flown(c.Vehicle);
+            if (flown) Claims.Close(ref c.Claim);
             var velocity = Plain(body.velocity);
             Vector3 up = body.rotation * Vector3.up, nose = body.rotation * Vector3.forward;
             // A helicopter holds its height at once; a plane flies when it is fast enough along its nose.
