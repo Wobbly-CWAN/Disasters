@@ -127,6 +127,24 @@ namespace Disasters.Weather
         /// <summary>An empty boat this far from every player stops travelling and only rides up and down, so it drifts no farther.</summary>
         internal static bool Moored(bool was, double away, bool aboard) => !aboard && away > (was ? 120 : 150);
 
+        /// <summary>The line an anchored boat hangs on is slack for this many metres.</summary>
+        internal static double Slack(double length) => 8 + 0.3 * length;
+
+        /// <summary>The farthest a boat gets from its anchor, in metres: past it the anchor drags along.</summary>
+        internal const double AnchorReach = 60;
+
+        /// <summary>What the line pulls with toward the anchor, in m/s², 0 to 8; nothing while it is slack.</summary>
+        /// <param name="past">Metres past the slack.</param>
+        /// <param name="away">The speed away from the anchor.</param>
+        internal static double AnchorPull(double past, double away) => past > 0 ? Clamp(0.4 * past + 0.8 * away, 0, 8) : 0;
+
+        /// <summary>Where the anchor is once the boat is at <paramref name="at"/>: it follows one that got too far.</summary>
+        internal static V3 Dragged(V3 anchor, V3 at)
+        {
+            double x = anchor.X - at.X, z = anchor.Z - at.Z, far = Math.Sqrt(x * x + z * z);
+            return far <= AnchorReach ? anchor : new V3(at.X + x * AnchorReach / far, anchor.Y, at.Z + z * AnchorReach / far);
+        }
+
         internal static double Clamp(double v, double least, double most) => v < least ? least : v > most ? most : v;
 
         internal static double Dot(V3 a, V3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
@@ -181,6 +199,41 @@ namespace Disasters.Weather
             var axis = Cross(up, new V3(0, 1, 0));
             double size = axis.Length, turn = RightTurn(heavy);
             return size > 1e-3 ? axis * (turn / size) : forward * (turn / forward.Length);
+        }
+    }
+
+    internal enum Anchor { None, Adrift, Down }
+
+    /// <summary>When a boat is at anchor. Never with anyone in it; one whose last person fell off drifts for a while first.</summary>
+    internal struct Mooring
+    {
+        private const double Drifts = 60, Lost = 80;   // s; m to the nearest player
+        private double _adrift;
+        private bool _taken, _occupied;
+
+        internal Anchor State { get; private set; }
+
+        /// <summary>Whether the anchor goes down where the boat is, in this step.</summary>
+        /// <param name="fell">Whoever just left didn't leave on purpose.</param>
+        /// <param name="nearest">Metres to the nearest player.</param>
+        internal bool Step(double seconds, bool occupied, bool fell, double nearest)
+        {
+            var was = State;
+            if (occupied) State = Anchor.None;
+            else if (!_taken) State = Anchor.Down;
+            else if (_occupied)
+            {
+                State = fell ? Anchor.Adrift : Anchor.Down;
+                _adrift = 0;
+            }
+            else if (State == Anchor.Adrift)
+            {
+                _adrift += seconds;
+                if (_adrift >= Drifts || nearest > Lost) State = Anchor.Down;
+            }
+            _taken = true;
+            _occupied = occupied;
+            return State == Anchor.Down && was != Anchor.Down;
         }
     }
 

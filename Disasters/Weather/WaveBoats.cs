@@ -55,6 +55,12 @@ namespace Disasters.Weather
             internal double Weight = -1;
             internal float Away;
             internal bool Moored;
+            /// <summary>Whether it is at anchor, and where that lies.</summary>
+            internal Mooring Mooring;
+            internal V3 AnchorAt;
+            // Someone is in it, or got out less than half a second ago.
+            internal bool Manned, LeftTilted;
+            internal float LeftAt = -1f;
             /// <summary>The water's mean speed at the hull's points in the last step, and what this step has added up.</summary>
             internal V3 Mean, Sum;
             internal int Summed, Wet;
@@ -90,6 +96,10 @@ namespace Disasters.Weather
             new List<(ModPlayer, PlayerCharacter, PlayerController, Vector3)>();
         /// <summary>The players sitting in a held boat.</summary>
         internal static readonly HashSet<ModPlayer> Aboard = new HashSet<ModPlayer>();
+        // The boat each player last sat in, until it is judged how they left it.
+        private static readonly Dictionary<ModPlayer, int> Sat = new Dictionary<ModPlayer, int>();
+        /// <summary>How much anchors hold, 0 to 1: a wave of the weather's own may tear boats along.</summary>
+        internal static double AnchorHold = 1;
         private static readonly double[] Costs = new double[CostSteps];
         private static double _queryMs, _recent;
         private static GameObject _handle;
@@ -101,6 +111,17 @@ namespace Disasters.Weather
 
         internal static IEnumerable<Boat> All => Held.Values;
         internal static int Count => Held.Count;
+
+        internal static int AtAnchor
+        {
+            get
+            {
+                int count = 0;
+                foreach (var boat in Held.Values)
+                    if (boat.Mooring.State == Anchor.Down) count++;
+                return count;
+            }
+        }
 
         /// <summary>The held and handed boat with this body, or null.</summary>
         internal static Boat Of(Rigidbody body) => body && ByBody.TryGetValue(body.GetInstanceID(), out var boat) ? boat : null;
@@ -403,6 +424,9 @@ namespace Disasters.Weather
 
             var up = body.transform.up;
             var forward = body.transform.forward;
+            bool aboard = VehicleWake.Occupied(boat.Vehicle);
+            double tilt = Math.Acos(Math.Max(-1.0, Math.Min(1.0, up.y))) * Mathf.Rad2Deg;
+            Moor(boat, aboard, tilt, now, step);
             // Someone has claimed it (another mod, or this one outside the weather): that pull is far stronger.
             if (ModPhysics.IsClaimed(boat.Body))
             {
@@ -425,8 +449,6 @@ namespace Disasters.Weather
             boat.Surface = normal;
             boat.HasSurface = true;
 
-            bool aboard = VehicleWake.Occupied(boat.Vehicle);
-            double tilt = Math.Acos(Math.Max(-1.0, Math.Min(1.0, up.y))) * Mathf.Rad2Deg;
             if (boat.Right.Step(step, tilt, aboard, sea.Height, Tuning.WaveRight, boat.Heavy))
             {
                 var spin = BoatRules.RightingSpin(new V3(up.x, up.y, up.z), new V3(forward.x, forward.y, forward.z), boat.Heavy);
@@ -449,6 +471,7 @@ namespace Disasters.Weather
                 body.AddForce(drag, ForceMode.Acceleration);
                 if (aboard && up.y >= 0.5f && boat.Movement.IsEngineInWater()) body.AddForce(drag, ForceMode.Acceleration);
             }
+            if (boat.Mooring.State == Anchor.Down && !boat.Moored) Pull(boat);
             // A heavy boat's own slowness. Never yaw: steering needs it.
             if (boat.Heavy > 0 && turned)
             {
@@ -478,6 +501,66 @@ namespace Disasters.Weather
                 if (hit <= 0 && boat.Hit > 0) Happened?.Invoke(boat, BoatEvent.WhiteHit, (float)boat.Hit);
             }
             HoldDown(boat, water, flow);
+        }
+
+        private static Vector3 BowOf(Boat boat) => boat.Points == null ? boat.Body.worldCenterOfMass
+            : boat.Body.position + boat.Body.rotation * new Vector3((float)boat.Bow.X, (float)boat.Bow.Y, (float)boat.Bow.Z);
+
+        private static void Moor(Boat boat, bool aboard, double tilt, float now, float step)
+        {
+            bool fell = false;
+            if (aboard)
+            {
+                boat.Manned = true;
+                boat.LeftAt = -1f;
+            }
+            else if (boat.Manned)
+            {
+                if (boat.LeftAt < 0f)
+                {
+                    boat.LeftAt = now;
+                    boat.LeftTilted = tilt > 60;
+                }
+                // Half a second on, whoever was thrown out is lying.
+                if (now - boat.LeftAt >= 0.5f)
+                {
+                    boat.Manned = false;
+                    fell = Fell(boat.Id) || boat.LeftTilted;
+                }
+            }
+            if (!boat.Mooring.Step(step, boat.Manned, fell, boat.Away)) return;
+            var bow = BowOf(boat);
+            boat.AnchorAt = new V3(bow.x, bow.y, bow.z);
+        }
+
+        private static bool Fell(int boat)
+        {
+            bool fell = false;
+            foreach (var (player, character, _, _) in Players)
+            {
+                if (!Sat.TryGetValue(player, out int id) || id != boat) continue;
+                Sat.Remove(player);
+                var ragdoll = character.GetRagdollController();
+                fell |= character.IsDead() || ragdoll && (!ragdoll.IsActiveRagdoll() || ragdoll.IsKnockedout());
+            }
+            return fell;
+        }
+
+        // The line from the seabed to the bow: it turns the boat, and pulls at the weight's height so that it never heels it.
+        private static void Pull(Boat boat)
+        {
+            var body = boat.Body;
+            var bow = BowOf(boat);
+            boat.AnchorAt = BoatRules.Dragged(boat.AnchorAt, new V3(bow.x, bow.y, bow.z));
+            double x = boat.AnchorAt.X - bow.x, z = boat.AnchorAt.Z - bow.z, far = Math.Sqrt(x * x + z * z);
+            if (far < 1e-3) return;
+            var speed = body.GetPointVelocity(bow);
+            double pull = BoatRules.AnchorPull(far - BoatRules.Slack(boat.Length), -(speed.x * x + speed.z * z) / far)
+                          * Tuning.WaveAnchor * AnchorHold;
+            if (!(pull > 0)) return;
+            double each = pull * body.mass / far;
+            body.AddForceAtPosition(new Vector3((float)(x * each), 0f, (float)(z * each)), new Vector3(bow.x, body.worldCenterOfMass.y, bow.z),
+                                    ForceMode.Force);
         }
 
         // The game's rudder is dead without throttle; what was last pressed stays there after the driver leaves.
@@ -724,6 +807,7 @@ namespace Disasters.Weather
             var vehicle = seat ? seat.GetComponentInParent<PlayerVehicle>() : null;
             if (!vehicle || !Held.ContainsKey(vehicle.GetInstanceID())) return;
             Aboard.Add(player);
+            Sat[player] = vehicle.GetInstanceID();
             if (_noHead) return;
             try { Dry(character.GetPlayerCharacterMovement()); }
             catch (MissingFieldException e)
@@ -774,6 +858,8 @@ namespace Disasters.Weather
             ByBody.Clear();
             Refused.Clear();
             Aboard.Clear();
+            Sat.Clear();
+            AnchorHold = 1;
             _nextScan = 0f;
 #if !NET6_0_OR_GREATER
             // After every float has dropped it.

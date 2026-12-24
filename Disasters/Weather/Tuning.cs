@@ -18,6 +18,8 @@ namespace Disasters.Weather
         internal static double WaveHighWeight = BoatRules.HighWeight;
         /// <summary>How much a drifting boat turns its side to the waves in a high sea; 0: as the game has it.</summary>
         internal static double WaveAcross = 1;
+        /// <summary>How hard an empty boat's anchor line pulls; 0: they drift as the waves take them.</summary>
+        internal static double WaveAnchor = 1;
         /// <summary>How heavy big boats feel in the waves; 0: they bob like small ones.</summary>
         internal static double WaveWeight = 1;
         /// <summary>How much white; over 0.5, boats ride on our own lift.</summary>

@@ -28,6 +28,7 @@ namespace Disasters.Weather
             Add(mod, "wavehighweight", 0f, 0.6f, "How much higher a boat's weight sits in high waves, in metres. Higher tips over more easily; calm water is never changed." + Live,
                 v => Tuning.WaveHighWeight = v, (float)BoatRules.HighWeight);
             Add(mod, "waveacross", 0f, 2f, "How much a drifting boat turns its side to the waves in a high sea. 0: as the game has it." + Live, v => Tuning.WaveAcross = v);
+            Add(mod, "waveanchor", 0f, 2f, "Empty boats lie at anchor in the waves: how hard the line pulls. 0: they drift off." + Live, v => Tuning.WaveAnchor = v);
             Add(mod, "waveweight", 0f, 2f, "How much big boats ignore small waves." + Live, v => Tuning.WaveWeight = v);
             Add(mod, "waveright", 5f, 120f, "Seconds until an empty boat that lies upside down turns up again." + Live, v => Tuning.WaveRight = v, 20f);
             Add(mod, "waveripples", 0f, 2f, "How strong the small waves and ripples are. Boats don't feel them." + Live, v => Tuning.WaveRipples = v);

@@ -16,6 +16,7 @@ internal static class SeaPartsTests
         Level();
         LetGo();
         Placed();
+        Anchors();
     }
 
     private static void Level()
@@ -36,6 +37,75 @@ internal static class SeaPartsTests
         _check("B440 the height asked for is the waves', and the flat level without them",
                met == 11.5 + wave && flat == 11.5 && Sea.Met(x, z, t, false) == 6.5 && wave != 0, $"{met:F2} and {flat:F2}");
         WaveField.Set(0, 1);
+    }
+
+    private static void Anchors()
+    {
+        bool slack = BoatRules.AnchorPull(0, 5) == 0 && BoatRules.AnchorPull(-3, 9) == 0, never = true, most = true;
+        for (double past = 0.01; past < 100; past *= 1.5)
+            for (double away = -20; away <= 20; away += 2)
+            {
+                double pull = BoatRules.AnchorPull(past, away);
+                never &= pull >= 0;
+                most &= pull <= 8;
+            }
+        _check("B442 the anchor line: nothing while slack, never pushes, 8 m/s2 at most",
+               slack && never && most && Math.Abs(BoatRules.AnchorPull(5, 1) - 2.8) < 1e-9 && BoatRules.AnchorPull(100, 10) == 8, $"{slack} {never} {most}");
+
+        var taken = new Mooring();
+        bool down = taken.Step(1, false, false, 10) && taken.State == Anchor.Down;
+        bool sat = !taken.Step(1, true, false, 0) && taken.State == Anchor.None;
+        bool parked = taken.Step(1, false, false, 0) && taken.State == Anchor.Down;
+        taken.Step(1, true, false, 0);
+        bool fell = !taken.Step(1, false, true, 0) && taken.State == Anchor.Adrift;
+        for (int i = 0; i < 59; i++) fell &= !taken.Step(1, false, false, 20) && taken.State == Anchor.Adrift;
+        bool late = taken.Step(1, false, false, 20) && taken.State == Anchor.Down;
+        taken.Step(1, true, false, 0);
+        taken.Step(1, false, true, 0);
+        bool far = taken.Step(1, false, false, 81) && taken.State == Anchor.Down;
+        var manned = new Mooring();
+        bool never2 = !manned.Step(1, true, false, 0) && manned.State == Anchor.None;
+        _check("B443 taken empty, sat in, parked, fallen off, 60 s adrift, 80 m away", down && sat && parked && fell && late && far && never2,
+               $"{down} {sat} {parked} {fell} {late} {far} {never2}");
+
+        // The surge of one boat hanging on the line, as the plan's sim.py had it.
+        WaveField.Set(12, 1);
+        var sea = WaveField.Shape;
+        const double step = 0.02, g = SeaShape.Gravity;
+        foreach (double coupling in new[] { 0.3, 1.0 })
+        {
+            double farthest = 0;
+            for (int seed = 0; seed < 8; seed++)
+            {
+                double z = 0, v = 0;
+                for (double t = seed * 47; t < seed * 47 + 300; t += step)
+                {
+                    sea.At(0, z + seed * 170, t, 1000, null, out var water);
+                    double white = water.White, a = coupling * (water.Uz + white * (Math.Max(sea.CrestSpeed, v) - water.Uz) - v)
+                                                    + (white > 0.3 ? Math.Min(2 * g / 3, white * 0.5 * g) : 0);
+                    a -= BoatRules.AnchorPull(Math.Abs(z) - 8, v * Math.Sign(z)) * Math.Sign(z);
+                    v += a * step;
+                    z += v * step;
+                    farthest = Math.Max(farthest, Math.Abs(z));
+                }
+            }
+            _check($"B444 anchored in 12 m waves for 5 minutes, water carrying the hull {coupling}/s: under 45 m", farthest < 45 && farthest > 8,
+                   $"{farthest:F0} m at most");
+        }
+        WaveField.Set(0, 1);
+
+        V3 anchor = new V3(0, 0, 0), at = new V3(0, 0, 0);
+        double speed = 0, widest = 0;
+        for (double t = 0; t < 120; t += step)
+        {
+            var from = BoatRules.Dragged(anchor, at);
+            anchor = from;
+            double away = at.Z - anchor.Z;
+            speed += (1.0 * (12 - speed) - BoatRules.AnchorPull(Math.Abs(away) - 8, speed * Math.Sign(away)) * Math.Sign(away)) * step;
+            at += new V3(0, 0, speed * step);
+            widest = Math.Max(widest, Math.Abs(at.Z - BoatRules.Dragged(anchor, at).Z));
+        }
+        _check("B445 a steady 12 m/s drags the anchor, never past 61 m", anchor.Z > 100 && widest <= 61, $"anchor moved {anchor.Z:F0} m, {widest:F1} m at most");
     }
 
     private static void Placed()
