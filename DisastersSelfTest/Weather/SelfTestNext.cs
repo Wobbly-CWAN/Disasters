@@ -18,7 +18,7 @@ namespace DisastersSelfTest
     {
         private const string BeachBall = "699aa1bdd52eb604c8d90e10550c36ec", LargeBall = "da9ef52a6c70efc4294dab6a08f956af";
         private const string LostAnchor = "motorboat to lose its anchor", Climb = "Disasters climb aboard", Unlocked = "Unlocked clothing";
-        private const float NextMost = 15f * 60f, AnchorsOffAt = 180f, ThingsWindow = 90f, Trial = 60f, EndWork = 90f;
+        private const float NextMost = 15f * 60f, AnchorsOffAt = 180f, ShortAnchorsOff = 100f, ThingsWindow = 90f, Trial = 60f, EndWork = 90f;
 
         private int _trial;
         private bool _watching, _climbSeen;
@@ -27,10 +27,17 @@ namespace DisastersSelfTest
 
         private bool NextOnly => (_only?.Value ?? "").Split(',').Any(s => s.Trim() == "next");
 
+        // "noB" to "noG" in Only leave that part out; "R7", "P1", "R11", "R12" add those of the waves run.
+        private bool Listed(string word) => (_only?.Value ?? "").Split(',').Any(s => s.Trim() == word);
+
+        private bool Part(string letter) => !Listed("no" + letter);
+
         private IEnumerator NextRun(Weathers w)
         {
             // Only the run's own cuts shorten it: a section is not dropped for the time.
             _wavesMost = NextMost + 300f;
+            // Before the sea first rises, so the camera hooks' callers are not compiled yet.
+            CountHooks();
             Tuning.WaveSwim = 1;
             Tuning.WaveSound = 1;
             Tuning.WaveAnchor = 1;
@@ -48,44 +55,91 @@ namespace DisastersSelfTest
             foreach (var line in _unlocked) Info($"DATA next A baseline: {line}");
             _unlocked.Clear();
             yield return Guard("next save before", SaveBefore(copies), 90f);
-            yield return OnDeck();
-            w.Set(w.Calm, 1800f);
-            Tuning.WaveNow = 2;
-            yield return AtHeight("next", High);
-            yield return Guard("next B sound", SoundSection(), 160f);
-            yield return ClearFleet();
-            Settings.Active.Value = true;
-            foreach (var (name, address) in new[] { ("motorboat", MotorBoat), ("small fishing boat", SmallFishingBoat) })
+            if (Listed("R7"))
             {
-                yield return Guard($"next C overboard from the {name}", Overboard(name, address), 150f);
-                WalkOff();
+                yield return Guard("R7 the game's storm raises the sea", WeatherAndClaim(w), 150f);
+                yield return ClearFleet();
+                // R7 ends at half height; at the run's own WaveTime the rest takes minutes.
+                double time = Tuning.WaveTime;
+                Tuning.WaveTime = 10;
+                var flat = new Outcome();
+                yield return Until(() => Sea.Height < 0.2 && WaveBoats.Count == 0, 40f, flat);
+                Check("next the sea calms to flat in clear weather", flat.Ok, $"H {Sea.Height:F2} after {flat.Seconds:F0} s more, {WaveBoats.Count} held");
+                Tuning.WaveTime = time;
+            }
+            if (Listed("R11"))
+            {
+                Tuning.WaveStorm = High;
+                yield return Guard("R11 full rudder on calm water", Rudder(), 100f);
+                if (Listed("R12")) yield return Guard("R12 a boat let go", LetGo(), 90f);
+                Settings.Active.Value = true;
+                Tuning.WaveNow = 0;
+                Tuning.WaveStorm = High;
                 yield return ClearFleet();
             }
+            if (Listed("P1"))
+            {
+                w.Set(w.Calm, 1800f);
+                Tuning.WaveStorm = High;
+                yield return Guard("P1 frame time", FrameCost(), 160f);
+            }
+            yield return OnDeck();
+            w.Set(w.Calm, 1800f);
+            Tuning.WaveStorm = High;
+            Tuning.WaveNow = 2;
+            yield return AtHeight("next", High);
+            yield return Pin(Deck + Vector3.up * 3f, Deck + new Vector3(0f, -25f, -60f));
+            yield return Shot("next-storm-sea");
+            Unpin();
+            Info($"DATA next sea: {Sea.Line()}, {WaveView.Jobs} worker jobs so far");
+            if (Part("B")) yield return Guard("next B sound", SoundSection(), 160f);
+            yield return ClearFleet();
+            Settings.Active.Value = true;
+            if (Part("C"))
+                foreach (var (name, address) in new[] { ("motorboat", MotorBoat), ("small fishing boat", SmallFishingBoat) })
+                {
+                    yield return Guard($"next C overboard from the {name}", Overboard(name, address), 150f);
+                    WalkOff();
+                    yield return ClearFleet();
+                }
             // Lightning can knock a driver out.
             w.Set(w.Calm, 1800f);
             Tuning.WaveNow = 2;
-            yield return Guard("next D frame time", NewPartsCost(), 110f);
+            if (Part("D")) yield return Guard("next D frame time", NewPartsCost(), 110f);
             Tuning.WaveSwim = 1;
             Tuning.WaveSound = 1;
             Tuning.WaveAnchor = 1;
             yield return ClearFleet();
             var moored = new List<Sailing>();
             var floating = new List<(string Name, GameObject Object)>();
-            yield return Guard("next E set out", SetOut(moored, floating), 120f);
-            _trial = 0;
-            _watching = true;
-            var anchored = StartCoroutine(Anchored(moored));
-            var afloat = StartCoroutine(Afloat(moored, floating));
-            yield return Guard("next F the motorboat tipping", Tipping(), 560f);
-            // E measures its own window out before it is stopped, should F have ended early.
-            _watching = false;
-            yield return anchored;
-            yield return afloat;
+            if (Part("E"))
+            {
+                yield return Guard("next E set out", SetOut(moored, floating), 120f);
+                _trial = 0;
+                _watching = true;
+                // Without the trials the window is its own: anchors off sooner, and then 60 s to drift.
+                _anchorsOffAt = Part("F") ? AnchorsOffAt : ShortAnchorsOff;
+                var anchored = StartCoroutine(Anchored(moored));
+                var afloat = StartCoroutine(Afloat(moored, floating));
+                if (Part("F")) yield return Guard("next F the motorboat tipping", Tipping(), 560f);
+                else yield return Wait(ShortAnchorsOff + 60f);
+                // E measures its own window out before it is stopped, should F have ended early.
+                _watching = false;
+                yield return anchored;
+                yield return afloat;
+            }
             _throttle = _rudder = 0f;
             Tuning.WaveAnchor = 1;
-            yield return Guard("next G pictures", NextPictures(moored), 90f);
-            yield return Guard("next G floating off", Sinks(), 60f);
-            yield return Guard("next G mod off", ModOff(), 90f);
+            Info($"DATA next sea: {Sea.Line()}, {WaveView.Jobs} worker jobs, mean {WaveView.MeanJobMs:F2} ms");
+            if (Part("G"))
+            {
+                yield return Guard("next G pictures", NextPictures(moored), 90f);
+                yield return Guard("next G floating off", Sinks(), 60f);
+                yield return Guard("next G mod off", ModOff(), 90f);
+                yield return Pin(Deck + Vector3.up * 3f, Deck + new Vector3(0f, -25f, -60f));
+                yield return Shot("next-mod-off");
+                Unpin();
+            }
             yield return DropJoinedPlayers();
             foreach (var boat in moored) _fleet.Add(boat);
             yield return ClearFleet();
@@ -100,6 +154,7 @@ namespace DisastersSelfTest
             GuardOff();
             UnhookLog();
             Overall();
+            ReportHooks();
             Check("next no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             Info($"DATA next: the run took {Time.time - _wavesBegan:F0} s; {Sea.Line()}");
         }
@@ -109,13 +164,14 @@ namespace DisastersSelfTest
         {
             WalkOff();
             Time.timeScale = _timeScale > 0f ? _timeScale : Time.timeScale;
+            UncountHooks();
             _timeScale = 0f;
             if (_unlockHook != null) Edition.UnhookUnityLog(_unlockHook);
             _unlockHook = null;
             _watching = false;
         }
 
-        private float _timeScale;
+        private float _timeScale, _anchorsOffAt = AnchorsOffAt;
 
         // ------------------------------------------------------------------ A
 
@@ -646,7 +702,7 @@ namespace DisastersSelfTest
             while (_watching)
             {
                 yield return new WaitForSeconds(0.5f);
-                if (!loose && Time.time - began >= AnchorsOffAt)
+                if (!loose && Time.time - began >= _anchorsOffAt)
                 {
                     loose = true;
                     Tuning.WaveAnchor = 0;
