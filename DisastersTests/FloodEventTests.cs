@@ -27,6 +27,7 @@ internal static class FloodEventTests
         Wet();
         Words();
         Together();
+        Caught();
         NoWrites();
     }
 
@@ -402,5 +403,33 @@ internal static class FloodEventTests
                wrong.Count == 0 && texts.Count > 20, wrong.Count == 0 ? $"{texts.Count} texts" : string.Join("; ", wrong));
         _check("B494 the button's help goes by the length", FloodTexts.Help(0.5).Contains("for 5 minutes and falls for 5")
                && FloodTexts.Help(1).Contains("for 10 minutes and falls for 10"), FloodTexts.Help(0.5));
+    }
+
+    // B499: a thing a tornado holds counts as held: not moved, so never asked whether it is doubled, and taken back when let go.
+    private static void Caught()
+    {
+        var wrong = new List<string>();
+        using var stream = typeof(FloodEventTests).Assembly.GetManifestResourceStream("rule/outside/Water/Guard.cs");
+        var guard = stream == null ? "" : new System.IO.StreamReader(stream).ReadToEnd();
+        foreach (var part in new[]
+        {
+            "ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Holding(r.Car);",
+            "held = present && Held(r)",
+            "if (r.Care != GuardRules.Care.Movable || !r.Present || Held(r)) return;",
+            "if (!r.Present || r.Boat || Held(r) ||",
+            "GuardRules.Ready(loaded, Held(r),",
+        })
+            if (!guard.Contains(part)) wrong.Add("missing: " + part);
+        var kept = new GuardRules.Kept();
+        for (int look = 0; look < 60; look++)
+            if ((GuardRules.Look(kept, true, true, false, false, true, 0.5, false, true) & GuardRules.Todo.Lost) != 0) wrong.Add("lost while held");
+        foreach (bool car in new[] { false, true })
+        {
+            double low = GuardRules.Low(car) - 0.1;
+            if (GuardRules.Ready(true, true, false, car, low, 100) != GuardRules.Give.Wait) wrong.Add("held in the sea: not waiting");
+            if (GuardRules.Ready(true, false, false, car, low, 100) != GuardRules.Give.Place) wrong.Add("let go in the sea: not placed");
+            if (GuardRules.Ready(true, false, false, car, low + 1, 1) != GuardRules.Give.Back) wrong.Add("let go dry: flags not back");
+        }
+        _check("B499 what a tornado holds is left alone by the guard and taken back once let go", wrong.Count == 0, string.Join("; ", wrong.Take(4)));
     }
 }

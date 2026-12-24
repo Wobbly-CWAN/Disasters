@@ -101,7 +101,10 @@ namespace Disasters.Water
         /// <summary>Down to the flat sea in half a minute from wherever it is, then put back without waiting.</summary>
         internal static void StopSoon()
         {
-            if (!On || _back != null || _stopFrom >= 0f) return;
+            if (!On) return;
+            // Already putting back: asked to stop, it no longer waits for views.
+            if (_back != null) _atOnce = true;
+            if (_back != null || _stopFrom >= 0f) return;
             _stopFrom = Time.fixedTime;
             _stopLevel = Weather.ModSea.Level;
             Plugin.Write.LogInfo($"high water: stopping from {_stopLevel:F1}");
@@ -141,6 +144,8 @@ namespace Disasters.Water
                     Weather.ModSea.Lower();
                     End(true);
                 }
+                // In a raised sea nobody would float any more. Not during the put-back: that would end its wait for views.
+                if (_back == null && Weather.ModSea.Failed) StopSoon();
                 if (_stopFrom >= 0f)
                 {
                     double share = (Time.fixedTime - _stopFrom) / StopOver;

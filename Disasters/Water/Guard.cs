@@ -17,6 +17,7 @@ namespace Disasters.Water
         private const float Every = 0.5f, Moved = 0.3f, Upright = 0.7f, SeenTo = 300f, Still2 = 0.25f;
         private const float Lift = 0.5f, Under = 2.5f, Deep = 80f;
         private const int Places = 3;
+        private const float Twin = 0.5f;
 
         private sealed class Record
         {
@@ -360,6 +361,21 @@ namespace Disasters.Water
         // Carried or grabbed at any time: a player's from then on. It is a copy by now, which the game deletes for good with its chunk.
         private static bool Touched(DynamicObject loose) => loose && (loose.HasGrabbers() || loose.GetLastGrabber());
 
+        private static bool Strayed(Record r) => r.Owner && WorldManager.WorldToChunkSpace(r.At.position) != WorldManager.WorldToChunkSpace(r.Start);
+
+        // Its home chunk was loaded anew while it was away: the world has built a new one where it started.
+        private static bool Doubled(Record r)
+        {
+            if (!Strayed(r)) return false;
+            foreach (var near in Physics.OverlapSphere(r.Start, Twin))
+            {
+                var other = near.GetComponentInParent<WorldDynamicObject>();
+                if (!other || other.transform == r.At || (other.transform.position - r.Start).magnitude > Twin) continue;
+                if (other.gameObject.scene.name == r.Scene && DryPlaces.PathOf(other.transform) == r.Path) return true;
+            }
+            return false;
+        }
+
         // A tornado's catch counts as held: such a thing or car isn't stopped or moved, and its flags wait.
         private static bool Held(Record r) => r.Loose && r.Loose.HasGrabbers() || r.Car && Candidates.Occupied(r.Car)
                                               || r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Holding(r.Car);
@@ -431,7 +447,7 @@ namespace Disasters.Water
             bool asleep = present && r.Main && r.Main.IsSleeping();
             var todo = GuardRules.Look(r.Facts, present, loaded, asleep,
                                        present && !asleep && GuardRules.AtEdge(r.Last.x, r.Last.z, LoadedPlace), held, seconds,
-                                       present && Touched(r.Loose));
+                                       present && Touched(r.Loose), present && Strayed(r));
             if (held) Release(r);
             else if ((todo & GuardRules.Todo.Stop) != 0 && r.Owner) Still(r);
             if ((todo & GuardRules.Todo.Hold) != 0 && r.Owner) Keep(r);
@@ -503,8 +519,8 @@ namespace Disasters.Water
 
         // ------------------------------------------------------------------ putting back
 
-        /// <summary>The world's props and parked cars go back to where they were, a player's own car stays where it lies if it is
-        /// upright and dry. A boat is never moved.</summary>
+        /// <summary>The world's props and parked cars go back to where they were, a player's own stays where it lies if it is dry, a car also
+        /// upright. A boat is never moved.</summary>
         /// <param name="atOnce">Also what a camera sees.</param>
         /// <returns>False while something waits to be out of view.</returns>
         internal static bool MoveBack(bool atOnce)
@@ -514,10 +530,11 @@ namespace Disasters.Water
             {
                 if (r.Care != GuardRules.Care.Movable || !r.Present || Held(r)) return;
                 var at = r.At.position;
-                if (r.Car && r.Facts.Owned && r.At.up.y > Upright && at.y >= GuardRules.Low(true)) return;
+                // A player's stays where they have it: their car on its wheels and dry, what they carried somewhere dry.
+                if (r.Facts.Owned && at.y >= GuardRules.Low(r.Car) && (r.Loose || r.At.up.y > Upright)) return;
                 var spot = Spot(r);
                 // Where its chunk isn't loaded it would be deleted: it stays where it lies.
-                if ((at - spot).magnitude < Moved || !Loaded(spot)) return;
+                if ((at - spot).magnitude < Moved || !Loaded(spot) || Doubled(r)) return;
                 if (!atOnce && (Seen(at) || Seen(spot))) all = false;
                 else Move(r, spot);
             }, Failed);
@@ -533,7 +550,7 @@ namespace Disasters.Water
             // A loose thing first seen that low lay there in the sea already: it isn't deleted where it is.
             if (r.Loose && r.Start.y < GuardRules.Flat) return;
             var spot = Spot(r);
-            if (Loaded(spot)) Move(r, spot);
+            if (Loaded(spot) && (r.Facts.Owned || !Doubled(r))) Move(r, spot);
         }
 
         private static Vector3 Spot(Record r)
@@ -646,7 +663,8 @@ namespace Disasters.Water
         private static void Place(Record r)
         {
             // It lay that low when first seen: in the sea already, where it isn't deleted while the flag stays.
-            if (r.Loose && r.Start.y < GuardRules.Flat)
+            // Nor beside its double, unless it is a player's: it keeps its flag where it is.
+            if (r.Loose && r.Start.y < GuardRules.Flat || !r.Facts.Owned && Doubled(r))
             {
                 Done(r);
                 return;
