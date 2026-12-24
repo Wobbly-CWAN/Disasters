@@ -58,6 +58,7 @@ internal static partial class Tests
         Add("unchanged", 8, Unchanged);
         Add("flood", 6, () => DisastersTests.FloodTests.Run(Check));
         Add("weather-rule", 1, () => DisastersTests.Weather.RuleTests.Run(Check));
+        Add("surge", 45, () => DisastersTests.Weather.SurgeTests.Run(Check));
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {
             var k = kind;
@@ -78,6 +79,7 @@ internal static partial class Tests
                 DisastersTests.Weather.SprayTests.Run(Check);
                 DisastersTests.Weather.TippingTests.Run(Check);
                 DisastersTests.Weather.SeaPartsTests.Run(Check);
+                DisastersTests.Weather.SurgeTests.Timed(Check);
             },
         });
         return units;
