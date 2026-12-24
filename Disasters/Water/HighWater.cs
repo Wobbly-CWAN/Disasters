@@ -143,6 +143,8 @@ namespace Disasters.Water
                     Weather.ModSea.Lower();
                     End(true);
                 }
+                // In a raised sea nobody would float any more. Not during the put-back: that would end its wait for views.
+                if (_back == null && Weather.ModSea.Failed) StopSoon();
                 if (_stopFrom >= 0f)
                 {
                     double share = (Time.fixedTime - _stopFrom) / StopOver;

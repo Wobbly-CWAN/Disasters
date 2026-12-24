@@ -27,6 +27,8 @@ namespace Disasters.Weather
         internal static bool IsDry(Vector3 at) => Dry != null && Dry(at);
 
         internal static double Height => Rough.Height;
+        /// <summary>The waves, and with them who floats on them, stopped after an error.</summary>
+        internal static bool Failed => _failed;
         internal static double Strength => Rough.Strength;
         /// <summary>We draw the sea this frame.</summary>
         internal static bool Drawn { get; private set; }

@@ -66,6 +66,9 @@ namespace Disasters.Weather
         /// <summary>One of the game's sea tiles, while the sea is raised.</summary>
         internal static bool IsTile(global::Water water) => RaisedSea.IsTile(water);
 
+        /// <summary>The waves stopped after an error in this world, and nobody floats any more.</summary>
+        internal static bool Failed => Sea.Failed;
+
         /// <summary>The map of the bed is there.</summary>
         internal static bool Mapped => SeaDepth.Error == null;
     }
