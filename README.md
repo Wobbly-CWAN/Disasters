@@ -34,6 +34,12 @@ Not in a release yet. Rain and the game's storms, a tornado's storm among them, 
 
 Nothing but the water moves a boat: its height, slope and speed. Big boats feel heavy and move less than the water. A steep wave from the side can roll a boat over, and an empty one that lies upside down turns up again after a while. A boat that a tornado or another mod has claimed is left to it.
 
+**People float** in these waves, on this PC's players. You ride them, breakers dunk you, and in a disaster's sea one can now and then drown you. The stick swims at less than half walking speed, someone knocked out wakes after a few seconds afloat, and you climb back with the boat's own button. In calm water you sink as in the game, and `waveswim 0` makes that so in waves too. Loose things that float near you ride along.
+
+**Empty boats lie at anchor.** Get out of a boat on purpose and it stays by where you left it. Fall off and it drifts for up to a minute first. One that a tornado carried off anchors where it comes down in the water. `waveanchor 0` lets them drift.
+
+**Sound:** wind, sea and breaking crests, all from the game's own sounds. `wavesound` sets how loud, 0 for none.
+
 It follows the world's "Disasters on in this world" switch and stays off in online games. Its settings are the "Storm sea" group in the mods menu: `waves` (0 is the game's flat sea), `wavestorm`, `wavefoam`, `wavespray` and the other `wave...` names, each with `config disasters <name> <value>`. `waves` alone in the console prints the sea's state.
 
 ## Summon and stop
