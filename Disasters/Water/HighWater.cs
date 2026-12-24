@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using ModdingToolkit;
 using UnityEngine;
 
@@ -123,6 +124,13 @@ namespace Disasters.Water
         }
 
         internal static void FixedStep()
+        {
+            long began = Stopwatch.GetTimestamp();
+            Stepped();
+            Cost.Add(Cost.Slot.HighWater, began);
+        }
+
+        private static void Stepped()
         {
             if (!On)
             {

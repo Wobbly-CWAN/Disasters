@@ -230,7 +230,9 @@ namespace Disasters.Flood
                     foreach (var player in Net.LocalPlayers)
                         if (Jobs.Working(player)) Tell(player, FloodTexts.Job);
                 _onJob = onJob;
+                long began = System.Diagnostics.Stopwatch.GetTimestamp();
                 WetTraffic.Look();
+                Cost.Add(Cost.Slot.TrafficLook, began);
             }
             catch (Exception e) { Fail(e); }
         }

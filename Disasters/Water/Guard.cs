@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using HawkNetworking;
@@ -332,7 +333,9 @@ namespace Disasters.Water
             if (Time.fixedTime >= _next)
             {
                 _next = Time.fixedTime + Every;
+                long began = Stopwatch.GetTimestamp();
                 LookRound();
+                Cost.Add(Cost.Slot.LookRound, began);
             }
             LookAtSome();
         }
@@ -429,7 +432,10 @@ namespace Disasters.Water
                 var movement = car.GetVehicleMovementBase();
                 if (movement && movement.IsInWater() && InSea(movement) && !Candidates.TrafficDriver(car)) Remember(null, car);
             }
-            if (Missing()) Find();
+            if (!Missing()) return;
+            long began = Stopwatch.GetTimestamp();
+            Find();
+            Cost.Add(Cost.Slot.Find, began);
         }
 
         private static bool Missing()

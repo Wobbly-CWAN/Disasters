@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using ModdingToolkit;
@@ -76,8 +77,12 @@ namespace Disasters.Weather
                 if (Waves) WaveView.Start(); else WaveView.Stop();
                 Drawn = Waves && WaveView.Ready;
                 // Its own try inside: a fault stops the spray only.
+                long began = Stopwatch.GetTimestamp();
                 WaveSpray.Tick(seconds);
+                SeaCost.Add(SeaCost.Slot.WaveSpray, began);
+                began = Stopwatch.GetTimestamp();
                 StormSound.Tick(seconds);
+                SeaCost.Add(SeaCost.Slot.StormSound, began);
             }
             catch (Exception e)
             {
@@ -93,11 +98,19 @@ namespace Disasters.Weather
             if (!_live && !RaisedSea.Up) return;
             try
             {
+                long began = Stopwatch.GetTimestamp();
                 if (Waves || WaveBoats.Righting) WaveBoats.Step(Waves);
                 else if (WaveBoats.Count > 0) WaveBoats.ReleaseAll();
+                SeaCost.Add(SeaCost.Slot.WaveBoats, began);
+                began = Stopwatch.GetTimestamp();
                 SeaPeople.Step(Waves || RaisedSea.Up);
+                SeaCost.Add(SeaCost.Slot.SeaPeople, began);
+                began = Stopwatch.GetTimestamp();
                 SeaClimb.Step();
+                SeaCost.Add(SeaCost.Slot.SeaClimb, began);
+                began = Stopwatch.GetTimestamp();
                 if (Waves) SeaThings.Step(); else SeaThings.ReleaseAll();
+                SeaCost.Add(SeaCost.Slot.SeaThings, began);
                 // After every float has dropped it.
                 if (WaveBoats.Count == 0 && SeaThings.Count == 0) SeaWater.Drop();
             }

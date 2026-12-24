@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using ModdingToolkit;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -40,9 +41,11 @@ namespace Disasters.Water
             if (Time.fixedTime >= _findAt)
             {
                 _findAt = Time.fixedTime + FindEvery;
+                long began = Stopwatch.GetTimestamp();
                 Found.Clear();
                 foreach (var person in ModInterop.Items<PlayerNPCController>(Object.FindObjectsOfType<PlayerNPCController>())) Found.Add(person);
                 _next = 0;
+                Cost.Add(Cost.Slot.PeopleSearch, began);
             }
             for (int n = (Found.Count + Slices - 1) / Slices; n > 0 && _next < Found.Count; n--) Look(Found[_next++]);
         }

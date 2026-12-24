@@ -350,6 +350,7 @@ namespace Disasters.Weather
                     Dried.Remove(body);
                     return;
                 }
+                long began = Stopwatch.GetTimestamp();
                 var clock = Stopwatch.StartNew();
                 var eye = camera.Camera.transform.position;
                 double over = eye.y - Sea.Level;
@@ -359,6 +360,7 @@ namespace Disasters.Weather
                 if (body != 0) Dried[body] = dry > 0.5;
                 Draw(camera.Camera, dry);
                 MainMs += clock.Elapsed.TotalMilliseconds;
+                SeaCost.Add(SeaCost.Slot.WaveView, began);
             }
             catch (Exception e) { Sea.Fail(e); }
         }
