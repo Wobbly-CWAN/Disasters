@@ -360,7 +360,9 @@ namespace Disasters.Water
         // Carried or grabbed at any time: a player's from then on. It is a copy by now, which the game deletes for good with its chunk.
         private static bool Touched(DynamicObject loose) => loose && (loose.HasGrabbers() || loose.GetLastGrabber());
 
-        private static bool Held(Record r) => r.Loose && r.Loose.HasGrabbers() || r.Car && Candidates.Occupied(r.Car);
+        // A tornado's catch counts as held: such a thing or car isn't stopped or moved, and its flags wait.
+        private static bool Held(Record r) => r.Loose && r.Loose.HasGrabbers() || r.Car && Candidates.Occupied(r.Car)
+                                              || r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Holding(r.Car);
 
         // Twice a second: the cars in the sea, and what should be there again.
         private static void LookRound()

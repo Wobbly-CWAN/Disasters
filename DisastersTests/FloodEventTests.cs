@@ -27,6 +27,7 @@ internal static class FloodEventTests
         NoWrites();
         Wet();
         Words();
+        Together();
     }
 
     // B493: the one storm, as Storm and FloodEvent go by StormShare and StormAgain.
@@ -374,5 +375,32 @@ internal static class FloodEventTests
         if (!FloodWords.TryRead(new[] { "STOP" }, out var stop) || !stop.Stop || !FloodWords.TryRead(new[] { "info" }, out var info) || !info.Info)
             wrong.Add("stop, info");
         _check("B496 the console's words in any order, x9 is 5, a wrong one is refused", wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    // B497: table 1.1 of who may run with whom, as facts.
+    private static void Together()
+    {
+        var wrong = new List<string>();
+        var tornado = new SummonFacts
+        {
+            Active = true, Island = true, Tornados = true, Loaded = true, Most = 5, Asked = true,
+            Player = new TargetPlayer { HasPosition = true }, Place = () => Place.Open,
+        };
+        // What refuses a tornado knows nothing of a flood, so it is allowed in every phase.
+        if (typeof(SummonFacts).GetFields(BindingFlags.NonPublic | BindingFlags.Instance).Any(f => f.Name.Contains("Flood") || f.Name.Contains("Water")))
+            wrong.Add("a tornado's facts name the flood");
+        for (int running = 0; running <= 5; running++)
+        {
+            tornado.Running = running;
+            if ((Refusals.Of(tornado) == null) != (running < 5)) wrong.Add($"tornado with {running}: {Refusals.Of(tornado)}");
+        }
+        var flood = new FloodFacts { Active = true, Island = true, Floods = true, Mapped = true };
+        if (FloodRefusals.Of(flood) != null) wrong.Add("flood beside tornados: " + FloodRefusals.Of(flood));
+        flood.Live = flood.HighWaterOn = true;
+        if (FloodRefusals.Of(flood) != FloodTexts.Already) wrong.Add("flood in a flood: " + FloodRefusals.Of(flood));
+        flood.PuttingBack = true;
+        if (FloodRefusals.Of(flood) != FloodTexts.Clearing) wrong.Add("flood in the put-back: " + FloodRefusals.Of(flood));
+        _check("B497 a flood is refused only by a flood and its put-back, a tornado only as without one", wrong.Count == 0,
+               string.Join("; ", wrong));
     }
 }
