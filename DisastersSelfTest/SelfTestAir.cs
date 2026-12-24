@@ -91,6 +91,31 @@ namespace DisastersSelfTest
             return address ?? id;
         }
 
+        // Where a craft waits until the tornado is grown: in the open, farther from its whole path than it reaches. Waiting where
+        // the path goes, it was lifted before the test had put it in place. A forming one is put early and needs none of this.
+        private bool Parking(string id, TornadoPlan plan, Vector3 meets, out Vector3 at)
+        {
+            var side = Vector3.Cross(Vector3.up, Heading(plan));
+            foreach (float off in new[] { -220f, -260f, -190f, 220f, 260f, -150f, 190f })
+                foreach (float along in new[] { 0f, -80f, 80f })
+                {
+                    at = Floor(meets + side * off + Heading(plan) * along);
+                    float nearest = float.PositiveInfinity;
+                    for (double age = _lead; age <= _lead + 120; age += 1)
+                    {
+                        var foot = plan.Path.At(age);
+                        nearest = Mathf.Min(nearest, new Vector2((float)foot.X - at.x, (float)foot.Z - at.z).magnitude);
+                    }
+                    // A grown tornado of this height reaches an occupied craft from some 145 m.
+                    if (nearest < 175f || !Open(at)) continue;
+                    Info($"DATA {id} waits at {at}, never nearer than {nearest:F0} m to the path");
+                    return true;
+                }
+            at = meets;
+            Check($"{id} somewhere to wait off the path", false, $"none round {meets}");
+            return false;
+        }
+
         // One in the open with the player at its controls, its engine up to speed.
         private IEnumerator BoardAircraft(string address, Vector3 at, Vector3 along)
         {
@@ -178,7 +203,8 @@ namespace DisastersSelfTest
             var spot = Vector3.zero;
             yield return AirSpot(at => spot = at);
             var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
-            yield return BoardAircraft(Heli, meets, Heading(plan));
+            if (!Parking("B265", plan, meets, out var wait)) yield break;
+            yield return BoardAircraft(Heli, wait, Heading(plan));
             if (!_driven) yield break;
             _heliStick = new HelicopterInput { yRotationAngle = _driven.transform.eulerAngles.y };
             yield return Wait(5f);
@@ -229,7 +255,9 @@ namespace DisastersSelfTest
             var spot = Vector3.zero;
             yield return AirSpot(at => spot = at);
             var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
-            yield return BoardAircraft(Plane, meets, Heading(plan));
+            var wait = meets;
+            if (!forming && !Parking(id, plan, meets, out wait)) yield break;
+            yield return BoardAircraft(Plane, wait, Heading(plan));
             if (!_driven) yield break;
             var flight = _flight = new AirLog();
             bool put = false;
