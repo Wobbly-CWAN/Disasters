@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Disasters/Rng.cs;../Disasters/KindSpec.cs;../Disasters/TornadoPlan.cs;../Disasters/PathBuilder.cs;../Disasters/LifeCurve.cs;../Disasters/Targets.cs;../Disasters/EventClock.cs;../Disasters/WindGain.cs;../Disasters/FlyingPlan.cs;../Disasters/SkyPlan.cs;../Disasters/EventPlan.cs;../Disasters/NearMath.cs;../Disasters/Tuning.cs;../Disasters/Gusts.cs;../Disasters/BangPlan.cs;../Disasters/DustField.cs;../Disasters/RoomField.cs;../Disasters/PartReach.cs;../Disasters/Island.cs;../Disasters/Onward.cs;../Disasters/Sight.cs;../Disasters/Footing.cs" />
+    <Compile Include="../Disasters/Flood/FloodPlan.cs;../Disasters/Water/SafeGround.cs" />
     <Compile Include="../Disasters/BoltPlan.cs;../Disasters/SirenPlan.cs;../Disasters/RumbleGain.cs;../Disasters/Warning.cs" />
     <Compile Include="../Disasters/Catch.cs;../Disasters/Borders.cs;../Disasters/Enclosure.cs;../Disasters/Refusals.cs;../Disasters/Flying.cs;../Disasters/Climb.cs;../Disasters/CatchRules.cs;../Disasters/JobRules.cs;../Disasters/BackupRule.cs;../Disasters/PlayerRules.cs;../Disasters/NoKnockoutRule.cs;../DisastersSelfTest/SaveDiff.cs;../DisastersSelfTest/SaveDump.cs;../DisastersSelfTest/Weather/Placing.cs" />
     <!-- The storm sea's parts that need no game. -->
@@ -14,10 +15,14 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="../Disasters/Weather/Assets/bed.bin.gz" LogicalName="bed.bin.gz" />
+    <!-- The depth map before the bed's, which the bed has to give at the flat level. -->
+    <EmbeddedResource Include="Weather/depth-1.2.bin.gz" LogicalName="depth-1.2.bin.gz" />
     <!-- The sources the weather's one-way rule is checked in. -->
     <EmbeddedResource Include="../Disasters/Weather/**/*.cs" LogicalName="rule/inside/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
     <!-- The two that are source/ below are read from there. -->
     <EmbeddedResource Include="../Disasters/*.cs" Exclude="../Disasters/DisasterMenu.cs;../Disasters/Icons.cs" LogicalName="rule/outside/%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="../Disasters/Flood/*.cs" LogicalName="rule/outside/Flood/%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="../Disasters/Water/*.cs" LogicalName="rule/outside/Water/%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="loose.tsv.gz" LogicalName="loose.tsv.gz" />
     <EmbeddedResource Include="../Disasters/Icons/*.png" LogicalName="icon/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../Disasters/DisasterMenu.cs;../Disasters/Icons.cs;../Disasters/Disasters.csproj" LogicalName="source/%(Filename)%(Extension)" />
