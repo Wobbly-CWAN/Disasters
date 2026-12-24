@@ -919,6 +919,8 @@ namespace DisastersSelfTest
                 else
                 {
                     car.transform.position = deeper.Value;
+                    // Or the bodies put it straight back where they were.
+                    Physics.SyncTransforms();
                     foreach (var body in car.GetComponentsInChildren<Rigidbody>())
                         if (!body.isKinematic) body.velocity = body.angularVelocity = Vector3.zero;
                     yield return new WaitForFixedUpdate();
