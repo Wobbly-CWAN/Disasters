@@ -22,6 +22,8 @@ internal static partial class Tests
         // Roughly its seconds on one core: the long ones start first.
         internal int Cost;
         internal Action Run;
+        // It measures times, so it runs when the others are done.
+        internal bool Alone;
     }
 
     private static List<Unit> Units()
@@ -54,6 +56,7 @@ internal static partial class Tests
         Add("longer", 25, () => LongerTests.Run(Check));
         Add("sound", 2, () => { IconTests.Run(Check); Loudness(); });
         Add("unchanged", 8, Unchanged);
+        Add("weather-rule", 1, () => DisastersTests.Weather.RuleTests.Run(Check));
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {
             var k = kind;
@@ -65,6 +68,16 @@ internal static partial class Tests
         }
         Add("terrain", 3, () => { Console.WriteLine("---"); Terrain(); });
         Add("start", 2, () => { Kind = TornadoKind.Super; StartRule(); });
+        units.Add(new Unit
+        {
+            Name = "weather-sea", Alone = true, Run = () =>
+            {
+                DisastersTests.Weather.WaveTests.Run(Check);
+                DisastersTests.Weather.SeaTests.Run(Check);
+                DisastersTests.Weather.SprayTests.Run(Check);
+                DisastersTests.Weather.TippingTests.Run(Check);
+            },
+        });
         return units;
     }
 
@@ -90,7 +103,7 @@ internal static partial class Tests
         var units = Units();
         using var slots = new SemaphoreSlim(AtOnce);
         var running = new Dictionary<string, Task<(string Out, string Error, int Code)>>();
-        foreach (var unit in units.OrderByDescending(u => u.Cost))
+        foreach (var unit in units.Where(u => !u.Alone).OrderByDescending(u => u.Cost))
         {
             slots.Wait();
             running[unit.Name] = Task.Run(() =>
@@ -102,7 +115,7 @@ internal static partial class Tests
         var halves = new List<PropCount>();
         foreach (var unit in units)
         {
-            var (output, error, code) = running[unit.Name].Result;
+            var (output, error, code) = unit.Alone ? Spawned(unit.Name) : running[unit.Name].Result;
             int? failed = null;
             foreach (var line in output.Split('\n'))
             {
