@@ -42,6 +42,8 @@ namespace Disasters.Weather
         internal static int BoatSplashes { get; private set; }
         internal static bool WindRuns => _wind.isValid();
         internal static bool SurfRuns => _sea.isValid();
+        internal static EventInstance WindLoop => _wind;
+        internal static EventInstance SurfLoop => _sea;
 
         /// <summary>Another's wind, 0 to 1, told every frame it blows: ours gives way.</summary>
         internal static void OtherWind(float share)

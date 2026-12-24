@@ -77,7 +77,7 @@ namespace DisastersSelfTest
         {
             double waves = Tuning.Waves, storm = Tuning.WaveStorm, now = Tuning.WaveNow, time = Tuning.WaveTime, flip = Tuning.WaveFlip, lift = Tuning.WaveLift, weight = Tuning.WaveWeight,
                    higher = Tuning.WaveHighWeight, fog = Tuning.WaveFog, foam = Tuning.WaveFoam, spray = Tuning.WaveSpray, hull = Tuning.WaveBoatSpray,
-                   dark = Tuning.WaveDark, across = Tuning.WaveAcross;
+                   dark = Tuning.WaveDark, across = Tuning.WaveAcross, swim = Tuning.WaveSwim, sound = Tuning.WaveSound, anchor = Tuning.WaveAnchor;
             _tuningBack = () =>
             {
                 Tuning.Waves = waves;
@@ -94,6 +94,9 @@ namespace DisastersSelfTest
                 Tuning.WaveBoatSpray = hull;
                 Tuning.WaveDark = dark;
                 Tuning.WaveAcross = across;
+                Tuning.WaveSwim = swim;
+                Tuning.WaveSound = sound;
+                Tuning.WaveAnchor = anchor;
             };
         }
 
@@ -112,6 +115,7 @@ namespace DisastersSelfTest
             _tuningBack?.Invoke();
             _tuningBack = null;
             _throttle = _rudder = 0f;
+            WalkOff();
             Settings.Active.Value = true;
             BoatHitsOff();
             Uncap(false);

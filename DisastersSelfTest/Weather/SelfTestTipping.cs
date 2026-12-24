@@ -61,6 +61,12 @@ namespace DisastersSelfTest
                   $"{WaveBoats.Count} held, H {Sea.Height:F2}");
             BoatHitsOn();
 
+            if (NextOnly)
+            {
+                yield return NextRun(w);
+                yield break;
+            }
+
             if (!NoWaveTime("R10 roll dying out in flat water", 40f)) yield return Guard("R10 roll dying out in flat water", FlatRoll(), 70f);
             yield return ClearFleet();
             if (!NoWaveTime("R11 full rudder on calm water", 60f)) yield return Guard("R11 full rudder on calm water", Rudder(), 100f);
@@ -439,6 +445,12 @@ namespace DisastersSelfTest
             var trials = new List<Stretch>();
             for (int i = 1; i <= rounds; i++)
             {
+                if (i > 6 && _stormEnd > 0f && Time.time > _stormEnd)
+                {
+                    Info($"DATA {section}: out of time, {rounds - i + 1} trials dropped");
+                    break;
+                }
+                _trial = i;
                 string id = $"side-{file}-{i}";
                 _throttle = _rudder = 0f;
                 boat.Facing = Quaternion.Euler(0f, 90f, 0f);
