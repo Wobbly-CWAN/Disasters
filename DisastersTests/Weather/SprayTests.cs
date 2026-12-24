@@ -137,5 +137,49 @@ internal static class SprayTests
                 told += $"{closing} m/s {after} s: {100 * hidden:F0} % / {100 * covered:F1} %; ";
             }
         check("B434 a hit leaves the bow in sight and still shows", shows, "bow hidden / view covered: " + told);
+
+        // The spray's nearest camera, distance and alpha as they were worked out before the eyes and fogs were kept a frame: in
+        // floats, as Unity's Vector3.Distance does.
+        var luck = new Random(5);
+        float Spot() => (float)(-1000 + 200 * luck.NextDouble());
+        var eyes = new V3[SprayField.Cameras];
+        var floats = new (float X, float Y, float Z)[SprayField.Cameras];
+        var fogs = new[] { new WaveFog { Mode = WaveFog.Linear, Start = 20, End = 180 }, new WaveFog { Mode = WaveFog.Exponential, Density = 0.01 } };
+        int other = 0, two = 0;
+        double awayMost = 0, alphaMost = 0;
+        for (int n = 0; n < 1000; n++)
+        {
+            for (int i = 0; i < eyes.Length; i++)
+            {
+                floats[i] = (Spot(), (float)(2 + 20 * luck.NextDouble()), Spot());
+                eyes[i] = new V3(floats[i].X, floats[i].Y, floats[i].Z);
+            }
+            float x = Spot(), y = (float)(10 * luck.NextDouble()), z = Spot();
+            var puff = new Puff
+            {
+                Age = luck.NextDouble(), Life = 1.2, Size = 0.5 + 3 * luck.NextDouble(), Strength = 0.1 + 0.2 * luck.NextDouble(), Grow = 1.5,
+            };
+            float away = float.MaxValue;
+            int before = 0;
+            for (int i = 0; i < eyes.Length; i++)
+            {
+                float dx = x - floats[i].X, dy = y - floats[i].Y, dz = z - floats[i].Z, d = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (d >= away) continue;
+                away = d;
+                before = i;
+            }
+            SprayField.Look(puff, away, out _, out double was);
+            was *= fogs[before].Factor(away);
+            int after = SprayField.Nearest(eyes, eyes.Length, new V3(x, y, z), out double far);
+            SprayField.Look(puff, far, out _, out double now);
+            now *= fogs[after].Factor(far);
+            if (after != before) other++;
+            if (after == 1) two++;
+            awayMost = Math.Max(awayMost, Math.Abs(far - away));
+            alphaMost = Math.Max(alphaMost, Math.Abs(now - was));
+        }
+        check("B565 spray's nearest camera, distance and alpha are as before the eyes were kept a frame",
+              other == 0 && two > 200 && two < 800 && awayMost < 1e-3 && alphaMost < 1e-4,
+              $"1000 puffs, 2 cameras: {other} other camera, {two} nearest the second; distance off {awayMost:E1} m, alpha {alphaMost:E1}");
     }
 }

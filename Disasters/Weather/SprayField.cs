@@ -158,6 +158,21 @@ namespace Disasters.Weather
             return square * (LeastAcross / square.Length);
         }
 
+        /// <summary>Which of the eyes is nearest to a place, and how far it is.</summary>
+        internal static int Nearest(V3[] eyes, int count, V3 at, out double away)
+        {
+            int nearest = 0;
+            away = double.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                double d = (at - eyes[i]).Length;
+                if (d >= away) continue;
+                away = d;
+                nearest = i;
+            }
+            return nearest;
+        }
+
         /// <summary>How wide a puff is now and how much it shows from this far; fog not counted.</summary>
         internal static void Look(in Puff puff, double away, out double size, out double alpha)
         {
