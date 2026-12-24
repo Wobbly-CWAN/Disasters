@@ -218,8 +218,10 @@ namespace DisastersSelfTest
             Check("G8 with floods on again it is offered", FloodEvent.Refusal(Presser) == null, FloodEvent.Refusal(Presser) ?? "");
         }
 
-        // The nearest flat roof over y 50 round the street.
-        private bool F4Roof()
+        // The nearest flat roof round the street over y 52, over a medium flood; else over y 50.
+        private bool F4Roof() => F4Roof(52f) || F4Roof(50f);
+
+        private bool F4Roof(float over)
         {
             float best = float.MaxValue;
             for (float x = -80f; x <= 80f; x += 4f)
@@ -227,7 +229,7 @@ namespace DisastersSelfTest
                 {
                     var from = new Vector3(F23Street.x + x, 200f, F23Street.z + z);
                     if (!Physics.Raycast(from, Vector3.down, out var hit, 150f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
-                    if (hit.point.y <= 50f || hit.normal.y < 0.95f || x * x + z * z >= best) continue;
+                    if (hit.point.y <= over || hit.normal.y < 0.95f || x * x + z * z >= best) continue;
                     best = x * x + z * z;
                     _f4Roof = hit.point;
                 }
@@ -367,6 +369,7 @@ namespace DisastersSelfTest
             Check("G1 the phases come in order", phases.SequenceEqual(new[] { FloodPhase.Warning, FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High,
                   FloodPhase.Fall, FloodPhase.After }), string.Join(" ", phases));
             var want = new[] { FloodTexts.Fall, FloodTexts.Over };
+            Check("G1 no headline says the water reached the streets", !F4Told.Any(t => t.Contains("reached the streets")), string.Join(" | ", F4Told));
             Check("G1 the headlines are told", want.All(F4Told.Contains) && F4Told.Any(t => t == FloodTexts.High || t == FloodTexts.HighInStorm)
                   && F4Told.Any(t => t == FloodTexts.WarningSirens || t == FloodTexts.WarningQuiet), string.Join(" | ", F4Told));
             Check("G1 the peak is 43.3 to 44.5", highest > 43.1 && highest < 44.7, $"highest {highest:F2}, planned {plan.Peak:F2}");

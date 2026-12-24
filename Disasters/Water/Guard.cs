@@ -892,6 +892,17 @@ namespace Disasters.Water
             return count;
         }
 
+        /// <summary>Whether an object is remembered, as a player's, and whether it is on the waiting list. For the self-test.
+        /// </summary>
+        internal static (bool Known, bool Owned, bool Waits) Of(GameObject top)
+        {
+            foreach (var r in Records)
+                if (top && r.At == top.transform) return (true, r.Facts.Owned, false);
+            foreach (var r in Waiting)
+                if (top && r.At == top.transform) return (true, r.Facts.Owned, true);
+            return default;
+        }
+
         // One look at a waiting thing: its flags go back only when it is safe.
         private static void Work(Record r)
         {

@@ -1,5 +1,6 @@
 // Mode = flood5: the game run of the flood's slice 5, floating things and cars, in one city flood of about ten minutes.
 // Parts A to F of the plan and its log check, all of section H. "DATA H" lines carry the numbers. Test copies only.
+// Part T (SelfTestFlood5Lost.cs) is at the top of the first flood.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -68,6 +69,8 @@ namespace DisastersSelfTest
             back();
             _f5Hands?.Harmony.UnpatchSelf();
             _f5Hands = null;
+            _f4Ears?.Harmony.UnpatchSelf();
+            _f4Ears = null;
             F23Cap(false);
             _skyBack?.Invoke();
             _skyBack = null;
@@ -121,11 +124,15 @@ namespace DisastersSelfTest
             _f5Hands = ModPatches.Group(this, "flood5 hands", g => g.Patch(
                 g.Method(typeof(PlayerCharacterMovement), "SimulateButtons", typeof(bool), typeof(bool), typeof(bool), typeof(bool)),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(F5Hands))));
+            _f4Ears = ModPatches.Group(this, "flood5 ears", g => g.Patch(
+                typeof(ModNotify).GetMethods().First(m => m.Name == "Show"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(F4Ears))));
+            Check("H the headlines can be heard", _f4Ears.Active, _f4Ears.Error);
+            F4Told.Clear();
             _f5Hear = F5Appeared;
             Wet.Debris.Appeared += _f5Hear;
             if (SkipSection("H floating") is string why) { Skip("H floating", why); yield break; }
-            // At most 12 minutes in the world, with the moments before the section.
-            yield return Guard("H floating", F5Run(), 700f);
+            // At most 16 minutes in the world, with the moments before the section.
+            yield return Guard("H floating", F5Run(), 950f);
             Unpin();
             F23Cap(false);
             CheckShaders("H");
@@ -259,6 +266,10 @@ namespace DisastersSelfTest
             Unpin();
         }
 
+        // The street with its shop fronts and roofs, from over the water.
+        private IEnumerator F5SizeShot(string name) =>
+            F5Shot(name, new Vector3(-283.6f, (float)ModSea.Level + 6f, -212.5f), new Vector3(-263.6f, (float)ModSea.Level, -204.5f));
+
         private IEnumerator F5StreetShot(string name) =>
             F5Shot(name, new Vector3(-283.6f, 45f, -212.5f), new Vector3(-263.6f, 40.5f, -204.5f));
 
@@ -362,7 +373,8 @@ namespace DisastersSelfTest
             var parked = _f5Made.Where(t => t.Now).ToDictionary(t => t, t => t.Now.transform.position);
             Info($"DATA H {cars.Count} cars made, {census.Count} things counted");
             if (!F4Roof()) { Check("H a roof over y 50 near the street", false, "none within 80 m"); yield break; }
-            Info($"DATA H roof {Vector3.Distance(_f4Roof, F23Street):F0} m from the street");
+            Info($"DATA H roof {Vector3.Distance(_f4Roof, F23Street):F0} m from the street, at y {_f4Roof.y:F1}");
+            Check("H the player's roof is over y 52, over a medium flood", _f4Roof.y > 52f, $"{_f4Roof.y:F1}");
             F5Stand(_f4Roof + Vector3.up * 0.5f);
             yield return Wait(2f);
 
@@ -374,6 +386,12 @@ namespace DisastersSelfTest
             Check("H the flood starts", asked && run != null, FloodEvent.LastRefusal ?? "");
             if (run == null) yield break;
             Stamp("summoned");
+            var p = run.Plan;
+            Info("DATA H phases begin " + string.Join(", ", new[] { FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall, FloodPhase.After }
+                .Select(x => $"{x} {p.Begins(x):F0} s")) + $", peak {p.Peak:F1}");
+            Check("H the phase times are the new ones at length 0.5", Math.Abs(p.Begins(FloodPhase.Streets) - 141) <= 1
+                  && p.Begins(FloodPhase.After) >= 480 && p.Begins(FloodPhase.After) <= 540,
+                  $"streets at {p.Begins(FloodPhase.Streets):F0} s, over at {p.Begins(FloodPhase.After):F0} s");
             yield return F5Wait("climb", () => run.Phase >= FloodPhase.Climb, 70f, () => FloodEvent.Debug());
             run.TestFast = 20;
             yield return F5Wait("streets", () => run.Phase >= FloodPhase.Streets, 30f, () => FloodEvent.Debug());
@@ -442,10 +460,17 @@ namespace DisastersSelfTest
             if (afloatOver != null) yield return F5CloseShot("8-toppled-afloat", afloatOver.Body.position, 8f);
             else Skip("H picture 8 afloat", "no car chosen to go over is afloat");
 
+            // The sizes' pictures: a small flood's top, then this medium one's.
+            run.TestFast = 5;
+            yield return F5Level(43.9, 40f);
+            run.TestFast = 0;
+            yield return F5SizeShot("9-small-43.9");
+
             // E: the cost, at High.
             run.TestFast = 5;
             yield return F5Wait("high", () => run.Phase >= FloodPhase.High, 60f, () => FloodEvent.Debug());
             run.TestFast = 0;
+            yield return F5SizeShot("10-medium-top");
             // The speeds at full height, before the frames are timed.
             _f5AtFull = true;
             yield return Wait(8f);
@@ -460,6 +485,12 @@ namespace DisastersSelfTest
             Settings.Floating.Value = FloatingThings.Normal;
             Wet.Debris.Show(true);
             Stamp("E done");
+
+            // T: cars in deep water, at the top.
+            Stamp("T");
+            yield return Guard("H T lost cars", F5Lost(), 260f);
+            Unpin();
+            Stamp("T done");
 
             // F: falls and ends.
             Disasters.Tuning.FloatTier = -1;
@@ -488,6 +519,8 @@ namespace DisastersSelfTest
             if (toppled != null) yield return F5CloseShot("8-toppled", toppled.Now.transform.position, 7f);
             else Skip("H picture 8", "no car lies toppled");
             yield return Guard("H F stop", F5Stops("H F", run, cars, parked, own, census), 220f);
+            F5Try("T put back", F5PutBack);
+            Check("H no headline says the water reached the streets", !F4Told.Any(t => t.Contains("reached the streets")), string.Join(" | ", F4Told));
             yield return Guard("H G all afloat", F5AllAfloat(ground, cars, parked, own, census), 320f);
             _f5Watching = false;
             Stamp("done");
