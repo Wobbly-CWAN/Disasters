@@ -22,8 +22,50 @@ namespace Disasters.Water
             Lost = 4,
         }
 
-        /// <summary>The game's sea level: what lies below it was in the sea before.</summary>
+        /// <summary>What to do with a thing that still has its flags on after the high water: nothing yet, move it to a place where
+        /// it can stay, or give them back.</summary>
+        internal enum Give { Wait, Place, Back }
+
+        /// <summary>Under this a thing isn't safe: the game deletes a car from <see cref="CarGoes"/> down.</summary>
+        internal static double Low(bool car) => car ? Flat - 2.5 : Flat;
+
+        /// <summary>A moved thing is set this far over the ground or the stop.</summary>
+        private const double Over = 0.5;
+
+        /// <param name="loaded">Its chunk is loaded.</param>
+        /// <param name="calm">Seconds under 0.5 m/s, or asleep.</param>
+        internal static Give Ready(bool loaded, bool held, bool boat, bool car, double y, double calm)
+        {
+            if (!loaded) return Give.Wait;
+            if (boat) return Give.Back;
+            if (y < Low(car)) return held ? Give.Wait : Give.Place;
+            return held || calm >= 1 ? Give.Back : Give.Wait;
+        }
+
+        /// <summary>Where a thing is put back to: where it was first seen if it stood there, else on the ground under that,
+        /// else by the bus stop. Never under <see cref="Low"/>.</summary>
+        /// <param name="ground">The ground's height under the start; null for none.</param>
+        /// <param name="stop">The stop <see cref="NearStop"/> gives for the start.</param>
+        internal static SafeGround.Stop Spot(bool car, SafeGround.Stop start, bool stood, double? ground, SafeGround.Stop stop)
+        {
+            if (stood && start.Y >= Low(car)) return start;
+            if (ground >= Low(car)) return new SafeGround.Stop(start.X, ground.Value + Over, start.Z);
+            return new SafeGround.Stop(stop.X, stop.Y + Over, stop.Z);
+        }
+
+        /// <summary>The bus stop for what was first seen with nothing under it.</summary>
+        internal static SafeGround.Stop NearStop(double x, double y, double z)
+        {
+            int stop = SafeGround.Choose(x, y, z, Flat);
+            // High itself, over open sea: the nearest over the flat sea.
+            if (stop < 0) stop = SafeGround.Choose(x, 0, z, Flat);
+            return SafeGround.Stops[stop];
+        }
+
+        /// <summary>The game's sea level.</summary>
         internal const double Flat = 6.5;
+        /// <summary>The game deletes a car from this deep.</summary>
+        internal const float CarGoes = 3f;
         /// <summary>A floating thing this near an unloaded chunk stops.</summary>
         internal const double Edge = 10;
         /// <summary>Loaded this long without it, a thing is lost.</summary>
@@ -40,16 +82,44 @@ namespace Disasters.Water
             internal double Missing;
         }
 
-        /// <param name="sunk">It was already in the sea when the high water began.</param>
+        /// <param name="sunk">The game was already deleting it when the high water began.</param>
         /// <param name="y">Its height.</param>
         /// <param name="verdict">What the tornado's rules make of it.</param>
         /// <param name="jobs">A job owns it.</param>
         internal static Care Sort(bool sunk, double y, Verdict verdict, bool jobs)
         {
-            if (sunk || y < Flat || verdict == Verdict.Player || verdict == Verdict.Traffic) return Care.Left;
-            if (jobs) return Care.Guarded;
+            if (sunk || verdict == Verdict.Player || verdict == Verdict.Traffic) return Care.Left;
+            // Below the flat level but not being deleted, as a car with its wheels in the surf: kept, and never moved by a view.
+            if (jobs || y < Flat) return Care.Guarded;
             // A vehicle someone sits in as it goes under is still a car: left low in the sea it would vanish at the end.
             return verdict == Verdict.Prop || verdict == Verdict.Car || verdict == Verdict.Driven ? Care.Movable : Care.Guarded;
+        }
+
+        /// <summary>Which of <paramref name="count"/> remembered things to look at in this physics step, so that all are looked
+        /// at in turn within half a second.</summary>
+        /// <param name="index">The next one, as the last step left it.</param>
+        internal static int Slice(int count, int index, out int take)
+        {
+            int from = index >= 0 && index < count ? index : 0;
+            take = Math.Min(count / 25 + 1, count - from);
+            return from;
+        }
+
+        /// <summary>Which of the missing things with this scene and path a new object is: the one that started where it is, else,
+        /// with <paramref name="nearest"/>, the one that started nearest: seen first after it had drifted, so this is its home.
+        /// -1 for none.</summary>
+        /// <param name="away">How far the start of one is from the new object.</param>
+        internal static int Match(int count, Func<int, double> away, bool nearest, out bool there)
+        {
+            int best = -1;
+            double least = double.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                double far = away(i);
+                if (far < least) { least = far; best = i; }
+            }
+            there = best >= 0 && least < Same;
+            return there || nearest ? best : -1;
         }
 
         /// <summary>The same thing again after a load: by scene, path and start place, never by an instance id.</summary>
@@ -62,15 +132,17 @@ namespace Disasters.Water
 
         /// <summary>One look at a remembered thing.</summary>
         /// <param name="present">There is an object for it.</param>
-        /// <param name="chunkLoaded">The chunk where it was last is loaded.</param>
+        /// <param name="sceneLoaded">Its scene is loaded: its chunk or building is there, not only asked for.</param>
         /// <param name="held">Someone holds it or sits in it.</param>
         /// <param name="seconds">Since the last look.</param>
-        internal static Todo Look(Kept kept, bool present, bool chunkLoaded, bool asleep, bool atEdge, bool held, double seconds)
+        /// <param name="touched">A player has had it in their hands at some time.</param>
+        internal static Todo Look(Kept kept, bool present, bool sceneLoaded, bool asleep, bool atEdge, bool held, double seconds,
+                                  bool touched = false)
         {
             if (!present)
             {
                 // Unloading isn't losing: it comes back with its chunk.
-                kept.Away = !chunkLoaded;
+                kept.Away = !sceneLoaded;
                 if (kept.Away) kept.Missing = 0;
                 else kept.Missing += seconds;
                 if (kept.Missing < LostAfter || kept.Lost) return Todo.Nothing;
@@ -79,7 +151,7 @@ namespace Disasters.Water
             }
             kept.Away = kept.Lost = false;
             kept.Missing = 0;
-            if (held) kept.Owned = true;
+            if (held || touched) kept.Owned = true;
             var todo = Todo.Nothing;
             if (!asleep && atEdge)
             {

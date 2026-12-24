@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Disasters;
 using Disasters.Flood;
 using Disasters.Water;
@@ -29,8 +30,191 @@ internal static class WaterTests
         Dry(scan);
         Sorted(scan);
         Edges();
+        Shallow();
+        Loads();
+        Slices();
+        Spots();
+        Waits();
         PutBack();
         Timer();
+    }
+
+    private static string Source(string name)
+    {
+        var assembly = typeof(WaterTests).Assembly;
+        var resource = assembly.GetManifestResourceNames().Single(n => n.Replace('/', '.').Replace('\\', '.') == name);
+        using var reader = new StreamReader(assembly.GetManifestResourceStream(resource));
+        return reader.ReadToEnd();
+    }
+
+    // M3: what stands in the surf as the flood begins is kept; only what the game is deleting already is left to it.
+    private static void Shallow()
+    {
+        bool kept = GuardRules.Sort(false, 6.0, Verdict.Car, false) == GuardRules.Care.Guarded
+                    && GuardRules.Sort(false, 4.5, Verdict.Prop, false) == GuardRules.Care.Guarded
+                    && GuardRules.Sort(true, 6.0, Verdict.Car, false) == GuardRules.Care.Left
+                    && GuardRules.Sort(true, 9.0, Verdict.Prop, false) == GuardRules.Care.Left;
+        _check("M3 a car or thing under 6.5 that the game isn't deleting is guarded, one it is deleting stays the game's", kept, "");
+    }
+
+    // M1: where a thing is put back to.
+    private static void Spots()
+    {
+        var wrong = new List<string>();
+        var rng = new Random(11);
+        SafeGround.Stop Spot(bool car, double x, double y, double z, bool stood, double? bed) =>
+            GuardRules.Spot(car, new SafeGround.Stop(x, y, z), stood, bed, GuardRules.NearStop(x, y, z));
+        bool AtStop(SafeGround.Stop at) => SafeGround.Stops.Any(s => s.Y > 9.5 && s.X == at.X && s.Z == at.Z && s.Y + 0.5 == at.Y);
+        if (!AtStop(Spot(false, -100, 41, -500, false, -5))) wrong.Add("dropped over open sea: not a stop");
+        var street = Spot(false, -283, 41, -212, false, 39.3);
+        if (Math.Abs(street.Y - 39.8) > 1e-9 || street.X != -283) wrong.Add($"over a street: {street.Y}");
+        var own = Spot(false, -283, 39.4, -212, true, null);
+        if (own.Y != 39.4 || own.X != -283) wrong.Add("stood isn't the start");
+        if (!AtStop(Spot(false, 0, 5.9, 0, false, null))) wrong.Add("a low start with no ground: not a stop");
+        for (int i = 0; i < 20000; i++)
+        {
+            bool car = i % 2 == 0, stood = i % 3 == 0;
+            double? bed = i % 5 == 0 ? null : rng.NextDouble() * 80 - 20;
+            var at = Spot(car, rng.NextDouble() * 2400 - 1200, rng.NextDouble() * 270 - 10, rng.NextDouble() * 2400 - 1200, stood, bed);
+            if (at.Y < GuardRules.Low(car)) { wrong.Add($"under Low: {at.Y}"); break; }
+        }
+        if (!Regex.IsMatch(Source("rule.outside.Water.Guard.cs"), @"if \(!r\.Present \|\| r\.Boat \|\|")) wrong.Add("a boat can be moved out of the sea");
+        _check("M1 a thing goes back to where it stood, the ground under where it was first seen or a bus stop, never under Low, a boat nowhere",
+               wrong.Count == 0, string.Join("; ", wrong.Take(4)));
+    }
+
+    // M2 and M5: the flags of a waiting thing by GuardRules.Ready, as a table and on fakes.
+    private static void Waits()
+    {
+        var wrong = new List<string>();
+        int cases = 0;
+        foreach (bool loaded in new[] { false, true })
+        foreach (bool held in new[] { false, true })
+        foreach (bool boat in new[] { false, true })
+        foreach (bool car in new[] { false, true })
+        foreach (bool low in new[] { false, true })
+        foreach (bool calm in new[] { false, true })
+        {
+            var give = GuardRules.Ready(loaded, held, boat, car, low ? GuardRules.Low(car) - 0.1 : GuardRules.Low(car) + 0.1, calm ? 1 : 0.5);
+            var want = !loaded ? GuardRules.Give.Wait : boat ? GuardRules.Give.Back
+                : low ? held ? GuardRules.Give.Wait : GuardRules.Give.Place : held || calm ? GuardRules.Give.Back : GuardRules.Give.Wait;
+            if (give != want) wrong.Add($"{loaded} {held} {boat} {car} {low} {calm}: {give}");
+            cases++;
+        }
+        if (GuardRules.Low(true) != 4.0 || GuardRules.Low(false) != 6.5) wrong.Add("Low");
+
+        // A thing falling from 41 into the flat sea: its flag stays until it is safe, so it is never in the water without it.
+        double y = 41, speed = 0, calmFor = 0, ground = -5;
+        bool flag = true;
+        for (int step = 0; step < 2000 && flag; step++)
+        {
+            speed = y > 6.3 ? speed - 9.81 * 0.02 : speed * 0.9 - 0.02;
+            y += speed * 0.02;
+            if (y <= ground) { y = ground; speed = 0; }
+            calmFor = Math.Abs(speed) < 0.5 ? calmFor + 0.02 : 0;
+            var give = GuardRules.Ready(true, false, false, false, y, calmFor);
+            if (give == GuardRules.Give.Back) flag = false;
+            if (give == GuardRules.Give.Place) { y = 39.8; ground = 39.3; speed = 0; calmFor = 0; }
+        }
+        if (flag || y < 6.5) wrong.Add($"the falling thing: flag {flag} at {y:F1}");
+
+        // An occupied car 10 m down: wait until the driver is out, then place, then give back.
+        var said = new List<GuardRules.Give>();
+        double deep = -3.5, still = 0;
+        for (int look = 0; look < 12; look++)
+        {
+            still += 0.5;
+            var give = GuardRules.Ready(true, look < 5, false, true, deep, still);
+            if (said.Count == 0 || said[^1] != give) said.Add(give);
+            if (give == GuardRules.Give.Place) { deep = 39.8; still = 0; }
+            if (give == GuardRules.Give.Back) break;
+        }
+        if (!said.SequenceEqual(new[] { GuardRules.Give.Wait, GuardRules.Give.Place, GuardRules.Give.Wait, GuardRules.Give.Back }))
+            wrong.Add("the car: " + string.Join(" ", said));
+
+        // What the game would read after our flood must never replace what was first read, and a world change forgets all.
+        var guard = Source("rule.outside.Water.Guard.cs");
+        var takeOver = Regex.Match(guard, @"void TakeOver\(\)[\s\S]*?Waiting\.Clear\(\);").Value;
+        if (takeOver.Length == 0 || Regex.IsMatch(takeOver, @"(WasOverride|WasAllowed|Start|Turn)\s*=[^=]")) wrong.Add("a taken over thing's first values change");
+        if (!Regex.IsMatch(Source("rule.outside.Water.HighWater.cs"), @"\}\s*//[^\n]*\n\s*if \(quitting\) Try\(Guard\.Quit\);\s*Try\(Guard\.Forget\);"))
+            wrong.Add("the waiting list reaches the next world");
+        _check($"M2 M5 flags go back only to a thing that is safe ({cases} cases, a falling one, an occupied car), and a new flood keeps the first values",
+               wrong.Count == 0 && cases == 64, string.Join("; ", wrong.Take(4)));
+    }
+
+    // M4: a scene that isn't there is never a loss, and a thing first seen away from its home is still itself.
+    private static void Loads()
+    {
+        var wrong = new List<string>();
+        // Asked for but not there for 60 s, the chunk or a building's own scene: away.
+        var kept = new GuardRules.Kept();
+        var todo = GuardRules.Todo.Nothing;
+        for (int i = 0; i < 120; i++) todo |= GuardRules.Look(kept, false, false, false, false, false, 0.5);
+        if (todo != GuardRules.Todo.Nothing || !kept.Away || kept.Lost) wrong.Add("a scene not loaded counts as lost");
+
+        // Missing records with the same scene and path, by their starts; then the new objects.
+        (List<(int Record, double Start)> Took, int Left) Join(double[] starts, double[] objects)
+        {
+            var gone = starts.Select((x, i) => (Record: i, Start: x)).ToList();
+            var took = new List<(int, double)>();
+            var free = objects.ToList();
+            foreach (bool nearest in new[] { false, true })
+                foreach (double x in free.ToList())
+                {
+                    int i = GuardRules.Match(gone.Count, n => Math.Abs(gone[n].Start - x), nearest, out bool there);
+                    if (i < 0) continue;
+                    took.Add((gone[i].Record, there ? gone[i].Start : x));
+                    gone.RemoveAt(i);
+                    free.Remove(x);
+                }
+            return (took, gone.Count);
+        }
+        var drifted = Join(new[] { 13.0 }, new[] { 10.0 });
+        if (drifted.Left != 0 || drifted.Took.Single() != (0, 10.0)) wrong.Add("first seen 3 m from home: " + string.Join(" ", drifted.Took));
+        var twins = Join(new[] { 10.0, 13.0 }, new[] { 13.05, 10.0 });
+        if (twins.Left != 0 || !twins.Took.OrderBy(t => t.Record).Select(t => t.Record).SequenceEqual(new[] { 0, 1 })
+            || twins.Took.Single(t => t.Record == 0).Start != 10.0 || twins.Took.Single(t => t.Record == 1).Start != 13.0)
+            wrong.Add("twins: " + string.Join(" ", twins.Took));
+        // The drifted twin is listed first: the other's own place is kept for it.
+        var one = Join(new[] { 11.0, 20.0 }, new[] { 14.0, 20.0 });
+        if (one.Took.Count != 2 || one.Took.Single(t => t.Record == 1).Start != 20.0 || one.Took.Single(t => t.Record == 0).Start != 14.0)
+            wrong.Add("one drifted of two: " + string.Join(" ", one.Took));
+        var guard = Source("rule.outside.Water.Guard.cs");
+        if (!guard.Contains("GetSceneByName(scene).isLoaded")) wrong.Add("a missing thing's scene isn't asked");
+        _check("M4 a scene not there yet is no loss, and a thing seen first away from home is the same one, with that home", wrong.Count == 0,
+               string.Join("; ", wrong.Take(4)));
+    }
+
+    // M7: the looks spread over the physics steps, and "lost" still after 10 s when they come unevenly.
+    private static void Slices()
+    {
+        var wrong = new List<string>();
+        foreach (int count in new[] { 0, 1, 24, 1300 })
+        {
+            var seen = new int[count];
+            int index = 0;
+            for (int step = 0; step < 26; step++)
+            {
+                int from = GuardRules.Slice(count, index, out int take);
+                if (from == 0 && index > 0) break;
+                for (int i = from; i < from + take; i++) seen[i]++;
+                index = from + take;
+                if (take > count / 25 + 1) wrong.Add($"{take} of {count} in one step");
+            }
+            if (seen.Any(n => n != 1)) wrong.Add($"of {count}: {seen.Count(n => n != 1)} not looked at once");
+        }
+        var rng = new Random(3);
+        var kept = new GuardRules.Kept();
+        double time = 0, lost = -1;
+        while (time < 30 && lost < 0)
+        {
+            double seconds = 0.02 + rng.NextDouble() * 0.9;
+            time += seconds;
+            if (GuardRules.Look(kept, false, true, false, false, false, seconds) == GuardRules.Todo.Lost) lost = time;
+        }
+        if (lost < 10 || lost > 10.93) wrong.Add($"lost after {lost:F2} s");
+        _check("M7 every remembered thing is looked at once in 26 physics steps, and lost still after 10 s", wrong.Count == 0,
+               string.Join("; ", wrong.Take(4)));
     }
 
     // B478: the put-back's order on fakes, from every phase, with a fault in each step in turn.
@@ -70,6 +254,26 @@ internal static class WaterTests
         _check("B478 the put-back runs every step once and in order, past a fault in any, and doing it again is harmless", wrong.Count == 0,
                wrong.Count == 0 ? $"{string.Join(", ", Enum.GetNames<PutBackRules.Step>())}" : string.Join("; ", wrong.Take(3)));
 
+        var missed = new List<string>();
+        for (int bad = 0; bad < 7; bad++)
+        {
+            var all = Enumerable.Range(0, 7).ToList();
+            var done = new List<int>();
+            var told = new List<int>();
+            PutBackRules.Each(all, i =>
+            {
+                if (i == bad) throw new InvalidOperationException("planted");
+                done.Add(i);
+                // As the giving back does: each takes itself out.
+                all.Remove(i);
+            }, (i, _) => told.Add(i));
+            if (done.Count != 6 || done.Contains(bad) || told.Count != 1 || told[0] != bad) missed.Add($"fault at {bad}: {string.Join(" ", done)}");
+        }
+        var guard = Source("rule.outside.Water.Guard.cs");
+        if (Regex.IsMatch(guard, @"foreach \(var r in Records\)[^;{]*(\{[^}]*)?\bMove\(")) missed.Add("a bare loop moves records");
+        if (!Regex.IsMatch(Source("rule.outside.Water.HighWater.cs"), @"try \{ Guard\.Step\(\); \}")) missed.Add("the guard's step has no try of its own");
+        _check("M6 one faulty thing stops none of the others, and the guard's step can't stop the put-back", missed.Count == 0, string.Join("; ", missed.Take(3)));
+
         bool curve = true;
         var plan = new FloodPlan(7, FloodSize.Big, false);
         foreach (double at in new[] { 100.0, 400, 700 })
@@ -88,7 +292,7 @@ internal static class WaterTests
         double held = 0, left = 0;
         // As the game's: the time is taken when the car is deep, and two seconds on it goes. Our step runs in the physics step,
         // the game's check once a frame, after the physics steps of that frame.
-        bool Deleted(bool ours)
+        bool Deleted(bool ours, Func<double, double> deep = null)
         {
             double time = 0, physics = 0, since = 0;
             bool ticking = false;
@@ -106,6 +310,11 @@ internal static class WaterTests
                         since = physics;
                     }
                 }
+                if (deep != null && deep(time) < GuardRules.CarGoes)
+                {
+                    ticking = false;
+                    continue;
+                }
                 if (!ticking)
                 {
                     ticking = true;
@@ -120,6 +329,9 @@ internal static class WaterTests
         bool with = Deleted(true), without = Deleted(false);
         _check("B492 with our step before the game's check no car is deleted in 10 minutes, frames of 5 s among them", !with && without,
                $"with ours at most {held:F2} s on the game's clock; without, deleted {without}");
+        double Surf(double time) => time < 200 ? 0.5 + time / 200 * 34.5 : 35;
+        bool surf = Deleted(true, Surf), bare = Deleted(false, Surf);
+        _check("M3 B492 a car that starts 0.5 m deep and is 35 m deep after 200 s is not deleted", !surf && bare, $"without our step, deleted {bare}");
     }
 
     // Every scanned thing through the guard's rules, with the tornado's verdict from its scripts (B476). The scan has no base
@@ -195,9 +407,12 @@ internal static class WaterTests
                 if (present && had && (now & GuardRules.Todo.Hold) == 0) wrong.Add($"owned from {from * 5}: not held at {look}");
             }
         }
+        var carried = new GuardRules.Kept();
+        for (int look = 0; look < 40; look++)
+            if ((GuardRules.Look(carried, true, true, false, false, false, 0.5, true) & GuardRules.Todo.Hold) == 0) wrong.Add($"M8 carried before: not held at {look}");
         var same = GuardRules.Key("A", "B/C", 1.01, 2, -3.02) == GuardRules.Key("A", "B/C", 0.99, 2.04, -2.98);
         if (!same || GuardRules.Key("A", "B/C", 1, 2, 3) == GuardRules.Key("A", "B/D", 1, 2, 3)) wrong.Add("the key");
-        _check("B488 unloaded isn't lost and comes back the same, a floating car stops at the edge, a player's own is always kept",
+        _check("B488 M8 unloaded isn't lost and comes back the same, a floating car stops at the edge, a player's own or once carried is always kept",
                wrong.Count == 0, string.Join("; ", wrong.Take(5)));
     }
 

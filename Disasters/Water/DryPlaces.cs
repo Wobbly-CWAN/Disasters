@@ -12,7 +12,8 @@ namespace Disasters.Water
     /// such place, and the same volumes for the mod to ask.</summary>
     internal static class DryPlaces
     {
-        private const float Square = 50f, Away = -10000f, Gone = 0.2f;
+        private const float Square = 50f, Away = -10000f, Gone = 0.2f, Hip = 0.1f;
+        private const string MaskName = "Disasters dry places";
 
         private sealed class Volume
         {
@@ -29,6 +30,7 @@ namespace Disasters.Water
         }
 
         private static GameObject _mask;
+        private static readonly Collider[] AtHip = new Collider[16];
         private static readonly List<Volume> Volumes = new List<Volume>();
         private static readonly Dictionary<long, List<Volume>> Squares = new Dictionary<long, List<Volume>>();
         private static ModHook _unloaded;
@@ -45,7 +47,7 @@ namespace Disasters.Water
         internal static void Build()
         {
             Drop();
-            _mask = new GameObject("Disasters dry places") { layer = LayerMask.NameToLayer("Water") };
+            _mask = new GameObject(MaskName) { layer = LayerMask.NameToLayer("Water") };
             Object.DontDestroyOnLoad(_mask);
             _mask.AddComponent<Rigidbody>().isKinematic = true;
             foreach (var trigger in Object.FindObjectsOfType<AmbientTrigger>()) Add(trigger);
@@ -275,12 +277,34 @@ namespace Disasters.Water
 
         private static long Key(int x, int z) => (long)x << 32 | (uint)z;
 
-        // Or someone who leaves a dry place deep under water drowns at once.
-        private static void FreshBreath(PlayerCharacterMovement __instance, WaterMask __0)
+        // The game knows one mask for a player and leaving any clears it. Ours and the game's own lie in one another, so who is
+        // still in one gets it back. Also for ours as it is taken away, which arrives when high water is over already.
+        private static void FreshBreath(PlayerCharacterMovement __instance, WaterMask __0, Collider __1)
         {
-            if (!_mask || !__0 || __0.gameObject.GetInstanceID() != _mask.GetInstanceID()) return;
-            Fired.Hook("player OnExitedWaterMask");
-            __instance.bDrowning = false;
+            if (!__0) return;
+            bool ours = __0.gameObject.name == MaskName;
+            if (!Fired.On && !ours) return;
+            try
+            {
+                if (ours)
+                {
+                    Fired.Hook("player OnExitedWaterMask");
+                    // Or someone who leaves a dry place deep under water drowns at once.
+                    __instance.bDrowning = false;
+                }
+                var character = __instance.GetComponentInParent<PlayerCharacter>();
+                if (!character) return;
+                int hits = Physics.OverlapSphereNonAlloc(character.GetPlayerPosition(), Hip, AtHip, LayerMask.GetMask("Water"),
+                                                         QueryTriggerInteraction.Collide);
+                for (int i = 0; i < hits; i++)
+                {
+                    var other = AtHip[i] ? AtHip[i].GetComponentInParent<WaterMask>() : null;
+                    if (!other || other.gameObject.GetInstanceID() == __0.gameObject.GetInstanceID()) continue;
+                    __instance.OnEnteredWaterMask(other, __1);
+                    return;
+                }
+            }
+            catch (Exception e) { Fired.Failed(e); }
         }
     }
 }
