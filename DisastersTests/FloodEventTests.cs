@@ -25,6 +25,7 @@ internal static class FloodEventTests
         Shared();
         Siren();
         NoWrites();
+        Wet();
     }
 
     // B493: the one storm, as Storm and FloodEvent go by StormShare and StormAgain.
@@ -330,5 +331,21 @@ internal static class FloodEventTests
         // A field of its own, written with or without an operator.
         var writes = bodies.Where(b => b != null && System.Text.RegularExpressions.Regex.IsMatch(b, @"(\b_\w+\s*([-+|&]?=(?!=)|\+\+|--))|\bLastRefusal\s*=(?!=)")).ToList();
         _check("B481 Refusal and CanStart assign no field", bodies.All(b => b != null) && writes.Count == 0, string.Join(" | ", writes));
+    }
+
+    // B495
+    private static void Wet()
+    {
+        var wrong = new List<string>();
+        if (WetRules.Hide(0.9, false) || !WetRules.Hide(1.1, false) || WetRules.Hide(1.5, true) || !WetRules.Hide(2.1, true))
+            wrong.Add("hiding");
+        var parts = new Dictionary<string, bool> { ["a"] = true, ["off"] = false, ["b"] = true };
+        var off = WetRules.Off(parts.Keys.ToList(), k => parts[k], (k, on) => parts[k] = on);
+        if (parts.Values.Any(on => on)) wrong.Add("a part stayed on");
+        foreach (var k in off) parts[k] = true;
+        if (!parts["a"] || !parts["b"] || parts["off"]) wrong.Add("parts afterwards");
+        if (WetRules.Recycle(0.4, false) || WetRules.Recycle(0.6, true) || !WetRules.Recycle(0.6, false) || !WetRules.Recycle(1.6, true))
+            wrong.Add("traffic");
+        _check("B495 who is hidden, which cars go, and what was off stays off", wrong.Count == 0, string.Join(", ", wrong));
     }
 }

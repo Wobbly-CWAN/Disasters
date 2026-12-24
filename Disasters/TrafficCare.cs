@@ -27,6 +27,7 @@ namespace Disasters
         private static readonly List<KeyValuePair<int, Car>> Work = new List<KeyValuePair<int, Car>>();
 
         internal static int Count => Cars.Count;
+        internal static bool Has(PlayerVehicle vehicle) => Cars.ContainsKey(vehicle.GetInstanceID());
         internal static int Returned { get; private set; }
         internal static int Recycled { get; private set; }
 

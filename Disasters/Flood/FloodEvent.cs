@@ -179,6 +179,8 @@ namespace Disasters.Flood
                 if (_failed) return;
                 Tired.Step(Time.fixedDeltaTime, Settings.FloodSwim.Value,
                            (player, spent) => Tell(player, spent ? FloodTexts.Spent : FloodTexts.Tired));
+                Townsfolk.Step();
+                if (!_run.Plan.Village && Weather.ModSea.Level > _run.Plan.Streets - 1) WetTraffic.Stop();
                 if (_storm.Due(Engine.Clock.Now) && StormWanted) Storm.Request();
             }
             catch (Exception e) { Fail(e); }
@@ -215,6 +217,7 @@ namespace Disasters.Flood
             try
             {
                 if (_failed) return;
+                Townsfolk.Draw();
                 if (Time.unscaledTime < _nextLook) return;
                 _nextLook = Time.unscaledTime + 1f;
                 foreach (var player in Net.LocalPlayers)
@@ -224,6 +227,7 @@ namespace Disasters.Flood
                     foreach (var player in Net.LocalPlayers)
                         if (Jobs.Working(player)) Tell(player, FloodTexts.Job);
                 _onJob = onJob;
+                WetTraffic.Look();
             }
             catch (Exception e) { Fail(e); }
         }
@@ -270,6 +274,8 @@ namespace Disasters.Flood
             Try(() => Weather.ModSea.Ask(null));
             Try(() => Weather.ModSea.Swim = null);
             Try(Tired.Clear);
+            Try(Townsfolk.Back);
+            Try(WetTraffic.Back);
             _run = null;
             _siren = false;
             _storm = default;
@@ -310,6 +316,6 @@ namespace Disasters.Flood
             _run == null ? (_asked != null ? "flood: asked for" : "flood: none")
             : $"flood: {_run.Phase} age {_run.Age:F0}, level {Weather.ModSea.Level:F2}, {_run.Plan.RateAt(_run.Age):F3} m/s, peak {_run.Plan.Peak:F1}" +
               (_run.Stopped != FloodStop.None ? $", stopped ({_run.Stopped})" : "") +
-              $"; swimming: {Tired.Debug()}";
+              $"; {Townsfolk.Count} people hidden, {WetTraffic.Taken} cars taken; swimming: {Tired.Debug()}";
     }
 }
