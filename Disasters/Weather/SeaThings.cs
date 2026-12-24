@@ -60,6 +60,7 @@ namespace Disasters.Weather
         {
             var body = thing.Body;
             var at = body.position;
+            if (Sea.IsDry(at)) return false;
             var sea = WaveField.Shape;
             Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             double surface = Sea.Level + water.Y;

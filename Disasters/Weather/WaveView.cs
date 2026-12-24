@@ -327,7 +327,7 @@ namespace Disasters.Weather
                 var game = ModInterop.As<GameplayCamera>(camera.GameCamera);
                 int body = game ? game.gameObject.GetInstanceID() : 0;
                 // Caves and the city tunnel keep the tile's own cut-out.
-                if (!Sea.Drawn || !_tile || camera.InAmbientTrigger)
+                if (!Sea.Drawn || !_tile || camera.InAmbientTrigger || camera.Camera && Sea.IsDry(camera.Camera.transform.position))
                 {
                     Dried.Remove(body);
                     return;

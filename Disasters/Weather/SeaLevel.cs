@@ -1,6 +1,6 @@
 namespace Disasters.Weather
 {
-    /// <summary>Where the sea stands, without the game: the one place for its level. A flood will raise it.</summary>
+    /// <summary>Where the sea stands, without the game: the one place for its level. <c>RaisedSea</c> moves it.</summary>
     internal static partial class Sea
     {
         /// <summary>The game's sea level.</summary>

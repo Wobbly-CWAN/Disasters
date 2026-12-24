@@ -19,6 +19,13 @@ namespace Disasters.Weather
         internal static double PictureTime => Time.time;
         internal static double StepTime => Time.fixedTime;
 
+        /// <summary>Where a raised sea leaves the world dry, as under the ground; null for nowhere.</summary>
+        internal static Func<Vector3, bool> Dry;
+        /// <summary>0 to 1, how much of a swimmer's lift is left; null for all of it.</summary>
+        internal static Func<PlayerCharacter, double> Swim;
+
+        internal static bool IsDry(Vector3 at) => Dry != null && Dry(at);
+
         internal static double Height => Rough.Height;
         internal static double Strength => Rough.Strength;
         /// <summary>We draw the sea this frame.</summary>
@@ -37,7 +44,7 @@ namespace Disasters.Weather
             ModWorld.Unloading += _ =>
             {
                 End();
-                SetLevel(Flat);
+                RaisedSea.Lower();
                 WaveView.Forget();
                 _failed = false;
             };
@@ -80,12 +87,13 @@ namespace Disasters.Weather
         internal static void FixedTick()
         {
             if (_failed) { End(); return; }
-            if (!_live) return;
+            // A raised sea without waves still carries people.
+            if (!_live && !RaisedSea.Up) return;
             try
             {
                 if (Waves || WaveBoats.Righting) WaveBoats.Step(Waves);
                 else if (WaveBoats.Count > 0) WaveBoats.ReleaseAll();
-                SeaPeople.Step(Waves);
+                SeaPeople.Step(Waves || RaisedSea.Up);
                 SeaClimb.Step();
                 if (Waves) SeaThings.Step(); else SeaThings.ReleaseAll();
                 // After every float has dropped it.
@@ -107,10 +115,21 @@ namespace Disasters.Weather
             WeatherModule.Write.LogError($"The waves stopped after an error: {e}");
         }
 
-        /// <summary>Everything as it was. Safe to call twice.</summary>
+        /// <summary>The sea is flat again: who floated only because it was raised is let go.</summary>
+        internal static void Lowered()
+        {
+            if (_live) return;
+            Try(WaveBoats.ReleaseAll);
+            Try(SeaPeople.End);
+            Try(SeaClimb.End);
+            Try(SeaThings.ReleaseAll);
+            Try(SeaWater.Drop);
+        }
+
+        /// <summary>The waves and all on them as they were; the sea's level stays, it is <see cref="RaisedSea"/>'s. Safe to call
+        /// twice.</summary>
         internal static void End()
         {
-            SetLevel(Flat);
             if (!_live) return;
             _live = false;
             Waves = false;

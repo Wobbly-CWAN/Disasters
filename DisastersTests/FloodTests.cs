@@ -34,6 +34,7 @@ internal static class FloodTests
         Shore();
         SameDigits();
         Picture();
+        Box();
         Stops(roads);
     }
 
@@ -335,6 +336,21 @@ internal static class FloodTests
                 }
         _check("B490 open changes by 0.07 at most between neighbouring points, and the old shore is no step",
                jump <= 0.07 && places > 0 && step < 0.02, $"jump {jump:F3}; {places} places by the shore, {100 * step:F2} % of the height");
+    }
+
+    // The game's box: 25 m high, its centre 12.5 m under the tile.
+    private static void Box()
+    {
+        var wrong = new List<string>();
+        foreach (double level in new[] { -1.5, 6.5, 25, 41.5, 60 })
+        {
+            RaisedSea.Box(level, 25, -12.5, out double size, out double centre);
+            if (Math.Abs(level + centre - size / 2 + 18.5) > 1e-9 || Math.Abs(level + centre + size / 2 - level) > 1e-9 || !(size > 0))
+                wrong.Add($"{level}: {size:F2} at {centre:F2}");
+        }
+        RaisedSea.Box(Sea.Flat, 25, -12.5, out double first, out double middle);
+        _check("B474 the sea box's bottom stays at -18.5 at every level and its top at the level; at 6.5 it is the game's own",
+               wrong.Count == 0 && first == 25 && middle == -12.5, wrong.Count == 0 ? "-1.5 to 60" : string.Join("; ", wrong));
     }
 
     // Four fills at the flat level, hashed before the sea could be raised (B475): the centre, and the sea's height there.

@@ -73,7 +73,8 @@ namespace Disasters.Weather
             if (!_system && !Make()) return false;
             Watching.Clear();
             foreach (var camera in ModCameras.All)
-                if (camera.IsValid && !camera.InAmbientTrigger && Watching.Count < SprayField.Cameras) Watching.Add(camera);
+                if (camera.IsValid && !camera.InAmbientTrigger && !(camera.Camera && Sea.IsDry(camera.Camera.transform.position))
+                    && Watching.Count < SprayField.Cameras) Watching.Add(camera);
             if (Watching.Count == 0)
             {
                 Hide();
@@ -112,6 +113,7 @@ namespace Disasters.Weather
                 {
                     double side = i == 4 ? 0 : (i < 2 ? -half : half), along = boat.MidZ + (i == 4 || i % 2 == 1 ? length : -length);
                     var p = at + turn * new Vector3((float)side, (float)line, (float)along);
+                    if (Sea.IsDry(p)) continue;
                     Sea.At(p.x, p.z, t, null, out var water);
                     var speed = boat.Body.GetPointVelocity(p);
                     // The water rises, and the point moves along its slope.

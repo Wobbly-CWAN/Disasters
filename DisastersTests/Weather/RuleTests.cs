@@ -42,8 +42,12 @@ internal static class RuleTests
         check("weather rule: the mod reaches the weather only through ModSea", reached.Count == 0,
               reached.Count == 0 ? "and WeatherModule from Plugin" : string.Join(", ", reached));
 
+        var events = inside.SelectMany(f => Regex.Matches(f.Value, @"Flood|Tsunami|Tornado").Select(m => f.Key + ": " + m.Value)).Distinct().ToList();
+        check("weather rule: the weather names no disaster", events.Count == 0,
+              events.Count == 0 ? $"{inside.Count} files" : string.Join(", ", events));
+
         var water = outside.Where(f => f.Key.StartsWith("Water/", StringComparison.Ordinal)).ToList();
-        var named = water.SelectMany(f => Regex.Matches(f.Value, @"Flood|Tsunami").Select(m => f.Key + ": " + m.Value)).Distinct().ToList();
+        var named = water.SelectMany(f => Regex.Matches(f.Value, @"Flood|Tsunami|Tornado").Select(m => f.Key + ": " + m.Value)).Distinct().ToList();
         check("water rule: what flood and tsunami share knows neither", water.Count > 0 && named.Count == 0,
               named.Count == 0 ? $"{water.Count} files" : string.Join(", ", named));
     }

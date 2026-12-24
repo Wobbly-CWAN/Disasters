@@ -754,6 +754,7 @@ namespace Disasters.Weather
             foreach (var c in boat.Corners)
             {
                 var p = at + turn * new Vector3((float)c.X, (float)c.Y, (float)c.Z);
+                if (Sea.IsDry(p)) continue;
                 Sea.At(p.x, p.z, t, boat.Feels, out var water);
                 double depth = Sea.Level + water.Y - p.y;
                 var flow = BoatRules.Flow(water, depth, sea.Height, sea.CrestSpeed, along);

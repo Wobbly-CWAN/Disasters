@@ -1,4 +1,6 @@
+using System;
 using ModdingToolkit;
+using UnityEngine;
 
 namespace Disasters.Weather
 {
@@ -14,5 +16,54 @@ namespace Disasters.Weather
         /// <summary>The water's height in the world at a place and at a <c>Time.fixedTime</c>, as the boats have it; the
         /// game's flat level where there are no waves.</summary>
         internal static double Height(double x, double z, double t) => Sea.Met(x, z, t, Sea.Waves);
+
+        /// <summary>A storm's waves whatever the weather, 0 to 2; null for the weather's own.</summary>
+        internal static void Ask(double? strength) => Sea.Ask(strength);
+
+        /// <summary>The whole sea to this height, -1.5 to 60; in the physics step. False if the game's sea tiles aren't there.
+        /// </summary>
+        internal static bool Raise(double level) => RaisedSea.Raise(level);
+
+        /// <summary>To the game's flat sea at once; safe twice.</summary>
+        internal static void Lower() => RaisedSea.Lower();
+
+        /// <summary>The sea's level now, waves aside.</summary>
+        internal static double Level => Sea.Level;
+
+        /// <summary>The level plus the wave at a place, as of this physics step.</summary>
+        internal static double Surface(double x, double z) => Sea.Surface(x, z, Sea.StepTime);
+
+        /// <summary>Metres from the level down to the bed; 0 where it is dry.</summary>
+        internal static double Depth(double x, double z) => Sea.Depth(x, z);
+
+        /// <summary>The speed of the waves' water at the surface.</summary>
+        internal static V3 Flow(double x, double z)
+        {
+            Sea.At(x, z, Sea.StepTime, null, out var water);
+            return BoatRules.Flow(water, 0, WaveField.Shape.Height, WaveField.Shape.CrestSpeed, 0);
+        }
+
+        /// <summary>0 to 1, how much of a swimmer's lift is left; null for all of it.</summary>
+        internal static Func<PlayerCharacter, double> Swim
+        {
+            get => Sea.Swim;
+            set => Sea.Swim = value;
+        }
+
+        /// <summary>Where the raised sea leaves the world dry; null for nowhere.</summary>
+        internal static Func<Vector3, bool> Dry
+        {
+            get => Sea.Dry;
+            set => Sea.Dry = value;
+        }
+
+        /// <summary>The sea tile with the trigger box, while the sea is raised.</summary>
+        internal static global::Water Middle => RaisedSea.Middle;
+
+        /// <summary>One of the game's sea tiles, while the sea is raised.</summary>
+        internal static bool IsTile(global::Water water) => RaisedSea.IsTile(water);
+
+        /// <summary>The map of the bed is there.</summary>
+        internal static bool Mapped => SeaDepth.Error == null;
     }
 }

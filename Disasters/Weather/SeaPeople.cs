@@ -142,11 +142,12 @@ namespace Disasters.Weather
             var hip = character.GetHipRigidbody();
             var interactor = controller.GetPlayerControllerInteractor();
             bool sitting = interactor && ModInterop.As<ActionEnterExitInteract>(interactor.GetEnteredAction()) != null;
-            if (!ours || !hip || sitting || !waves && !Floating.ContainsKey(player) || movement.bInWaterMask || movement.bNoClip
+            bool masked = movement.bInWaterMask || hip && Sea.IsDry(hip.position);
+            if (!ours || !hip || sitting || !waves && !Floating.ContainsKey(player) || masked || movement.bNoClip
                 || ModPhysics.IsClaimed(player) || Sea.Depth(hip.position.x, hip.position.z) <= 0)
             {
                 Drop(player, !ours ? Left.NotSea : !hip ? Left.NoHip : sitting ? Left.Sitting : !waves && !Floating.ContainsKey(player) ? Left.Still
-                    : movement.bInWaterMask ? Left.Masked : movement.bNoClip ? Left.Noclip : ModPhysics.IsClaimed(player) ? Left.Claimed : Left.NoDepth);
+                    : masked ? Left.Masked : movement.bNoClip ? Left.Noclip : ModPhysics.IsClaimed(player) ? Left.Claimed : Left.NoDepth);
                 return;
             }
             // The game would drown them at the flat level: its three seconds only run when the real wave is over them.
@@ -170,7 +171,7 @@ namespace Disasters.Weather
                 return;
             }
             var swimmer = Of(player, character, head, hip);
-            double share = Buoy(swimmer, hip);
+            double share = Buoy(swimmer, hip, Sea.Swim == null ? 1 : Sea.Swim(character));
             bool active = ragdoll.IsActiveRagdoll(), grounded = movement.IsGrounded();
             var left = share <= 0 ? Left.Dry : !waves && active && grounded ? Left.Stands : Left.Floats;
             // Before the dry return: a hop out of the water only drains the time down.
@@ -237,7 +238,7 @@ namespace Disasters.Weather
         }
 
         // The sea is asked once, at the hip; the other parts lie on its slope there. Returns the mean share under.
-        private static double Buoy(Swimmer swimmer, Rigidbody hip)
+        private static double Buoy(Swimmer swimmer, Rigidbody hip, double lift)
         {
             var at = hip.position;
             var sea = WaveField.Shape;
@@ -256,7 +257,8 @@ namespace Disasters.Weather
                 var moving = new V3(speed.x, speed.y, speed.z);
                 var flow = BoatRules.Flow(water, surface - p.y, sea.Height, sea.CrestSpeed, speed.z);
                 var push = PeopleRules.Push(share, flow, PeopleRules.Rise(water, moving), moving, gravity);
-                body.AddForce(new Vector3((float)push.X, (float)push.Y, (float)push.Z), ForceMode.Acceleration);
+                // A tired swimmer's lift is what goes.
+                body.AddForce(new Vector3((float)push.X, (float)(push.Y * lift), (float)push.Z), ForceMode.Acceleration);
             }
             return swimmer.Bodies.Length == 0 ? 0 : sum / swimmer.Bodies.Length;
         }

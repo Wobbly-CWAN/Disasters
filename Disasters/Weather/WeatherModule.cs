@@ -33,6 +33,10 @@ namespace Disasters.Weather
 
         internal static void FixedUpdate() => Sea.FixedTick();
 
-        internal static void Stop() => Sea.End();
+        internal static void Stop()
+        {
+            Sea.End();
+            RaisedSea.Lower();
+        }
     }
 }
