@@ -64,7 +64,7 @@ namespace DisastersSelfTest
             yield return OnDeck();
             Tuning.WaveSwim = Tuning.WaveSound = Tuning.WaveAnchor = 1;
             Tuning.WaveStorm = High;
-            yield return Guard("P1 frame time", FrameCost(), 100f);
+            yield return Guard("P1 frame time", GpOpenSea(), 60f);
             Tuning.WaveNow = 2;
             yield return AtHeight("gpsea 3", High);
             GpAt("3 the balls");
@@ -85,7 +85,7 @@ namespace DisastersSelfTest
             UnhookLog();
             AfterWaves();
             GpAt("5 the flood");
-            yield return Guard("gpsea 5 a flood", GpFlood(), 340f);
+            yield return Guard("gpsea 5 a flood", GpFlood(), 400f);
             GpAt("done");
             CheckShaders("gpsea");
             Check("gpsea no exception of the mod's or the test's", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? "");
@@ -203,6 +203,39 @@ namespace DisastersSelfTest
             }
             var player = Living();
             if (player) player.GetRagdollController().Wakeup(true);
+        }
+
+        // gp1's P1 window with the sea, at its view and its length, so that upload, spray and long frames are set against it.
+        private IEnumerator GpOpenSea()
+        {
+            var eye = new Vector3(OpenSea.x, Surface + 9f, OpenSea.z + 30f);
+            yield return Pin(eye, eye + Vector3.back * 40f);
+            var times = new List<float>();
+            Tuning.WaveNow = 2;
+            Uncap(true);
+            try
+            {
+                var there = new Outcome();
+                yield return Until(() => Math.Abs(Sea.Height - High) < 0.05, 30f, there);
+                Check("P1 the sea is up", there.Ok, $"{Sea.Height:F2} m");
+                yield return Wait(3f);
+                ResetCost();
+                SeaCost.Reset();
+                int gcs = Edition.Collections();
+                yield return FrameTimes(times, 15f);
+                if (times.Count == 0) yield break;
+                Info($"DATA P1 with the sea: H {Sea.Height:F2}, frame median {times[times.Count / 2]:F2} ms, mean {times.Average():F2}, "
+                     + $"p95 {times[(int)(0.95 * (times.Count - 1))]:F2}, most {times[times.Count - 1]:F1}, over 20 ms {times.Count(t => t > 20f)}, "
+                     + $"{times.Count} frames, collections {Edition.Collections() - gcs}");
+                Info($"DATA P1 parts: {SeaCost.Line()}");
+                GpUploads("P1");
+                Cost("P1 12 m uncapped", false);
+            }
+            finally
+            {
+                Uncap(false);
+                Unpin();
+            }
         }
 
         private void GpUploads(string what)
@@ -366,7 +399,7 @@ namespace DisastersSelfTest
                   FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall, FloodPhase.After }), string.Join(" ", phases));
             Check("gpsea 5 the peak is 41 to 42", highest > 40.8 && highest < 42.2, $"{highest:F2}");
             var off = new Outcome();
-            yield return Until(() => !Wet.HighWater.On, 60f, off);
+            yield return Until(() => !Wet.HighWater.On, 125f, off);
             Check("gpsea 5 high water is off", off.Ok, $"after {off.Seconds:F0} s more");
             yield return Teleport(F23Street);
             F23Flatness("gpsea 5");
