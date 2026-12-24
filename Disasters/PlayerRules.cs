@@ -27,6 +27,8 @@ namespace Disasters
         internal bool NoKnockout;
         /// <summary>They are walking or running by their own input.</summary>
         internal bool Moving;
+        /// <summary>Another mod holds them.</summary>
+        internal bool Claimed;
     }
 
     internal struct PlayerMove
@@ -115,7 +117,7 @@ namespace Disasters
             if (e.State == PlayerState.Lifted) return Carried(e, f, running, now);
 
             // Cover keeps them out on the ground; once in the air it doesn't let them go.
-            if (f.Seated || f.Dead || f.InCutscene || f.Locked || Borders.Outside(f.Position)) return move;
+            if (f.Seated || f.Dead || f.InCutscene || f.Locked || f.Claimed || Borders.Outside(f.Position)) return move;
             double deepest = 0, lift = 0, distance = 0;
             int owner = -1;
             bool pulled = false;
@@ -176,7 +178,7 @@ namespace Disasters
         /// <param name="level">The gust now times the warning's breeze.</param>
         internal static V3 LightPush(PlayerEntry e, PlayerFacts f, Twister ring, double level)
         {
-            if (f.NoKnockout || f.Seated || f.Dead || f.InCutscene || f.Locked || f.KnockedOut || e.Sheltered
+            if (f.NoKnockout || f.Seated || f.Dead || f.InCutscene || f.Locked || f.Claimed || f.KnockedOut || e.Sheltered
                 || e.State != PlayerState.Free || !(f.Grounded || f.Moving) || Borders.Outside(f.Position)) return default;
             return Catch.WindWay(ring, f.Position) * (LightAccel * Math.Min(1, level) * Catch.WindShare(ring, Catch.Distance(ring, f.Position)));
         }

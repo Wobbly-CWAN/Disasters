@@ -22,6 +22,7 @@ namespace Disasters
             internal int Lifts, Throws, Pushes;
             /// <summary>A super had them in the air: until then, or until they are down, their fall is held back.</summary>
             internal double FallUntil;
+            internal ModClaim Claim;
         }
 
         /// <summary>For the self-test: how many pick-ups and throws were logged.</summary>
@@ -83,19 +84,31 @@ namespace Disasters
                     if (!character) continue;
                     Here.Add(id);
                     Step(id, player, controller, character, now);
+                    // After it, as it has several returns.
+                    if (!Entries.TryGetValue(id, out var local)) continue;
+                    if (local.State.State != PlayerState.Lifted) Claims.Close(ref local.Claim);
+                    else if (local.Claim == null) local.Claim = Claims.Open(player);
                 }
                 catch (Exception e)
                 {
                     // One bad player is let go, not the whole event.
                     Plugin.Write.LogError($"Left a player alone after an error: {e}");
-                    Entries.Remove(id);
+                    Drop(id);
                     Bad.Add(id);
                 }
             }
             Gone.Clear();
             foreach (var id in Entries.Keys)
                 if (!Here.Contains(id)) Gone.Add(id);
-            foreach (var id in Gone) Entries.Remove(id);
+            foreach (var id in Gone) Drop(id);
+        }
+
+        // The only way an entry goes, so its claim goes with it.
+        private static void Drop(uint id)
+        {
+            if (!Entries.TryGetValue(id, out var local)) return;
+            Claims.Close(ref local.Claim);
+            Entries.Remove(id);
         }
 
         private static V3 Plain(Vector3 v) => new V3(v.x, v.y, v.z);
@@ -110,7 +123,7 @@ namespace Disasters
             }
             var hip = character.GetHipRigidbody();
             var ragdoll = character.GetRagdollController();
-            if (!hip || !ragdoll) { Entries.Remove(id); return; }
+            if (!hip || !ragdoll) { Drop(id); return; }
             var at = hip.position;
             bool seated = player.IsSeated == true;
             // A driver can leave the seat high up, so theirs is held back too.
@@ -133,6 +146,7 @@ namespace Disasters
                 Grounded = movement && movement.IsGrounded(),
                 NoKnockout = NoKnockout.On(now),
                 Moving = movement && movement.bPlayerMoved,
+                Claimed = Claims.Foreign(hip, out _),
             };
             var move = PlayerRules.Step(local.State, facts, Running, now, () =>
             {
@@ -199,7 +213,7 @@ namespace Disasters
         private static void Soften(Local local, PlayerController controller, PlayerCharacter character, Rigidbody hip, double now)
         {
             if (local.State.State != PlayerState.Lifted
-                && (now > local.FallUntil || (hip.velocity.y <= 0.5f
+                && (now > local.FallUntil || Claims.Foreign(hip, out _) || (hip.velocity.y <= 0.5f
                     && Physics.Raycast(hip.position, Vector3.down, Down, Ground.Solid, QueryTriggerInteraction.Ignore))))
             {
                 local.FallUntil = 0;
@@ -276,6 +290,7 @@ namespace Disasters
 
         internal static void ReleaseAll()
         {
+            foreach (var local in Entries.Values) Claims.Close(ref local.Claim);
             Entries.Clear();
             Bad.Clear();
         }
