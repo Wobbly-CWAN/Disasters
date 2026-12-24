@@ -19,6 +19,8 @@ namespace Disasters.Water
         }
 
         private const int Crowd = 256;
+        // Swept at this many: twice what the last sweep left, or a crowd that is all alive is swept for every new thing.
+        private static int _sweepAt = Crowd;
         private static readonly Dictionary<int, State> States = new Dictionary<int, State>();
         private static readonly List<int> Gone = new List<int>();
         // Our own calls come back in through the same hooks.
@@ -61,6 +63,7 @@ namespace Disasters.Water
         internal static void Clear()
         {
             States.Clear();
+            _sweepAt = Crowd;
             _ours = false;
         }
 
@@ -138,12 +141,13 @@ namespace Disasters.Water
         {
             int id = thing.GetInstanceID();
             if (States.TryGetValue(id, out var state) && state.Thing) return state;
-            if (States.Count >= Crowd)
+            if (States.Count >= _sweepAt)
             {
                 foreach (var pair in States)
                     if (!pair.Value.Thing) Gone.Add(pair.Key);
                 foreach (int gone in Gone) States.Remove(gone);
                 Gone.Clear();
+                _sweepAt = Math.Max(Crowd, States.Count * 2);
             }
             return States[id] = new State { Thing = thing };
         }
