@@ -242,7 +242,7 @@ namespace Disasters.Water
                     if (body.isKinematic || ModPhysics.IsClaimed(body) || ObjectCatch.Holding(thing.OwnerId) || Weather.ModSea.Dry?.Invoke(at) == true) continue;
                     if (thing.Ride != null)
                     {
-                        if (thing.Ride.Vehicle && ObjectCatch.Holding(thing.Ride.Vehicle)) continue;
+                        if (thing.Ride.Vehicle && ObjectCatch.Carrying(thing.Ride.Vehicle)) continue;
                         FloatRules.Leaning(ref thing.F, thing.Share, Time.fixedTime, thing.Ride.Manned, seconds);
                     }
                     thing.Push(_step, Distance(at) <= Close, seconds, gravity);

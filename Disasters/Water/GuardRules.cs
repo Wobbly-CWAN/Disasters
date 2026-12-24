@@ -90,6 +90,14 @@ namespace Disasters.Water
         /// <param name="before">Its roots at the last look; under 0 for no look yet.</param>
         internal static bool Leaving(int before, int now) => now == 0 || before >= 0 && now < before;
 
+        /// <summary>A car the sea looks after keeps at least this much health: two of the game's hardest hits.</summary>
+        internal const short Least = 21;
+
+        internal static short Unburnt(short health) => health < Least ? Least : health;
+
+        /// <summary>Under this a thing that is nobody's has fallen through the world.</summary>
+        internal const double Fallen = -100;
+
         /// <summary>The game's sea level.</summary>
         internal const double Flat = 6.5;
         /// <summary>The game deletes a car from this deep.</summary>
@@ -106,6 +114,8 @@ namespace Disasters.Water
         {
             /// <summary>A player's: their own, or held or driven since the start.</summary>
             internal bool Owned;
+            /// <summary>A tornado has had it.</summary>
+            internal bool Thrown;
             internal bool Stopped, Away, Lost;
             internal double Missing;
         }
@@ -169,12 +179,14 @@ namespace Disasters.Water
         /// <summary>One look at a remembered thing.</summary>
         /// <param name="present">There is an object for it.</param>
         /// <param name="sceneLoaded">Its scene is loaded: its chunk or building is there, not only asked for.</param>
-        /// <param name="held">Someone holds it or sits in it.</param>
+        /// <param name="held">Someone holds it or sits in it, or a tornado has it.</param>
         /// <param name="seconds">Since the last look.</param>
         /// <param name="touched">A player has had it in their hands at some time.</param>
         /// <param name="strayed">It is in another chunk than it started in.</param>
+        /// <param name="carried">It is a tornado's hold and nobody's hands.</param>
         internal static Todo Look(Kept kept, bool present, bool sceneLoaded, bool asleep, bool atEdge, bool held, double seconds,
-                                  bool touched = false, bool strayed = false)
+                                  bool touched = false, bool strayed = false,
+                                  bool carried = false)
         {
             if (!present)
             {
@@ -188,7 +200,8 @@ namespace Disasters.Water
             }
             kept.Away = kept.Lost = false;
             kept.Missing = 0;
-            if (held || touched) kept.Owned = true;
+            if (held && !carried || touched) kept.Owned = true;
+            if (carried) kept.Thrown = true;
             var todo = Todo.Nothing;
             if (!asleep && atEdge)
             {
@@ -197,7 +210,7 @@ namespace Disasters.Water
             }
             // A player's own is never left with the delete switch on: the game turns it on again when a driver leaves.
             // One that crossed into another chunk is a copy there, gone for good if that one unloads.
-            if (kept.Owned || strayed) todo |= Todo.Hold;
+            if (kept.Owned || kept.Thrown || strayed) todo |= Todo.Hold;
             return todo;
         }
     }

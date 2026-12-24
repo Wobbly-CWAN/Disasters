@@ -56,6 +56,8 @@ namespace Disasters.Water
             internal bool? WasAllowed;
             internal readonly List<Rigidbody> Stilled = new List<Rigidbody>();
             internal ModHook Replaced;
+            /// <summary>A road vehicle's: the game swaps one that burned out for its wreck.</summary>
+            internal ModHook Burned;
 
             internal bool Present => At && At.gameObject.activeInHierarchy;
             internal string Home => Scene + "/" + Path;
@@ -78,7 +80,9 @@ namespace Disasters.Water
         private static readonly HashSet<int> Driven = new HashSet<int>();
         private static readonly HashSet<string> Told = new HashSet<string>();
         private static float _next;
-        private static bool _noTimer;
+        private static bool _noTimer, _noHealth;
+        // The cars the sea has put out, each told once.
+        private static readonly HashSet<int> PutOut = new HashSet<int>();
         // Of the waiting list since the high water ended: how each thing left it, and whether the long wait was told.
         private static int _back, _kept, _went;
         private static float _waitingSince;
@@ -109,14 +113,14 @@ namespace Disasters.Water
             foreach (var r in Records)
             {
                 if (r.Care != GuardRules.Care.Movable || !r.Present || r.Boat || !r.Main || r.Stilled.Count > 0) continue;
-                if (r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Holding(r.Car)) continue;
+                if (r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Carrying(r.Car)) continue;
                 into.Add(new Candidate { Id = r.At.gameObject.GetInstanceID(), Body = r.Main, Car = r.Car });
             }
             foreach (var car in Cars)
             {
                 if (!car || !car.gameObject.activeInHierarchy || !Candidates.TrafficDriver(car)) continue;
                 var movement = car.GetVehicleMovementBase();
-                if (!movement || !movement.IsInWater() || !InSea(movement) || ObjectCatch.Holding(car)) continue;
+                if (!movement || !movement.IsInWater() || !InSea(movement) || ObjectCatch.Carrying(car)) continue;
                 var body = car.GetComponent<Rigidbody>();
                 if (body) into.Add(new Candidate { Id = car.gameObject.GetInstanceID(), Body = body, Car = car, Traffic = true });
             }
@@ -155,13 +159,14 @@ namespace Disasters.Water
                 if (!r.Present)
                 {
                     r.Replaced?.Dispose();
+                    r.Burned?.Dispose();
                     continue;
                 }
                 Records.Add(r);
                 ByObject[r.At.gameObject.GetInstanceID()] = r;
                 r.Facts.Away = r.Facts.Lost = r.Facts.Stopped = false;
                 r.Facts.Missing = 0;
-                r.Facts.Owned = true;
+                r.Facts.Thrown = true;
                 r.Calm = 0f;
                 r.Placed = 0;
                 r.InGone = false;
@@ -175,7 +180,11 @@ namespace Disasters.Water
         internal static void Forget()
         {
             Clear();
-            foreach (var record in Waiting) record.Replaced?.Dispose();
+            foreach (var record in Waiting)
+            {
+                record.Replaced?.Dispose();
+                record.Burned?.Dispose();
+            }
             Waiting.Clear();
         }
 
@@ -194,13 +203,18 @@ namespace Disasters.Water
         internal static void Clear()
         {
             On = false;
-            foreach (var record in Records) record.Replaced?.Dispose();
+            foreach (var record in Records)
+            {
+                record.Replaced?.Dispose();
+                record.Burned?.Dispose();
+            }
             Records.Clear();
             ByObject.Clear();
             Sunk.Clear();
             Cars.Clear();
             Driven.Clear();
             Told.Clear();
+            PutOut.Clear();
             Gone.Clear();
             _turn = 0;
             Lost = 0;
@@ -329,6 +343,25 @@ namespace Disasters.Water
                 ? ModInterop.Hook(Plugin.Instance, record.Owner, nameof(WorldDynamicObject.onReplacement),
                                   (Action<HawkNetworkObject>)(made => Replaced(record, made)))
                 : null;
+            record.Burned?.Dispose();
+            var road = car ? ModInterop.As<PlayerVehicleRoadDestructable>(car.GetComponent<PlayerVehicleDestructable>()) : null;
+            record.Burned = road
+                ? ModInterop.Hook(Plugin.Instance, road, nameof(road.onServerDestructableVehicleReplaced),
+                                  (Action<PlayerVehicleDestructable, HawkNetworkBehaviour>)((_, made) => Wrecked(record, made)))
+                : null;
+        }
+
+        // It burned out, in the air or before the sea could put it out: the wreck is the car now. Its start and what is known of
+        // it stay, so the wreck goes to the car's place.
+        private static void Wrecked(Record record, HawkNetworkBehaviour made)
+        {
+            if (!made || !On && !Waiting.Contains(record)) return;
+            var car = made.GetComponent<PlayerVehicle>();
+            if (!car) return;
+            string old = record.Name;
+            Take(record, null, car);
+            record.Name = car.name;
+            Plugin.Write.LogInfo($"high water: '{old}' burned out, its wreck is kept");
         }
 
         // Made while the game runs, so it is in no scene file and its chunk doesn't bring it back.
@@ -373,13 +406,17 @@ namespace Disasters.Water
         {
             if (!car || Sunk.Contains(car.gameObject.GetInstanceID())) return;
             var movement = car.GetVehicleMovementBase();
-            if (movement && movement.IsInWater()) HoldTimer(movement);
+            if (!movement || !movement.IsInWater()) return;
+            HoldTimer(movement);
+            if (InSea(movement)) NoFire(car);
         }
 
         private static void HoldWaiting(Record r)
         {
             var movement = r.Car ? r.Car.GetVehicleMovementBase() : null;
-            if (movement && movement.IsInWater()) HoldTimer(movement);
+            if (!movement || !movement.IsInWater()) return;
+            HoldTimer(movement);
+            if (InSea(movement)) NoFire(r.Car);
         }
 
         // One faulty thing must not stop the others: told once for each name.
@@ -406,6 +443,40 @@ namespace Disasters.Water
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void SetTimer(PlayerVehicleMovement movement) => movement.timeInDeepDestroyWater = Time.time;
+
+        // The game swaps a car that burned out for a wreck, under water too: in the sea it keeps some health and doesn't burn.
+        private static void NoFire(PlayerVehicle car)
+        {
+            if (_noHealth) return;
+            try { SetHealth(car); }
+            catch (MissingFieldException e) { NoHealth(e); }
+            catch (MissingMethodException e) { NoHealth(e); }
+        }
+
+        private static void NoHealth(Exception e)
+        {
+            _noHealth = true;
+            Plugin.Write.LogError("high water: cars burn on this game version: " + e.Message);
+        }
+
+        // Nothing is repaired: the dents stay, and the car still drives.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SetHealth(PlayerVehicle car)
+        {
+            var hull = car.GetComponent<PlayerVehicleDestructable>();
+            if (!hull || hull.vehicleHealth >= GuardRules.Least) return;
+            bool burning = hull.vehicleHealth <= 0;
+            hull.vehicleHealth = GuardRules.Unburnt(hull.vehicleHealth);
+            if (!burning) return;
+            var road = ModInterop.As<PlayerVehicleRoadDestructable>(hull);
+            if (road && road.onFireCoroutine != null)
+            {
+                road.StopCoroutine(road.onFireCoroutine);
+                road.onFireCoroutine = null;
+            }
+            hull.OnHealthUpdated(hull.vehicleHealth);
+            if (PutOut.Add(car.gameObject.GetInstanceID())) Plugin.Write.LogInfo($"high water: the sea put out '{car.name}'");
+        }
 
         private static bool InSea(PlayerVehicleMovement movement) => movement.water && Weather.ModSea.IsTile(movement.water);
 
@@ -449,8 +520,11 @@ namespace Disasters.Water
         }
 
         // A tornado's catch counts as held: such a thing or car isn't stopped or moved, and its flags wait.
-        private static bool Held(Record r) => r.Loose && r.Loose.HasGrabbers() || r.Car && Candidates.Occupied(r.Car)
-                                              || r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Holding(r.Car);
+        private static bool Held(Record r) => InHands(r) || Carried(r);
+
+        private static bool InHands(Record r) => r.Loose && r.Loose.HasGrabbers() || r.Car && Candidates.Occupied(r.Car);
+
+        private static bool Carried(Record r) => r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Carrying(r.Car);
 
         // Twice a second: the cars in the sea, and what should be there again.
         private static void LookRound()
@@ -500,7 +574,8 @@ namespace Disasters.Water
         {
             double seconds = Time.fixedTime - r.LookedAt;
             r.LookedAt = Time.fixedTime;
-            bool present = r.Present, held = present && Held(r), loaded = true;
+            bool present = r.Present, hands = present && InHands(r), carried = present && Carried(r), held = hands || carried,
+                 loaded = true;
             if (present)
             {
                 Found(r);
@@ -537,7 +612,7 @@ namespace Disasters.Water
                             Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} left with its chunk, as without a flood");
                             return Drop(r);
                         case GuardRules.Why.Lost:
-                            GiveUp(r);
+                            if (!Fell(r)) GiveUp(r);
                             return Drop(r);
                         default:
                             if (!r.Spawned) Miss(r);
@@ -548,11 +623,24 @@ namespace Disasters.Water
             bool asleep = present && r.Main && r.Main.IsSleeping();
             var todo = GuardRules.Look(r.Facts, present, loaded, asleep,
                                        present && !asleep && GuardRules.AtEdge(r.Last.x, r.Last.z, LoadedPlace), held, seconds,
-                                       present && Touched(r.Loose), present && Strayed(r));
+                                       present && Touched(r.Loose), present && Strayed(r), carried && !hands);
             if (held) Release(r);
             else if ((todo & GuardRules.Todo.Stop) != 0 && r.Owner) Still(r);
             if ((todo & GuardRules.Todo.Hold) != 0 && r.Owner) Keep(r);
-            if ((todo & GuardRules.Todo.Lost) != 0) GiveUp(r);
+            if ((todo & GuardRules.Todo.Lost) != 0)
+            {
+                if (Fell(r)) return Drop(r);
+                GiveUp(r);
+            }
+            return true;
+        }
+
+        // Nobody's and far under the ground: it was falling already, and without a flood the game would have deleted it in the
+        // sea. Its chunk brings it back.
+        private static bool Fell(Record r)
+        {
+            if (r.Facts.Owned || r.Facts.Thrown || r.Last.y >= GuardRules.Fallen) return false;
+            Plugin.Write.LogInfo($"high water: '{r.Name}' fell out of the world, as without a flood");
             return true;
         }
 
@@ -568,6 +656,7 @@ namespace Disasters.Water
         {
             Found(r);
             r.Replaced?.Dispose();
+            r.Burned?.Dispose();
             Records.Remove(r);
             return false;
         }
@@ -685,7 +774,7 @@ namespace Disasters.Water
         private static bool Reach(Record r, Vector3 spot)
         {
             if (Loaded(spot)) return true;
-            if (!r.Spawned || !r.Facts.Owned || !r.Owner) return false;
+            if (!r.Spawned || !(r.Facts.Owned || r.Facts.Thrown) || !r.Owner) return false;
             Keep(r);
             return true;
         }
@@ -758,7 +847,11 @@ namespace Disasters.Water
                     r.Placed = 0;
                     Waiting.Add(r);
                 }
-                else r.Replaced?.Dispose();
+                else
+                {
+                    r.Replaced?.Dispose();
+                    r.Burned?.Dispose();
+                }
             Records.Clear();
             ByObject.Clear();
             Sunk.Clear();
@@ -873,6 +966,7 @@ namespace Disasters.Water
         private static void Done(Record r)
         {
             r.Replaced?.Dispose();
+            r.Burned?.Dispose();
             Waiting.Remove(r);
         }
     }

@@ -47,6 +47,62 @@ internal static class WaterTests
         AsksAgain();
         TakenApart();
         Drove();
+        Whose();
+        NoFire();
+        Sunk();
+        SeaSources();
+    }
+
+    // B577: what a tornado has carried is kept, and isn't a player's for it.
+    private static void Whose()
+    {
+        var thrown = new GuardRules.Kept();
+        var todo = GuardRules.Look(thrown, true, true, false, false, true, 0.5, carried: true);
+        var held = new GuardRules.Kept();
+        GuardRules.Look(held, true, true, false, false, true, 0.5);
+        _check("B577 a tornado's hold keeps a thing without making it a player's, a hand's makes it one",
+               !thrown.Owned && thrown.Thrown && todo.HasFlag(GuardRules.Todo.Hold) && held.Owned && !held.Thrown,
+               $"carried: owned {thrown.Owned}, thrown {thrown.Thrown}, {todo}; held: owned {held.Owned}");
+    }
+
+    // B578: thirty of the game's hardest hits, the sea's look between them, from any health a car starts with.
+    private static void NoFire()
+    {
+        var wrong = new List<string>();
+        foreach (short start in new short[] { 100, 21, 5, 0 })
+        {
+            short health = GuardRules.Unburnt(start);
+            for (int hit = 0; hit < 30; hit++)
+            {
+                health = (short)Math.Max(0, health - 10);
+                if (health == 0) { wrong.Add($"from {start}: 0 after {hit + 1} hits"); break; }
+                health = GuardRules.Unburnt(health);
+            }
+        }
+        _check("B578 a car in the sea never loses its last health", wrong.Count == 0 && GuardRules.Unburnt(80) == 80, string.Join("; ", wrong));
+    }
+
+    // B579
+    private static void Sunk() =>
+        _check("B579 a thing is the sea's 1.5 m under it, not 1.4 m", !CatchRules.Sunk(25.0, 23.6) && CatchRules.Sunk(25.0, 23.4), "");
+
+    // B580: the game's side of the three, read from the sources.
+    private static void SeaSources()
+    {
+        string guard = Code("rule.outside.Water.Guard.cs"), catching = Code("rule.outside.ObjectCatch.cs");
+        var missing = new List<string>();
+        foreach (var head in new[] { "static void HoldCar", "static void HoldWaiting" })
+            if (!Method(guard, head).Contains("NoFire(")) missing.Add($"NoFire in {head}");
+        foreach (var head in new[] { "static void Judge", "static void Move", "static void Soften" })
+            if (!Method(catching, head).Contains("Deep(")) missing.Add($"Deep in {head}");
+        var floatable = Method(guard, "internal static void Floatable");
+        if (!floatable.Contains("Carrying(") || floatable.Contains("Holding(r.Car)") || floatable.Contains("Holding(car)"))
+            missing.Add("Carrying in Floatable");
+        if (Code("rule.outside.Water.Floaters.cs").Contains("Holding(thing.Ride.Vehicle)")) missing.Add("Carrying in Floaters");
+        int replaced = Regex.Matches(guard, @"\bReplaced\?\.Dispose\(\)").Count, burned = Regex.Matches(guard, @"\bBurned\?\.Dispose\(\)").Count;
+        if (burned == 0 || burned != replaced) missing.Add($"Burned disposed {burned} times, Replaced {replaced}");
+        _check("B580 cars in the sea are put out, the tornado leaves what is deep under, a wreck is followed", missing.Count == 0,
+               string.Join("; ", missing));
     }
 
     private static string Code(string name) => Regex.Replace(Source(name), @"//[^\n]*|/\*[\s\S]*?\*/", "");

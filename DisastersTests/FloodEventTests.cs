@@ -453,8 +453,9 @@ internal static class FloodEventTests
         var guard = stream == null ? "" : new System.IO.StreamReader(stream).ReadToEnd();
         foreach (var part in new[]
         {
-            "ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Holding(r.Car);",
-            "held = present && Held(r)",
+            "Carried(Record r) => r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Carrying(r.Car);",
+            "Held(Record r) => InHands(r) || Carried(r);",
+            "held = hands || carried",
             "if (r.Care != GuardRules.Care.Movable || !r.Present || Held(r)) return;",
             "if (!r.Present || r.Boat || Held(r) ||",
             "GuardRules.Ready(loaded, Held(r),",
