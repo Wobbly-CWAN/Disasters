@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Needs ModdingToolkit 0.5.0.
+- Tornados tell other mods what they are carrying, so those can leave it alone, and leave alone what another mod is holding.
+
 ## 0.1.1 (2026-12-23)
 
 - Tornados come during jobs too: deliveries, hospital and air rescue, taxi, races, fire brigade, plowing and seeding. They take your vehicle, with you in it, and the goods. Lose the pizza or run out of time and the job fails; you can start it again.

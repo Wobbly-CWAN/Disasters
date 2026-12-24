@@ -7,7 +7,7 @@
     <Product>DisastersSelfTest</Product>
     <Version>0.0.1</Version>
     <BepInExPluginGuid>cwan.disastersselftest</BepInExPluginGuid>
-    <ToolkitVersion>0.4.8</ToolkitVersion>
+    <ToolkitVersion>0.5.0</ToolkitVersion>
     <!-- The kit's build for this edition: <KitDir>/net472 (Steam) or <KitDir>/net6.0 (Game Pass). -->
     <KitDll Condition="'$(KitDir)' != ''">$(KitDir)/$(TargetFramework)/ModdingToolkit.Testing.dll</KitDll>
   </PropertyGroup>

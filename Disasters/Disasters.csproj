@@ -9,7 +9,7 @@
     <BepInExPluginGuid>cwan.disasters</BepInExPluginGuid>
     <BepInExPluginName>Disasters</BepInExPluginName>
     <!-- The oldest toolkit the mod needs: the package it builds against, MyPluginInfo.TOOLKIT_MIN and the netkan's min_version. -->
-    <ToolkitVersion>0.4.8</ToolkitVersion>
+    <ToolkitVersion>0.5.0</ToolkitVersion>
   </PropertyGroup>
 
   <ItemGroup>
