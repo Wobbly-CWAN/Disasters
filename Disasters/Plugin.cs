@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Logging;
@@ -34,24 +35,35 @@ namespace Disasters
             CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });
             Water.HighWater.Bind();
             Flood.FloodEvent.Bind();
+            SlowLog.Bind();
             // Last, so a fault in the weather leaves the rest set up.
             Weather.WeatherModule.Start(this, Log, () => Settings.ActiveHere);
         }
 
-        protected override void OnSceneLoaded(Scene scene, LoadSceneMode mode) => Water.DryPlaces.Loaded(scene);
+        protected override void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            SlowLog.SceneLoaded();
+            Water.DryPlaces.Loaded(scene);
+        }
 
         private void Update()
         {
+            long began = Stopwatch.GetTimestamp();
             Engine.Tick(Time.deltaTime);
             Weather.WeatherModule.Update();
+            Cost.Add(Cost.Slot.Frame, began);
+            SlowLog.Tick();
         }
 
         private void FixedUpdate()
         {
+            SlowLog.Stepped();
+            long began = Stopwatch.GetTimestamp();
             Engine.FixedTick();
             Flood.FloodEvent.FixedStep();
             Water.HighWater.FixedStep();
             Weather.WeatherModule.FixedUpdate();
+            Cost.Add(Cost.Slot.Step, began);
         }
 
         private void OnDestroy()

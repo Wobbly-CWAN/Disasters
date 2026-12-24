@@ -51,6 +51,89 @@ internal static class WaterTests
         NoFire();
         Sunk();
         SeaSources();
+        SlowSpells();
+        EverKept();
+    }
+
+    // Frames of one length, and totals that grow by the same in each, with what was said and when.
+    private sealed class Spells
+    {
+        internal readonly SlowRules Rules = new SlowRules(2);
+        internal readonly long[] Totals = new long[2];
+        internal readonly List<(SlowRules.Say Say, double At, double Length, double Mean, long First, long Second, int Frames)> Said = new();
+        internal double Now;
+
+        internal void Run(double seconds, double ms)
+        {
+            double until = Now + seconds;
+            while (Now < until - 1e-9)
+            {
+                Now += ms / 1000;
+                Totals[0] += 3;
+                Totals[1] += 7;
+                var say = Rules.Frame(Now, ms, Totals);
+                if (say != SlowRules.Say.Nothing)
+                    Said.Add((say, Now, Rules.Length, Rules.Mean, Rules.Since(0), Rules.Since(1), Rules.Count));
+            }
+        }
+    }
+
+    // B583
+    private static void SlowSpells()
+    {
+        var wrong = new List<string>();
+        var fine = new Spells();
+        fine.Run(20, 16);
+        fine.Run(3, 3000);
+        fine.Run(5, 16);
+        fine.Run(1, 120);
+        fine.Run(5, 16);
+        if (fine.Said.Count != 0) wrong.Add($"fine times, one long frame or 1 s slow: {fine.Said.Count} said");
+        var one = new Spells();
+        one.Run(10, 120);
+        one.Run(10, 16);
+        if (one.Said.Count != 2 || one.Said[0].Say != SlowRules.Say.Began || Math.Abs(one.Said[0].At - 2) > 0.121
+            || one.Said[1].Say != SlowRules.Say.Ended || Math.Abs(one.Said[1].Length - 10) > 1.2 || Math.Abs(one.Said[1].Mean - 120) > 5)
+            wrong.Add("10 s slow: " + string.Join(" ", one.Said.Select(s => $"{s.Say} at {s.At:F2}, {s.Length:F2} s, {s.Mean:F0} ms")));
+        // The first frame's own growth isn't known: the totals begin with it.
+        if (one.Said.Any(s => Math.Abs(s.First - 3 * s.Frames) > 3 || Math.Abs(s.Second - 7 * s.Frames) > 7))
+            wrong.Add("totals: " + string.Join(" ", one.Said.Select(s => $"{s.First}/{s.Second} over {s.Frames} frames")));
+        var after = new Spells();
+        after.Run(3, 120);
+        after.Run(20, 50);
+        if (after.Said.Count != 1) wrong.Add($"50 ms after a slow start: {after.Said.Count} said");
+        var many = new Spells();
+        for (int i = 0; i < 10; i++)
+        {
+            many.Run(3, 120);
+            many.Run(3, 16);
+        }
+        if (many.Said.Count(s => s.Say == SlowRules.Say.Began) != 3 || many.Said.Count(s => s.Say == SlowRules.Say.Ended) != 3 || many.Rules.Untold != 7)
+            wrong.Add($"ten spells: {many.Said.Count(s => s.Say == SlowRules.Say.Began)} begun, {many.Said.Count(s => s.Say == SlowRules.Say.Ended)} ended told, {many.Rules.Untold} untold");
+        many.Run(10, 16);
+        many.Run(3, 120);
+        if (many.Rules.Named != 7 || many.Rules.Untold != 0) wrong.Add($"the next line names {many.Rules.Named}");
+        var still = new Spells();
+        still.Run(5, 16);
+        var totals = new long[2];
+        long made = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100000; i++) still.Rules.Frame(still.Now + i * 0.016, 16, totals);
+        made = GC.GetAllocatedBytesForCurrentThread() - made;
+        if (made != 0) wrong.Add($"{made} bytes made in fine times");
+        _check("B583 a slow spell begins after 2 s and ends after 2 fine ones, 3 are told a minute, nothing is made in fine times",
+               wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    // B584: the self-tests reset the timers, the slow spells' line goes on.
+    private static void EverKept()
+    {
+        bool kept = true;
+        foreach (var name in new[] { "rule.outside.Cost.cs", "rule.inside.SeaCost.cs" })
+        {
+            var reset = Method(Code(name), "internal static void Reset");
+            kept &= reset.Contains("Array.Clear(Total") && !reset.Contains("Ever");
+        }
+        _check("B584 a reset of the timers leaves the sums since the start", kept, "");
     }
 
     // B577: what a tornado has carried is kept, and isn't a player's for it.

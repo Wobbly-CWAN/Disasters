@@ -104,6 +104,14 @@ namespace Disasters.Weather
         /// <summary>The waves stopped after an error in this world, and nobody floats any more.</summary>
         internal static bool Failed => Sea.Failed;
 
+        /// <summary>The height of the storm's waves now.</summary>
+        internal static double WaveHeight => Sea.Height;
+
+        /// <summary>What the sea's parts have taken of the main thread since the game started, in Stopwatch ticks.</summary>
+        internal static long CostEver(int slot) => SeaCost.EverOf(slot);
+        internal static int CostSlots => System.Enum.GetValues(typeof(SeaCost.Slot)).Length;
+        internal static string CostName(int slot) => ((SeaCost.Slot)slot).ToString();
+
         /// <summary>The map of the bed is there.</summary>
         internal static bool Mapped => SeaDepth.Error == null;
     }

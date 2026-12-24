@@ -11,6 +11,8 @@ namespace Disasters.Weather
 
         private static readonly int Slots = Enum.GetValues(typeof(Slot)).Length;
         private static readonly long[] Total = new long[Slots], Worst = new long[Slots];
+        // Since the game started, for the slow spells' line: the self-tests reset the others.
+        private static readonly long[] Ever = new long[Slots];
         private static readonly int[] Calls = new int[Slots], Long = new int[Slots];
 
         /// <param name="began">A <c>Stopwatch.GetTimestamp</c> from before the work.</param>
@@ -19,10 +21,13 @@ namespace Disasters.Weather
             long took = Stopwatch.GetTimestamp() - began;
             int i = (int)slot;
             Total[i] += took;
+            Ever[i] += took;
             Calls[i]++;
             if (took > Worst[i]) Worst[i] = took;
             if (took > Stopwatch.Frequency / 200) Long[i]++;
         }
+
+        internal static long EverOf(int slot) => Ever[slot];
 
         internal static void Reset()
         {
