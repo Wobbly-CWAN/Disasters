@@ -1,6 +1,7 @@
 using System;
 using Disasters;
 using Disasters.Weather;
+using V3 = Disasters.Weather.V3;
 
 namespace DisastersTests.Weather;
 
@@ -14,6 +15,7 @@ internal static class SeaPartsTests
         _check = check;
         Level();
         LetGo();
+        Placed();
     }
 
     private static void Level()
@@ -34,6 +36,24 @@ internal static class SeaPartsTests
         _check("B440 the height asked for is the waves', and the flat level without them",
                met == 11.5 + wave && flat == 11.5 && Sea.Met(x, z, t, false) == 6.5 && wave != 0, $"{met:F2} and {flat:F2}");
         WaveField.Set(0, 1);
+    }
+
+    private static void Placed()
+    {
+        // The boat level with the world's axes, the part 1.2 m above the seat; then turned 150 degrees about y and heeled, 100 m away.
+        V3 boat = new V3(10, 7, 20), seat = boat + new V3(0, 0.5, -1), part = seat + new V3(0, 1.2, 0), to = boat + new V3(60, 1, 80);
+        double turn = 150 * Math.PI / 180, heel = 0.3, c = Math.Cos(turn), s = Math.Sin(turn);
+        var right = new V3(c * Math.Cos(heel), Math.Sin(heel), -s * Math.Cos(heel));
+        var up = new V3(-c * Math.Sin(heel), Math.Cos(heel), s * Math.Sin(heel));
+        var forward = new V3(s, 0, c);
+        V3 x = new V3(1, 0, 0), y = new V3(0, 1, 0), z = new V3(0, 0, 1);
+        var seatThere = global::DisastersSelfTest.Placing.Part(seat, boat, x, y, z, to, right, up, forward);
+        var partThere = global::DisastersSelfTest.Placing.Part(part, boat, x, y, z, to, right, up, forward);
+        var apart = partThere - seatThere - up * 1.2;
+        var back = global::DisastersSelfTest.Placing.Part(partThere, to, right, up, forward, boat, x, y, z) - part;
+        _check("B441 a part 1.2 m above the seat stays so along the boat's up axis after a 150 degree turn and 100 m",
+               apart.Length < 1e-9 && back.Length < 1e-9 && Math.Abs((seatThere - seat).Length - 100) < 3,
+               $"off by {apart.Length:E1}, back by {back.Length:E1}, the seat moved {(seatThere - seat).Length:F1} m");
     }
 
     // A boat the tornado let go, riding the waves and drifting: it is afloat again, high as the water may stand.

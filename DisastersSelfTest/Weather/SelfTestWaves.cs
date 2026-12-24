@@ -209,20 +209,53 @@ namespace DisastersSelfTest
             SetBack(boat);
         }
 
+        // Whoever sits in it goes with it: a seated driver is a body of its own, joined to the seat, which left behind yanks
+        // the boat. All of it moves at the water's own speed.
         private static void SetBack(Sailing boat)
         {
             if (!boat.Vehicle) return;
             var body = boat.Vehicle.GetComponent<Rigidbody>();
+            var transform = boat.Vehicle.transform;
             // On the water as it is now, not the flat sea's level.
             var from = boat.From;
-            from.y = Surface + (float)WaveField.Height(from.x, from.z, Sea.StepTime) + 0.3f;
-            boat.Vehicle.transform.SetPositionAndRotation(from, boat.Facing);
+            var sea = WaveField.Shape;
+            sea.At(from.x, from.z, Sea.StepTime, SeaDepth.At(from.x, from.z), null, out var water);
+            from.y = Surface + (float)water.Y + 0.3f;
+            var flow = new Vector3((float)water.Ux, (float)water.Uy, (float)water.Uz);
+            // All of them worked out before any is set: the parts are parent and child.
+            var turn = boat.Facing * Quaternion.Inverse(transform.rotation);
+            var parts = new List<(Rigidbody Body, Vector3 At, Quaternion Turned)>();
+            foreach (var pc in LocalPcs())
+            {
+                if (!pc || !pc.GetPlayerCharacter()) continue;
+                var interactor = pc.GetPlayerControllerInteractor();
+                var seat = interactor ? ModInterop.As<ActionEnterExitInteract>(interactor.GetEnteredAction()) : null;
+                if (!seat || seat.GetComponentInParent<PlayerVehicle>() != boat.Vehicle) continue;
+                // Parents come first.
+                foreach (var part in pc.GetPlayerCharacter().GetComponentsInChildren<Rigidbody>())
+                {
+                    var at = Placing.Part(Of(part.transform.position), Of(transform.position), Of(transform.right), Of(transform.up), Of(transform.forward),
+                                          Of(from), Of(boat.Facing * Vector3.right), Of(boat.Facing * Vector3.up), Of(boat.Facing * Vector3.forward));
+                    parts.Add((part, new Vector3((float)at.X, (float)at.Y, (float)at.Z), turn * part.transform.rotation));
+                }
+            }
+            transform.SetPositionAndRotation(from, boat.Facing);
             body.position = from;
             body.rotation = boat.Facing;
             if (!body.isKinematic)
             {
-                body.velocity = body.angularVelocity = Vector3.zero;
+                body.velocity = flow;
+                body.angularVelocity = Vector3.zero;
                 body.WakeUp();
+            }
+            foreach (var (part, at, turned) in parts)
+            {
+                part.transform.SetPositionAndRotation(at, turned);
+                part.position = at;
+                part.rotation = turned;
+                if (part.isKinematic) continue;
+                part.velocity = flow;
+                part.angularVelocity = Vector3.zero;
             }
             Physics.SyncTransforms();
             boat.Last = from;
@@ -231,6 +264,8 @@ namespace DisastersSelfTest
             var held = HeldBoat(boat);
             if (held != null) held.HasSurface = false;
         }
+
+        private static V3 Of(Vector3 v) => new V3(v.x, v.y, v.z);
 
         // The game swaps a boat for a copy of its own when a driver gets in or it first crosses a chunk border.
         private void Refind(Sailing boat)
