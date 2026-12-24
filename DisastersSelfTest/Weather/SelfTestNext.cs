@@ -79,7 +79,7 @@ namespace DisastersSelfTest
             }
             if (Listed("plane"))
             {
-                yield return Guard("next S the sea plane", PlaneSection(w), 480f);
+                yield return Guard("next S the sea plane", PlaneSection(w), 1300f);
                 Settings.Active.Value = true;
                 Tuning.WaveNow = 0;
                 Tuning.WaveStorm = High;

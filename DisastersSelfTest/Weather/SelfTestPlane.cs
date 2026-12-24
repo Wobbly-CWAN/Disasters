@@ -24,109 +24,33 @@ namespace DisastersSelfTest
             internal Vector3[] Hull;
             internal string Floats;
             /// <summary>Seconds to 1 m clear, or -1; and the steps in a trough under the flat level where the engine still pulled.</summary>
-            internal float Took;
+            internal float Took, T0;
             internal int Troughs, Pulled;
         }
 
+        // Each row has its own limit and makes what it needs itself, so one that fails leaves the others to run.
         private IEnumerator PlaneSection(Weathers w)
         {
             yield return OnDeck();
             w.Set(w.Calm, 1800f);
-            double time = Tuning.WaveTime, waves = Tuning.Waves;
+            double time = Tuning.WaveTime, waves = Tuning.Waves, flip = Tuning.WaveFlip;
             Tuning.WaveTime = 10;
-            Tuning.WaveStorm = High;
-            Tuning.WaveNow = 0;
-            var flat = new Outcome();
-            yield return Until(() => !Sea.Waves && Sea.Height < 0.2, 40f, flat);
-            yield return Launch("sea plane", SeaPlane, 0f, 30f, 180f, original: true);
-            var plane = _fleet.FirstOrDefault(b => b.Vehicle && b.Vehicle.GetComponent<PlayerSeaPlaneMovement>());
-            if (!flat.Ok || plane == null)
-            {
-                Skip("S1 to S8 the sea plane", flat.Ok ? "no sea plane was spawned" : $"the sea is still {Sea.Height:F2} m high");
-                Tuning.WaveTime = time;
-                yield break;
-            }
-            yield return Wait(3f);
-            Refind(plane);
-            var run = new PlaneRun { Boat = plane, Hull = HullOf(plane), Floats = FloatValues(plane) };
-            var body = plane.Vehicle.GetComponent<Rigidbody>();
-            Info($"DATA S1 sea plane mass={body.mass:F0} com={body.centerOfMass} inertia={body.inertiaTensor} float: {run.Floats}");
+            var run = new PlaneRun { T0 = -1f };
             StickOn();
             try
             {
-                // S1
-                float afloatFrom = Time.time, low = float.MaxValue, high = float.MinValue;
-                bool held = false;
-                while (Time.time - afloatFrom < 10f)
-                {
-                    yield return new WaitForFixedUpdate();
-                    Refind(plane);
-                    if (!plane.Vehicle) break;
-                    held |= HeldBoat(plane) != null;
-                    float over = plane.Vehicle.transform.position.y - Surface;
-                    low = Mathf.Min(low, over);
-                    high = Mathf.Max(high, over);
-                }
-                Check("S1 calm: not held, the origin at the level", !held && low >= -0.3f && high <= 0.3f, $"held {held}, origin {low:F2} to {high:F2} m over the level");
-                var ok = new Outcome();
-                yield return Board(plane, "S1", ok);
-                if (!ok.Ok) yield break;
-                yield return TakeOff(run, "S1", 180f);
-                float t0 = run.Took;
-                Info($"DATA S1 T0 = {t0:F1} s");
-                Check("S1 calm: takes off", t0 >= 0f, $"1 m clear after {t0:F1} s");
-
-                // S2
-                Tuning.WaveNow = 2;
-                yield return AtHeight("S2", High);
-                yield return Land(run, "S2", 180f);
-                var sailed = new Dictionary<Sailing, Sailed>();
-                StartCoroutine(PlaneShot(run, "plane-flank", 12f));
-                yield return Measure("S2", 30f, sailed, Breathe);
-                var s = sailed[plane];
-                Check("S2 12 m: held and handed", s.Share >= 0.95, $"{100 * s.Share:F1}% of {s.Steps} steps");
-                Check("S2 it follows the water", s.Follow >= 0.6 && s.Follow <= 1.3, $"{s.Follow:F2}, corr {s.Corr:F2}");
-                Check("S2 it tilts with the surface and stays up", s.Most > 15 && s.Most <= 70, $"at most {s.Most:F0} degrees");
-                Check("S2 no float on other water", s.NotOurs == 0, $"{s.NotOurs} steps");
-                Check("S2 a step under 1 ms with the plane held", WaveBoats.RecentMs < 1, $"{WaveBoats.RecentMs:F3} ms");
-
-                // S3
-                run.Troughs = run.Pulled = 0;
-                foreach (var (heading, way) in new[] { (180f, "into the waves"), (90f, "side-on") })
-                {
-                    yield return Land(run, "S3", heading);
-                    StartCoroutine(PlaneShot(run, "plane-takeoff", 3f));
-                    yield return TakeOff(run, "S3 " + way, heading);
-                    string what = $"S3 12 m: takes off {way}";
-                    if (!plane.Vehicle) Check(what, false, "the plane is gone");
-                    else Check(what, run.Took >= 0f, $"1 m clear for {PlaneHeld:F0} s after {run.Took:F1} s, within {PlaneTry:F0}");
-                }
-                string trough = "S3 the engine pulls in a trough under the flat level";
-                if (run.Troughs == 0) Skip(trough, "never 0.5 m under it under throttle");
-                else Check(trough, run.Pulled > 0, $"{run.Pulled} of {run.Troughs} steps");
-
-                // S4
-                foreach (float heading in new[] { 180f, 0f }) yield return Landing(run, heading);
-
-                // S5
-                Tuning.WaveStorm = Disaster;
-                yield return AtHeight("S5", Disaster);
-                yield return Land(run, "S5", 180f);
-                yield return TakeOff(run, "S5", 180f);
-                Info($"DATA S5 16 m: 1 m clear after {run.Took:F1} s (not judged)");
-                Tuning.WaveStorm = High;
-                yield return AtHeight("S6", High);
-
-                // S6
-                yield return Land(run, "S6", 180f);
-                yield return PlaneClaimed(run);
-
-                // S7
-                yield return Land(run, "S7", 180f);
-                yield return EmptyPlane(run);
-
-                // S8
-                yield return SeaOff(run, t0);
+                yield return Guard("next S0 the sea plane spawned", PlaneMass(run), 60f);
+                yield return Guard("next S1 calm water", PlaneCalm(run), 90f);
+                yield return Guard("next S9 1.5 m", PlaneSmall(run), 120f);
+                yield return Guard("next S2 riding 12 m", PlaneRiding(run), 130f);
+                yield return Guard("next S3 take-off 12 m", PlaneTakeOffs(run), 120f);
+                yield return Guard("next S4 landing 12 m", PlaneLandings(run), 140f);
+                yield return Guard("next S5 take-off 16 m", PlaneDisaster(run), 100f);
+                yield return Guard("next S6 claim", PlaneClaimRow(run), 90f);
+                yield return Guard("next S7 empty", EmptyPlane(run), 200f);
+                Unpin();
+                yield return Guard("next S10 a boat as before", PlaneBoatRow(run), 100f);
+                yield return Guard("next S8 sea off", SeaOff(run), 150f);
             }
             finally
             {
@@ -134,7 +58,223 @@ namespace DisastersSelfTest
                 StickOff();
                 Tuning.WaveTime = time;
                 Tuning.Waves = waves;
+                Tuning.WaveFlip = flip;
                 Unpin();
+            }
+        }
+
+        // The plane there, spawned again if it is gone; with a pilot, the player in its driver's seat.
+        private IEnumerator PlaneReady(PlaneRun run, string id, bool pilot, Outcome ok)
+        {
+            ok.Ok = false;
+            _planeStick = null;
+            Unpin();
+            if (run.Boat != null) Refind(run.Boat);
+            if (run.Boat == null || !run.Boat.Vehicle)
+            {
+                if (run.Boat != null)
+                {
+                    Info($"DATA {id}: the plane was gone, last at {run.Boat.Last}; a new one");
+                    _fleet.Remove(run.Boat);
+                    run.Boat = null;
+                    yield return OnDeck();
+                }
+                yield return Launch("sea plane", SeaPlane, 0f, 30f, 180f);
+                run.Boat = _fleet.FirstOrDefault(b => b.Vehicle && b.Vehicle.GetComponent<PlayerSeaPlaneMovement>());
+                if (run.Boat == null) { Check($"{id}: a sea plane is there", false, "none was spawned"); yield break; }
+                yield return Wait(3f);
+                Refind(run.Boat);
+                if (!run.Boat.Vehicle) { Check($"{id}: a sea plane is there", false, $"gone 3 s after the spawn, last at {run.Boat.Last}"); yield break; }
+                run.Hull = HullOf(run.Boat);
+                if (run.Floats == null) run.Floats = FloatValues(run.Boat);
+            }
+            if (!pilot) { ok.Ok = true; yield break; }
+            var seated = new Outcome();
+            yield return Aboard(run.Boat, id, seated);
+            var v = run.Boat.Vehicle;
+            bool flies = seated.Ok && v && v.GetDriverPlayerController() && v.IsVehicleEnabled();
+            Check($"{id}: the pilot is the driver and the plane is on", flies,
+                  $"seated {Presser.IsSeated == true}, driver {(v && v.GetDriverPlayerController())}, enabled {(v && v.IsVehicleEnabled())}");
+            ok.Ok = flies;
+        }
+
+        private IEnumerator PlaneMass(PlaneRun run)
+        {
+            var ok = new Outcome();
+            yield return PlaneReady(run, "S0", false, ok);
+            if (!ok.Ok) yield break;
+            var body = run.Boat.Vehicle.GetComponent<Rigidbody>();
+            var com = body.centerOfMass;
+            Info($"DATA S0 sea plane mass={body.mass:F0} com=({com.x:F2}, {com.y:F2}, {com.z:F2}) inertia={body.inertiaTensor} float: {run.Floats}");
+            Check("S0 the centre of mass is within 0.25 m of the plan's (0.09, 1.38, 0.34)", (com - new Vector3(0.09f, 1.38f, 0.34f)).magnitude <= 0.25f,
+                  $"({com.x:F2}, {com.y:F2}, {com.z:F2}), mass {body.mass:F0}, inertia {body.inertiaTensor}");
+        }
+
+        private IEnumerator PlaneCalm(PlaneRun run)
+        {
+            Tuning.WaveNow = 0;
+            var flat = new Outcome();
+            yield return Until(() => !Sea.Waves && Sea.Height < 0.2, 40f, flat);
+            Check("S1 the sea is calm", flat.Ok, $"H {Sea.Height:F2}, waves {Sea.Waves}");
+            var ok = new Outcome();
+            yield return PlaneReady(run, "S1", false, ok);
+            if (!ok.Ok) yield break;
+            var plane = run.Boat;
+            SetBack(plane);
+            yield return Wait(3f);
+            float from = Time.time, low = float.MaxValue, high = float.MinValue;
+            bool held = false;
+            while (Time.time - from < 10f)
+            {
+                yield return new WaitForFixedUpdate();
+                Refind(plane);
+                if (!plane.Vehicle) break;
+                held |= HeldBoat(plane) != null;
+                float over = plane.Vehicle.transform.position.y - Surface;
+                low = Mathf.Min(low, over);
+                high = Mathf.Max(high, over);
+            }
+            Check("S1 calm: not held, the origin at the level", plane.Vehicle && !held && low >= -0.3f && high <= 0.3f,
+                  $"held {held}, origin {low:F2} to {high:F2} m over the level");
+            yield return PlaneReady(run, "S1", true, ok);
+            if (!ok.Ok) yield break;
+            yield return Land(run, "S1", 180f);
+            yield return TakeOff(run, "S1", 180f);
+            run.T0 = run.Took;
+            Info($"DATA S1 T0 = {run.T0:F1} s");
+            Check("S1 calm: takes off", run.T0 >= 0f, $"1 m clear after {run.T0:F1} s");
+        }
+
+        private IEnumerator PlaneSmall(PlaneRun run)
+        {
+            yield return AtHeight("S9", 1.5f);
+            var ok = new Outcome();
+            yield return PlaneReady(run, "S9", true, ok);
+            if (!ok.Ok) yield break;
+            yield return Land(run, "S9", 180f);
+            yield return TakeOff(run, "S9 1.5 m", 180f);
+            Check("S9 1.5 m: takes off into the waves", run.Boat.Vehicle && run.Took >= 0f, $"1 m clear after {run.Took:F1} s, within {PlaneTry:F0}");
+            yield return PlaneReady(run, "S9", true, ok);
+            if (ok.Ok) yield return Landing(run, "S9 1.5 m", 180f);
+        }
+
+        private IEnumerator PlaneRiding(PlaneRun run)
+        {
+            yield return AtHeight("S2", High);
+            var ok = new Outcome();
+            yield return PlaneReady(run, "S2", true, ok);
+            if (!ok.Ok) yield break;
+            yield return Land(run, "S2", 180f);
+            var sailed = new Dictionary<Sailing, Sailed>();
+            yield return Measure("S2", 30f, sailed, Breathe);
+            var s = sailed[run.Boat];
+            Check("S2 12 m: held and handed", s.Share >= 0.95, $"{100 * s.Share:F1}% of {s.Steps} steps, gone {s.Gone}");
+            Check("S2 it follows the water", s.Follow >= 0.6 && s.Follow <= 1.3, $"{s.Follow:F2}, corr {s.Corr:F2}");
+            Check("S2 it tilts with the surface and stays up", s.Most > 15 && s.Most <= 70, $"at most {s.Most:F0} degrees, tilt95 {s.Tilt95:F0}");
+            Check("S2 no float on other water", s.NotOurs == 0, $"{s.NotOurs} steps");
+            Check("S2 a step under 1 ms with the plane held", WaveBoats.RecentMs < 1, $"{WaveBoats.RecentMs:F3} ms");
+            foreach (var (name, sign) in new[] { ("crest", 1f), ("trough", -1f) })
+            {
+                Refind(run.Boat);
+                if (!run.Boat.Vehicle) break;
+                double water = 0;
+                var there = new Outcome();
+                yield return Until(() =>
+                {
+                    Breathe();
+                    Refind(run.Boat);
+                    var at = run.Boat.Vehicle.transform.position;
+                    run.Boat.Last = at;
+                    water = WaveField.Height(at.x, at.z, Sea.StepTime);
+                    return water * sign > 0.2 * Sea.Height;
+                }, 25f, there);
+                Info($"DATA S2 picture {name}: {(there.Ok ? "reached" : "not reached")}, water {water:F1} m under the plane");
+                yield return PlaneShot(run, "plane-" + name, 0f);
+            }
+        }
+
+        private IEnumerator PlaneTakeOffs(PlaneRun run)
+        {
+            yield return AtHeight("S3", High);
+            run.Troughs = run.Pulled = 0;
+            var ok = new Outcome();
+            foreach (var (heading, way) in new[] { (180f, "into the waves"), (90f, "side-on") })
+            {
+                yield return PlaneReady(run, "S3", true, ok);
+                if (!ok.Ok) continue;
+                yield return Land(run, "S3", heading);
+                StartCoroutine(PlaneShot(run, "plane-takeoff", 3f));
+                yield return TakeOff(run, "S3 " + way, heading);
+                Check($"S3 12 m: takes off {way}", run.Boat.Vehicle && run.Took >= 0f,
+                      !run.Boat.Vehicle ? "the plane is gone" : $"1 m clear for {PlaneHeld:F0} s after {run.Took:F1} s, within {PlaneTry:F0}");
+            }
+            string trough = "S3 the engine pulls in a trough under the flat level";
+            if (run.Troughs == 0) Skip(trough, "never 0.5 m under it under throttle");
+            else Check(trough, run.Pulled > 0, $"{run.Pulled} of {run.Troughs} steps");
+        }
+
+        private IEnumerator PlaneLandings(PlaneRun run)
+        {
+            yield return AtHeight("S4", High);
+            var ok = new Outcome();
+            foreach (float heading in new[] { 180f, 0f })
+            {
+                yield return PlaneReady(run, "S4", true, ok);
+                if (ok.Ok) yield return Landing(run, "S4 12 m", heading);
+            }
+        }
+
+        private IEnumerator PlaneDisaster(PlaneRun run)
+        {
+            Tuning.WaveStorm = Disaster;
+            yield return AtHeight("S5", Disaster);
+            var ok = new Outcome();
+            yield return PlaneReady(run, "S5", true, ok);
+            if (!ok.Ok) yield break;
+            yield return Land(run, "S5", 180f);
+            yield return TakeOff(run, "S5", 180f);
+            Info($"DATA S5 16 m: 1 m clear after {run.Took:F1} s (not judged), the plane {(run.Boat.Vehicle ? "is there" : "is gone")}");
+        }
+
+        private IEnumerator PlaneClaimRow(PlaneRun run)
+        {
+            yield return AtHeight("S6", High);
+            var ok = new Outcome();
+            yield return PlaneReady(run, "S6", true, ok);
+            if (!ok.Ok) yield break;
+            yield return Land(run, "S6", 180f);
+            Info("DATA S6 a claim by the test stands for a tornado: no real one is run over the open sea");
+            yield return PlaneClaimed(run);
+        }
+
+        // An empty motorboat, the plane out of the list so that only the boat is measured.
+        private IEnumerator PlaneBoatRow(PlaneRun run)
+        {
+            Tuning.WaveFlip = 0;
+            yield return AtHeight("S10", High);
+            var kept = _fleet.ToList();
+            _fleet.Clear();
+            try
+            {
+                yield return Launch("motorboat", MotorBoat, -60f, 30f, 180f);
+                if (_fleet.Count == 0) { Check("S10 a motorboat is there", false, "none was spawned"); yield break; }
+                var boat = _fleet[0];
+                yield return Wait(5f);
+                var sailed = new Dictionary<Sailing, Sailed>();
+                yield return Measure("S10", 25f, sailed, Breathe);
+                var s = sailed[boat];
+                Check("S10 an empty motorboat at 12 m: held, on our water, follows it", s.Share >= 0.95 && s.NotOurs == 0 && s.Follow >= 0.6 && s.Follow <= 1.3,
+                      $"good {100 * s.Share:F1}%, not ours {s.NotOurs}, follow {s.Follow:F2}, most tilt {s.Most:F0}");
+            }
+            finally
+            {
+                foreach (var boat in _fleet)
+                {
+                    var behaviour = boat.Vehicle ? boat.Vehicle.GetComponent<HawkNetworking.HawkNetworkBehaviour>() : null;
+                    if (behaviour && behaviour.networkObject != null) behaviour.networkObject.Destroy();
+                }
+                _fleet.Clear();
+                _fleet.AddRange(kept);
             }
         }
 
@@ -215,10 +355,10 @@ namespace DisastersSelfTest
             _planeStick = new PlaneInput { acceleration = 0f, xRotationAngle = 0f, yRotationAngle = heading };
         }
 
-        private IEnumerator Landing(PlaneRun run, float heading)
+        private IEnumerator Landing(PlaneRun run, string row, float heading)
         {
-            string id = $"S4 12 m: landing {(heading == 180f ? "into the waves" : "with them")}";
-            yield return Land(run, "S4", heading);
+            string id = $"{row}: landing {(heading == 180f ? "into the waves" : "with them")}";
+            yield return Land(run, row, heading);
             var boat = run.Boat;
             if (!boat.Vehicle || !_driven) { Skip(id, "no plane with a pilot"); yield break; }
             var at = boat.From;
@@ -292,19 +432,22 @@ namespace DisastersSelfTest
 
         private IEnumerator EmptyPlane(PlaneRun run)
         {
+            yield return AtHeight("S7", High);
+            var ready = new Outcome();
+            yield return PlaneReady(run, "S7", true, ready);
+            if (!ready.Ok) yield break;
+            yield return Land(run, "S7", 180f);
             var boat = run.Boat;
-            Refind(boat);
-            if (!boat.Vehicle) { Skip("S7 the empty plane", "gone"); yield break; }
             _planeStick = null;
             boat.Vehicle.GetActionEnterExitInteract().RequestExit(LocalPc(0));
             var out_ = new Outcome();
             yield return Until(() => Presser.IsSeated != true, 5f, out_);
-            if (!out_.Ok) { Skip("S7 the empty plane", "the pilot did not get out"); yield break; }
+            if (!out_.Ok) { Check("S7 the pilot gets out", false, "still seated after 5 s"); yield break; }
             _driven = null;
             var from = boat.Vehicle.transform.position;
             float began = Time.time, farthest = 0f, over = -1f;
             bool righting = false, down = false;
-            bool shot = false;
+            bool shot = false, shotOver = false;
             while (Time.time - began < 60f)
             {
                 yield return new WaitForFixedUpdate();
@@ -316,6 +459,11 @@ namespace DisastersSelfTest
                 var way = boat.Vehicle.transform.position - from;
                 farthest = Mathf.Max(farthest, new Vector2(way.x, way.z).magnitude);
                 if (Tilt(boat) > 100f && over < 0f) over = Time.time - began;
+                if (!shotOver && Tilt(boat) > 100f)
+                {
+                    shotOver = true;
+                    StartCoroutine(PlaneShot(run, "plane-over", 0.5f));
+                }
                 righting |= held != null && held.Right.Turning;
                 down |= held != null && held.Mooring.State == Anchor.Down;
                 if (!shot && Time.time - began > 4f)
@@ -335,7 +483,7 @@ namespace DisastersSelfTest
             var upright = new Outcome();
             yield return Until(() => boat.Vehicle && boat.Vehicle.transform.up.y > 0.7f, 30f, upright);
             var now = HeldBoat(boat);
-            if (!upright.Ok || now == null) { Skip(climb, "not upright or not held"); yield break; }
+            if (!upright.Ok || now == null) { Skip(climb, $"after 30 s: up {(boat.Vehicle ? boat.Vehicle.transform.up.y : 0f):F2}, held {now != null}"); yield break; }
             bool floated = false, offered = false;
             float until = Time.time + 20f;
             while (Time.time < until && !offered && boat.Vehicle)
@@ -370,20 +518,23 @@ namespace DisastersSelfTest
             }
         }
 
-        private IEnumerator SeaOff(PlaneRun run, float t0)
+        private IEnumerator SeaOff(PlaneRun run)
         {
-            var boat = run.Boat;
-            Refind(boat);
-            if (!boat.Vehicle) { Skip("S8 sea off", "the plane is gone"); yield break; }
+            float t0 = run.T0;
+            yield return AtHeight("S8", High);
+            var ready = new Outcome();
+            yield return PlaneReady(run, "S8", true, ready);
+            if (!ready.Ok) yield break;
             yield return Land(run, "S8", 180f);
-            _planeStick = null;
+            var boat = run.Boat;
+            _planeStick = new PlaneInput { acceleration = 0f, xRotationAngle = 0f, yRotationAngle = 180f };
             Tuning.Waves = 0;
             var off = new Outcome();
             yield return Until(() => Sea.Height == 0 && WaveBoats.Count == 0, 30f, off);
             yield return Wait(3f);
             Refind(boat);
             if (!boat.Vehicle) { Check("S8 sea off: the plane is let go", false, "gone"); yield break; }
-            Check("S8 sea off: the plane is let go", off.Ok && HeldBoat(boat) == null, $"H {Sea.Height:F2}, {WaveBoats.Count} held");
+            Check("S8 sea off: the plane is let go", off.Ok && HeldBoat(boat) == null, $"after {off.Seconds:F0} s: H {Sea.Height:F2}, {WaveBoats.Count} held");
             var movement = boat.Vehicle.GetComponent<PlayerSeaPlaneMovement>();
             bool floating = Clearance(run) < 0f;
             string water = "S8 the game has its own water back";
@@ -392,8 +543,9 @@ namespace DisastersSelfTest
             string values = FloatValues(boat);
             Check("S8 the floats are as before", values == run.Floats, values);
             var ok = new Outcome();
-            yield return Board(boat, "S8", ok);
+            yield return PlaneReady(run, "S8", true, ok);
             if (!ok.Ok) yield break;
+            yield return Land(run, "S8", 180f);
             yield return TakeOff(run, "S8", 180f);
             const string same = "S8 take-off as before the storm";
             if (t0 < 0f) Skip(same, "the first one did not take off");
@@ -405,9 +557,10 @@ namespace DisastersSelfTest
             yield return Wait(after);
             if (!run.Boat.Vehicle) yield break;
             var at = run.Boat.Vehicle.transform.position;
+            run.Boat.Last = at;
             var side = run.Boat.Vehicle.transform.right;
             side.y = 0f;
-            yield return Pin(at + side.normalized * 18f + Vector3.up * 6f, at);
+            yield return Pin(at + side.normalized * 18f + Vector3.up * 10f, at);
             yield return Shot(name);
             Unpin();
         }
