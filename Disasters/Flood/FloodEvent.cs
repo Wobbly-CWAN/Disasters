@@ -131,7 +131,8 @@ namespace Disasters.Flood
             _siren = Sirens.Free;
             _from = (asked.Presser?.Position ?? Net.LocalPlayers.Select(p => p.Position).FirstOrDefault(p => p.HasValue)) ?? Vector3.zero;
             _run = new FloodRun(plan, asked.Fast);
-            HighWater.DebrisFrom = plan.Streets;
+            // The road: planks and crates come from a few decimetres of water in the street.
+            HighWater.DebrisFrom = plan.Streets - 0.5;
             _rateAt = Time.fixedTime;
             _rateLevel = Weather.ModSea.Level;
             _asked = null;

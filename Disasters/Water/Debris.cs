@@ -13,7 +13,7 @@ namespace Disasters.Water
     internal static class Debris
     {
         private const float Every = 0.5f, From = 15f, To = 80f, Far = 100f, Close = 45f;
-        private const float Deep = 0.5f, DryBed = 7.5f, Sunk = 0.3f, Roof = 30f, Room = 1.2f, Wake = 0.3f;
+        private const float Shallow = 0.25f, DryBed = 7.5f, Roof = 30f, Room = 1.2f;
         private const float Rests = 3f, StillShare = 0.2f, StillSpeed = 0.3f;
         private const float CleanAfter = 60f, CleanEvery = 1.5f, CleanNear = 25f, CleanUnseen = 5f, StoppedAfter = 20f;
         private const int Places = 6;
@@ -54,7 +54,8 @@ namespace Disasters.Water
         {
             var kind = Array.Find(DebrisKind.All, k => k.Name == name);
             int before = Out.Count;
-            if (kind != null) Place(kind, at);
+            var piece = kind == null ? null : Ready(kind);
+            if (piece != null) Place(piece, at);
             return Out.Count > before ? Out[Out.Count - 1] : null;
         }
 
@@ -212,7 +213,7 @@ namespace Disasters.Water
         {
             if (piece.Resting)
             {
-                if (!held && Weather.ModSea.Surface(at.x, at.z) - at.y <= Wake) return;
+                if (!held && !Afloats(piece, at)) return;
                 piece.Resting = false;
                 piece.Calm = 0f;
                 body.isKinematic = false;
@@ -220,16 +221,25 @@ namespace Disasters.Water
             }
             piece.Calm = !held && piece.Float.Share < StillShare && body.velocity.magnitude < StillSpeed ? piece.Calm + Every : 0f;
             // Under water it isn't resting, it is on its way up.
-            if (piece.Calm < Rests || Weather.ModSea.Surface(at.x, at.z) - at.y > Wake) return;
+            if (piece.Calm < Rests || Afloats(piece, at)) return;
             piece.Resting = true;
             piece.Float.Share = 0;
             body.isKinematic = true;
         }
 
+        // Water enough to float it, where it lies.
+        private static bool Afloats(Piece p, Vector3 at) =>
+            Weather.ModSea.Surface(at.x, at.z) > at.y + p.Float.F.High * (0.9 * FloatRules.Rides(p.Float.F) - 0.5);
+
         private static void Back(int i)
         {
             var piece = Out[i];
             Out.RemoveAt(i);
+            Store(piece);
+        }
+
+        private static void Store(Piece piece)
+        {
             piece.Root.SetActive(false);
             if (!Pool.TryGetValue(piece.Kind.Name, out var stack)) Pool[piece.Kind.Name] = stack = new Stack<Piece>();
             stack.Push(piece);
@@ -263,6 +273,8 @@ namespace Disasters.Water
                 _toldNone = true;
                 return;
             }
+            var piece = Ready(kind);
+            if (piece == null) return;
             var player = Floaters.Players[Random.Range(0, Floaters.Players.Count)];
             var flow = Floaters.Drift(player.x, player.z);
             for (int i = 0; i < Places; i++)
@@ -271,29 +283,44 @@ namespace Disasters.Water
                 if (flow.Flat.Length > 0.05 && Random.value < 2f / 3f)
                     angle = Mathf.Atan2(-(float)flow.X, -(float)flow.Z) * Mathf.Rad2Deg + Random.Range(-60f, 60f);
                 var spot = player + Quaternion.Euler(0f, angle, 0f) * Vector3.forward * Random.Range(From, To);
-                if (!Fits(spot.x, spot.z, out var at)) continue;
-                Place(kind, at);
+                if (!Fits(piece, spot.x, spot.z, out var at)) continue;
+                Place(piece, at);
                 return;
             }
+            // No place for it: back on its stack, never shown.
+            Store(piece);
         }
 
-        private static bool Fits(float x, float z, out Vector3 at)
+        // The middle of its box over the surface as it floats.
+        private static float Floats(Piece p) => (float)(p.Float.F.High * (0.5 - FloatRules.Rides(p.Float.F)));
+
+        private static bool Fits(Piece piece, float x, float z, out Vector3 at)
         {
             double surface = Weather.ModSea.Surface(x, z);
-            at = new Vector3(x, (float)surface - Sunk, z);
-            if (Weather.ModSea.Depth(x, z) < Deep || !Guard.Loaded(at) || Weather.ModSea.Dry?.Invoke(at) == true || Weather.ModSea.Bed(x, z) <= DryBed) return false;
+            at = new Vector3(x, (float)surface + Floats(piece), z);
+            if (!Guard.Loaded(at) || Weather.ModSea.Dry?.Invoke(at) == true || Weather.ModSea.Bed(x, z) <= DryBed) return false;
             var over = new Vector3(x, (float)surface + 0.5f, z);
             if (Physics.Raycast(over, Vector3.up, Roof, Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
-            if (Physics.CheckSphere(at, Room, ~LayerMask.GetMask("Water", "WaterCollide"), QueryTriggerInteraction.Ignore)) return false;
+            // How deep it is over the floor itself: a street lies well over the map's bed.
+            if (!Physics.Raycast(over, Vector3.down, out var floor, 30f, Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
+            double deep = surface - floor.point.y;
+            if (deep < Math.Max(Shallow, piece.Float.F.High * FloatRules.Rides(piece.Float.F) + 0.1)) return false;
+            // The free ball keeps off that floor, and still finds cars and walls.
+            var middle = new Vector3(x, Mathf.Max(at.y, floor.point.y + Room + 0.1f), z);
+            if (Physics.CheckSphere(middle, Room, ~LayerMask.GetMask("Water", "WaterCollide"), QueryTriggerInteraction.Ignore)) return false;
             return Unseen(at);
         }
 
-        private static void Place(DebrisKind kind, Vector3 at)
+        // One of a kind from its stack or made, not shown yet, or null without its model.
+        private static Piece Ready(DebrisKind kind)
         {
             var piece = Pool.TryGetValue(kind.Name, out var stack) && stack.Count > 0 ? stack.Pop() : null;
             if (piece != null && !piece.Root) piece = null;
-            piece ??= Make(kind);
-            if (piece == null) return;
+            return piece ?? Make(kind);
+        }
+
+        private static void Place(Piece piece, Vector3 at)
+        {
             var turn = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
             var body = piece.Float.Body;
             piece.Root.transform.SetPositionAndRotation(at, turn);

@@ -80,6 +80,8 @@ namespace Disasters.Water
         private static uint _seed;
 
         private static readonly Dictionary<int, Buoyant> Held = new Dictionary<int, Buoyant>();
+        // When a car's lean began, kept while it isn't ours, so that being let go doesn't start its clock anew.
+        private static readonly Dictionary<int, double> Leans = new Dictionary<int, double>();
         private static readonly List<Buoyant> Work = new List<Buoyant>();
         private static readonly List<Guard.Candidate> Candidates = new List<Guard.Candidate>();
         private static readonly List<(float Distance, int Index)> Found = new List<(float, int)>();
@@ -121,6 +123,7 @@ namespace Disasters.Water
         internal static void Begin(uint seed)
         {
             LetGo();
+            Leans.Clear();
             _on = true;
             _seed = seed;
             _next = 0f;
@@ -133,6 +136,7 @@ namespace Disasters.Water
             Own.Clear();
             Faulty.Clear();
             Refused.Clear();
+            Leans.Clear();
         }
 
         /// <summary>Everything let go, and nothing taken until the next <see cref="Begin"/>. Safe to call twice.</summary>
@@ -147,6 +151,8 @@ namespace Disasters.Water
             foreach (var car in Cars.Values) Free(car);
             Cars.Clear();
             Wanted.Clear();
+            foreach (var thing in Held.Values)
+                if (thing.Ride != null && !double.IsPositiveInfinity(thing.F.LeanAt)) Leans[thing.Id] = thing.F.LeanAt;
             Held.Clear();
             Work.Clear();
             Candidates.Clear();
@@ -258,6 +264,7 @@ namespace Disasters.Water
                 Free(car);
             }
             if (!Held.TryGetValue(id, out var thing)) return;
+            if (thing.Ride != null && !double.IsPositiveInfinity(thing.F.LeanAt)) Leans[id] = thing.F.LeanAt;
             Held.Remove(id);
             Work.Remove(thing);
         }
@@ -309,8 +316,9 @@ namespace Disasters.Water
                 floating.High = FloatRules.Height(floating.Half, floating.Up);
                 floating.Mass = car.Body.mass;
                 car.Manned = Disasters.Candidates.Occupied(car.Vehicle);
-                floating.Capacity = floating.Mass * (car.Manned ? FloatRules.MannedLift : FloatRules.CarLift);
+                floating.Capacity = floating.Mass * FloatRules.CarLift(floating.High) * (car.Manned ? FloatRules.ManLift : 1);
                 FloatRules.DrawLean(ref floating, _seed, id, Tuning.FloatLean);
+                if (Leans.TryGetValue(id, out double at)) floating.LeanAt = at;
                 var owner = car.Vehicle.GetWorldDynamicObject();
                 var thing = new Buoyant
                 {
@@ -333,7 +341,7 @@ namespace Disasters.Water
             var car = thing.Ride;
             if (!car.Vehicle || !car.Body) return;
             car.Manned = Disasters.Candidates.Occupied(car.Vehicle);
-            thing.F.Capacity = thing.F.Mass * (car.Manned ? FloatRules.MannedLift : FloatRules.CarLift);
+            thing.F.Capacity = thing.F.Mass * FloatRules.CarLift(thing.F.High) * (car.Manned ? FloatRules.ManLift : 1);
             var at = car.Body.position;
             bool lies = car.Body.velocity.magnitude < Slow && Weather.ModSea.Depth(at.x, at.z) < CarDry;
             if (!lies) car.Lain = -1f;

@@ -13,7 +13,8 @@ using V3 = Disasters.V3;
 namespace DisastersTests;
 
 /// <summary>What floats in a flood, without the game: lift and ride (B482), the lean (B483), the current (B484), the tiers
-/// (B485), a tired swimmer who takes hold (B489), the stuck rule (B567), the forces' sum (B569), gravity (B570).</summary>
+/// (B485), a tired swimmer who takes hold (B489), the stuck rule (B567), the forces' sum (B569), gravity (B570), the lift-off
+/// depth (B572), a car with a low centre of mass (B573), no bounce (B574), the debris' place (B575), a kept lean (B576).</summary>
 internal static class FloatTests
 {
     /// <summary>The game's gravity, not the earth's.</summary>
@@ -33,7 +34,14 @@ internal static class FloatTests
         Sums();
         Held();
         Sources();
+        LiftOff();
+        LowCentre();
+        NoBounce();
+        Kept();
     }
+
+    private static double Carries(double high) => FloatRules.CarLift(high);
+    private static double CarriesManned(double high) => FloatRules.CarLift(high) * FloatRules.ManLift;
 
     private static string Say(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
 
@@ -46,6 +54,8 @@ internal static class FloatTests
         internal Q Turn = Q.Identity;
         internal V3 Size, Inertia;
         internal double Share;
+        /// <summary>Wheels: how far under its box it touches the ground.</summary>
+        internal double Foot;
 
         // The body's place is its centre of mass, a quarter of its height under the middle.
         internal Box(double x, double y, double z, double mass, double capacity, double righting)
@@ -74,7 +84,7 @@ internal static class FloatTests
             var torque = push.Torque + moreTurn;
             for (int i = 0; i < 8; i++)
             {
-                var local = F.Middle + new V3((i & 1) == 0 ? -Size.X / 2 : Size.X / 2, (i & 2) == 0 ? -Size.Y / 2 : Size.Y / 2,
+                var local = F.Middle + new V3((i & 1) == 0 ? -Size.X / 2 : Size.X / 2, (i & 2) == 0 ? -Size.Y / 2 - Foot : Size.Y / 2,
                                               (i & 4) == 0 ? -Size.Z / 2 : Size.Z / 2);
                 var arm = Turn.Rotate(local);
                 double y = At.Y + arm.Y;
@@ -139,8 +149,8 @@ internal static class FloatTests
         Want("crate", Debris("crate", 0.9, 0.9, 0.9), 0.29);
         Want("couch", Debris("couch", 3.7, 1.4, 1.6), 0.51);
         Want("fridge", Debris("fridge", 1.1, 1.9, 1.0), 0.83);
-        Want("car", Car(FloatRules.CarLift), 0.77);
-        Want("manned car", Car(FloatRules.MannedLift), 0.56);
+        Want("car", Car(Carries(1.4)), 0.34);
+        Want("manned car", Car(CarriesManned(1.4)), 0.25);
 
         // A 24 kg person half a metre off the couch's middle.
         var couch = Rest(Debris("couch", 3.7, 1.4, 1.6));
@@ -166,7 +176,7 @@ internal static class FloatTests
     // B570: the spike's lift was written with 9.81 while the game has 19.62, so everything had half the lift.
     private static void Gravity()
     {
-        var car = Rest(Car(FloatRules.CarLift), liftBy: 9.81);
+        var car = Rest(Car(1.3), liftBy: 9.81);
         var couch = Rest(Debris("couch", 3.7, 1.4, 1.6), liftBy: 9.81);
         bool sink = car.Share > 0.97 && couch.Share > 0.97;
         var written = new List<string>();
@@ -198,44 +208,144 @@ internal static class FloatTests
         foreach (var size in new[] { new V3(1.9, 1.4, 4), new V3(2.4, 2.6, 6) })
             foreach (double depth in new[] { 2.0, 4.0 })
             {
-                const int cars = 40;
-                const double rise = 60, hold = 150, fall = 80;
-                var random = new Rng(2);
-                int over = 0, unchosen = 0, chosen = 0;
-                double fastest = 0;
-                for (int n = 0; n < cars; n++)
-                {
-                    var car = new Box(size.X, size.Y, size.Z, 1000, 1000 * FloatRules.CarLift, 0);
-                    car.At = new V3(0, size.Y / 4, 0);
-                    FloatRules.DrawLean(ref car.F, 7, n * 37 + 1000, 1);
-                    bool picked = Math.Abs(car.F.Lean) > Math.PI / 4;
-                    double phase = random.Range(0, 6.28), yaw = random.Range(0, 6.28), k = 2 * Math.PI / 14;
-                    for (double t = 0; t < rise + hold + fall + 15; t += Dt)
-                    {
-                        double level = t < rise + hold ? depth * Math.Min(1, t / rise) : Math.Max(0, depth * (1 - (t - rise - hold) / fall));
-                        double amp = 0.2 * Math.Min(1, level / 2);
-                        var mid = car.Middle;
-                        double wave = k * (mid.X * Math.Cos(yaw) + mid.Z * Math.Sin(yaw)) - 2.9 * t + phase;
-                        var sea = new ModSea.Meeting
-                        {
-                            Surface = level + amp * Math.Sin(wave), Gx = amp * k * Math.Cos(yaw) * Math.Cos(wave),
-                            Gz = amp * k * Math.Sin(yaw) * Math.Cos(wave), Uy = -2.9 * amp * Math.Cos(wave), Flow = default,
-                        };
-                        FloatRules.Leaning(ref car.F, car.Share, t, false, Dt);
-                        car.Move(sea, G, t, default, default);
-                        fastest = Math.Max(fastest, car.Speed.Length);
-                    }
-                    if (picked) chosen++;
-                    if (car.Tilt > 60) over++;
-                    if (!picked && car.Tilt > 30) unchosen++;
-                }
+                var all = Flooded(() => new Box(size.X, size.Y, size.Z, 1000, 1000 * Carries(size.Y), 0), size.Y / 4, depth);
+                int over = all.Count(c => c.Most > 60), chosen = all.Count(c => c.Chosen), unchosen = all.Count(c => !c.Chosen && c.End > 30);
+                double fastest = all.Max(c => c.Fastest);
                 seen.Add($"{size.Y} m in {depth} m: {over} over ({chosen} chosen), {fastest:F1} m/s");
-                if (over < 12 || over > 20) wrong.Add($"{size.Y} m in {depth} m: {over} of {cars} over");
+                if (over < 12 || over > 20) wrong.Add($"{size.Y} m in {depth} m: {over} of {all.Count} over");
                 if (unchosen > 0) wrong.Add($"{size.Y} m in {depth} m: {unchosen} unchosen over 30 degrees");
                 if (fastest > 4) wrong.Add($"{size.Y} m in {depth} m: {fastest:F1} m/s");
             }
-        _check("B483 of 40 cars 30 to 50 % end over 60 degrees, no unchosen one over 30, none faster than 4 m/s", wrong.Count == 0,
+        _check("B483 of 40 cars 30 to 50 % go over 60 degrees afloat, no unchosen one over 30, none faster than 4 m/s", wrong.Count == 0,
                string.Join("; ", wrong.Count == 0 ? seen : wrong));
+    }
+
+    // 40 cars through one flood: up in 60 s, 150 s at its height, down in 80. Tilts in degrees; Most is while afloat.
+    private static List<(bool Chosen, double Most, double End, double Fastest)> Flooded(Func<Box> make, double start, double depth)
+    {
+        const int cars = 40;
+        const double rise = 60, hold = 150, fall = 80;
+        var random = new Rng(2);
+        var all = new List<(bool, double, double, double)>();
+        for (int n = 0; n < cars; n++)
+        {
+            var car = make();
+            car.At = new V3(0, start + car.Foot, 0);
+            FloatRules.DrawLean(ref car.F, 7, n * 37 + 1000, 1);
+            bool picked = Math.Abs(car.F.Lean) > Math.PI / 4;
+            double phase = random.Range(0, 6.28), yaw = random.Range(0, 6.28), k = 2 * Math.PI / 14, most = 0, fastest = 0;
+            for (double t = 0; t < rise + hold + fall + 15; t += Dt)
+            {
+                double level = t < rise + hold ? depth * Math.Min(1, t / rise) : Math.Max(0, depth * (1 - (t - rise - hold) / fall));
+                double amp = 0.2 * Math.Min(1, level / 2);
+                var mid = car.Middle;
+                double wave = k * (mid.X * Math.Cos(yaw) + mid.Z * Math.Sin(yaw)) - 2.9 * t + phase;
+                var sea = new ModSea.Meeting
+                {
+                    Surface = level + amp * Math.Sin(wave), Gx = amp * k * Math.Cos(yaw) * Math.Cos(wave),
+                    Gz = amp * k * Math.Sin(yaw) * Math.Cos(wave), Uy = -2.9 * amp * Math.Cos(wave), Flow = default,
+                };
+                FloatRules.Leaning(ref car.F, car.Share, t, false, Dt);
+                car.Move(sea, G, t, default, default);
+                fastest = Math.Max(fastest, car.Speed.Length);
+                if (car.Share > 0.1) most = Math.Max(most, car.Tilt);
+            }
+            all.Add((picked, most, car.Tilt, fastest));
+        }
+        return all;
+    }
+
+    // ------------------------------------------------------------------ B572 to B576
+
+    // The game's plain car as the first run logged it, on wheels 0.25 m high; its centre of mass 1.1 m under its box's middle.
+    private static Box Taxi()
+    {
+        var box = new Box(3.07, 2.52, 6.15, 1000, 1000 * Carries(2.52), 0) { Foot = 0.25 };
+        box.F.Middle = new V3(0, 1.1, 0);
+        box.At = new V3(0, 2.52 / 2 + box.Foot - 1.1, 0);
+        return box;
+    }
+
+    private static void LiftOff()
+    {
+        double Off(double level)
+        {
+            var car = Taxi();
+            for (double t = 0; t < 40; t += Dt) car.Move(Still(level), G, t, default, default);
+            return car.Middle.Y - car.Size.Y / 2 - car.Foot;
+        }
+        double low = Off(0.9), high = Off(1.4);
+        _check("B572 a plain car is still on the road in 0.9 m of still water and off it in 1.4 m", low < 0.02 && high > 0.1,
+               $"wheels {Say(low)} and {Say(high)} m over the road");
+    }
+
+    private static void LowCentre()
+    {
+        var wrong = new List<string>();
+        var seen = new List<string>();
+        foreach (double depth in new[] { 1.6, 2.5, 4.0 })
+        {
+            var all = Flooded(Taxi, 2.52 / 2 - 1.1, depth);
+            int chosen = all.Count(c => c.Chosen), passed = all.Count(c => c.Chosen && c.Most > 60);
+            int others = all.Count(c => !c.Chosen && c.Most > 30), lie = all.Count(c => c.End > 60);
+            double fastest = all.Max(c => c.Fastest);
+            string one = $"{depth} m: {passed} of {chosen} chosen over, {others} others over 30, {lie} lie over, {fastest:F1} m/s";
+            seen.Add(one);
+            if (passed != chosen || others > 0 || lie < all.Count / 4 || fastest > 6) wrong.Add(one);
+        }
+        _check("B573 with a low centre of mass every chosen car goes over 60 degrees afloat, no other over 30, a quarter stay over",
+               wrong.Count == 0, string.Join("; ", wrong.Count == 0 ? seen : wrong));
+    }
+
+    private static void NoBounce()
+    {
+        var wrong = new List<string>();
+        var things = new (string Name, Func<Box> Make)[]
+        {
+            ("crate", () => Debris("crate", 0.81, 0.81, 0.81)), ("plank", () => Debris("plank", 2.16, 0.108, 0.27)),
+            ("fence", () => Debris("fence", 2.5, 1.3, 0.15)), ("couch", () => Debris("couch", 3.3, 1.26, 1.44)), ("taxi", Taxi),
+        };
+        foreach (var (name, make) in things)
+            foreach (double beat in new[] { 2.0, 3.5, 5.0 })
+            {
+                var box = Rest(make());
+                bool left = false;
+                double over = 0;
+                for (double t = 0; t < 60; t += Dt)
+                {
+                    var sea = new ModSea.Meeting { Surface = 6 + 0.5 * Math.Sin(beat * t), Uy = 0.5 * beat * Math.Cos(beat * t) };
+                    box.Move(sea, G, t, default, default);
+                    left |= box.Share <= 0;
+                    if (t > 10) over = Math.Max(over, Math.Abs(box.Speed.Y) - 0.5 * beat);
+                }
+                if (left || over > 1) wrong.Add($"{name} at {beat} rad/s: {(left ? "out of the water, " : "")}{Say(over)} m/s over the surface's");
+            }
+        var car = Taxi();
+        double fastest = 0;
+        for (double t = 0; t < 20; t += Dt)
+        {
+            car.Move(Still(6.5), G, t, default, default);
+            fastest = Math.Max(fastest, car.Speed.Length);
+        }
+        if (fastest >= 5.5) wrong.Add($"let go on the bed the taxi reaches {fastest:F1} m/s");
+        _check("B574 nothing is thrown out of a wave, and a car let go on the bed stays under 5.5 m/s", wrong.Count == 0,
+               wrong.Count == 0 ? $"taxi from the bed {fastest:F1} m/s" : string.Join("; ", wrong.Take(5)) + $" ({wrong.Count})");
+    }
+
+    private static void Kept()
+    {
+        var debris = Source("rule.outside.Water.Debris.cs") ?? "";
+        var fits = Regex.Match(debris, @"static bool Fits\([\s\S]*?\n        \}").Value;
+        var flood = Source("rule.outside.Flood.FloodEvent.cs") ?? "";
+        _check("B575 debris is placed by the floor under it, from the road's height",
+               !Regex.IsMatch(debris, @"\bSunk\b") && Regex.IsMatch(fits, @"Physics\.Raycast\([^;]*Vector3\.down")
+               && Regex.IsMatch(fits, @"new Vector3\([^;]*Room[^;]*;[\s\S]*CheckSphere\(middle") && flood.Contains("DebrisFrom = plan.Streets - 0.5;"),
+               $"Fits {fits.Length} characters");
+        var floaters = Source("rule.outside.Water.Floaters.cs") ?? "";
+        string Body(string name) => Regex.Match(floaters, @"static void " + name + @"\([\s\S]*?\n        \}").Value;
+        _check("B576 a car's lean is kept when it is let go, and cleared when a flood begins",
+               Body("Release").Contains("Leans[") && Body("ReleaseAll").Contains("Leans[") && Body("Measured").Contains("Leans.TryGetValue(")
+               && Regex.IsMatch(Body("Begin"), @"LetGo\(\);\s*Leans\.Clear\(\);"), "");
     }
 
     // ------------------------------------------------------------------ B484

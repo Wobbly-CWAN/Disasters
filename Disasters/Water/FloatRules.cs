@@ -41,9 +41,13 @@ namespace Disasters.Water
     internal static class FloatRules
     {
         internal const double Drag = 1.5, MostUp = 1.5, MostSide = 0.5, SpinDrag = 3, SpinShape = 0.67, MostSpinDrag = 25, RightingPerMetre = 235;
-        /// <summary>A car's share under from which its lean's time starts, and the angle from which the turn is at full.</summary>
-        internal const double Afloat = 0.7, FullAngle = 30 * Math.PI / 180, LeanEnds = 0.2, Back = 3;
-        internal const double CarLift = 1.3, MannedLift = 1.8;
+        /// <summary>Of the share at which it floats: from where a car's lean's time starts and under which the lean ends. The
+        /// angle from which the turn is at full, and from which a lean is one that goes over.</summary>
+        internal const double Afloat = 0.8, LeanEnds = 0.4, FullAngle = 30 * Math.PI / 180, Over = 45 * Math.PI / 180, Back = 3;
+        /// <summary>How deep a car lies: this share of its height, at most so many metres. More lift with someone in it.</summary>
+        internal const double CarDraft = 0.34, MostDraft = 0.9, ManLift = 1.35;
+        /// <summary>Of the critical damping: nothing bounces out of a wave. Up out of the water at most about MostPop m/s.</summary>
+        internal const double Damp = 0.6, MostDamp = 25, MostPop = 2, PopDrag = 24, MostRise = 2.5;
         internal const double Heavy = 150;
 
         private static readonly string[] Sinkers = { "safe", "anvil", "dumbbell", "barbell", "bowling", "statue", "cannon" };
@@ -68,6 +72,12 @@ namespace Disasters.Water
 
         /// <summary>The kg a world's loose thing carries.</summary>
         internal static double Capacity(double mass) => mass >= 15 ? Math.Max(mass / Ride(mass), mass + 30) : mass / Ride(mass);
+
+        /// <summary>How many times its own mass a car carries wholly under.</summary>
+        internal static double CarLift(double high) => high / Math.Min(CarDraft * high, MostDraft);
+
+        /// <summary>The share under at which it floats.</summary>
+        internal static double Rides(in Floating f) => f.Capacity <= 0 ? 1 : Math.Min(1, f.Mass / f.Capacity);
 
         /// <summary>The box's height along its up axis.</summary>
         internal static double Height(V3 half, V3 up) => 2 * (Math.Abs(up.X) * half.X + Math.Abs(up.Y) * half.Y + Math.Abs(up.Z) * half.Z);
@@ -100,13 +110,13 @@ namespace Disasters.Water
             return 2 * (Math.Abs(shorter.X) * half.X + Math.Abs(shorter.Y) * half.Y + Math.Abs(shorter.Z) * half.Z);
         }
 
-        /// <summary>Draws a car's lean from its id and the flood's seed: 45 % go over, onto the side or the roof; the others
+        /// <summary>Draws a car's lean from its id and the flood's seed: 45 % go over, 3 in 10 of them onto the side, the others onto the roof; the others
         /// list a little.</summary>
         internal static void DrawLean(ref Floating f, uint seed, int id, double amount)
         {
             var rng = new Rng(unchecked(seed * 31u + (uint)id));
             bool over = rng.Next01() < 0.45;
-            double end = over ? (rng.Next01() < 0.6 ? 95 : 180) : rng.Range(3, 14);
+            double end = over ? (rng.Next01() < 0.3 ? 95 : 180) : rng.Range(3, 14);
             f.Lean = rng.Sign() * end * amount * Math.PI / 180;
             f.LeanWait = rng.Range(5, 60);
             f.LeanFor = rng.Range(12, 25);
@@ -119,7 +129,7 @@ namespace Disasters.Water
         internal static void Leaning(ref Floating f, double share, double t, bool manned, double seconds)
         {
             if (f.LeanFor <= 0) return;
-            if (double.IsPositiveInfinity(f.LeanAt) && share >= Afloat) f.LeanAt = t + f.LeanWait;
+            if (double.IsPositiveInfinity(f.LeanAt) && share >= Afloat * Rides(f)) f.LeanAt = t + f.LeanWait;
             f.LeanHold = Clamp(f.LeanHold + (manned ? -seconds : seconds) / Back, 0, 1);
         }
 
@@ -165,16 +175,22 @@ namespace Disasters.Water
             double share = sum / 8;
             push.Share = share;
             if (share <= 0) return push;
-            double rise = sea.Uy + speed.X * sea.Gx + speed.Z * sea.Gz;
-            double heave = Clamp(Drag * share * (rise - speed.Y), -MostUp * gravity, MostUp * gravity);
+            // 1 from the share at which it floats: a light thing high in the water is held by it as much as a heavy one.
+            double rides = Rides(f), held = Math.Min(1, share / rides);
+            // The steepest short waves pass under it: it follows no water faster than MostRise.
+            double rise = Clamp(sea.Uy + speed.X * sea.Gx + speed.Z * sea.Gz, -MostRise, MostRise), slow = 1 + f.Mass / 1500;
+            double damp = Math.Min(MostDamp, 2 * Damp * Math.Sqrt(gravity * f.Capacity / (f.Mass * f.High))) / slow, over = speed.Y - rise;
+            // Never less than the lift: or what comes up from the bed would only get faster.
+            double most = Math.Max(MostUp, f.Capacity / f.Mass) * gravity;
+            double heave = Clamp(-held * (damp * over + PopDrag * Math.Max(0, over - MostPop)), -most, most);
             var flow = new V3(sea.Flow.X + drift.X, 0, sea.Flow.Z + drift.Z);
-            double answer = Drag * share / (1 + f.Mass / 1500);
+            double answer = Drag * held / slow;
             var side = (new V3(flow.X - speed.X, 0, flow.Z - speed.Z) * answer).Clamped(MostSide * gravity);
             force = force + new V3(side.X, heave, side.Z) * f.Mass;
-            torque = torque + SpinTurn(f, turn, spin, share);
+            if (f.LeanFor > 0 && share >= LeanEnds * rides) torque = LeanTurn(f, turn, torque, held, t);
+            torque = torque + SpinTurn(f, turn, spin, held);
             if (f.Righting > 0)
                 torque = torque + Cross(turn.Rotate(f.Up), new V3(0, 1, 0)) * (f.Righting * share);
-            if (f.LeanFor > 0 && share >= LeanEnds) torque = torque + LeanTurn(f, turn, share, t);
             push.Force = force;
             push.Torque = torque;
             return push;
@@ -191,8 +207,9 @@ namespace Disasters.Water
                                       -own.Z * Math.Min(drag, most * (x + y))));
         }
 
-        // Round the car's long axis, toward the angle it should have by now; before it begins that is level.
-        private static V3 LeanTurn(in Floating f, Q turn, double share, double t)
+        // The lift's turn with the lean's: round the car's long axis, toward the angle it should have by now; before it begins
+        // that is level. In a car that goes over the water has run to one side: the lift no longer rights it.
+        private static V3 LeanTurn(in Floating f, Q turn, V3 lift, double held, double t)
         {
             Level(f.Half, f.Up, out var along, out _);
             var sideways = Cross(f.Up, along);
@@ -203,12 +220,13 @@ namespace Disasters.Water
             var from = target - axis * Dot(target, axis);
             var to = up - axis * Dot(up, axis);
             // On its nose there is no way round the long axis to level.
-            if (from.Length < 0.1 || to.Length < 0.1) return default;
+            if (from.Length < 0.1 || to.Length < 0.1) return lift;
             from = from * (1 / from.Length);
             to = to * (1 / to.Length);
             double off = Math.Atan2(Dot(Cross(from, to), axis), Dot(from, to));
-            double strength = (8 + 6 * f.High) * f.Mass * share * Clamp(off / FullAngle, -1, 1);
-            return axis * strength;
+            double strength = (8 + 6 * f.High) * f.Mass * held * Clamp(off / FullAngle, -1, 1);
+            double gone = Math.Abs(f.Lean) < Over ? 0 : Clamp(Math.Abs(angle) / FullAngle, 0, 1);
+            return lift + axis * (strength - gone * Dot(lift, axis));
         }
     }
 
