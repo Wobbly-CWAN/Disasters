@@ -9,6 +9,7 @@ using Disasters.Flood;
 using Disasters.Weather;
 using HarmonyLib;
 using ModdingToolkit;
+using ModdingToolkit.Testing;
 using UnityEngine;
 using Object = UnityEngine.Object;
 using Wet = Disasters.Water;
@@ -80,7 +81,7 @@ namespace DisastersSelfTest
             if (!F4Roof()) { Check("G0 a roof over y 50 near the street", false, "none within 80 m"); yield break; }
             var sections = new (string Name, Func<IEnumerator> Run, float Limit)[]
             {
-                ("G1 a flood", F4Whole, 450f), ("G5 stop all", F4Stops, 1100f), ("G6 tornado", F4Tornado, 300f),
+                ("G1 a flood", F4Whole, 600f), ("G8 settings", F4Settings, 30f), ("G5 stop all", F4Stops, 1500f), ("G6 tornado", F4Tornado, 300f),
             };
             foreach (var section in sections)
             {
@@ -96,6 +97,78 @@ namespace DisastersSelfTest
         }
 
         private static void F4Ears(string text) => F4Told.Add(text);
+
+        private static readonly Vector3 F4Shop = new Vector3(-175f, 39.5f, -100f), F4Village = new Vector3(285f, 48f, 125f);
+        private List<F23Thing> _f4Counted;
+
+        private IEnumerator F4Shot(string name, Vector3 eye, Vector3 look)
+        {
+            if (!Ground.Terrain(look.x, look.z, out _)) { Skip("G picture " + name, $"no terrain loaded at {look:F0}"); yield break; }
+            yield return Pin(eye, look);
+            yield return Wait(1f);
+            Info($"DATA G picture {name}: eye {eye:F0} looks at {look:F0}, level {ModSea.Level:F1}, waves drawn {Sea.Drawn}");
+            yield return Shot("G-" + name);
+            Unpin();
+        }
+
+        private IEnumerator F4Street(string when) => F4Shot(when + "-street", new Vector3(-283.6f, 45f, -212.5f), new Vector3(-263.6f, 40.5f, -204.5f));
+
+        private IEnumerator F4House(string when) => F4Shot(when + "-house", new Vector3(-279f, 45f, -224f), new Vector3(-288f, 40.5f, -201f));
+
+        // The menu's page with the flood's button, then the button itself.
+        private IEnumerator F4Button(Outcome started)
+        {
+            F4Told.Clear();
+            ShowUi(true);
+            ModMenu.Open(Presser);
+            yield return Wait(1f);
+            bool opened = KitProbe.OpenEntry(Presser, "Disasters");
+            yield return Wait(1f);
+            yield return Shot("G-menu");
+            bool pressed = KitProbe.Press(Presser, FloodTexts.Button);
+            yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
+            started.Ok = FloodEvent.Run != null;
+            Check("G1 the menu's button starts a flood", opened && pressed && started.Ok,
+                  $"open {opened}, press {pressed}, {FloodEvent.LastRefusal}");
+            Check("G1 the menu is closed afterwards", !ModMenu.IsOpen(Presser));
+            if (ModMenu.IsOpen(Presser)) ModMenu.Close(Presser);
+        }
+
+        // What is by the street before a flood, the player's own things made again where the game took them.
+        private IEnumerator F4BeforeFlood(string id)
+        {
+            yield return Until(() => Wet.Guard.Waits == 0, 60f, new Outcome());
+            yield return Teleport(F23Street);
+            yield return F23Replace(id);
+            yield return Settle(_f23Made);
+            _f4Counted = F23Census();
+        }
+
+        private IEnumerator F4AfterFlood(string id)
+        {
+            var done = new Outcome();
+            yield return Until(() => !Wet.HighWater.On && Wet.Guard.Waits == 0, 60f, done);
+            Check($"{id} the waiting list empties", done.Ok, $"{Wet.Guard.Waits} waiting after {done.Seconds:F1} s");
+            yield return Teleport(F23Street);
+            yield return Wait(3f);
+            F23Flatness(id);
+            F23Count(id, _f4Counted);
+            F23Own(id);
+            Check($"{id} the guard says nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
+        }
+
+        // The settings, as the button and the flood go by them.
+        private IEnumerator F4Settings()
+        {
+            yield return Teleport(F23Street);
+            Settings.Floods.Value = false;
+            var refusal = FloodEvent.Refusal(Presser);
+            bool summoned = FloodEvent.Summon(Presser, F4Seed, FloodSize.Small, false, 1);
+            yield return Wait(2f);
+            Check("G8 with floods off the button is greyed and nothing starts", refusal != null && !summoned && !FloodEvent.Live, refusal ?? "not refused");
+            Settings.Floods.Value = true;
+            Check("G8 with floods on again it is offered", FloodEvent.Refusal(Presser) == null, FloodEvent.Refusal(Presser) ?? "");
+        }
 
         // The nearest flat roof over y 50 round the street.
         private bool F4Roof()
@@ -152,11 +225,17 @@ namespace DisastersSelfTest
             _f4People.Clear();
             var traffic = Object.FindObjectOfType<TrafficManager>();
             bool? enabled = traffic ? traffic.bTrafficEnabled : (bool?)null;
+            yield return F4BeforeFlood("G1");
+            F4Stand(_f4Roof);
+            Settings.FloodSize.Value = FloodSize.Small;
             var started = new Outcome();
-            yield return F4Summon("G1", FloodSize.Small, 5, started);
+            yield return F4Button(started);
             if (!started.Ok) yield break;
+            FloodEvent.Run.TestFast = 5;
             var run = FloodEvent.Run;
             var plan = run.Plan;
+            Check("G1 the flood is as the settings say", plan.Size == FloodSize.Small, $"{plan.Size}, peak {plan.Peak:F1}");
+            bool warned = false, risen = false, fell = false, ended = false;
             float t0 = Time.realtimeSinceStartup, lastSiren = 0f;
             var phases = new List<FloodPhase> { FloodPhase.Warning };
             double highest = 0;
@@ -172,26 +251,65 @@ namespace DisastersSelfTest
                 }
                 highest = Math.Max(highest, ModSea.Level);
                 if (Sirens.Sounding) lastSiren = Time.realtimeSinceStartup - t0;
+                if (run.Phase == FloodPhase.Warning && !warned && Time.realtimeSinceStartup - t0 > 4f)
+                {
+                    warned = true;
+                    yield return F4Street("1warning");
+                    continue;
+                }
                 if (run.Phase == FloodPhase.Climb && !slept && ModSea.Level > 15)
                 {
                     slept = true;
                     yield return F4Sleeps();
                     continue;
                 }
+                if (run.Phase == FloodPhase.Streets && !risen)
+                {
+                    risen = true;
+                    yield return Until(() => ModSea.Level >= 40 || run.Phase != FloodPhase.Streets, 60f, new Outcome());
+                    run.TestFast = 0;
+                    yield return F4Street("2rising");
+                    yield return F4House("2rising");
+                    run.TestFast = 5;
+                    continue;
+                }
                 if (run.Phase == FloodPhase.Streets && !looked)
                 {
                     looked = true;
+                    run.TestFast = 0;
                     yield return F4Town2();
                     F4Stand(_f4Roof);
+                    run.TestFast = 5;
                     continue;
                 }
                 if (run.Phase == FloodPhase.High && !framed)
                 {
                     framed = true;
+                    run.TestFast = 0;
+                    Check("G1 a storm over the flood", Sky.State == StormState.Ours && F4Storming(_f4Sky), $"{Sky.State}");
                     yield return F23Frames("G7", "the flood's high water");
                     F23Cap(false);
                     Check("G7 the flood costs at most 0.5 ms a frame over the storm sea alone", _f23Median - _f4Before <= 0.5f,
                           $"median {_f23Median:F2} against {_f4Before:F2} ms");
+                    yield return F4Top();
+                    run.TestFast = 5;
+                    continue;
+                }
+                if (run.Phase == FloodPhase.Fall && !fell && ModSea.Level <= plan.Peak - 1)
+                {
+                    fell = true;
+                    run.TestFast = 0;
+                    yield return F4Street("4falling");
+                    run.TestFast = 5;
+                    continue;
+                }
+                if (run.Phase == FloodPhase.After && !ended)
+                {
+                    ended = true;
+                    run.TestFast = 0;
+                    yield return F4Street("5after");
+                    yield return F4House("5after");
+                    run.TestFast = 5;
                     continue;
                 }
                 yield return null;
@@ -216,9 +334,31 @@ namespace DisastersSelfTest
                 var wrong = _f4People.Where(p => p.Key && p.Key.GetComponentsInChildren<Renderer>().Count(r => r.enabled) < p.Value).ToList();
                 Check("G2 all shown again", wrong.Count == 0 && Wet.Townsfolk.Count == 0, $"{wrong.Count} of {_f4People.Count} short, {Wet.Townsfolk.Count} hidden");
             }
-            yield return Teleport(F23Street);
-            yield return Wait(3f);
-            F23Count("G1");
+            yield return F4AfterFlood("G1");
+        }
+
+        // The pictures at the top, and whether the water stands in the street and in a house.
+        private IEnumerator F4Top()
+        {
+            yield return F4Street("3top");
+            yield return F4House("3top");
+            yield return F4Shot("3top-above", new Vector3(-283.6f, 130f, -300f), new Vector3(-283.6f, 40f, -212.5f));
+            bool ground = Ground.Terrain(F23Street.x, F23Street.z, out var h);
+            Check("G1 the water stands in the street", ground && ModSea.Level - h >= 1, $"ground {h:F1}, level {ModSea.Level:F1}");
+            yield return Teleport(F4Shop);
+            var inside = Character().GetPlayerPosition();
+            float height = 42.2f;
+            if (Physics.Raycast(new Vector3(inside.x, 41.1f, inside.z), Vector3.up, out var ceiling, 2f, Disasters.Ground.Solid,
+                                QueryTriggerInteraction.Ignore) && ceiling.point.y < 42.45f)
+                height = ceiling.point.y - 0.25f;
+            var indoors = new Vector3(inside.x, height, inside.z);
+            var low = new Vector3(F4Shop.x, (float)ModSea.Level - 0.3f, F4Shop.z);
+            Check("G1 the water stands in a house", ModSea.Level > F4Shop.y + 0.5f && ModSea.Dry?.Invoke(low) != true,
+                  $"level {ModSea.Level:F1}, floor about {F4Shop.y:F1}, dry there {ModSea.Dry?.Invoke(low)}");
+            yield return F4Shot("3top-indoors", indoors, indoors + new Vector3(6f, -0.8f, 2f));
+            yield return Teleport(new Vector3(F4Village.x, (float)ModSea.Level + 1f, F4Village.z));
+            yield return F4Shot("3top-village", F4Village, new Vector3(267f, 41f, 144f));
+            F4Stand(_f4Roof);
         }
 
         // G3: new weather is drawn, as sleeping does.
@@ -280,6 +420,7 @@ namespace DisastersSelfTest
             foreach (var phase in new[] { FloodPhase.Warning, FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall })
             {
                 string id = "G5 " + phase;
+                yield return F4BeforeFlood(id);
                 F4Stand(_f4Roof);
                 var started = new Outcome();
                 yield return F4Summon(id, phase == FloodPhase.High ? FloodSize.Medium : FloodSize.Small, 1, started);
@@ -302,9 +443,7 @@ namespace DisastersSelfTest
                 yield return Until(() => !FloodEvent.Live, 45f - (Time.realtimeSinceStartup - t0), gone);
                 Check(id + " the sea is flat within 32 s", flat.Ok, $"from {from:F1}, level {ModSea.Level:F2}");
                 Check(id + " the flood is over within 45 s", gone.Ok, FloodEvent.Debug());
-                yield return Teleport(F23Street);
-                F23Flatness(id);
-                F23Count(id);
+                yield return F4AfterFlood(id);
                 Check(id + " the weather is back", Sky.State == StormState.None && !F4Storming(_f4Sky), $"{Sky.State}");
             }
             var again = new Outcome();

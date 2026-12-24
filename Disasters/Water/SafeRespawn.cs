@@ -18,6 +18,8 @@ namespace Disasters.Water
         /// <summary>For the self-test: the stop of the last one moved, -1 before the first.</summary>
         internal static int Last { get; private set; } = -1;
 
+        private static bool _told;
+
         internal static void Patch(PatchGroup g)
         {
             g.Patch(g.Method(typeof(FreemodeGamemode), "GetPlayerRespawnPoint", typeof(PlayerController)),
@@ -30,6 +32,7 @@ namespace Disasters.Water
         {
             SafeGround.Need = double.NaN;
             Last = -1;
+            _told = false;
             for (int i = 0; i < Own.Length; i++)
             {
                 if (Own[i]) Object.Destroy(Own[i].gameObject);
@@ -51,7 +54,8 @@ namespace Disasters.Water
                 Fired.Hook(name);
                 if (double.IsNaN(SafeGround.Need)) return;
                 Vector3 at;
-                if (result) at = result.transform.position;
+                // The game's own `transform` of a spawn point hides Unity's and is null until this is first asked.
+                if (result) at = result.GetSpawnTransform().position;
                 else
                 {
                     var character = controller ? controller.GetPlayerCharacter() : null;
@@ -62,11 +66,18 @@ namespace Disasters.Water
                 if (stop < 0) return;
                 var point = At(stop);
                 if (!point) return;
+                // All of the text before the point is handed over: a fault leaves the game's own.
+                var to = point.GetSpawnTransform().position;
                 result = point;
                 Last = stop;
-                Plugin.Write.LogInfo($"high water: a player goes to the bus stop at {point.transform.position.ToString("F0")}");
+                Plugin.Write.LogInfo($"high water: a player goes to the bus stop at {to.ToString("F0")}");
             }
-            catch (Exception e) { Fired.Failed(e); }
+            // The worst case is the game's own point, as without us: no reason to end the flood.
+            catch (Exception e)
+            {
+                if (!_told) Plugin.Write.LogError($"high water: a safe place to come back to: {e}; the game's own is used");
+                _told = true;
+            }
         }
 
         private static PlayerCharacterSpawnPoint At(int stop)

@@ -365,7 +365,7 @@ namespace Disasters
             var vehicle = VehicleOf(body);
             bool solid = Under(body, Ground.Solid, vehicle ? Below * 2 : Below, out var below);
             double height = Height(com);
-            var self = goods.Owner.transform;
+            var self = goods.Owner.gameObject.transform;
             var what = goods.Watch.Look(new JobLook
             {
                 Now = now, At = at, Speed = body.velocity.magnitude, Tornado = tornado,
