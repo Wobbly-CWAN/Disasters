@@ -27,6 +27,9 @@ namespace Disasters.Weather
         /// <summary>To the game's flat sea at once; safe twice.</summary>
         internal static void Lower() => RaisedSea.Lower();
 
+        /// <summary>Between the first <see cref="Raise"/> and <see cref="Lower"/>.</summary>
+        internal static bool Raised => RaisedSea.Up;
+
         /// <summary>The sea's level now, waves aside.</summary>
         internal static double Level => Sea.Level;
 

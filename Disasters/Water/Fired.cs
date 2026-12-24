@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Disasters.Water
@@ -12,6 +13,18 @@ namespace Disasters.Water
             Counts.TryGetValue(name, out int before);
             Counts[name] = before + 1;
             if (before == 0) Plugin.Write.LogInfo("high water: hook fired: " + name);
+        }
+
+        /// <summary>The hooks stay in once patched, and do nothing while there is no high water.</summary>
+        internal static bool On;
+
+        /// <summary>Who hears of an error inside a hook: the game's call must go on.</summary>
+        internal static Action<Exception> Broke;
+
+        internal static void Failed(Exception e)
+        {
+            if (Broke != null) Broke(e);
+            else Plugin.Write.LogError($"high water: {e}");
         }
 
         /// <summary>For the self-test: how often the game called it.</summary>
