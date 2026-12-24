@@ -41,6 +41,7 @@ namespace Disasters.Water
         private static readonly Dictionary<int, Record> ByObject = new Dictionary<int, Record>();
         private static readonly HashSet<int> Sunk = new HashSet<int>();
         private static readonly List<PlayerVehicle> Cars = new List<PlayerVehicle>();
+        private static readonly HashSet<string> Told = new HashSet<string>();
         private static float _next;
         private static bool _noTimer;
 
@@ -79,6 +80,7 @@ namespace Disasters.Water
             ByObject.Clear();
             Sunk.Clear();
             Cars.Clear();
+            Told.Clear();
             Lost = 0;
         }
 
@@ -165,16 +167,28 @@ namespace Disasters.Water
         internal static void Step()
         {
             if (!On) return;
-            foreach (var car in Cars)
-            {
-                if (!car || Sunk.Contains(car.gameObject.GetInstanceID())) continue;
-                var movement = car.GetVehicleMovementBase();
-                if (movement && movement.IsInWater()) HoldTimer(movement);
-            }
+            PutBackRules.Each(Cars, HoldCar, CarFailed);
             if (Time.fixedTime < _next) return;
             _next = Time.fixedTime + Every;
             LookRound();
         }
+
+        private static void HoldCar(PlayerVehicle car)
+        {
+            if (!car || Sunk.Contains(car.gameObject.GetInstanceID())) return;
+            var movement = car.GetVehicleMovementBase();
+            if (movement && movement.IsInWater()) HoldTimer(movement);
+        }
+
+        // One faulty thing must not stop the others: told once for each name.
+        private static void Tell(string name, Exception e)
+        {
+            if (Told.Add(name)) Plugin.Write.LogError($"high water: '{name}': {e}");
+        }
+
+        private static void CarFailed(PlayerVehicle car, Exception e) => Tell(car ? car.name : "a vehicle", e);
+
+        private static void Failed(Record r, Exception e) => Tell(r.Name, e);
 
         // The game's two seconds of deep water never run out. No patch: on Game Pass its check shares code with 335 methods.
         private static void HoldTimer(PlayerVehicleMovement movement)
@@ -309,24 +323,25 @@ namespace Disasters.Water
         internal static bool MoveBack(bool atOnce)
         {
             bool all = true;
-            foreach (var r in Records)
+            PutBackRules.Each(Records, r =>
             {
-                if (r.Care != GuardRules.Care.Movable || !r.Present || Held(r)) continue;
+                if (r.Care != GuardRules.Care.Movable || !r.Present || Held(r)) return;
                 var at = r.At.position;
-                if (r.Car && r.Facts.Owned && r.At.up.y > Upright && at.y >= GuardRules.Flat) continue;
+                if (r.Car && r.Facts.Owned && r.At.up.y > Upright && at.y >= GuardRules.Flat) return;
                 // Where its chunk isn't loaded it would be deleted: it stays where it lies.
-                if ((at - r.Start).magnitude < Moved || !Loaded(r.Start)) continue;
+                if ((at - r.Start).magnitude < Moved || !Loaded(r.Start)) return;
                 if (!atOnce && (Seen(at) || Seen(r.Start))) all = false;
                 else Move(r);
-            }
+            }, Failed);
             return all;
         }
 
         /// <summary>What still lies in the sea goes back now, seen or not: the game would delete it.</summary>
-        internal static void MoveSunk()
+        internal static void MoveSunk() => PutBackRules.Each(Records, MoveOneSunk, Failed);
+
+        private static void MoveOneSunk(Record r)
         {
-            foreach (var r in Records)
-                if (r.Present && !Held(r) && r.At.position.y < GuardRules.Flat) Move(r);
+            if (r.Present && !Held(r) && r.At.position.y < GuardRules.Flat) Move(r);
         }
 
         private static void Move(Record r)
@@ -354,29 +369,35 @@ namespace Disasters.Water
             return false;
         }
 
+        private static void GiveOne(Record r)
+        {
+            if (r.Present)
+            {
+                Release(r);
+                if (r.Loose) r.Loose.SetOverrideDestroyInWater(r.WasOverride);
+                if (r.WasAllowed != null && r.Owner)
+                {
+                    if (!Loaded(r.At.position)) return;
+                    // For a car that isn't a player's own the game's rule is: kept while someone drives it.
+                    bool allowed = r.Car && !r.Car.IsPersonalVehicle() ? !Candidates.Occupied(r.Car) : r.WasAllowed.Value;
+                    r.Owner.SetAllowedSceneChanged(allowed);
+                }
+            }
+            r.Replaced?.Dispose();
+            Records.Remove(r);
+        }
+
         /// <summary>Every flag back as it was. What stands where its chunk isn't loaded stays kept until it is.</summary>
         /// <returns>False while something waits for its chunk.</returns>
         internal static bool GiveBack()
         {
             On = false;
-            for (int i = Records.Count - 1; i >= 0; i--)
+            // Out of the list only once it is done; one that fails keeps its flag on, which keeps the thing.
+            PutBackRules.Each(Records, GiveOne, (r, e) =>
             {
-                var r = Records[i];
-                if (r.Present)
-                {
-                    Release(r);
-                    if (r.Loose) r.Loose.SetOverrideDestroyInWater(r.WasOverride);
-                    if (r.WasAllowed != null && r.Owner)
-                    {
-                        if (!Loaded(r.At.position)) continue;
-                        // For a car that isn't a player's own the game's rule is: kept while someone drives it.
-                        bool allowed = r.Car && !r.Car.IsPersonalVehicle() ? !Candidates.Occupied(r.Car) : r.WasAllowed.Value;
-                        r.Owner.SetAllowedSceneChanged(allowed);
-                    }
-                }
-                r.Replaced?.Dispose();
-                Records.RemoveAt(i);
-            }
+                Failed(r, e);
+                Records.Remove(r);
+            });
             if (Records.Count > 0) return false;
             Clear();
             return true;

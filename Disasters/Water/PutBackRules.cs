@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Disasters.Water
 {
@@ -61,6 +62,19 @@ namespace Disasters.Water
                 if (!over) return;
                 if (Now == Step.Over) Done = true;
                 else Now++;
+            }
+        }
+
+        /// <summary>The action on each, last first so that it may take its own out; one that fails is told of and passed by.
+        /// </summary>
+        internal static void Each<T>(IList<T> list, Action<T> action, Action<T, Exception> failed)
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                if (i >= list.Count) continue;
+                var item = list[i];
+                try { action(item); }
+                catch (Exception e) { failed(item, e); }
             }
         }
 

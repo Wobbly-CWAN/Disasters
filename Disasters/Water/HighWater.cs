@@ -74,6 +74,12 @@ namespace Disasters.Water
             catch (Exception e)
             {
                 Fail(e);
+                // Not on yet, so no physics step would take the sea down again.
+                if (!Fired.On)
+                {
+                    Try(Weather.ModSea.Lower);
+                    _broke = null;
+                }
                 why = "an error: " + e.Message;
                 return false;
             }
@@ -128,7 +134,9 @@ namespace Disasters.Water
                     if (share >= 1) End(true);
                     else if (!Weather.ModSea.Raise(PutBackRules.Eased(_stopLevel, share))) End(true);
                 }
-                Guard.Step();
+                // Its own try: a fault in the guard must not stop the put-back.
+                try { Guard.Step(); }
+                catch (Exception e) { Fail(e); }
                 if (_back == null) return;
                 _back.Run();
                 if (_back.Done) _back = null;

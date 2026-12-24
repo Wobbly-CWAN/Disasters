@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Disasters;
 using Disasters.Flood;
 using Disasters.Water;
@@ -32,6 +33,14 @@ internal static class WaterTests
         Shallow();
         PutBack();
         Timer();
+    }
+
+    private static string Source(string name)
+    {
+        var assembly = typeof(WaterTests).Assembly;
+        var resource = assembly.GetManifestResourceNames().Single(n => n.Replace('/', '.').Replace('\\', '.') == name);
+        using var reader = new StreamReader(assembly.GetManifestResourceStream(resource));
+        return reader.ReadToEnd();
     }
 
     // M3: what stands in the surf as the flood begins is kept; only what the game is deleting already is left to it.
@@ -80,6 +89,26 @@ internal static class WaterTests
             }
         _check("B478 the put-back runs every step once and in order, past a fault in any, and doing it again is harmless", wrong.Count == 0,
                wrong.Count == 0 ? $"{string.Join(", ", Enum.GetNames<PutBackRules.Step>())}" : string.Join("; ", wrong.Take(3)));
+
+        var missed = new List<string>();
+        for (int bad = 0; bad < 7; bad++)
+        {
+            var all = Enumerable.Range(0, 7).ToList();
+            var done = new List<int>();
+            var told = new List<int>();
+            PutBackRules.Each(all, i =>
+            {
+                if (i == bad) throw new InvalidOperationException("planted");
+                done.Add(i);
+                // As the giving back does: each takes itself out.
+                all.Remove(i);
+            }, (i, _) => told.Add(i));
+            if (done.Count != 6 || done.Contains(bad) || told.Count != 1 || told[0] != bad) missed.Add($"fault at {bad}: {string.Join(" ", done)}");
+        }
+        var guard = Source("rule.outside.Water.Guard.cs");
+        if (Regex.IsMatch(guard, @"foreach \(var r in Records\)[^;{]*(\{[^}]*)?\bMove\(")) missed.Add("a bare loop moves records");
+        if (!Regex.IsMatch(Source("rule.outside.Water.HighWater.cs"), @"try \{ Guard\.Step\(\); \}")) missed.Add("the guard's step has no try of its own");
+        _check("M6 one faulty thing stops none of the others, and the guard's step can't stop the put-back", missed.Count == 0, string.Join("; ", missed.Take(3)));
 
         bool curve = true;
         var plan = new FloodPlan(7, FloodSize.Big, false);
