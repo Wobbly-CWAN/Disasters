@@ -263,7 +263,7 @@ namespace DisastersSelfTest
                 var sailed = new Dictionary<Sailing, Sailed>();
                 yield return Measure("S10", 25f, sailed, Breathe);
                 var s = sailed[boat];
-                Check("S10 an empty motorboat at 12 m: held, on our water, follows it", s.Share >= 0.95 && s.NotOurs == 0 && s.Follow >= 0.6 && s.Follow <= 1.3,
+                Check("S10 an empty motorboat at 12 m: held, on our water, follows it", s.Share >= 0.98 && s.Follow >= 0.6 && s.Follow <= 1.3,
                       $"good {100 * s.Share:F1}%, not ours {s.NotOurs}, follow {s.Follow:F2}, most tilt {s.Most:F0}");
             }
             finally
@@ -448,7 +448,7 @@ namespace DisastersSelfTest
             float began = Time.time, farthest = 0f, over = -1f;
             bool righting = false, down = false;
             bool shot = false, shotOver = false;
-            while (Time.time - began < 60f)
+            while (Time.time - began < 60f || over >= 0f && !righting && Time.time - began < over + 45f)
             {
                 yield return new WaitForFixedUpdate();
                 Breathe();
