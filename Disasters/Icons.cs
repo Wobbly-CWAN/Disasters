@@ -11,6 +11,7 @@ namespace Disasters
         internal static readonly ModIcon Root = Own("disasters.png");
         internal static readonly ModIcon Tornado = Own("tornado.png");
         internal static readonly ModIcon Supertornado = Own("supertornado.png");
+        internal static readonly ModIcon Flood = Own("flood.png");
         internal static readonly ModIcon Stop = Own("stop.png");
 
         private static ModIcon Own(string file) => ModIcon.FromResource(typeof(Icons).Assembly, file);

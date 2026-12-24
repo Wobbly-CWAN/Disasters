@@ -26,6 +26,7 @@ internal static class FloodEventTests
         Siren();
         NoWrites();
         Wet();
+        Words();
     }
 
     // B493: the one storm, as Storm and FloodEvent go by StormShare and StormAgain.
@@ -347,5 +348,31 @@ internal static class FloodEventTests
         if (WetRules.Recycle(0.4, false) || WetRules.Recycle(0.6, true) || !WetRules.Recycle(0.6, false) || !WetRules.Recycle(1.6, true))
             wrong.Add("traffic");
         _check("B495 who is hidden, which cars go, and what was off stays off", wrong.Count == 0, string.Join(", ", wrong));
+    }
+
+    // B496
+    private static void Words()
+    {
+        var wrong = new List<string>();
+        void Want(string line, bool fine, FloodSize? size = null, bool? village = null, int fast = 1, uint? seed = null)
+        {
+            bool read = FloodWords.TryRead(line.Split(' ', StringSplitOptions.RemoveEmptyEntries), out var w);
+            if (read != fine || fine && (w.Size != size || w.Village != village || w.Fast != fast || w.Seed != seed))
+                wrong.Add($"'{line}': {read} {w.Size} {w.Village} x{w.Fast} {w.Seed}");
+        }
+        Want("", true);
+        Want("small x5 123", true, FloodSize.Small, null, 5, 123);
+        Want("123 x5 small", true, FloodSize.Small, null, 5, 123);
+        Want("city x9", true, FloodSize.Small, false, 5);
+        Want("x2 village big", true, FloodSize.Big, true, 2);
+        Want("village", true, FloodSize.Small, true);
+        Want("huge", false);
+        Want("small big", false);
+        Want("x", false);
+        Want("-3", false);
+        Want("small stop", false);
+        if (!FloodWords.TryRead(new[] { "STOP" }, out var stop) || !stop.Stop || !FloodWords.TryRead(new[] { "info" }, out var info) || !info.Info)
+            wrong.Add("stop, info");
+        _check("B496 the console's words in any order, x9 is 5, a wrong one is refused", wrong.Count == 0, string.Join("; ", wrong));
     }
 }

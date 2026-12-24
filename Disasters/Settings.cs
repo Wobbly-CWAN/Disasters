@@ -10,6 +10,11 @@ namespace Disasters
         internal static readonly Disasters.Frequency[] Frequencies =
             { Disasters.Frequency.Off, Disasters.Frequency.Rare, Disasters.Frequency.Sometimes, Disasters.Frequency.Often };
 
+        private static readonly Disasters.Flood.FloodSize[] FloodSizes =
+            { Disasters.Flood.FloodSize.Random, Disasters.Flood.FloodSize.Small, Disasters.Flood.FloodSize.Medium, Disasters.Flood.FloodSize.Big };
+
+        private static readonly int[] SwimTimes = { 20, 40, 60, 90, 120, 0 };
+
         internal static WorldConfigFile File { get; private set; }
         internal static WorldSetting<bool> Active { get; private set; }
 
@@ -42,7 +47,7 @@ namespace Disasters
                 "Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. The time counts from when the last one is gone. Off: only when you summon one.";
             const string mostHelp = "How many tornados there can be together, supertornados included.";
             const string superHelp = "Huge ones: from the supertornado button, and now and then by themselves.";
-            const string sirensHelp = "Air raid sirens sound while a tornado's warning lasts, then pause for 5 minutes. Off: no sirens, the warning's wind and weather still come.";
+            const string sirensHelp = "Air raid sirens sound while a disaster's warning lasts, then pause for 5 minutes. Off: no sirens, the warning's wind and weather still come.";
             const string jobsHelp = "On: they also come during pizza, jelly and furniture deliveries, the hospital and air rescue, taxi, races, " +
                 "the fire brigade, plowing and seeding, and take vehicles and goods. Garbage, harvesting, wood cutting and building: too, but loose things stay. " +
                 "All other jobs and story tasks: never. Off: none come during a job, and a summoned one takes only traffic and players.";
@@ -78,6 +83,15 @@ namespace Disasters
                 page.Note(superHelp);
                 page.Toggle("Air raid sirens", Sirens);
                 page.Note(sirensHelp);
+                page.Header("Flood");
+                page.Toggle("Floods", Floods);
+                page.Note(floodsHelp);
+                page.Choice("Flood size", FloodSize, FloodSizes);
+                page.Note(sizeHelp);
+                page.Slider("Flood length", FloodLength, 0.5f, 1.5f);
+                page.Note(lengthHelp);
+                page.Choice("Swimming in a flood", FloodSwim, SwimTimes, s => s == 0 ? "Never tired" : s + " s");
+                page.Note(swimHelp);
             });
         }
     }
