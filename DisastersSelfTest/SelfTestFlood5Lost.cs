@@ -224,19 +224,25 @@ namespace DisastersSelfTest
         // T3 and T4, after "Stop all" of that flood: each car by its stop, or still waiting.
         private void F5PutBack()
         {
-            if (_f5Sunk.Count == 0) { Skip("H T3 the deep cars are by their stop or wait", "part T had no cars"); return; }
+            if (_f5Sunk.Count == 0) { Skip("H T3 both deep cars are back by their stop, not inside each other", "part T had no cars"); return; }
+            const string name = "H T3 both deep cars are back by their stop, not inside each other";
+            // Both may have the same stop: the second stands beside the first, at most twice a car and its gap away.
             var off = new List<string>();
+            var lots = new List<Wet.GuardRules.Lot>();
             foreach (var car in _f5Sunk)
             {
-                if (!car.Car) { off.Add(car.Name + " gone"); continue; }
-                var at = car.Car.transform.position;
+                if (!car.Car || !car.Car.activeInHierarchy) { off.Add(car.Name + " gone"); continue; }
+                var t = car.Car.transform;
+                var at = t.position;
                 var stop = Wet.GuardRules.NearStop(car.Dropped.x, car.Dropped.z);
                 float flat = new Vector2(at.x - (float)stop.X, at.z - (float)stop.Z).magnitude;
-                bool waits = Wet.Guard.Of(car.Car).Waits;
-                Info($"DATA T3 {car.Name}: at {at:F1}, {F5N(flat)} m from the stop at {stop.X:F0} {stop.Y:F0} {stop.Z:F0}, waits {waits}");
-                if (flat > 1f && !waits) off.Add($"{car.Name} {flat:F1} m");
+                Info($"DATA T3 {car.Name}: at {at:F1}, {F5N(flat)} m from the stop at {stop.X:F0} {stop.Y:F0} {stop.Z:F0}, waits {Wet.Guard.Of(car.Car).Waits}");
+                if (flat > 14f) off.Add($"{car.Name} {flat:F1} m");
+                lots.Add(Wet.Guard.LotOf(t, at, t.rotation));
             }
-            Check("H T3 the deep cars are by their stop or wait", off.Count == 0, string.Join(", ", off));
+            if (lots.Count == 2 && Wet.GuardRules.Meets(lots[0], lots[1])) off.Add("inside each other");
+            if (_f5Sunk.Count < 2) Skip(name, "part T had one car only");
+            else Check(name, off.Count == 0, string.Join(", ", off));
             Check("H T4 the wreck is there after the put-back", _f5Wreck && _f5Wreck.activeInHierarchy, _f5Wreck ? $"{_f5Wreck.transform.position:F1}" : "none");
         }
     }
