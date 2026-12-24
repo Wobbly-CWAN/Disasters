@@ -59,6 +59,7 @@ internal static partial class Tests
         Add("flood", 6, () => DisastersTests.FloodTests.Run(Check));
         Add("flood-event", 8, () => DisastersTests.FloodEventTests.Run(Check));
         Add("weather-rule", 1, () => DisastersTests.Weather.RuleTests.Run(Check));
+        Add("float", 15, () => DisastersTests.FloatTests.Run(Check));
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {
             var k = kind;

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Disasters.Weather;
 using ModdingToolkit;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -102,7 +101,7 @@ namespace Disasters.Water
         // Afloat and awake.
         private static bool Swims(ModPlayer player, PlayerCharacter character)
         {
-            if (!ModSea.Swims(player)) return false;
+            if (!Weather.ModSea.Swims(player)) return false;
             var ragdoll = character.GetRagdollController();
             return ragdoll && ragdoll.IsActiveRagdoll();
         }

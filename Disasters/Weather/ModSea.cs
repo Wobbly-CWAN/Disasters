@@ -66,11 +66,17 @@ namespace Disasters.Weather
         internal static double Open(double x, double z) => SeaDepth.Open(x, z);
 
         /// <summary>A current besides the waves' own water, which carries swimmers too; null for none.</summary>
-        internal static Func<double, double, V3> Drift
+        internal static Current Drift
         {
             get => Sea.Drift;
             set => Sea.Drift = value;
         }
+
+        /// <summary>Turns a parked vehicle's colliders on.</summary>
+        internal static void WakeNear(PlayerVehicle vehicle) => VehicleWake.WakeNear(vehicle);
+
+        /// <summary>A mission or a shop holds the vehicle still.</summary>
+        internal static bool Locked(PlayerVehicle vehicle) => VehicleWake.Locked(vehicle);
 
         /// <summary>0 to 1, how much of a swimmer's lift is left; null for all of it.</summary>
         internal static Func<PlayerCharacter, double> Swim

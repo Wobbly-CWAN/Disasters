@@ -1,6 +1,5 @@
 using System;
 using System.Threading.Tasks;
-using Disasters.Weather;
 
 namespace Disasters.Water
 {
@@ -83,6 +82,14 @@ namespace Disasters.Water
 
         /// <summary>No current from before.</summary>
         internal static void Reset() => _speed = 0;
+
+        /// <summary>The same as the sea asks for it.</summary>
+        internal static void At(double x, double z, out double vx, out double vz)
+        {
+            var v = At(x, z);
+            vx = v.X;
+            vz = v.Z;
+        }
 
         /// <summary>The current at a place, m/s: nothing at sea and near today's shore, so that nothing is swept out.</summary>
         internal static V3 At(double x, double z)

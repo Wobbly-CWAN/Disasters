@@ -186,7 +186,7 @@ namespace Disasters.Water
                 try { Guard.Step(); }
                 catch (Exception e) { Fail(e); }
                 // Each with its own catch: a fault in the floating stops the floating only.
-                Currents.Strength = Tuning.FloodCurrent;
+                Currents.Strength = Tuning.FloatCurrent;
                 Currents.Step(Rate, Time.fixedDeltaTime, Time.fixedTime);
                 Floaters.Step();
                 Debris.Step();

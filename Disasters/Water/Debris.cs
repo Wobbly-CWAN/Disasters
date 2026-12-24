@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using Disasters.Weather;
 using ModdingToolkit;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -32,7 +31,7 @@ namespace Disasters.Water
         private static readonly List<Piece> Out = new List<Piece>();
         private static readonly Dictionary<string, Stack<Piece>> Pool = new Dictionary<string, Stack<Piece>>();
         private static float _next, _nextClean, _overAt = -1f, _flatAt = -1f;
-        private static bool _stopped, _toldNone, _failed;
+        private static bool _stopped, _toldNone, _failed, _away;
         private static int _step, _index, _ids;
 
         internal static bool Any => Out.Count > 0;
@@ -42,10 +41,27 @@ namespace Disasters.Water
         /// <summary>For the self-test: told of each one as it appears.</summary>
         internal static event Action<Piece> Appeared;
 
+        /// <summary>For the self-test: all of it out of the world and unstepped, and back, to time the flood without it.</summary>
+        internal static void Show(bool on)
+        {
+            _away = !on;
+            foreach (var piece in Out)
+                if (piece.Root) piece.Root.SetActive(on);
+        }
+
+        /// <summary>For the self-test: one of a kind at a place, or null without its model.</summary>
+        internal static Piece Put(string name, Vector3 at)
+        {
+            var kind = Array.Find(DebrisKind.All, k => k.Name == name);
+            int before = Out.Count;
+            if (kind != null) Place(kind, at);
+            return Out.Count > before ? Out[Out.Count - 1] : null;
+        }
+
         /// <summary>A new flood takes over what still lies about.</summary>
         internal static void Begin()
         {
-            _stopped = false;
+            _stopped = _away = false;
             _overAt = _flatAt = -1f;
             _next = 0f;
         }
@@ -68,7 +84,7 @@ namespace Disasters.Water
                     if (piece.Root) Object.Destroy(piece.Root);
             Out.Clear();
             Pool.Clear();
-            _stopped = _failed = false;
+            _stopped = _failed = _away = false;
             _overAt = _flatAt = -1f;
         }
 
@@ -110,7 +126,7 @@ namespace Disasters.Water
         /// <summary>Once a physics step while the water is high, and after it while something of ours lies about.</summary>
         internal static void Step()
         {
-            if (_failed || Out.Count == 0 && !Flooding) return;
+            if (_failed || _away || Out.Count == 0 && !Rising) return;
             long began = Stopwatch.GetTimestamp();
             try { Stepped(); }
             catch (Exception e)
@@ -123,7 +139,7 @@ namespace Disasters.Water
             Floaters.Took(began, false);
         }
 
-        private static bool Flooding => HighWater.On && !double.IsNaN(HighWater.DebrisFrom);
+        private static bool Rising => HighWater.On && !double.IsNaN(HighWater.DebrisFrom);
 
         private static void Stepped()
         {
@@ -140,7 +156,7 @@ namespace Disasters.Water
                 var body = piece.Float.Body;
                 var at = body.position;
                 // A tornado's claim wins, at the same step.
-                if (body.isKinematic || ModPhysics.IsClaimed(body) || ModSea.Dry?.Invoke(at) == true) continue;
+                if (body.isKinematic || ModPhysics.IsClaimed(body) || Weather.ModSea.Dry?.Invoke(at) == true) continue;
                 piece.Float.Push(_step, Floaters.Distance(at) <= Close, seconds, gravity);
             }
         }
@@ -151,7 +167,7 @@ namespace Disasters.Water
             Floaters.ReadPlayers();
             if (HighWater.On) _overAt = -1f;
             else if (_overAt < 0f) _overAt = Time.fixedTime;
-            bool flat = !HighWater.On || ModSea.Level <= GuardRules.Flat + 0.01;
+            bool flat = !HighWater.On || Weather.ModSea.Level <= GuardRules.Flat + 0.01;
             if (_stopped && flat && _flatAt < 0f) _flatAt = Time.fixedTime;
             bool forced = _stopped && _flatAt >= 0f && Time.fixedTime - _flatAt >= StoppedAfter;
             bool clean = !_stopped && _overAt >= 0f && Time.fixedTime - _overAt >= CleanAfter && Time.fixedTime >= _nextClean;
@@ -175,7 +191,7 @@ namespace Disasters.Water
                     continue;
                 }
                 if (one) continue;
-                if (unseen && away > Far || !Guard.Loaded(at) || ModSea.Dry?.Invoke(at) == true || at.y < ModSea.Bed(at.x, at.z) - 5
+                if (unseen && away > Far || !Guard.Loaded(at) || Weather.ModSea.Dry?.Invoke(at) == true || at.y < Weather.ModSea.Bed(at.x, at.z) - 5
                     || Out.Count > cap && unseen)
                 {
                     Back(i);
@@ -188,7 +204,7 @@ namespace Disasters.Water
                     _nextClean = Time.fixedTime + CleanEvery;
                 }
             }
-            if (!_stopped && Flooding && !HighWater.Stopping && HighWater.Rate > -0.01 && ModSea.Level >= HighWater.DebrisFrom
+            if (!_stopped && Rising && !HighWater.Stopping && HighWater.Rate > -0.01 && Weather.ModSea.Level >= HighWater.DebrisFrom
                 && Out.Count < cap) Bring();
         }
 
@@ -196,7 +212,7 @@ namespace Disasters.Water
         {
             if (piece.Resting)
             {
-                if (!held && ModSea.Surface(at.x, at.z) - at.y <= Wake) return;
+                if (!held && Weather.ModSea.Surface(at.x, at.z) - at.y <= Wake) return;
                 piece.Resting = false;
                 piece.Calm = 0f;
                 body.isKinematic = false;
@@ -204,7 +220,7 @@ namespace Disasters.Water
             }
             piece.Calm = !held && piece.Float.Share < StillShare && body.velocity.magnitude < StillSpeed ? piece.Calm + Every : 0f;
             // Under water it isn't resting, it is on its way up.
-            if (piece.Calm < Rests || ModSea.Surface(at.x, at.z) - at.y > Wake) return;
+            if (piece.Calm < Rests || Weather.ModSea.Surface(at.x, at.z) - at.y > Wake) return;
             piece.Resting = true;
             piece.Float.Share = 0;
             body.isKinematic = true;
@@ -248,7 +264,7 @@ namespace Disasters.Water
                 return;
             }
             var player = Floaters.Players[Random.Range(0, Floaters.Players.Count)];
-            var flow = ModSea.Drift?.Invoke(player.x, player.z) ?? default;
+            var flow = Floaters.Drift(player.x, player.z);
             for (int i = 0; i < Places; i++)
             {
                 float angle = Random.Range(0f, 360f);
@@ -263,9 +279,9 @@ namespace Disasters.Water
 
         private static bool Fits(float x, float z, out Vector3 at)
         {
-            double surface = ModSea.Surface(x, z);
+            double surface = Weather.ModSea.Surface(x, z);
             at = new Vector3(x, (float)surface - Sunk, z);
-            if (ModSea.Depth(x, z) < Deep || !Guard.Loaded(at) || ModSea.Dry?.Invoke(at) == true || ModSea.Bed(x, z) <= DryBed) return false;
+            if (Weather.ModSea.Depth(x, z) < Deep || !Guard.Loaded(at) || Weather.ModSea.Dry?.Invoke(at) == true || Weather.ModSea.Bed(x, z) <= DryBed) return false;
             var over = new Vector3(x, (float)surface + 0.5f, z);
             if (Physics.Raycast(over, Vector3.up, Roof, Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
             if (Physics.CheckSphere(at, Room, ~LayerMask.GetMask("Water", "WaterCollide"), QueryTriggerInteraction.Ignore)) return false;
@@ -285,7 +301,7 @@ namespace Disasters.Water
             body.position = at;
             body.rotation = turn;
             body.isKinematic = false;
-            var flow = ModSea.Drift?.Invoke(at.x, at.z) ?? default;
+            var flow = Floaters.Drift(at.x, at.z);
             body.velocity = new Vector3((float)flow.X, 0f, (float)flow.Z);
             body.angularVelocity = Vector3.zero;
             piece.Renderer.shadowCastingMode = Floaters.Tier >= 3 ? ShadowCastingMode.On : ShadowCastingMode.Off;

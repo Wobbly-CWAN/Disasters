@@ -42,9 +42,9 @@ namespace Disasters
             Add(mod, "rooms", 0f, 1f, "Keep the storm out of buildings. 0 shows it everywhere." + Live, v => Tuning.Rooms = v);
             Add(mod, "objects", 0.3f, 2f, "How many real things all tornados hold together. 1 is 100. More costs frame time." + Live, v => Tuning.Objects = v);
             // Not on the page: for tests and for trying things out.
-            Hidden(mod, "floodtier", -1f, -1f, 3f, "How many things float in a flood: 0 to 3, or -1 by the frame times.", v => Tuning.FloodTier = v);
-            Hidden(mod, "floodcurrent", 1f, 0f, 3f, "How strong the flood's current is.", v => Tuning.FloodCurrent = v);
-            Hidden(mod, "floodlean", 1f, 0f, 1f, "How far floating cars lean and topple.", v => Tuning.FloodLean = v);
+            Hidden(mod, "floodtier", -1f, -1f, 3f, "How many things float in a flood: 0 to 3, or -1 by the frame times.", v => Tuning.FloatTier = v);
+            Hidden(mod, "floodcurrent", 1f, 0f, 3f, "How strong the flood's current is.", v => Tuning.FloatCurrent = v);
+            Hidden(mod, "floodlean", 1f, 0f, 1f, "How far floating cars lean and topple.", v => Tuning.FloatLean = v);
             ModSettings.AddPage(mod, "Disasters", page =>
             {
                 page.Header("Fine-tuning");

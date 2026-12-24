@@ -24,6 +24,9 @@ namespace Disasters
             if (took > Stopwatch.Frequency / 200) Long[i]++;
         }
 
+        /// <summary>One part's time in all, ms, and its calls, since the last <see cref="Reset"/>.</summary>
+        internal static (double Ms, int Calls) Of(Slot slot) => (Total[(int)slot] * 1000.0 / Stopwatch.Frequency, Calls[(int)slot]);
+
         internal static void Reset()
         {
             Array.Clear(Total, 0, Slots);

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Disasters.Weather;
 
 namespace Disasters.Water
 {
@@ -142,7 +141,7 @@ namespace Disasters.Water
         /// <param name="at">The body's place.</param>
         /// <param name="sea">The sea as met at the box's middle.</param>
         /// <param name="drift">The current there.</param>
-        internal static Push Step(in Floating f, V3 at, Q turn, V3 speed, V3 spin, in ModSea.Meeting sea, V3 drift, double gravity, double t)
+        internal static Push Step(in Floating f, V3 at, Q turn, V3 speed, V3 spin, in Weather.ModSea.Meeting sea, V3 drift, double gravity, double t)
         {
             var push = default(Push);
             var middle = at + turn.Rotate(f.Middle);
@@ -168,7 +167,7 @@ namespace Disasters.Water
             if (share <= 0) return push;
             double rise = sea.Uy + speed.X * sea.Gx + speed.Z * sea.Gz;
             double heave = Clamp(Drag * share * (rise - speed.Y), -MostUp * gravity, MostUp * gravity);
-            var flow = sea.Flow + drift;
+            var flow = new V3(sea.Flow.X + drift.X, 0, sea.Flow.Z + drift.Z);
             double answer = Drag * share / (1 + f.Mass / 1500);
             var side = (new V3(flow.X - speed.X, 0, flow.Z - speed.Z) * answer).Clamped(MostSide * gravity);
             force = force + new V3(side.X, heave, side.Z) * f.Mass;

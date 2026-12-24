@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using Disasters.Weather;
 using ModdingToolkit;
 using UnityEngine;
 
@@ -18,7 +17,7 @@ namespace Disasters.Water
         internal double Share, Speed;
         /// <summary>The car it is, or null.</summary>
         internal Floaters.Car Ride;
-        private ModSea.Meeting _sea;
+        private Weather.ModSea.Meeting _sea;
         private bool _asked;
 
         /// <summary>One step's forces on it: four values read, two forces given.</summary>
@@ -36,11 +35,11 @@ namespace Disasters.Water
             var middle = at + turn.Rotate(F.Middle);
             if (near || !_asked || (Index + step) % 4 == 0)
             {
-                _sea = ModSea.Meet(middle.X, middle.Y, middle.Z, speed.Z);
+                _sea = Weather.ModSea.Meet(middle.X, middle.Y, middle.Z, speed.Z);
                 _asked = true;
             }
             else _sea.Surface += _sea.Uy * seconds;
-            var drift = ModSea.Drift?.Invoke(middle.X, middle.Z) ?? default;
+            var drift = Floaters.Drift(middle.X, middle.Z);
             Speed = speed.Length;
             if (Share > 0) drift = Stuck.Step(seconds, speed.Flat.Length, drift, Id);
             var push = FloatRules.Step(F, at, turn, speed, new V3(spinning.x, spinning.y, spinning.z), _sea, drift, gravity, Time.fixedTime);
@@ -106,9 +105,18 @@ namespace Disasters.Water
         internal static int CarCount => Cars.Count;
 
         /// <summary>0 to 3: how many things float.</summary>
-        internal static int Tier => Tuning.FloodTier >= 0 ? Math.Min(3, (int)Math.Round(Tuning.FloodTier)) : Math.Min(Level.Tier, Most);
+        internal static int Tier => Tuning.FloatTier >= 0 ? Math.Min(3, (int)Math.Round(Tuning.FloatTier)) : Math.Min(Level.Tier, Most);
         private static int Most => Settings.Floating.Value == FloatingThings.Few ? 1 : 3;
         internal static bool Off => Settings.Floating.Value == FloatingThings.None;
+
+        /// <summary>The current the sea has been given, at a place.</summary>
+        internal static V3 Drift(double x, double z)
+        {
+            var drift = Weather.ModSea.Drift;
+            if (drift == null) return default;
+            drift(x, z, out double vx, out double vz);
+            return new V3(vx, 0, vz);
+        }
 
         internal static void Begin(uint seed)
         {
@@ -225,7 +233,7 @@ namespace Disasters.Water
                     if (!body || !body.gameObject.activeInHierarchy) { Gone.Add(thing.Id); continue; }
                     var at = body.position;
                     // A tornado's claim wins, at the same step.
-                    if (body.isKinematic || ModPhysics.IsClaimed(body) || ObjectCatch.Holding(thing.OwnerId) || ModSea.Dry?.Invoke(at) == true) continue;
+                    if (body.isKinematic || ModPhysics.IsClaimed(body) || ObjectCatch.Holding(thing.OwnerId) || Weather.ModSea.Dry?.Invoke(at) == true) continue;
                     if (thing.Ride != null)
                     {
                         if (thing.Ride.Vehicle && ObjectCatch.Holding(thing.Ride.Vehicle)) continue;
@@ -267,7 +275,7 @@ namespace Disasters.Water
                 }
                 // In the books first: whatever fails after, the handle is taken back.
                 Cars[one.Id] = new Car { Id = one.Id, Vehicle = one.Car, Body = one.Body, Traffic = one.Traffic, Ready = _step + 2 };
-                VehicleWake.WakeNear(one.Car);
+                Weather.ModSea.WakeNear(one.Car);
                 one.Car.AddNotAllowedOptimizationHandle(_handle);
                 one.Car.SetIsOptimized(false);
             }
@@ -291,7 +299,7 @@ namespace Disasters.Water
             var car = Cars[id];
             try
             {
-                if (!car.Vehicle || !car.Body || VehicleWake.Locked(car.Vehicle) || !Measure(car.Body, true, out var floating))
+                if (!car.Vehicle || !car.Body || Weather.ModSea.Locked(car.Vehicle) || !Measure(car.Body, true, out var floating))
                 {
                     Refused[id] = Time.fixedTime + LockedFor;
                     Release(id);
@@ -300,9 +308,9 @@ namespace Disasters.Water
                 floating.Half = new V3(Math.Min(floating.Half.X, MostCar.x), Math.Min(floating.Half.Y, MostCar.y), Math.Min(floating.Half.Z, MostCar.z));
                 floating.High = FloatRules.Height(floating.Half, floating.Up);
                 floating.Mass = car.Body.mass;
-                car.Manned = VehicleWake.Occupied(car.Vehicle);
+                car.Manned = Disasters.Candidates.Occupied(car.Vehicle);
                 floating.Capacity = floating.Mass * (car.Manned ? FloatRules.MannedLift : FloatRules.CarLift);
-                FloatRules.DrawLean(ref floating, _seed, id, Tuning.FloodLean);
+                FloatRules.DrawLean(ref floating, _seed, id, Tuning.FloatLean);
                 var owner = car.Vehicle.GetWorldDynamicObject();
                 var thing = new Buoyant
                 {
@@ -324,10 +332,10 @@ namespace Disasters.Water
         {
             var car = thing.Ride;
             if (!car.Vehicle || !car.Body) return;
-            car.Manned = VehicleWake.Occupied(car.Vehicle);
+            car.Manned = Disasters.Candidates.Occupied(car.Vehicle);
             thing.F.Capacity = thing.F.Mass * (car.Manned ? FloatRules.MannedLift : FloatRules.CarLift);
             var at = car.Body.position;
-            bool lies = car.Body.velocity.magnitude < Slow && ModSea.Depth(at.x, at.z) < CarDry;
+            bool lies = car.Body.velocity.magnitude < Slow && Weather.ModSea.Depth(at.x, at.z) < CarDry;
             if (!lies) car.Lain = -1f;
             else if (car.Lain < 0f) car.Lain = Time.fixedTime;
         }
@@ -351,7 +359,7 @@ namespace Disasters.Water
                     if (car.Lain >= 0f && Time.fixedTime - car.Lain >= LiesAfter) continue;
                 }
                 else if (Refused.TryGetValue(one.Id, out float until) && Time.fixedTime < until
-                         || ModSea.Depth(at.x, at.z) < CarWet || ModSea.Surface(at.x, at.z) <= at.y) continue;
+                         || Weather.ModSea.Depth(at.x, at.z) < CarWet || Weather.ModSea.Surface(at.x, at.z) <= at.y) continue;
                 FoundCars.Add((distance, i));
             }
             FoundCars.Sort((a, b) => a.Distance.CompareTo(b.Distance));

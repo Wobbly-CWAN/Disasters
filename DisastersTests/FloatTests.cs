@@ -8,6 +8,8 @@ using Disasters;
 using Disasters.Water;
 using Disasters.Weather;
 
+using V3 = Disasters.V3;
+
 namespace DisastersTests;
 
 /// <summary>What floats in a flood, without the game: lift and ride (B482), the lean (B483), the current (B484), the tiers
@@ -217,7 +219,7 @@ internal static class FloatTests
                         var sea = new ModSea.Meeting
                         {
                             Surface = level + amp * Math.Sin(wave), Gx = amp * k * Math.Cos(yaw) * Math.Cos(wave),
-                            Gz = amp * k * Math.Sin(yaw) * Math.Cos(wave), Uy = -2.9 * amp * Math.Cos(wave),
+                            Gz = amp * k * Math.Sin(yaw) * Math.Cos(wave), Uy = -2.9 * amp * Math.Cos(wave), Flow = default,
                         };
                         FloatRules.Leaning(ref car.F, car.Share, t, false, Dt);
                         car.Move(sea, G, t, default, default);

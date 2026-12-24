@@ -244,7 +244,7 @@ namespace Disasters.Weather
             var sea = WaveField.Shape;
             Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             double gravity = Physics.gravity.magnitude, sum = 0;
-            var drift = Sea.Drift?.Invoke(at.x, at.z) ?? default;
+            var drift = Sea.DriftAt(at.x, at.z);
             for (int i = 0; i < swimmer.Bodies.Length; i++)
             {
                 var body = swimmer.Bodies[i];
@@ -277,7 +277,7 @@ namespace Disasters.Weather
             var sea = WaveField.Shape;
             Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             var flow = BoatRules.Flow(water, Sea.Level + water.Y - at.y, sea.Height, sea.CrestSpeed, hip.velocity.z)
-                       + (Sea.Drift?.Invoke(at.x, at.z) ?? default);
+                       + (Sea.DriftAt(at.x, at.z));
             var add = PeopleRules.Stroke(share, flow, new V3(to.x, 0, to.z));
             hip.AddForce(new Vector3((float)add.X, 0f, (float)add.Z), ForceMode.VelocityChange);
         }
