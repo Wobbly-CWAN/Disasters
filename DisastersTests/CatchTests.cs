@@ -257,9 +257,30 @@ internal static class CatchTests
         Is("a car's own GUIDComponent", new ObjectFacts { Vehicle = true, Above = Road.Append("GUIDComponent").ToArray() }, Verdict.Car);
         Driven(Is);
         Placed(Is);
+        ClaimedElsewhere(Is);
         Is("M17 a locked car", new ObjectFacts { Vehicle = true, Above = Road, Locked = true }, Verdict.Locked);
         Is("a bumper car", new ObjectFacts { Vehicle = true, Above = new[] { "PlayerBumperCar", "PlayerVehicle" } }, Verdict.Ride);
         Is("a car with money in it", new ObjectFacts { Vehicle = true, Above = Road, Below = new[] { "MoneyBag" } }, Verdict.Precious);
+    }
+
+    // Another mod holds it: left where it is, for as long as that lasts and no longer.
+    private static void ClaimedElsewhere(Action<string, ObjectFacts, Verdict> Is)
+    {
+        foreach (var (name, make, without) in new (string, Func<ObjectFacts>, Verdict)[]
+                 {
+                     ("a prop", () => Prop("Food"), Verdict.Prop),
+                     ("a parked car", () => new ObjectFacts { Vehicle = true, Above = Road }, Verdict.Car),
+                     ("a driven car", () => new ObjectFacts { Vehicle = true, Occupied = true, Above = Road }, Verdict.Driven),
+                     ("a parked plane", () => new ObjectFacts { Vehicle = true, Above = new[] { "PlayerPlane", "PlayerVehicleAir", "PlayerVehicle" } }, Verdict.Car),
+                 })
+        {
+            Is("B378 " + name + " without a claim", make(), without);
+            var claimed = make();
+            claimed.Claimed = true;
+            Is("B378 " + name + " another mod holds", claimed, Verdict.Claimed);
+        }
+        _check("B378 a claimed thing is not taken, and not for good",
+            !CatchRules.Takes(Verdict.Claimed) && !CatchRules.Lasting(Verdict.Claimed), "");
     }
 
     private static void Driven(Action<string, ObjectFacts, Verdict> Is)

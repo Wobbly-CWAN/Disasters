@@ -24,6 +24,7 @@ internal static class PlayerTests
         B77();
         AtTheEdge();
         NoKnockout();
+        ClaimedElsewhere();
         Occupied();
     }
 
@@ -92,6 +93,46 @@ internal static class PlayerTests
         air.NoKnockout = true;
         var move = PlayerRules.Step(up, air, One(Twisting(45)), 0.5, () => true);
         _check("No knockout switched on in mid-air: let go", move.Act == PlayerAct.Nothing && up.State == PlayerState.Free, move.Act.ToString());
+    }
+
+    // Another mod holds them, or "No knockout" does: what that means for a claim of ours.
+    private static void ClaimedElsewhere()
+    {
+        int acts = 0, tries = 0, light = 0;
+        foreach (double height in new[] { 25.0, 45, 160 })
+        {
+            var t = Twisting(height);
+            var e = new PlayerEntry(1);
+            for (double d = Catch.PullRadius(CatchKind.Player, t) + 2, now = 0; d > 0; d -= 0.5, now += Dt)
+            {
+                var facts = new PlayerFacts { Position = new V3(d, 1, 0), Grounded = true, Claimed = true };
+                if (PlayerRules.Step(e, facts, One(t), now, () => { tries++; return true; }).Act != PlayerAct.Nothing) acts++;
+                if (PlayerRules.LightPush(e, facts, t, 1).Length > 0) light++;
+            }
+        }
+        _check("B379 a claimed player is never picked up or pushed", acts == 0 && tries == 0 && light == 0,
+               $"{acts} acts, {tries} knockouts tried, {light} light pushes");
+
+        var near = new PlayerFacts { Position = new V3(5, 1, 0), Grounded = true };
+        var up = Up(Twisting(45), near, out var air);
+        air.Claimed = true;
+        var carried = PlayerRules.Step(up, air, One(Twisting(45)), 0.5, () => true);
+        bool kept = carried.Act == PlayerAct.Lift && up.State == PlayerState.Lifted;
+        var thrown = PlayerRules.Step(up, air, One(Twisting(45)), 100, () => true);
+        _check("B380 claimed while already lifted: still carried and thrown", kept && thrown.Act == PlayerAct.Throw, $"{carried.Act}, then {thrown.Act}");
+
+        var protectedOne = new PlayerEntry(2);
+        bool lifted = false;
+        for (double d = 20, now = 0; d > 0; d -= 0.5, now += Dt)
+        {
+            PlayerRules.Step(protectedOne, new PlayerFacts { Position = new V3(d, 1, 0), Grounded = true, NoKnockout = true }, One(Twisting(45)), now, () => true);
+            lifted |= protectedOne.State == PlayerState.Lifted;
+        }
+        var aloft = Up(Twisting(45), near, out var off);
+        off.NoKnockout = true;
+        PlayerRules.Step(aloft, off, One(Twisting(45)), 0.5, () => true);
+        _check("B381 No knockout: never lifted, and free in the step it comes on in the air",
+               !lifted && aloft.State == PlayerState.Free, $"lifted {lifted}, then {aloft.State}");
     }
 
     private static Twister Twisting(double height, double x = 0, double z = 0) => new Twister
