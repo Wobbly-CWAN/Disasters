@@ -88,7 +88,7 @@ namespace Disasters.Weather
             int mask = LayerMask.GetMask("DynamicObject");
             foreach (var (_, _, _, player) in WaveBoats.Players)
             {
-                int count = Physics.OverlapSphereNonAlloc(player, ThingRules.Reach, _near, mask, QueryTriggerInteraction.Ignore);
+                int count = SeaTouch.Sphere(player, ThingRules.Reach, _near, mask, QueryTriggerInteraction.Ignore);
                 for (int i = 0; i < count; i++)
                 {
                     var body = _near[i] ? _near[i].attachedRigidbody : null;

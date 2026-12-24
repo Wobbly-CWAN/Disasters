@@ -658,7 +658,7 @@ namespace Disasters.Water
         private static double? Below(Transform own, Vector3 from, float far, double low)
         {
             if (_ground == 0) _ground = Disasters.Ground.Solid;
-            int hits = Physics.RaycastNonAlloc(from + Vector3.up * Lift, Vector3.down, Hits, far, _ground, QueryTriggerInteraction.Ignore);
+            int hits = Touch.Ray(from + Vector3.up * Lift, Vector3.down, Hits, far, _ground, QueryTriggerInteraction.Ignore);
             double? ground = null;
             for (int i = 0; i < hits; i++)
             {

@@ -294,7 +294,7 @@ namespace Disasters.Water
                 }
                 var character = __instance.GetComponentInParent<PlayerCharacter>();
                 if (!character) return;
-                int hits = Physics.OverlapSphereNonAlloc(character.GetPlayerPosition(), Hip, AtHip, LayerMask.GetMask("Water"),
+                int hits = Touch.Sphere(character.GetPlayerPosition(), Hip, AtHip, LayerMask.GetMask("Water"),
                                                          QueryTriggerInteraction.Collide);
                 for (int i = 0; i < hits; i++)
                 {
