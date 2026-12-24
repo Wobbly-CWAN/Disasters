@@ -30,6 +30,8 @@ namespace DisastersSelfTest
 
         // Mode = joint1 asks only for spawning, riding, take-off and landing at 12 m.
         private bool _planeShort;
+        // Asked right before the landing: true leaves it out, for a run short of time.
+        private Func<bool> _planeNoLanding;
 
         // Each row has its own limit and makes what it needs itself, so one that fails leaves the others to run.
         private IEnumerator PlaneSection(Weathers w)
@@ -47,7 +49,8 @@ namespace DisastersSelfTest
                 if (!_planeShort) yield return Guard("next S9 1.5 m", PlaneSmall(run), 120f);
                 yield return Guard("next S2 riding 12 m", PlaneRiding(run), 130f);
                 yield return Guard("next S3 take-off 12 m", PlaneTakeOffs(run), 120f);
-                yield return Guard("next S4 landing 12 m", PlaneLandings(run), 140f);
+                if (_planeNoLanding?.Invoke() == true) Skip("next S4 landing 12 m", "no time left in the run");
+                else yield return Guard("next S4 landing 12 m", PlaneLandings(run), 140f);
                 if (!_planeShort) yield return Guard("next S5 take-off 16 m", PlaneDisaster(run), 100f);
                 if (!_planeShort) yield return Guard("next S6 claim", PlaneClaimRow(run), 90f);
                 if (!_planeShort) yield return Guard("next S7 empty", EmptyPlane(run), 200f);

@@ -7,6 +7,9 @@ namespace DisastersSelfTest
 {
     internal static class Edition
     {
+        /// <summary>Collections of the game's memory so far.</summary>
+        internal static int Collections() => GC.CollectionCount(0);
+
         internal static object HookUnityLog(Action<string, string, LogType> handler)
         {
             Application.LogCallback cb = (msg, st, type) => handler(msg, st, type);
