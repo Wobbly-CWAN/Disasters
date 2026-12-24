@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Disasters;
+using Disasters.Flood;
 using Disasters.Water;
 
 namespace DisastersTests;
@@ -28,6 +29,97 @@ internal static class WaterTests
         Dry(scan);
         Sorted(scan);
         Edges();
+        PutBack();
+        Timer();
+    }
+
+    // B478: the put-back's order on fakes, from every phase, with a fault in each step in turn.
+    private static void PutBack()
+    {
+        var steps = Enum.GetValues<PutBackRules.Step>().Where(s => s != PutBackRules.Step.Exits).ToList();
+        var wrong = new List<string>();
+        foreach (var faulty in steps)
+            // The phase: the step that makes the put-back wait, as a view or an unloaded chunk does.
+            foreach (var slow in steps)
+            {
+                var taken = new List<PutBackRules.Step>();
+                var told = new List<PutBackRules.Step>();
+                int waits = 3, runs = 0;
+                var back = new PutBackRules(step =>
+                {
+                    if (step == slow && waits > 0)
+                    {
+                        waits--;
+                        return false;
+                    }
+                    taken.Add(step);
+                    if (step == faulty) throw new InvalidOperationException("planted");
+                    return true;
+                }, (step, _) => told.Add(step));
+                while (!back.Done && runs < 50)
+                {
+                    back.Run();
+                    runs++;
+                }
+                back.Run();
+                back.Run();
+                // Two physics steps between the moves and the flags: two runs more than the waits.
+                if (!taken.SequenceEqual(steps) || told.Count != 1 || told[0] != faulty || runs != 3 + 3 || !back.Done)
+                    wrong.Add($"fault in {faulty}, slow {slow}: {string.Join(" ", taken)} in {runs} runs");
+            }
+        _check("B478 the put-back runs every step once and in order, past a fault in any, and doing it again is harmless", wrong.Count == 0,
+               wrong.Count == 0 ? $"{string.Join(", ", Enum.GetNames<PutBackRules.Step>())}" : string.Join("; ", wrong.Take(3)));
+
+        bool curve = true;
+        var plan = new FloodPlan(7, FloodSize.Big, false);
+        foreach (double at in new[] { 100.0, 400, 700 })
+        {
+            var stop = plan.Fall(at, 30);
+            for (double t = 0; t <= 31; t += 0.5)
+                curve &= Math.Abs(PutBackRules.Eased(plan.LevelAt(at), t / 30) - stop.LevelAt(at + t)) < 1e-9;
+        }
+        _check("B478 \"Stop all\" brings the sea down on the same curve as an early end", curve, "");
+    }
+
+    // B492: the game deletes a car 2 s after it went deep; our step, before its check in every frame, holds that off.
+    private static void Timer()
+    {
+        var frames = new Random(5);
+        double held = 0, left = 0;
+        // As the game's: the time is taken when the car is deep, and two seconds on it goes. Our step runs in the physics step,
+        // the game's check once a frame, after the physics steps of that frame.
+        bool Deleted(bool ours)
+        {
+            double time = 0, physics = 0, since = 0;
+            bool ticking = false;
+            while (time < 600)
+            {
+                time += time % 60 < 30 ? 5 : 0.005 + frames.NextDouble() * 0.05;
+                // Unity runs at most a third of a second of physics steps in one frame.
+                physics = Math.Max(physics, time - 0.334);
+                while (physics + 0.02 <= time)
+                {
+                    physics += 0.02;
+                    if (ours)
+                    {
+                        // In a physics step Time.time is the step's own time.
+                        since = physics;
+                    }
+                }
+                if (!ticking)
+                {
+                    ticking = true;
+                    since = time;
+                }
+                if (time - since >= 2) return true;
+                if (ours) held = Math.Max(held, time - since);
+                else left = time - since;
+            }
+            return false;
+        }
+        bool with = Deleted(true), without = Deleted(false);
+        _check("B492 with our step before the game's check no car is deleted in 10 minutes, frames of 5 s among them", !with && without,
+               $"with ours at most {held:F2} s on the game's clock; without, deleted {without}");
     }
 
     // Every scanned thing through the guard's rules, with the tornado's verdict from its scripts (B476). The scan has no base

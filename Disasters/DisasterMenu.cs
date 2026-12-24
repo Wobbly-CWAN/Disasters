@@ -28,7 +28,7 @@ namespace Disasters
                 Engine.StopAll();
                 ModMenu.Refresh();
             });
-            stop.Enabled = Engine.Phase == EnginePhase.Running;
+            stop.Enabled = Engine.Phase == EnginePhase.Running || Water.HighWater.On;
         }
 
         private static void SummonButton(MenuPage page, string label, ModIcon icon, TornadoKind kind, string help)

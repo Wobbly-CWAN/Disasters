@@ -32,6 +32,7 @@ namespace Disasters
             // Builds the rules' lists now, while the game starts: at the first tornado it is a visible hitch.
             Island.Warm();
             CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });
+            Water.HighWater.Bind();
             // Last, so a fault in the weather leaves the rest set up.
             Weather.WeatherModule.Start(this, Log, () => Settings.ActiveHere);
         }
@@ -47,6 +48,7 @@ namespace Disasters
         private void FixedUpdate()
         {
             Engine.FixedTick();
+            Water.HighWater.FixedStep();
             Weather.WeatherModule.FixedUpdate();
         }
 
@@ -55,6 +57,7 @@ namespace Disasters
             Engine.End();
             NearView.End();
             Sirens.Silence();
+            Water.HighWater.Quit();
             Weather.WeatherModule.Stop();
         }
     }

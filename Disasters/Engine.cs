@@ -45,7 +45,7 @@ namespace Disasters
         private static bool _loadFailed;
         private static int _nextId = 1;
         private static uint _nextSeed;
-        private static double _nextGate;
+        private static double _nextGate, _nextWaterGate;
         private static string _refusal;
         private static EnginePhase _shownPhase;
         private static double _nextRefresh;
@@ -74,6 +74,7 @@ namespace Disasters
                     if (!ObjectCatch.Busy) End();
                 }
                 Storm.Tick();
+                GateHighWater();
                 ObjectCatch.BackupFirstSave(Clock.Now);
                 RandomEvents.Tick(seconds);
                 Sirens.Tick(seconds);
@@ -88,6 +89,14 @@ namespace Disasters
                 Plugin.Write.LogError($"The tornado stopped after an error: {e}");
                 End();
             }
+        }
+
+        // As Run's own check, also with no tornado live: a raised sea goes down when the mod or the game no longer allows it.
+        private static void GateHighWater()
+        {
+            if (!Water.HighWater.On || Clock.Now < _nextWaterGate) return;
+            _nextWaterGate = Clock.Now + 1;
+            if (!OnlineGate.Allows(out _) || !Settings.ActiveHere) Water.HighWater.StopSoon();
         }
 
         internal static void FixedTick()
@@ -478,6 +487,7 @@ namespace Disasters
         /// <summary>Ends every tornado over a few seconds, from the shape it has now.</summary>
         internal static void StopAll()
         {
+            Water.HighWater.StopSoon();
             var next = new EventState();
             foreach (var live in Vortexes)
             {
