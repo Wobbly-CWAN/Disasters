@@ -1,6 +1,7 @@
 // Mode = claims: what a tornado tells other mods it holds (the toolkit's ModPhysics claims). A watcher runs through the whole
 // launch and compares the claims with what is really lifted after every physics step (CL1 to CL5). AirFly goes first (leave it
 // out with Skip = airfly), then sections that exist already, then CL6 to CL8. The watcher also runs with Mode = airfly.
+// Mode = claims-short has the flights and B56 three times only.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -67,6 +68,7 @@ namespace DisastersSelfTest
         private void RestoreClaims()
         {
             ClaimsOff();
+            ScansOff();
             ObjectCatch.TestMove = null;
             DisposeOurs();
         }
@@ -197,8 +199,17 @@ namespace DisastersSelfTest
             Check("CL1 what is lifted is claimed by us, and nothing that is only dragged", _claimsOpened > 0 && _cl1 == 0, $"{_cl1} mismatches, first {_cl1First}");
             Check("CL2 the claims matched in every step", _watcherError == null && _claimSteps > 0 && _cl2 == 0,
                   _watcherError ?? $"{_claimSteps} steps, {_cl2} mismatches, first {_cl2First}");
-            Check("CL3 aircraft have their controls back when the claim ends", _cl3 == 0 && (!_flew || _airBack > 0),
-                  $"{_airBack} released with a pilot and working controls, {_cl3} mismatches, first {_cl3First}");
+            if (!_flew)
+            {
+                // CL1 and CL2 above say nothing about aircraft then.
+                Skip("CL1 to CL3 for aircraft", "no flight started");
+            }
+            else
+            {
+                Check("CL1 and CL2 had aircraft to look at", _claimedAircraft.Count > 0, $"{_claimedAircraft.Count} aircraft claimed");
+                Check("CL3 aircraft have their controls back when the claim ends", _cl3 == 0 && _airBack > 0,
+                      $"{_airBack} released with a pilot and working controls, {_cl3} mismatches, first {_cl3First}");
+            }
             Info($"DATA CL5 worst storm mean {_worstStep:F3} ms a step, toolkit claims {KitProbe.ClaimsStepMeanMs():F3} ms a step, most claims {_mostClaims}");
             Check("CL5 cost", _worstStep > 0 && _worstStep < 1.0, $"{_worstStep:F3} ms");
         }
@@ -214,29 +225,60 @@ namespace DisastersSelfTest
                   $"busy {!done.Ok}, open {Claims.Count}, closed by the net {Claims.Forgotten}, claimed and not released {_claimed.Count}");
         }
 
+        private IEnumerator AirFlyClaimless()
+        {
+            if (_flew) yield return Claimless("airfly");
+            else Skip("CL4 airfly: no claim left", "no flight started");
+        }
+
         private IEnumerator AirFlyWatched()
         {
             ClaimsOn();
-            _flew = true;
             yield return AirFly();
-            yield return Claimless("airfly");
+            yield return AirFlyClaimless();
             ClaimsReport();
+            ClaimsOff();
+        }
+
+        // Mode = claims-short: the flights and their claims, then B56 three times for what a look round costs.
+        private IEnumerator ClaimsShort()
+        {
+            ClaimsOn();
+            ScansOn();
+            yield return AirFly();
+            ScanReport("airfly");
+            yield return AirFlyClaimless();
+            yield return Ready();
+            HookLog(null);
+            for (int go = 1; go <= 3; go++)
+            {
+                string id = "B56-" + go;
+                yield return Guard(id + " lifts", Lifts(45, id, 4, 2, 8f), 180f);
+                ScanReport(id);
+                yield return Claimless(id);
+            }
+            UnhookLog();
+            Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+            ClaimsReport();
+            ScansOff();
             ClaimsOff();
         }
 
         private IEnumerator ClaimsRun()
         {
             ClaimsOn();
+            ScansOn();
             if (!_skip.Value.Split(',').Select(s => s.Trim()).Contains("airfly"))
             {
-                _flew = true;
                 yield return AirFly();
-                yield return Claimless("airfly");
+                ScanReport("airfly");
+                yield return AirFlyClaimless();
             }
             yield return Ready();
             HookLog(null);
 
             yield return Guard("B56 lifts", Lifts(45, "B56", 4, 2, 8f), 180f);
+            ScanReport("B56");
             yield return Claimless("B56");
 
             int players = _playerClaims, falling = _playerFalling;
@@ -292,6 +334,7 @@ namespace DisastersSelfTest
             UnhookLog();
             Check("D no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             ClaimsReport();
+            ScansOff();
             ClaimsOff();
         }
 

@@ -23,8 +23,8 @@ namespace DisastersSelfTest
         };
 
         private const int Tries = 5;
-        // A plane 60 m up sinks to about 35 in the blows.
-        private const float FieldRoom = 330f, TallestRoof = 25f;
+        // The planes sink to about 35 m in the blows.
+        private const float FieldRoom = 330f, TallestRoof = 30f;
         private Vector3? _airField;
         private uint _airSeed;
         private bool _airShort;
@@ -40,20 +40,26 @@ namespace DisastersSelfTest
             found(Floor(_airField.Value));
         }
 
-        // Without such a place nothing is flown: a wreck would say nothing about the mod.
+        // All places are measured and the lowest taken. Without one low enough nothing is flown: a wreck would say nothing about the mod.
+        // A place where a ray hit nothing is not free.
         private IEnumerator FindField()
         {
             _airField = null;
+            Vector3 best = default;
+            float lowest = float.PositiveInfinity;
             foreach (var at in Fields)
             {
                 yield return Teleport(at);
-                float top = Highest(at, FieldRoom);
-                Info($"DATA field {at}: highest solid thing {top:F0} m over it");
-                if (top > TallestRoof) continue;
-                _airField = at;
-                break;
+                float top = Highest(at, FieldRoom, out var missed);
+                Info($"DATA field {at}: highest solid thing {top:F0} m over it" + (missed.HasValue ? "; " + Missed(missed.Value) : ""));
+                if (top < lowest) { lowest = top; best = at; }
             }
-            Check("open ground to fly over, nothing tall round it", _airField.HasValue);
+            if (lowest <= TallestRoof)
+            {
+                _airField = best;
+                Info($"DATA field taken: {best}, {lowest:F0} m");
+            }
+            Check("open ground to fly over, nothing tall round it", _airField.HasValue, $"lowest {lowest:F0} m");
         }
 
         private IEnumerator AirFly()
@@ -63,6 +69,7 @@ namespace DisastersSelfTest
             StickOn();
             HitsOn();
             _airShort = true;
+            _flew = false;
             Fates.Clear();
             yield return FindField();
             for (int go = 1; go <= Tries && _airField.HasValue; go++) yield return FlyAll(go);
@@ -74,9 +81,19 @@ namespace DisastersSelfTest
             HitsOff();
             StickOff();
             UnhookLog();
-            Check("airfly none is wrecked before the tornado lifts it", !Fates.Any(f => f.Contains("wrecked before")), string.Join("; ", Fates.Where(f => f.Contains("wrecked before"))));
-            Check("airfly no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+            if (_flew)
+            {
+                Check("airfly none is wrecked before the tornado lifts it", !Fates.Any(f => f.Contains("wrecked before")), string.Join("; ", Fates.Where(f => f.Contains("wrecked before"))));
+                Check("airfly no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+            }
+            else
+            {
+                Skip("airfly none is wrecked before the tornado lifts it", NoFlight);
+                Skip("airfly no exception from the mod", NoFlight);
+            }
         }
+
+        private string NoFlight => _airField.HasValue ? "no craft was put in front of a tornado" : "no open ground to fly over";
 
         private IEnumerator FlyAll(int go)
         {
@@ -85,7 +102,7 @@ namespace DisastersSelfTest
                      { ("hover", Hovering), ("past", () => FlyingPlane(0.85f)), ("at", () => FlyingPlane(0f)), ("forming", () => FlyingPlane(0f, true)) })
             {
                 // The claims run is shorter: two tries of hover and past are enough there.
-                if (_mode.Value == "claims" && go > 2 && (name == "hover" || name == "past")) continue;
+                if (_mode.Value.StartsWith("claims") && go > 2 && (name == "hover" || name == "past")) continue;
                 _watched = null;
                 _wreckedBy = _wreckedHow = null;
                 _contacts = 0;
@@ -97,21 +114,37 @@ namespace DisastersSelfTest
         }
 
         // The highest solid thing round there, over the ground in the middle. Where nothing is loaded nobody can say.
-        private static float Highest(Vector3 at, float within)
+        private static float Highest(Vector3 at, float within, out Vector3? missed)
         {
+            missed = null;
             float ground = Floor(at).y, top = 0f;
             for (float x = -within; x <= within; x += 12f)
                 for (float z = -within; z <= within; z += 12f)
                 {
-                    if (!Physics.Raycast(new Vector3(at.x + x, 500f, at.z + z), Vector3.down, out var hit, 600f, Ground.Solid, QueryTriggerInteraction.Ignore)) return float.PositiveInfinity;
+                    if (!Physics.Raycast(new Vector3(at.x + x, 500f, at.z + z), Vector3.down, out var hit, 600f, Ground.Solid, QueryTriggerInteraction.Ignore))
+                    {
+                        missed = new Vector3(at.x + x, 0f, at.z + z);
+                        return float.PositiveInfinity;
+                    }
                     top = Mathf.Max(top, hit.point.y - ground);
                 }
             return top;
         }
 
+        // What the mod's coarse map and the loaded terrain say where a ray hit nothing.
+        private static string Missed(Vector3 at)
+        {
+            var point = new Point2(at.x, at.z);
+            string map = Island.Outside(point) ? "outside the island" : Island.Land(point) ? $"land about {Island.Height(at.x, at.z):F0} m high" : "sea";
+            string terrain = Ground.Terrain(at.x, at.z, out var h) ? $"loaded, {h:F0} m" : "none loaded";
+            return $"first ray to miss at ({at.x:F0}, {at.z:F0}): the map says {map}, terrain there {terrain}";
+        }
+
         // The same blows and the same ride in every run.
         private void SameLuck()
         {
+            // A craft is being put in front of a tornado: a flight has started.
+            _flew = true;
             _watched = _driven;
             if (_airSeed == 0) return;
             const BindingFlags all = BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;

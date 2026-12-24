@@ -575,7 +575,7 @@ namespace DisastersSelfTest
             foreach (var way in ways)
             {
                 // It ends through the same StopAll as "mod off", so the claims run leaves it out.
-                if (_mode.Value == "claims" && way.Name == "a friend joins") continue;
+                if (_mode.Value.StartsWith("claims") && way.Name == "a friend joins") continue;
                 yield return Teleport(City);
                 if (!AimOpen("B61 " + way.Name, Character().GetPlayerPosition(), 45, 31337, 10, PlaceSpots, out var plan, out var meets))
                     continue;
