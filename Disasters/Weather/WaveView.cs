@@ -164,7 +164,7 @@ namespace Disasters.Weather
                 if (_uploaded > StreaksAt) _streaks.mainTexture = Textures[StreaksAt];
                 Pictures();
             }
-            else Plugin.Write.LogWarning("waves: no crests, the shader is missing");
+            else WeatherModule.Write.LogWarning("waves: no crests, the shader is missing");
             var hidden = Shader.Find("Hidden/Internal-Colored");
             if (hidden)
             {
@@ -180,16 +180,16 @@ namespace Disasters.Weather
             else if (!_saidNoDepth)
             {
                 _saidNoDepth = true;
-                Plugin.Write.LogWarning("waves: a near wave won't hide far ones, a shader is missing");
+                WeatherModule.Write.LogWarning("waves: a near wave won't hide far ones, a shader is missing");
             }
             Patch();
-            // After the game and before the tornado's push (20), which starts from ours; the fog's note (30) sees both.
-            _farther = ModCameras.OnBeforeRender(Plugin.Instance, "wildweather storm fog", FogBefore, 10);
-            _fartherBack = ModCameras.OnAfterRender(Plugin.Instance, "wildweather storm fog back", _ => FogBack(), 30);
-            _before = ModCameras.OnBeforeRender(Plugin.Instance, "wildweather sea", Before);
+            // After the game and before the mod's other fog (20), which starts from ours; the fog's note (30) sees both.
+            _farther = ModCameras.OnBeforeRender(WeatherModule.Mod, "disasters sea storm fog", FogBefore, 10);
+            _fartherBack = ModCameras.OnAfterRender(WeatherModule.Mod, "disasters sea storm fog back", _ => FogBack(), 30);
+            _before = ModCameras.OnBeforeRender(WeatherModule.Mod, "disasters sea", Before);
             // After every mod that writes the fog.
-            _fog = ModCameras.OnBeforeRender(Plugin.Instance, "waves fog", NoteFog, 30);
-            _after = ModCameras.OnAfterRender(Plugin.Instance, "wildweather sea", _ => Restore());
+            _fog = ModCameras.OnBeforeRender(WeatherModule.Mod, "waves fog", NoteFog, 30);
+            _after = ModCameras.OnAfterRender(WeatherModule.Mod, "disasters sea", _ => Restore());
         }
 
         private static Material Layered(Shader shader) => new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset };
@@ -237,7 +237,7 @@ namespace Disasters.Weather
             if (_patched) return;
             if (_underwater == null)
             {
-                _underwater = ModPatches.Group(Plugin.Instance, "waves underwater", group =>
+                _underwater = ModPatches.Group(WeatherModule.Mod, "waves underwater", group =>
                 {
                     _setWater = group.Method(typeof(GameplayCameraWater), "SetWaterData");
                     group.Patch(_setWater, prefix: new HarmonyMethod(typeof(WaveView), nameof(NoWater)));
@@ -251,7 +251,7 @@ namespace Disasters.Weather
                 _underwater.Harmony.Patch(_setWater, prefix: new HarmonyMethod(typeof(WaveView), nameof(NoWater)));
                 _patched = true;
             }
-            catch (Exception e) { Plugin.Write.LogWarning("waves: the game's underwater view can't be held back: " + e.Message); }
+            catch (Exception e) { WeatherModule.Write.LogWarning("waves: the game's underwater view can't be held back: " + e.Message); }
         }
 
         private static void Unpatch()
@@ -298,7 +298,7 @@ namespace Disasters.Weather
             }
             if (!_tile)
             {
-                Plugin.Write.LogWarning("waves: the game's sea wasn't found, so the boats move but the sea looks flat");
+                WeatherModule.Write.LogWarning("waves: the game's sea wasn't found, so the boats move but the sea looks flat");
                 return;
             }
             try { FindProbe(); }
@@ -317,7 +317,7 @@ namespace Disasters.Weather
         {
             if (_saidNoTexture) return;
             _saidNoTexture = true;
-            Plugin.Write.LogInfo($"waves: the sea takes the reflection its tile last had, so split screen may show another player's ({why})");
+            WeatherModule.Write.LogInfo($"waves: the sea takes the reflection its tile last had, so split screen may show another player's ({why})");
         }
 
         private static void Before(ModCamera camera)
@@ -327,7 +327,7 @@ namespace Disasters.Weather
                 var game = ModInterop.As<GameplayCamera>(camera.GameCamera);
                 int body = game ? game.gameObject.GetInstanceID() : 0;
                 // Caves and the city tunnel keep the tile's own cut-out.
-                if (!SeaWaves.Running || !_tile || camera.InAmbientTrigger)
+                if (!Sea.Drawn || !_tile || camera.InAmbientTrigger)
                 {
                     Dried.Remove(body);
                     return;
@@ -355,14 +355,14 @@ namespace Disasters.Weather
                 Aim(view, eye);
                 Job(view, camera, dry, Sea.PictureTime)();
                 if (view.Error != null) throw view.Error;
-                view.Mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Wild Weather sea" };
+                view.Mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Disasters sea" };
                 view.Mesh.MarkDynamic();
                 view.Mesh.vertices = view.Vertices;
                 view.Mesh.triangles = WaveGrid.Triangles;
                 for (int q = 0; q < 4; q++)
                 {
                     var skin = view.Layers[q];
-                    skin.Mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Wild Weather sea layer " + q };
+                    skin.Mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Disasters sea layer " + q };
                     skin.Mesh.MarkDynamic();
                     skin.Mesh.vertices = skin.Vertices;
                     skin.Mesh.triangles = WaveGrid.Layers[q].Triangles;
@@ -472,7 +472,7 @@ namespace Disasters.Weather
             try
             {
                 FogBack();
-                if (!SeaWaves.Running || camera.InAmbientTrigger || !camera.Camera
+                if (!Sea.Drawn || camera.InAmbientTrigger || !camera.Camera
                     || !RenderSettings.fog || RenderSettings.fogMode != FogMode.Linear) return;
                 int id = camera.Camera.GetInstanceID();
                 Shares.TryGetValue(id, out float share);
@@ -519,7 +519,7 @@ namespace Disasters.Weather
         private static Mesh Lid(int kind, float half, float back, float front, float height)
         {
             if (LidMeshes[kind]) return LidMeshes[kind];
-            var mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Wild Weather boat lid " + kind };
+            var mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Disasters boat lid " + kind };
             mesh.vertices = new[]
             {
                 new Vector3(-half, height, back), new Vector3(-half, height, front), new Vector3(half, height, front), new Vector3(half, height, back),
@@ -688,7 +688,7 @@ namespace Disasters.Weather
         {
             if (_pictureError != null)
             {
-                Plugin.Write.LogWarning("waves: a sea picture failed, so some ripples or foam lines are missing: " + _pictureError);
+                WeatherModule.Write.LogWarning("waves: a sea picture failed, so some ripples or foam lines are missing: " + _pictureError);
                 _pictureError = null;
             }
             int slot = _uploaded;
@@ -702,7 +702,7 @@ namespace Disasters.Weather
             try { Sharpen(texture); }
             catch (Exception e)
             {
-                if (slot == LinesAt) Plugin.Write.LogInfo("waves: the sea's pictures blur at a flat angle: " + e.Message);
+                if (slot == LinesAt) WeatherModule.Write.LogInfo("waves: the sea's pictures blur at a flat angle: " + e.Message);
             }
             texture.SetPixels32(Pixels[slot]);
             // A quarter of the memory for the many ripple pictures.
@@ -718,7 +718,7 @@ namespace Disasters.Weather
                 }
                 catch (Exception e)
                 {
-                    if (slot == RipplesAt) Plugin.Write.LogInfo("waves: the ripples stay uncompressed: " + e.Message);
+                    if (slot == RipplesAt) WeatherModule.Write.LogInfo("waves: the ripples stay uncompressed: " + e.Message);
                 }
                 CompressMost = Math.Max(CompressMost, (Stopwatch.GetTimestamp() - before) * 1000.0 / Stopwatch.Frequency);
                 texture.Apply(false, true);

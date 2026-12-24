@@ -50,6 +50,7 @@ namespace Disasters
                     var range = (AcceptableValueRange<float>)entry.Description.AcceptableValues;
                     page.Slider(entry.Definition.Key, entry, range.MinValue, range.MaxValue);
                 }
+                Weather.ModSea.Page(page);
             });
         }
 

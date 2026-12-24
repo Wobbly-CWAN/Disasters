@@ -1,5 +1,10 @@
 # References some builds lack, reached only behind a guard (RefCheck --allow).
-# 0.9.6.5: no class that turns vehicle colliders off, so nothing to wake (ObjectCatch.WakeColliders).
+# 0.9.6.5: no class that turns vehicle colliders off, so nothing to wake (ObjectCatch.WakeColliders, Weather/VehicleWake).
 VehicleSceneCollidersPerformance
 # 0.9.6.5: a ragdoll can't be asked whether it is locked (PlayerCatch.AskLocked).
 RagdollController::IsRagdollStateLocked()
+# The storm sea. 0.9.6.5: no planar reflection probe, so the waves keep what the sea tile's block has (WaveView.FindProbe).
+WobblyPlanarReflectionProbe
+WobblyPlanarReflectionProbe::_camTextureMap
+# 0.9.6.5: floats have no job to wait for by this name before they are switched back (WaveBoats.SwitchBack).
+NWH.DWP2.WaterObjects.WaterObject::ForceJobComplete

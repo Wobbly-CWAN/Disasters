@@ -62,7 +62,7 @@ namespace Disasters.Weather
             catch (Exception e)
             {
                 _failed = true;
-                Plugin.Write.LogError($"waves: the spray stopped after an error: {e}");
+                WeatherModule.Write.LogError($"waves: the spray stopped after an error: {e}");
                 try { Hide(); }
                 catch (Exception) { }
             }
@@ -180,7 +180,7 @@ namespace Disasters.Weather
             var shader = Shader.Find("Sprites/Default");
             if (!shader)
             {
-                if (!_saidNoShader) Plugin.Write.LogWarning("waves: no spray, the shader is missing");
+                if (!_saidNoShader) WeatherModule.Write.LogWarning("waves: no spray, the shader is missing");
                 _saidNoShader = true;
                 return false;
             }
@@ -200,7 +200,7 @@ namespace Disasters.Weather
                 _picture.Apply(true, true);
             }
             if (!_material) _material = new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset, mainTexture = _picture };
-            var holder = new GameObject("Wild Weather spray");
+            var holder = new GameObject("Disasters spray");
             _system = holder.AddComponent<ParticleSystem>();
             var main = _system.main;
             main.playOnAwake = false;
@@ -226,7 +226,7 @@ namespace Disasters.Weather
         {
             var found = target.GetType().GetProperty(property);
             if (found != null && found.CanWrite) found.SetValue(target, value, null);
-            else Plugin.Write.LogWarning($"waves: the spray's '{property}' can't be set on this build");
+            else WeatherModule.Write.LogWarning($"waves: the spray's '{property}' can't be set on this build");
         }
 
         private static void Hide()

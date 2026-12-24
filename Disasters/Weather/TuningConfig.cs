@@ -8,7 +8,7 @@ using ModdingToolkit;
 namespace Disasters.Weather
 {
     /// <summary>The fine-tuning settings: numbers in the mod's own config file on this PC, for the toolkit's
-    /// <c>config wildweather</c> command and the "All worlds" page. Never in a save.</summary>
+    /// <c>config disasters</c> command and the "All worlds" page. Never in a save.</summary>
     internal static class TuningConfig
     {
         private const string Section = "Fine-tuning", Live = " Works at once.";
@@ -37,16 +37,17 @@ namespace Disasters.Weather
             Add(mod, "wavedark", 0f, 2f, "How dark high waves and the water look." + Live, v => Tuning.WaveDark = v);
             Add(mod, "wavefog", 0f, 1000f, "How far you see over a stormy sea, in metres. 0 keeps the game's own fog." + Live, v => Tuning.WaveFog = v, 400f);
             Add(mod, "wavelift", 0f, 1f, "What carries the boats: 0 the game's floats, 1 our own lift. Over 0.5 counts as 1." + Live, v => Tuning.WaveLift = v, 0f);
-            ModSettings.AddPage(mod, "Wild Weather", page =>
+        }
+
+        internal static void Page(SettingsPage page)
+        {
+            page.Header("Storm sea");
+            page.Note("For all worlds on this PC. In the console: config disasters <name> <value>");
+            foreach (var entry in All)
             {
-                page.Header("Waves");
-                page.Note("For all worlds on this PC. In the console: config wildweather <name> <value>");
-                foreach (var entry in All)
-                {
-                    var range = (AcceptableValueRange<float>)entry.Description.AcceptableValues;
-                    page.Slider(entry.Definition.Key, entry, range.MinValue, range.MaxValue);
-                }
-            });
+                var range = (AcceptableValueRange<float>)entry.Description.AcceptableValues;
+                page.Slider(entry.Definition.Key, entry, range.MinValue, range.MaxValue);
+            }
         }
 
         private static void Add(ToolkitMod mod, string name, float least, float most, string help, Action<double> set, float standard = 1f)
@@ -57,7 +58,7 @@ namespace Disasters.Weather
             entry.SettingChanged += (_, __) =>
             {
                 set(entry.Value);
-                Plugin.Write.LogInfo(Changed());
+                WeatherModule.Write.LogInfo(Changed());
             };
         }
 
@@ -66,7 +67,7 @@ namespace Disasters.Weather
         {
             var changed = All.Where(e => e.Value != (float)e.DefaultValue)
                 .Select(e => e.Definition.Key + " " + e.Value.ToString("0.###", CultureInfo.InvariantCulture)).ToList();
-            return "fine-tuning: " + (changed.Count == 0 ? "all as designed" : string.Join(", ", changed));
+            return "storm sea fine-tuning: " + (changed.Count == 0 ? "all as designed" : string.Join(", ", changed));
         }
     }
 }

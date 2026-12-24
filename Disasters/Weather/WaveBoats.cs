@@ -237,12 +237,12 @@ namespace Disasters.Weather
                 if (!Held.ContainsKey(vehicle.GetInstanceID())) Wake(vehicle);
         }
 
-        // Our own handle: the tornado's and the wind's book is per vehicle, and they would give ours back.
+        // Our own handle: the rest of the mod keeps one book per vehicle, and would give ours back.
         private static void Wake(PlayerVehicle vehicle)
         {
             if (!_handle)
             {
-                _handle = new GameObject("Wild Weather waves handle");
+                _handle = new GameObject("Disasters waves handle");
                 Object.DontDestroyOnLoad(_handle);
             }
             var owner = vehicle.GetWorldDynamicObject();
@@ -269,13 +269,13 @@ namespace Disasters.Weather
             }
             Measure(boat);
 #if NET6_0_OR_GREATER
-            var at = new GameObject("Wild Weather sea waves") { layer = LayerMask.NameToLayer("Water") };
+            var at = new GameObject("Disasters sea waves") { layer = LayerMask.NameToLayer("Water") };
             at.transform.position = new Vector3(0f, (float)Sea.Level, 0f);
             boat.Water = ModInterop.AddComponent<FlatWaterDataProvider>(at);
 #else
             if (!_water)
             {
-                var at = new GameObject("Wild Weather sea waves") { layer = LayerMask.NameToLayer("Water") };
+                var at = new GameObject("Disasters sea waves") { layer = LayerMask.NameToLayer("Water") };
                 at.transform.position = new Vector3(0f, (float)Sea.Level, 0f);
                 _water = at.AddComponent<WaveWater>();
             }
@@ -398,7 +398,7 @@ namespace Disasters.Weather
 
             var up = body.transform.up;
             var forward = body.transform.forward;
-            // Another mod has it: a tornado's pull, say, which is far stronger.
+            // Someone has claimed it (another mod, or this one outside the weather): that pull is far stronger.
             if (ModPhysics.IsClaimed(boat.Body))
             {
                 boat.Right.Stop();
@@ -724,7 +724,7 @@ namespace Disasters.Weather
             catch (MissingFieldException e)
             {
                 _noHead = true;
-                Plugin.Write.LogWarning("waves: a trough may drown a driver on this game version: " + e.Message);
+                WeatherModule.Write.LogWarning("waves: a trough may drown a driver on this game version: " + e.Message);
             }
         }
 
@@ -763,7 +763,7 @@ namespace Disasters.Weather
             foreach (var boat in Work)
             {
                 try { Release(boat); }
-                catch (Exception e) { Plugin.Write.LogError($"waves: a boat wasn't put back: {e}"); }
+                catch (Exception e) { WeatherModule.Write.LogError($"waves: a boat wasn't put back: {e}"); }
             }
             Held.Clear();
             ByBody.Clear();

@@ -14,10 +14,12 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Sounds/*.ogg" LogicalName="%(Filename)%(Extension)" />
+    <!-- The storm sea's depth map. -->
+    <EmbeddedResource Include="Weather/Assets/depth.bin.gz" LogicalName="depth.bin.gz" />
     <EmbeddedResource Include="Icons/*.png" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
-    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity;Unity.Postprocessing.Runtime" />
+    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity;Unity.Postprocessing.Runtime;NWH.DWP2" />
   </ItemGroup>
 </Project>

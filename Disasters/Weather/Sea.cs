@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Disasters.Weather
 {
-    /// <summary>The waves: how high they are, the boats on them and the picture. A fault here never stops a tornado.</summary>
+    /// <summary>The waves: how high they are, the boats on them and the picture. A fault here stops the waves only.</summary>
     internal static class Sea
     {
         /// <summary>The game's sea level.</summary>
@@ -23,16 +23,18 @@ namespace Disasters.Weather
 
         internal static double Height => Rough.Height;
         internal static double Strength => Rough.Strength;
+        /// <summary>We draw the sea this frame.</summary>
+        internal static bool Drawn { get; private set; }
         /// <summary>High enough to hold boats and draw.</summary>
         internal static bool Waves { get; private set; }
 
-        internal static bool Allowed => Settings.ActiveHere && ModWorld.Kind == WorldKind.Island && OnlineGate.Allows(out _) && Tuning.Waves > 0;
+        internal static bool Allowed => WeatherModule.ActiveHere && ModWorld.Kind == WorldKind.Island && OnlineGate.Allows(out _) && Tuning.Waves > 0;
 
         internal static void Bind()
         {
             SeaDepth.Load();
-            if (SeaDepth.Error != null) Plugin.Write.LogWarning("waves: no depth map, so they are as high by the shore: " + SeaDepth.Error);
-            if (Tuning.WaveNow > 0) Plugin.Write.LogWarning($"waves: wavenow is {Tuning.WaveNow}, so the sea ignores the weather");
+            if (SeaDepth.Error != null) WeatherModule.Write.LogWarning("waves: no depth map, so they are as high by the shore: " + SeaDepth.Error);
+            if (Tuning.WaveNow > 0) WeatherModule.Write.LogWarning($"waves: wavenow is {Tuning.WaveNow}, so the sea ignores the weather");
             ModWorld.Unloading += _ =>
             {
                 End();
@@ -41,7 +43,7 @@ namespace Disasters.Weather
             };
         }
 
-        /// <summary>For the later flood and tsunami; see <see cref="SeaStrength.Ask"/>.</summary>
+        /// <summary>For a storm asked for by someone; see <see cref="SeaStrength.Ask"/>.</summary>
         internal static void Ask(double? strength) => Rough.Ask(strength);
 
         internal static void Tick(float seconds)
@@ -63,7 +65,7 @@ namespace Disasters.Weather
                 _live = true;
                 Waves = Rough.Height >= (Waves ? Off : On);
                 if (Waves) WaveView.Start(); else WaveView.Stop();
-                SeaWaves.Set(Waves && WaveView.Ready);
+                Drawn = Waves && WaveView.Ready;
                 // Its own try inside: a fault stops the spray only.
                 WaveSpray.Tick(seconds);
             }
@@ -96,7 +98,7 @@ namespace Disasters.Weather
         {
             if (_failed) return;
             _failed = true;
-            Plugin.Write.LogError($"The waves stopped after an error: {e}");
+            WeatherModule.Write.LogError($"The waves stopped after an error: {e}");
         }
 
         /// <summary>Everything as it was. Safe to call twice.</summary>
@@ -111,13 +113,13 @@ namespace Disasters.Weather
             Rough.Reset();
             WaveField.Set(0, Tuning.WaveLength);
             _weather = _weatherAt = 0;
-            Try(() => SeaWaves.Set(false));
+            Drawn = false;
         }
 
         private static void Try(Action step)
         {
             try { step(); }
-            catch (Exception e) { Plugin.Write.LogError($"waves: not put back: {e}"); }
+            catch (Exception e) { WeatherModule.Write.LogError($"waves: not put back: {e}"); }
         }
 
         private static double Weather()
@@ -129,7 +131,7 @@ namespace Disasters.Weather
             try { rain = Rain(data.data); }
             catch (MissingFieldException e)
             {
-                if (!_noRain) Plugin.Write.LogWarning("waves: rain makes none on this game version: " + e.Message);
+                if (!_noRain) WeatherModule.Write.LogWarning("waves: rain makes none on this game version: " + e.Message);
                 _noRain = true;
             }
             return SeaStrength.FromWeather(data.data.bIsStorm, rain);
