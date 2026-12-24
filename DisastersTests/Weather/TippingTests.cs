@@ -28,6 +28,11 @@ internal static class TippingTests
         Hulls();
         Fade();
         Calm();
+        // Measured on a boat model outside this repository, 12 m sea, 2000 starts of a minute each. At 0.3 a motorboat stopped
+        // side-on goes over in 57 %; driven into the waves it stays up in 92 % at half throttle and 89 % at full; big ships
+        // never go over. At 0.25 the stopped one went over in 48 %. Measure again before changing it.
+        _check("B439 the higher weight is the measured 0.3", BoatRules.HighWeight == 0.30,
+               $"{BoatRules.HighWeight}");
         NoJump();
         Moored();
         Across();

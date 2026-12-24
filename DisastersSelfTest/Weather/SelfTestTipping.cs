@@ -36,7 +36,7 @@ namespace DisastersSelfTest
             Tuning.WaveNow = 0;
             Tuning.WaveStorm = High;
             Tuning.WaveFlip = 1;
-            Tuning.WaveHighWeight = 0.25;
+            Tuning.WaveHighWeight = BoatRules.HighWeight;
             Tuning.WaveAcross = 1;
             Tuning.WaveLift = 0;
             Tuning.WaveWeight = 1;
