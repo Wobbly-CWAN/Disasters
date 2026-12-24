@@ -68,6 +68,7 @@ namespace Disasters.Water
                 Wet = wet;
                 DryPlaces.Build();
                 Guard.Begin();
+                OneWater.Begin();
                 Plugin.Write.LogInfo("high water: begun");
                 return true;
             }

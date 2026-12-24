@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using HarmonyLib;
 using ModdingToolkit;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace Disasters.Water
 {
@@ -33,6 +34,28 @@ namespace Disasters.Water
             Hook(typeof(PlayerVehicleMovement), "OnExitedWater", nameof(CarOut));
             Hook(typeof(DynamicObject), "OnEnteredWater", nameof(LooseIn));
             Hook(typeof(DynamicObject), "OnExitedWater", nameof(LooseOut));
+        }
+
+        /// <summary>Who stands in a pond or pool as the high water begins entered it before the hooks were there.</summary>
+        internal static void Begin()
+        {
+            foreach (var player in Object.FindObjectsOfType<PlayerCharacterMovement>())
+                Standing(player, player.water, player.GetComponentInParent<PlayerCharacter>());
+            foreach (var car in Object.FindObjectsOfType<PlayerVehicleMovement>())
+                Standing(car, car.water, car.GetComponentInParent<PlayerVehicle>());
+        }
+
+        private static void Standing(Component thing, global::Water water, Component whole)
+        {
+            if (!water || !whole || Weather.ModSea.IsTile(water)) return;
+            foreach (var hit in whole.GetComponentsInChildren<Collider>())
+            {
+                if (hit.isTrigger) continue;
+                var state = Of(thing);
+                state.Pond = water;
+                state.PondHit = hit;
+                return;
+            }
         }
 
         internal static void Clear()
