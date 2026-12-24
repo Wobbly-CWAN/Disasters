@@ -1,5 +1,3 @@
-using System;
-
 namespace Disasters.Weather
 {
     /// <summary>Where the sea stands, without the game: the one place for its level. A flood will raise it.</summary>
@@ -16,12 +14,8 @@ namespace Disasters.Weather
         /// <summary>The water's height at a place and time, waves and all: what the boats ride.</summary>
         internal static double Surface(double x, double z, double t) => Level + WaveField.Height(x, z, t);
 
-        /// <summary>Metres of water, a raised sea included; 0 on land, as the map has no land heights.</summary>
-        internal static double Depth(double x, double z)
-        {
-            double depth = SeaDepth.At(x, z);
-            return depth > 0 ? Math.Max(0, depth + Level - Flat) : 0;
-        }
+        /// <summary>Metres of water, over land a raised sea has covered too; 0 where it is dry.</summary>
+        internal static double Depth(double x, double z) => SeaDepth.At(x, z);
 
         /// <summary>The water anyone meets: the game's flat sea until ours is high enough to hold boats.</summary>
         internal static double Met(double x, double z, double t, bool waves) => waves ? Surface(x, z, t) : Level;

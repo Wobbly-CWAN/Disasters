@@ -13,7 +13,7 @@
     <Compile Include="../Disasters/Weather/SeaLevel.cs;../Disasters/Weather/SeaShape.cs;../Disasters/Weather/WaveField.cs;../Disasters/Weather/SeaDepth.cs;../Disasters/Weather/SeaStrength.cs;../Disasters/Weather/WaveGrid.cs;../Disasters/Weather/WaveLay.cs;../Disasters/Weather/WaveFoam.cs;../Disasters/Weather/WavePictures.cs;../Disasters/Weather/BoatRules.cs;../Disasters/Weather/PeopleRules.cs;../Disasters/Weather/ThingRules.cs;../Disasters/Weather/StormMix.cs;../Disasters/Weather/V3.cs;../Disasters/Weather/SprayField.cs" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="../Disasters/Weather/Assets/depth.bin.gz" LogicalName="depth.bin.gz" />
+    <EmbeddedResource Include="../Disasters/Weather/Assets/bed.bin.gz" LogicalName="bed.bin.gz" />
     <!-- The sources the weather's one-way rule is checked in. -->
     <EmbeddedResource Include="../Disasters/Weather/**/*.cs" LogicalName="rule/inside/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
     <!-- The two that are source/ below are read from there. -->

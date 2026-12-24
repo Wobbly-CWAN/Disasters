@@ -22,10 +22,11 @@ namespace Disasters.Weather
         internal static double Height(double x, double z, double t) => _shape.HeightAt(x, z, t, SeaDepth.At(x, z));
 
         /// <summary>For the small waves: less near the shore, where the trough never goes below 0.4 of the depth.</summary>
-        internal static double Fade(double depth, double height)
+        /// <param name="open">How open to the sea the place is: see <see cref="SeaDepth.Open"/>.</param>
+        internal static double Fade(double depth, double height, double open = 1)
         {
             if (depth <= 0) return 0;
-            return height <= 0.01 ? 1 : Math.Min(1, 0.8 * depth / height);
+            return height <= 0.01 ? 1 : Math.Min(1, 0.8 * depth * open / height);
         }
     }
 }

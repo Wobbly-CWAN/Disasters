@@ -32,14 +32,15 @@ internal static class SeaPartsTests
         double wave = WaveField.Height(x, z, t), surface = Sea.Surface(x, z, t), depth = Sea.Depth(x, z), land = Sea.Depth(0, 0);
         bool before = Sea.Level == Sea.Flat && surface == 6.5 + wave && depth == SeaDepth.At(x, z) && depth > 0 && land == 0;
         Sea.SetLevel(11.5);
-        double higher = Sea.Surface(x, z, t), deeper = Sea.Depth(x, z), still = Sea.Depth(0, 0);
+        // The raised sea is deeper, so its waves are not quite the same.
+        double raised = WaveField.Height(x, z, t), higher = Sea.Surface(x, z, t), deeper = Sea.Depth(x, z), still = Sea.Depth(0, 0);
         double met = Sea.Met(x, z, t, true), flat = Sea.Met(x, z, t, false);
         Sea.SetLevel(Sea.Flat);
         _check("B440 the level in one place: a raised sea is higher and deeper, land stays 0",
-               before && Math.Abs(higher - surface - 5) < 1e-9 && Math.Abs(deeper - depth - 5) < 1e-9 && still == 0,
+               before && higher == 11.5 + raised && Math.Abs(deeper - depth - 5) < 1e-9 && still == 0,
                $"surface {surface:F2} to {higher:F2}, depth {depth:F1} to {deeper:F1}, land {land} and {still}");
         _check("B440 the height asked for is the waves', and the flat level without them",
-               met == 11.5 + wave && flat == 11.5 && Sea.Met(x, z, t, false) == 6.5 && wave != 0, $"{met:F2} and {flat:F2}");
+               met == 11.5 + raised && flat == 11.5 && Sea.Met(x, z, t, false) == 6.5 && wave != 0, $"{met:F2} and {flat:F2}");
         WaveField.Set(0, 1);
     }
 
