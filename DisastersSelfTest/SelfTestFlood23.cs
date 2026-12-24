@@ -304,6 +304,9 @@ namespace DisastersSelfTest
                 int n = before.Count(t => t.Name == name), m = now.Count(t => t.Name == name);
                 Info($"DATA {id} name {name} before {n} after {m}{(_f23Dice.Contains(name) ? " (the game's own dice)" : "")}");
                 if (n != m && !_f23Dice.Contains(name)) differ.Add($"{name} {n}->{m}");
+                // A scene thing the game swapped for a copy changes its name: where the new ones are tells.
+                if (m > n)
+                    foreach (var t in now.Where(t => t.Name == name)) Info($"DATA {id} more {name} at {t.At:F1}");
             }
             Check($"{id} every name's count is as before", differ.Count == 0, string.Join(", ", differ.Take(8)));
             if (!places) return;

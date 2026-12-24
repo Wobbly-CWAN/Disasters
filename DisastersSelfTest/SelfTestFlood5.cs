@@ -31,7 +31,7 @@ namespace DisastersSelfTest
         private Action<Wet.Debris.Piece> _f5Hear;
         private bool _f5Watching, _f5Quiet;
         // Since when the water has stood at its high level: from then on only the waves move it.
-        private float _f5High;
+        private float _f5High, _f5Road;
         // The tracks of pieces that went back to the pool: a reused one starts anew.
         private readonly List<F5Track> _f5Done = new List<F5Track>();
 
@@ -198,7 +198,7 @@ namespace DisastersSelfTest
         {
             if (!b.Body) return;
             var at = b.Body.position;
-            Info($"DATA H b {Time.realtimeSinceStartup:F1} {b.Name}#{b.Id} y {F5N(at.y)} share {F5N(b.Share)} tilt {F5Tilt(b):F0} "
+            Info($"DATA H b {Time.realtimeSinceStartup:F1} {b.Name}#{b.Id} at {F5N(at.x)} {F5N(at.z)} y {F5N(at.y)} share {F5N(b.Share)} tilt {F5Tilt(b):F0} "
                  + $"speed {F5N(b.Body.velocity.magnitude)} chunk {(Wet.Guard.Loaded(at) ? 1 : 0)}{(b.Body.isKinematic ? " kinematic" : "")}"
                  + (b.Ride == null ? "" : $" car depth {F5N(ModSea.Depth(at.x, at.z))} surface {F5N(ModSea.Surface(at.x, at.z))}"));
         }
@@ -271,8 +271,11 @@ namespace DisastersSelfTest
             void Stamp(string what) => Info($"DATA H {what} at {Time.realtimeSinceStartup - began:F0} s ({DateTime.Now:HH:mm:ss}), level {ModSea.Level:F2}, "
                                             + $"tier {Wet.Floaters.Tier}, debris {Wet.Debris.Count}, floating {Wet.Floaters.Count}, cars {Wet.Floaters.CarCount}");
             yield return Teleport(F23Street);
-            float ground = Ground.Terrain(F23Street.x, F23Street.z, out var h) ? (float)h : F23Street.y;
-            Info($"DATA H street ground {ground:F2}");
+            // The road's surface: the terrain lies over a metre under it here.
+            float ground = Physics.Raycast(F23Street + Vector3.up * 5f, Vector3.down, out var road, 20f, Disasters.Ground.Solid,
+                                           QueryTriggerInteraction.Ignore) ? road.point.y : F23Street.y;
+            _f5Road = ground;
+            Info($"DATA H street road {ground:F2}");
 
             // Twelve parked cars in the street, one of them the player's own.
             string address = VehicleAddress(PlainCar);
@@ -405,6 +408,9 @@ namespace DisastersSelfTest
             _f5Watching = false;
             Stamp("done");
         }
+
+        // Off the road: a car on its wheels in shallow water has a share too.
+        private bool F5Lifted(Transform car) => car.position.y > _f5Road + 0.3f;
 
         private void F5Afloat(List<Tracked> cars, Dictionary<Tracked, Vector3> parked)
         {
@@ -564,7 +570,7 @@ namespace DisastersSelfTest
         {
             const string name = "H D a manned car: share under 0.7, the driver's head out, exit works";
             var car = cars.Where(c => c.Now).Select(c => c.Now.GetComponent<PlayerVehicle>())
-                .Where(c => c && Wet.Floaters.Has(c) && Vector3.Angle(c.transform.up, Vector3.up) < 15f).FirstOrDefault();
+                .Where(c => c && Wet.Floaters.Has(c) && F5Lifted(c.transform) && Vector3.Angle(c.transform.up, Vector3.up) < 15f).FirstOrDefault();
             if (!car) { Skip(name, "no upright floating car of ours"); yield break; }
             F5Stand(car.transform.position + Vector3.up * 2.5f, car.transform.rotation);
             yield return Wait(1f);
@@ -651,6 +657,8 @@ namespace DisastersSelfTest
                 F5Stand(held.Root.transform.position + new Vector3(0.8f, 0.3f, 0f));
                 yield return Wait(1f);
                 hand = Character().GetPlayerBody().GetRightHand();
+                _f5Press = true;
+                yield return Wait(0.3f);
                 hand.ForceGrab(held.Root, null, true);
                 yield return Wait(1f);
             }
@@ -664,7 +672,13 @@ namespace DisastersSelfTest
             yield return F5Wait("flat", () => Math.Abs(ModSea.Level - F23Flat) < 0.001, 32f, () => $"level {ModSea.Level:F3}", flat);
             float at = Time.realtimeSinceStartup;
             Check(id + " the sea is flat within 32 s of Stop all", flat.Ok, $"from {from:F1}, level {ModSea.Level:F2}, {at - stopped:F1} s");
-            yield return Wait(21f);
+            for (int s = 1; s <= 21; s++)
+            {
+                yield return Wait(1f);
+                if (holding)
+                    Info($"DATA {id} held after flat {s} s: hand {hand.IsGrabbing()} {hand.GetGrabbingObject()}, piece {held.Root && held.Root.activeSelf}, "
+                         + $"player {Character().GetPlayerPosition():F1}");
+            }
             Check(id + " nothing of the world's is still floating by us", Wet.Floaters.Count == 0 && Wet.Floaters.CarCount == 0,
                   $"{Wet.Floaters.Count} things, {Wet.Floaters.CarCount} cars");
             int left = Wet.Debris.Count;
@@ -673,6 +687,7 @@ namespace DisastersSelfTest
             else
             {
                 Check(id + " a held one stays until it is let go", kept, $"still held {kept}");
+                _f5Press = false;
                 hand.ForceUngrab();
                 yield return Wait(2f);
                 Check(id + " it goes once let go", !held.Root || !held.Root.activeSelf, "");
@@ -725,8 +740,9 @@ namespace DisastersSelfTest
             yield return F5Level(ground + 2.0, 50f);
             run.TestFast = 0;
             yield return Wait(30f);
-            Check(name, Wet.Floaters.CarCount > 0 && Wet.Debris.Count > 0,
-                  $"floating {Wet.Floaters.Count}, cars {Wet.Floaters.CarCount}, debris {Wet.Debris.Count}");
+            int lifted = cars.Count(c => c.Now && F5Lifted(c.Now.transform));
+            Check(name, lifted > 0 && Wet.Debris.Count > 0,
+                  $"floating {Wet.Floaters.Count}, cars {Wet.Floaters.CarCount}, {lifted} off the road, debris {Wet.Debris.Count}");
             yield return F5Stops("H G", run, cars, parked, own, census);
         }
     }
