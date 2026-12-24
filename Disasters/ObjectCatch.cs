@@ -57,6 +57,8 @@ namespace Disasters
             internal double SwapAt;
             internal ModHook Replaced;
             internal GameObject Copy;
+            /// <summary>Not for aircraft: theirs ends with the controls (<see cref="Aircraft"/>).</summary>
+            internal ModClaim Claim;
         }
 
         internal static readonly HeldSet<Held> Entries = new HeldSet<Held>();
@@ -715,8 +717,12 @@ namespace Disasters
 
         // ------------------------------------------------------------------ moving
 
+        /// <summary>For the self-test: lets one throw.</summary>
+        internal static Action<Held> TestMove;
+
         private static void Move(Held held, double now)
         {
+            TestMove?.Invoke(held);
             if (!held.Owner || !held.Main || !held.Owner.gameObject.activeInHierarchy) { Release(held, now); return; }
             // Got in or out since the last look round: judged now, so no force lands on someone who must be left alone.
             if (held.Vehicle && Candidates.Occupied(held.Vehicle) != held.Aboard)
@@ -805,6 +811,7 @@ namespace Disasters
             }
             else if (held.Lifted)
             {
+                held.Claim = held.Claim ?? Claims.Open(held.Main);
                 // A small thing at the fall cap still moves its own width in a step, so it is swept along its way.
                 var modes = Falls.TryGetValue(held.Id, out var before) ? before.Modes : held.Vehicle ? null : Sweeping(held.Bodies);
                 if (held.Boat && !held.Aboard && !before.Boat && held.Main.drag > AirDrag)
@@ -884,7 +891,7 @@ namespace Disasters
             {
                 var fall = pair.Value;
                 bool lifted = Entries.TryGetValue(pair.Key, out var held) && held.Lifted;
-                if (!fall.Main || (!lifted && (now > fall.Until || Landed(fall.Main) || (fall.Boat && Afloat(fall.Main)))))
+                if (!fall.Main || (!lifted && (now > fall.Until || Landed(fall.Main) || (fall.Boat && Afloat(fall.Main)) || Claims.Foreign(fall.Main, out _))))
                 {
                     Landings.Add(pair.Key);
                     continue;
@@ -945,6 +952,7 @@ namespace Disasters
             if (held.Air && held.Lifted)
                 Aircraft.LetGo(held.Vehicle, held.Main, held.Pull != null && held.Pull.Vortex.Entry.Plan.Kind == TornadoKind.Super, thrown, now);
             if (Entries.TryGetValue(held.Id, out var current) && current == held) Entries.Remove(held.Id);
+            Claims.Close(ref held.Claim);
             held.Replaced?.Dispose();
             held.Replaced = null;
             // A vehicle keeps our hold until it has settled; the care takes it from there.
@@ -963,7 +971,11 @@ namespace Disasters
                     "; not on the harmless list: " + (Candidates.Unlisted.Count == 0 ? "none" : string.Join(", ", Candidates.Unlisted)) +
                     "; refused: " + (Candidates.Refused.Count == 0 ? "none"
                                      : string.Join(", ", Candidates.Refused.Select(r => $"{r.Key} {r.Value}"))));
-            foreach (var held in Entries.Values) held.Replaced?.Dispose();
+            foreach (var held in Entries.Values)
+            {
+                held.Replaced?.Dispose();
+                Claims.Close(ref held.Claim);
+            }
             Aircraft.End();
             Entries.Clear();
             foreach (var id in Holds.Keys.ToList())
