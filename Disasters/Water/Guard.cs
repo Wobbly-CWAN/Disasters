@@ -517,8 +517,8 @@ namespace Disasters.Water
 
         // ------------------------------------------------------------------ putting back
 
-        /// <summary>The world's props and parked cars go back to where they were, a player's own car stays where it lies if it is
-        /// upright and dry. A boat is never moved.</summary>
+        /// <summary>The world's props and parked cars go back to where they were, a player's own stays where it lies if it is dry, a car also
+        /// upright. A boat is never moved.</summary>
         /// <param name="atOnce">Also what a camera sees.</param>
         /// <returns>False while something waits to be out of view.</returns>
         internal static bool MoveBack(bool atOnce)
@@ -528,7 +528,8 @@ namespace Disasters.Water
             {
                 if (r.Care != GuardRules.Care.Movable || !r.Present || Held(r)) return;
                 var at = r.At.position;
-                if (r.Car && r.Facts.Owned && r.At.up.y > Upright && at.y >= GuardRules.Low(true)) return;
+                // A player's stays where they have it: their car on its wheels and dry, what they carried somewhere dry.
+                if (r.Facts.Owned && at.y >= GuardRules.Low(r.Car) && (r.Loose || r.At.up.y > Upright)) return;
                 var spot = Spot(r);
                 // Where its chunk isn't loaded it would be deleted: it stays where it lies.
                 if ((at - spot).magnitude < Moved || !Loaded(spot) || Doubled(r)) return;
