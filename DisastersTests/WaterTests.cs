@@ -31,6 +31,8 @@ internal static class WaterTests
         Sorted(scan);
         Edges();
         Shallow();
+        Spots();
+        Waits();
         PutBack();
         Timer();
     }
@@ -51,6 +53,91 @@ internal static class WaterTests
                     && GuardRules.Sort(true, 6.0, Verdict.Car, false) == GuardRules.Care.Left
                     && GuardRules.Sort(true, 9.0, Verdict.Prop, false) == GuardRules.Care.Left;
         _check("M3 a car or thing under 6.5 that the game isn't deleting is guarded, one it is deleting stays the game's", kept, "");
+    }
+
+    // M1: where a thing is put back to.
+    private static void Spots()
+    {
+        var wrong = new List<string>();
+        var rng = new Random(11);
+        SafeGround.Stop Spot(bool car, double x, double y, double z, bool stood, double? bed) =>
+            GuardRules.Spot(car, new SafeGround.Stop(x, y, z), stood, bed, GuardRules.NearStop(x, y, z));
+        bool AtStop(SafeGround.Stop at) => SafeGround.Stops.Any(s => s.Y > 9.5 && s.X == at.X && s.Z == at.Z && s.Y + 0.5 == at.Y);
+        if (!AtStop(Spot(false, -100, 41, -500, false, -5))) wrong.Add("dropped over open sea: not a stop");
+        var street = Spot(false, -283, 41, -212, false, 39.3);
+        if (Math.Abs(street.Y - 39.8) > 1e-9 || street.X != -283) wrong.Add($"over a street: {street.Y}");
+        var own = Spot(false, -283, 39.4, -212, true, null);
+        if (own.Y != 39.4 || own.X != -283) wrong.Add("stood isn't the start");
+        if (!AtStop(Spot(false, 0, 5.9, 0, false, null))) wrong.Add("a low start with no ground: not a stop");
+        for (int i = 0; i < 20000; i++)
+        {
+            bool car = i % 2 == 0, stood = i % 3 == 0;
+            double? bed = i % 5 == 0 ? null : rng.NextDouble() * 80 - 20;
+            var at = Spot(car, rng.NextDouble() * 2400 - 1200, rng.NextDouble() * 270 - 10, rng.NextDouble() * 2400 - 1200, stood, bed);
+            if (at.Y < GuardRules.Low(car)) { wrong.Add($"under Low: {at.Y}"); break; }
+        }
+        if (!Regex.IsMatch(Source("rule.outside.Water.Guard.cs"), @"if \(!r\.Present \|\| r\.Boat \|\|")) wrong.Add("a boat can be moved out of the sea");
+        _check("M1 a thing goes back to where it stood, the ground under where it was first seen or a bus stop, never under Low, a boat nowhere",
+               wrong.Count == 0, string.Join("; ", wrong.Take(4)));
+    }
+
+    // M2 and M5: the flags of a waiting thing by GuardRules.Ready, as a table and on fakes.
+    private static void Waits()
+    {
+        var wrong = new List<string>();
+        int cases = 0;
+        foreach (bool loaded in new[] { false, true })
+        foreach (bool held in new[] { false, true })
+        foreach (bool boat in new[] { false, true })
+        foreach (bool car in new[] { false, true })
+        foreach (bool low in new[] { false, true })
+        foreach (bool calm in new[] { false, true })
+        {
+            var give = GuardRules.Ready(loaded, held, boat, car, low ? GuardRules.Low(car) - 0.1 : GuardRules.Low(car) + 0.1, calm ? 1 : 0.5);
+            var want = !loaded ? GuardRules.Give.Wait : boat ? GuardRules.Give.Back
+                : low ? held ? GuardRules.Give.Wait : GuardRules.Give.Place : held || calm ? GuardRules.Give.Back : GuardRules.Give.Wait;
+            if (give != want) wrong.Add($"{loaded} {held} {boat} {car} {low} {calm}: {give}");
+            cases++;
+        }
+        if (GuardRules.Low(true) != 4.0 || GuardRules.Low(false) != 6.5) wrong.Add("Low");
+
+        // A thing falling from 41 into the flat sea: its flag stays until it is safe, so it is never in the water without it.
+        double y = 41, speed = 0, calmFor = 0, ground = -5;
+        bool flag = true;
+        for (int step = 0; step < 2000 && flag; step++)
+        {
+            speed = y > 6.3 ? speed - 9.81 * 0.02 : speed * 0.9 - 0.02;
+            y += speed * 0.02;
+            if (y <= ground) { y = ground; speed = 0; }
+            calmFor = Math.Abs(speed) < 0.5 ? calmFor + 0.02 : 0;
+            var give = GuardRules.Ready(true, false, false, false, y, calmFor);
+            if (give == GuardRules.Give.Back) flag = false;
+            if (give == GuardRules.Give.Place) { y = 39.8; ground = 39.3; speed = 0; calmFor = 0; }
+        }
+        if (flag || y < 6.5) wrong.Add($"the falling thing: flag {flag} at {y:F1}");
+
+        // An occupied car 10 m down: wait until the driver is out, then place, then give back.
+        var said = new List<GuardRules.Give>();
+        double deep = -3.5, still = 0;
+        for (int look = 0; look < 12; look++)
+        {
+            still += 0.5;
+            var give = GuardRules.Ready(true, look < 5, false, true, deep, still);
+            if (said.Count == 0 || said[^1] != give) said.Add(give);
+            if (give == GuardRules.Give.Place) { deep = 39.8; still = 0; }
+            if (give == GuardRules.Give.Back) break;
+        }
+        if (!said.SequenceEqual(new[] { GuardRules.Give.Wait, GuardRules.Give.Place, GuardRules.Give.Wait, GuardRules.Give.Back }))
+            wrong.Add("the car: " + string.Join(" ", said));
+
+        // What the game would read after our flood must never replace what was first read, and a world change forgets all.
+        var guard = Source("rule.outside.Water.Guard.cs");
+        var takeOver = Regex.Match(guard, @"void TakeOver\(\)[\s\S]*?Waiting\.Clear\(\);").Value;
+        if (takeOver.Length == 0 || Regex.IsMatch(takeOver, @"(WasOverride|WasAllowed|Start|Turn)\s*=[^=]")) wrong.Add("a taken over thing's first values change");
+        if (!Regex.IsMatch(Source("rule.outside.Water.HighWater.cs"), @"\}\s*//[^\n]*\n\s*if \(quitting\) Try\(Guard\.Quit\);\s*Try\(Guard\.Forget\);"))
+            wrong.Add("the waiting list reaches the next world");
+        _check($"M2 M5 flags go back only to a thing that is safe ({cases} cases, a falling one, an occupied car), and a new flood keeps the first values",
+               wrong.Count == 0 && cases == 64, string.Join("; ", wrong.Take(4)));
     }
 
     // B478: the put-back's order on fakes, from every phase, with a fault in each step in turn.

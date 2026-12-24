@@ -22,6 +22,46 @@ namespace Disasters.Water
             Lost = 4,
         }
 
+        /// <summary>What to do with a thing that still has its flags on after the high water: nothing yet, move it to a place where
+        /// it can stay, or give them back.</summary>
+        internal enum Give { Wait, Place, Back }
+
+        /// <summary>Under this a thing isn't safe: the game deletes a car from <see cref="CarGoes"/> down.</summary>
+        internal static double Low(bool car) => car ? Flat - 2.5 : Flat;
+
+        /// <summary>A moved thing is set this far over the ground or the stop.</summary>
+        private const double Over = 0.5;
+
+        /// <param name="loaded">Its chunk is loaded.</param>
+        /// <param name="calm">Seconds under 0.5 m/s, or asleep.</param>
+        internal static Give Ready(bool loaded, bool held, bool boat, bool car, double y, double calm)
+        {
+            if (!loaded) return Give.Wait;
+            if (boat) return Give.Back;
+            if (y < Low(car)) return held ? Give.Wait : Give.Place;
+            return held || calm >= 1 ? Give.Back : Give.Wait;
+        }
+
+        /// <summary>Where a thing is put back to: where it was first seen if it stood there, else on the ground under that,
+        /// else by the bus stop. Never under <see cref="Low"/>.</summary>
+        /// <param name="ground">The ground's height under the start; null for none.</param>
+        /// <param name="stop">The stop <see cref="NearStop"/> gives for the start.</param>
+        internal static SafeGround.Stop Spot(bool car, SafeGround.Stop start, bool stood, double? ground, SafeGround.Stop stop)
+        {
+            if (stood && start.Y >= Low(car)) return start;
+            if (ground >= Low(car)) return new SafeGround.Stop(start.X, ground.Value + Over, start.Z);
+            return new SafeGround.Stop(stop.X, stop.Y + Over, stop.Z);
+        }
+
+        /// <summary>The bus stop for what was first seen with nothing under it.</summary>
+        internal static SafeGround.Stop NearStop(double x, double y, double z)
+        {
+            int stop = SafeGround.Choose(x, y, z, Flat);
+            // High itself, over open sea: the nearest over the flat sea.
+            if (stop < 0) stop = SafeGround.Choose(x, 0, z, Flat);
+            return SafeGround.Stops[stop];
+        }
+
         /// <summary>The game's sea level.</summary>
         internal const double Flat = 6.5;
         /// <summary>The game deletes a car from this deep.</summary>

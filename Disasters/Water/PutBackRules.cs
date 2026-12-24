@@ -20,8 +20,6 @@ namespace Disasters.Water
             /// <summary>Flags back to their old values.</summary>
             Flags,
             DryPlaces,
-            /// <summary>Flags of what waited for its chunk.</summary>
-            Rest,
             /// <summary>The hooks quiet.</summary>
             Over,
         }

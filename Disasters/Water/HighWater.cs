@@ -12,7 +12,7 @@ namespace Disasters.Water
 
         private static PatchGroup _group;
         private static PutBackRules _back;
-        private static bool _atOnce, _failed;
+        private static bool _atOnce, _failed, _told;
         private static Exception _broke;
         private static float _stopFrom = -1f;
         private static double _stopLevel;
@@ -119,7 +119,18 @@ namespace Disasters.Water
 
         internal static void FixedStep()
         {
-            if (!On) return;
+            if (!On)
+            {
+                // What the last high water left waiting. No hooks and no sea any more, so a fault here is only told of.
+                if (Guard.Waits == 0) return;
+                try { Guard.Step(); }
+                catch (Exception e)
+                {
+                    if (!_told) Plugin.Write.LogError($"high water: waiting things: {e}");
+                    _told = true;
+                }
+                return;
+            }
             try
             {
                 if (_broke != null)
@@ -174,15 +185,13 @@ namespace Disasters.Water
                 case PutBackRules.Step.DryPlaces:
                     DryPlaces.Drop();
                     return true;
-                case PutBackRules.Step.Rest:
-                    return Guard.GiveBack();
                 default:
                     Fired.On = false;
                     _atOnce = false;
                     Wet = null;
                     SafeRespawn.Clear();
                     OneWater.Clear();
-                    Plugin.Write.LogInfo("high water: over, everything is back");
+                    Plugin.Write.LogInfo($"high water: over, {Guard.Waits} things still wait");
                     return true;
             }
         }
@@ -194,15 +203,17 @@ namespace Disasters.Water
             {
                 Try(Weather.ModSea.Lower);
                 if (quitting) Try(() => Guard.GiveBack());
-                Try(Guard.Clear);
                 Try(DryPlaces.DropWithWorld);
                 Try(SafeRespawn.Clear);
                 Try(OneWater.Clear);
                 Fired.On = false;
             }
+            // Also with high water long over: a world that loads has its things anew.
+            if (quitting) Try(Guard.Quit);
+            Try(Guard.Forget);
             _back = null;
             _broke = null;
-            _atOnce = _failed = false;
+            _atOnce = _failed = _told = false;
             _stopFrom = -1f;
             Wet = null;
         }
