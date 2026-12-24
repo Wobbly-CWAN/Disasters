@@ -213,6 +213,7 @@ namespace Disasters.Weather
             var body = movement.fakeDeathBody;
             if (!body) return;
             var at = body.position;
+            if (Sea.Depth(at.x, at.z) <= 0) return;
             var sea = WaveField.Shape;
             sea.At(at.x, at.z, Sea.StepTime, SeaDepth.At(at.x, at.z), null, out var water);
             at.y = (float)PeopleRules.Follow(at.y, Sea.Level + water.Y, water.Uy, Time.fixedDeltaTime);
