@@ -582,14 +582,29 @@ namespace DisastersSelfTest
             var tired = new Outcome();
             yield return F5Wait("tired", () => Wet.Tired.Lift(character) < 1, 16f, () => Wet.Tired.Debug(), tired);
             Info($"DATA H C lift {F5N(Wet.Tired.Lift(character))} after {tired.Seconds:F1} s, crate {(crate.Root.transform.position - character.GetPlayerPosition()).magnitude:F1} m off");
-            var hands = character.GetPlayerBody();
+            // Asked anew each time: a swimmer the game sends to a bus stop gets a new character.
             bool Holds(RagdollHandJoint hand) => hand && hand.GetGrabbingObject() && hand.GetGrabbingObject().transform.IsChildOf(crate.Root.transform);
-            bool Held() => Holds(hands.GetLeftHand()) || Holds(hands.GetRightHand());
+            bool Held()
+            {
+                var now = Character();
+                var hands = now ? now.GetPlayerBody() : null;
+                return hands && (Holds(hands.GetLeftHand()) || Holds(hands.GetRightHand()));
+            }
             Beside();
             yield return Wait(0.3f);
             _f5Press = true;
             var took = new Outcome();
-            yield return F5Wait("grab", Held, 10f, () => $"left {hands.GetLeftHand().GetGrabbingObject()}, right {hands.GetRightHand().GetGrabbingObject()}", took);
+            float beside = Time.realtimeSinceStartup;
+            yield return F5Wait("grab", () =>
+            {
+                if (Held()) return true;
+                // The crate drifts: beside it again.
+                character = Character();
+                if (character && Time.realtimeSinceStartup - beside > 2f) { beside = Time.realtimeSinceStartup; Beside(); }
+                return false;
+            }, 10f, () => $"character {(bool)Character()}, at {(Character() ? Character().GetPlayerPosition().ToString("F1") : "-")}, crate {crate.Root.transform.position:F1}", took);
+            character = Character();
+            if (!character) { Check(name, false, "the player's character was gone"); _f5Press = false; yield break; }
             Info($"DATA H C held {Held()} after {took.Seconds:F1} s, {(crate.Root.transform.position - character.GetPlayerPosition()).magnitude:F1} m off");
             if (!Held()) Check(name, false, "not within 10 s");
             else
@@ -651,7 +666,8 @@ namespace DisastersSelfTest
             yield return Wait(2f);
             yield return F5CloseShot("5-couch", couch.Root.transform.position, 4.5f);
             yield return Wait(7f);
-            Check(name, stands.Ok && On(), $"stands {stands.Ok}, after 10 s {On()}, couch tilt {F5Tilt(couch.Float):F0}");
+            Check(name, stands.Ok && On(), $"stands {stands.Ok}, after 10 s {On()}, couch tilt {F5Tilt(couch.Float):F0}, grounded {movement.IsGrounded()}, "
+                  + $"hip from couch {couch.Root.transform.InverseTransformPoint(character.GetHipRigidbody().position):F1}");
         }
 
         private IEnumerator F5Manned(List<Tracked> cars)
