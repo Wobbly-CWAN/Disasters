@@ -67,7 +67,7 @@ namespace DisastersSelfTest
                 Sky.Off = true;
             };
             Settings.Floods.Value = true;
-            Settings.FloodLength.Value = 0.5f;
+            Settings.FloodLength.Value = 1f;
             Sky.Off = false;
             Disasters.Tuning.Warning = 1;
             yield return SetTimeAndWait(DayTime);

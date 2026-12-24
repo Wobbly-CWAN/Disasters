@@ -247,7 +247,7 @@ internal static class FloodEventTests
         bool late = Call(1, 1);
         _check("B498 a flood within 5 minutes of a tornado's sirens has none, after them it has", !early && late, $"{early}, {late}");
         var wrong = new List<string>();
-        foreach (double length in new[] { 0.5, 1, 1.5 })
+        foreach (double length in new[] { 0.5, 1, 2 })
             foreach (double fast in new[] { 1.0, 5 })
             {
                 To(now + 700);
@@ -266,7 +266,7 @@ internal static class FloodEventTests
         foreach (double step in new[] { 0.02, 0.4 })
             for (uint seed = 1; seed <= 200; seed++)
                 foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big })
-                    foreach (double length in new[] { 0.5, 1, 1.5 })
+                    foreach (double length in new[] { 0.5, 1, 2 })
                     {
                         var plan = new FloodPlan(seed, size, length);
                         foreach (double fast in new[] { 1.0, 3, 5 })
@@ -437,15 +437,16 @@ internal static class FloodEventTests
         // The question is a sentence in a window; all else here is a headline, a button or a refusal.
         wrong.AddRange(texts.Where(t => t.Name != nameof(FloodTexts.Question) && t.Text.EndsWith(".")).Select(t => t.Name + " ends in a full stop"));
         // The menu button's help is two sentences, so longer than a headline.
-        foreach (double length in new[] { 0.5, 1, 1.5 })
+        foreach (double length in new[] { 0.5, 1, 2 })
         {
             string help = FloodTexts.Help(length);
             if (help.Any(c => c < 32 || c > 126) || help.EndsWith(".")) wrong.Add("help " + length);
         }
         _check("B494 the texts are ASCII, at most 90 characters, no headline ends in a full stop",
                wrong.Count == 0 && texts.Count > 20, wrong.Count == 0 ? $"{texts.Count} texts" : string.Join("; ", wrong));
-        _check("B494 the button's help goes by the length", FloodTexts.Help(0.5).Contains("for 5 minutes and falls for 5")
-               && FloodTexts.Help(1).Contains("for 10 minutes and falls for 10"), FloodTexts.Help(0.5));
+        _check("B494 the button's help goes by the length", FloodTexts.Help(0.5).Contains("for 3 minutes and falls for 3")
+               && FloodTexts.Help(1).Contains("for 5 minutes and falls for 5") && FloodTexts.Help(2).Contains("for 10 minutes and falls for 10"),
+               FloodTexts.Help(0.5));
     }
 
     // B499: a thing a tornado holds counts as held: not moved, so never asked whether it is doubled, and taken back when let go.

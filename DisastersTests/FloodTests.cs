@@ -49,7 +49,7 @@ internal static class FloodTests
         for (uint seed = 1; seed <= 2000; seed++)
                 foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big })
                 {
-                    double length = seed % 3 == 0 ? 0.5 : seed % 3 == 1 ? 1 : 1.5;
+                    double length = seed % 3 == 0 ? 0.5 : seed % 3 == 1 ? 1 : 2;
                     var plan = new FloodPlan(seed, size, length);
                     plans++;
                     if (size == FloodSize.Random) sizes[(int)plan.Size]++;
@@ -77,9 +77,12 @@ internal static class FloodTests
                 }
         _check("B470 2,000 seeds: from exactly 6.5 and back to it, the peak inside its size, never falls while rising",
                worst.Count == 0, worst.Count == 0 ? $"{plans} plans, sizes {sizes[1]}/{sizes[2]}/{sizes[3]}" : string.Join("; ", worst.Take(5)));
-        _check("B470 never over 0.25 m/s", fastest <= FloodPlan.MostSpeed + 1e-9, $"{fastest:F3}");
-        _check("B470 the climb ends at the streets' level, reached after 260 to 280 s",
-               firstLater >= 260 && lastLater <= 280, $"{firstLater:F0} to {lastLater:F0} s");
+        _check("B470 never over 0.4 m/s", fastest <= FloodPlan.MostSpeed + 1e-9, $"{fastest:F3}");
+        _check("B470 the climb ends at the streets' level, reached after 160 to 170 s",
+               firstLater >= 160 && lastLater <= 170, $"{firstLater:F0} to {lastLater:F0} s");
+        double wholeAtOne = new FloodPlan(7, FloodSize.Small).Begins(FloodPhase.After), wholeAtTwo = new FloodPlan(7, FloodSize.Small, 2).Begins(FloodPhase.After);
+        _check("B470 the whole flood takes 750 s at length 1 and 1350 s at 2", wholeAtOne >= 749 && wholeAtOne <= 751 && wholeAtTwo >= 1349 && wholeAtTwo <= 1351,
+               $"{wholeAtOne:F0} and {wholeAtTwo:F0} s");
 
         var one = new FloodPlan(7, FloodSize.Big);
         var again = new FloodPlan(7, FloodSize.Big);

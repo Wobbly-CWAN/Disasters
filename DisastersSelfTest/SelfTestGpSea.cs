@@ -338,7 +338,7 @@ namespace DisastersSelfTest
             F4Stand(_f4Roof);
             F4Told.Clear();
             var replies = new List<string>();
-            foreach (var line in new[] { "config disasters Flood.Length 0.5", "flood small city x5" })
+            foreach (var line in new[] { "config disasters Flood.Duration 0.5", "flood small city x5" })
             {
                 ModConsole.Execute(this, Presser, line, (text, error) => replies.Add((error ? "ERROR " : "") + text));
                 yield return Wait(1f);

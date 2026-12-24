@@ -67,13 +67,14 @@ namespace Disasters
             const string floodsHelp = "Off: no floods at all, not even from the button.";
             const string sizeHelp = "Small: over your head in the city's streets. Medium: over its first floors. Big: up to the farm. " +
                 "The village lies lower and goes under in all of them. Random: mostly small.";
-            const string lengthHelp = "1 is about 23 minutes from the sirens to dry land.";
+            const string lengthHelp = "1 is about 12 minutes from the sirens to dry land.";
             const string swimHelp = "How long you can swim before you tire. Holding on to something or standing rests you.";
             const string floatingHelp = "Cars, crates and other things that float in a flood. Fewer is lighter on a slow PC.";
             Floating = File.Bind("Flood", "FloatingThings", FloatingThings.Normal, floatingHelp);
             Floods = File.Bind("Flood", "Floods", true, floodsHelp);
             FloodSize = File.Bind("Flood", "Size", Disasters.Flood.FloodSize.Random, sizeHelp);
-            FloodLength = File.Bind("Flood", "Length", 1f, lengthHelp, new AcceptableValueRange<float>(0.5f, 1.5f));
+            // A new name: worlds that saved a length for the old times would otherwise keep it.
+            FloodLength = File.Bind("Flood", "Duration", 1f, lengthHelp, new AcceptableValueRange<float>(0.5f, 2f));
             FloodSwim = File.Bind("Flood", "Swim", 40, swimHelp);
             ModSettings.AddWorldPage(mod, "Disasters", page =>
             {
@@ -96,7 +97,7 @@ namespace Disasters
                 page.Note(floodsHelp);
                 page.Choice("Flood size", FloodSize, FloodSizes);
                 page.Note(sizeHelp);
-                page.Slider("Flood length", FloodLength, 0.5f, 1.5f);
+                page.Slider("Flood length", FloodLength, 0.5f, 2f);
                 page.Note(lengthHelp);
                 page.Choice("Swimming in a flood", FloodSwim, SwimTimes, s => s == 0 ? "Never tired" : s + " s");
                 page.Note(swimHelp);

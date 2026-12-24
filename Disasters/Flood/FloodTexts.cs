@@ -46,7 +46,8 @@ namespace Disasters.Flood
         /// <summary>The button's help. The minutes go by the "Flood length" setting.</summary>
         internal static string Help(double length)
         {
-            var minutes = Math.Round(600 * length / 60);
+            var plan = new FloodPlan(0, FloodSize.Small, length);
+            var minutes = Math.Max(1, Math.Round((plan.Begins(FloodPhase.High) - FloodPlan.Warning) / 60, MidpointRounding.AwayFromZero));
             return $"A minute of warning, then the sea rises for {minutes} minutes and falls for {minutes}. Stop all ends it sooner";
         }
     }
