@@ -106,10 +106,6 @@ namespace Disasters.Weather
         private static double _queryMs, _recent;
         private static GameObject _handle;
         private static float _nextScan;
-#if !NET6_0_OR_GREATER
-        private static WaveWater _water;
-#endif
-
         internal static IEnumerable<Boat> All => Held.Values;
         internal static int Count => Held.Count;
 
@@ -166,11 +162,8 @@ namespace Disasters.Weather
             long started = Stopwatch.GetTimestamp();
             float now = Time.fixedTime;
             ReadPlayers();
-#if !NET6_0_OR_GREATER
             // Game Pass moves each boat's own every step.
-            if (_water && _water.transform.position.y != (float)Sea.Level)
-                _water.transform.position = new Vector3(0f, (float)Sea.Level, 0f);
-#endif
+            SeaWater.Follow();
             bool gone = false;
             foreach (var boat in Held.Values) gone |= !boat.Vehicle || !boat.Vehicle.gameObject.activeInHierarchy;
             if (gone || take && now >= _nextScan) Scan(now, take);
@@ -289,26 +282,14 @@ namespace Disasters.Weather
         {
             boat.Floats = boat.Vehicle.GetComponentsInChildren<WaterObject>();
             boat.Main = boat.Movement.mainWaterObject;
-            if (boat.Main && Elsewhere(boat.Main.CurrentWaterDataProvider))
+            if (boat.Main && SeaWater.Elsewhere(boat.Main.CurrentWaterDataProvider))
             {
                 Refuse(boat, Time.fixedTime);
                 return;
             }
             Measure(boat);
-#if NET6_0_OR_GREATER
-            var at = new GameObject("Disasters sea waves") { layer = LayerMask.NameToLayer("Water") };
-            at.transform.position = new Vector3(0f, (float)Sea.Level, 0f);
-            boat.Water = ModInterop.AddComponent<FlatWaterDataProvider>(at);
-#else
-            if (!_water)
-            {
-                var at = new GameObject("Disasters sea waves") { layer = LayerMask.NameToLayer("Water") };
-                at.transform.position = new Vector3(0f, (float)Sea.Level, 0f);
-                _water = at.AddComponent<WaveWater>();
-            }
-            boat.Water = _water;
-#endif
-            foreach (var part in boat.Floats) part.OnEnterWaterDataProvider(boat.Water);
+            boat.Water = SeaWater.Make();
+            SeaWater.Enter(boat.Floats, boat.Water);
 #if !NET6_0_OR_GREATER
             Switch(boat);
 #endif
@@ -317,9 +298,6 @@ namespace Disasters.Weather
             boat.Handed = true;
             ByBody[boat.BodyId] = boat;
         }
-
-        // Water that isn't at the sea's level, a pond or a pool: the sea's waves have no business there.
-        private static bool Elsewhere(WaterDataProvider water) => water && Mathf.Abs(water.transform.position.y - (float)Sea.Level) > 0.5f;
 
         private static void Refuse(Boat boat, float now)
         {
@@ -391,19 +369,13 @@ namespace Disasters.Weather
                 boat.Vehicle.SetIsOptimized(false);
                 MainOff++;
             }
-            // The sea's own comes back whenever a boat leaves the water and falls in: ours goes last again.
-            foreach (var part in boat.Floats)
+            if (!SeaWater.Keep(boat.Floats, boat.Water, out int back))
             {
-                if (!part || !part.enabled || part.CurrentWaterDataProvider == boat.Water) continue;
-                if (Elsewhere(part.CurrentWaterDataProvider))
-                {
-                    Refuse(boat, now);
-                    return;
-                }
-                if (part.CurrentWaterDataProvider) { PutBack++; boat.PutBacks++; }
-                part.OnExitWaterDataProvider(boat.Water);
-                part.OnEnterWaterDataProvider(boat.Water);
+                Refuse(boat, now);
+                return;
             }
+            PutBack += back;
+            boat.PutBacks += back;
 #if NET6_0_OR_GREATER
             const bool lift = true;
 #else
@@ -824,12 +796,9 @@ namespace Disasters.Weather
 #if !NET6_0_OR_GREATER
                 if (boat.Flows != null) SwitchBack(boat);
 #endif
-                foreach (var part in boat.Floats)
-                    if (part) part.OnExitWaterDataProvider(boat.Water);
+                SeaWater.Exit(boat.Floats, boat.Water);
             }
-#if NET6_0_OR_GREATER
-            if (boat.Water) Object.Destroy(boat.Water.gameObject);
-#endif
+            SeaWater.Free(boat.Water);
             if (boat.Vehicle && _handle) boat.Vehicle.RemoveNotAllowedOptimizationHandle(_handle);
         }
 
@@ -850,11 +819,6 @@ namespace Disasters.Weather
             Sat.Clear();
             AnchorHold = 1;
             _nextScan = 0f;
-#if !NET6_0_OR_GREATER
-            // After every float has dropped it.
-            if (_water) Object.Destroy(_water.gameObject);
-            _water = null;
-#endif
             if (_handle) Object.Destroy(_handle);
             _handle = null;
         }

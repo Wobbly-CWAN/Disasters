@@ -19,6 +19,7 @@ internal static class SeaPartsTests
         Anchors();
         People();
         Carried();
+        Things();
     }
 
     private static void Level()
@@ -263,5 +264,17 @@ internal static class SeaPartsTests
         bool parked = mooring.Step(0.02, false, false, 0) && mooring.State == Anchor.Down;
         _check("B443 a boat someone else held anchors where it next floats, not on land", first && held && land && down && sat && parked,
                $"{first} {held} {land} {down} {sat} {parked}");
+    }
+
+    private static void Things()
+    {
+        // Twenty things, the farthest first.
+        var found = new System.Collections.Generic.List<(float, int)>();
+        for (int i = 20; i > 0; i--) found.Add((i, 100 + i));
+        var chosen = new System.Collections.Generic.HashSet<int>();
+        ThingRules.Choose(found, chosen);
+        bool nearest = chosen.Count == 16 && chosen.Contains(101) && chosen.Contains(116) && !chosen.Contains(117);
+        bool window = ThingRules.Near(9, 6.5) && ThingRules.Near(4, 6.5) && !ThingRules.Near(10, 6.5) && !ThingRules.Near(3, 6.5);
+        _check("B451 loose things: the nearest 16, within 3 m of the surface", nearest && window, $"{chosen.Count} {nearest} {window}");
     }
 }
