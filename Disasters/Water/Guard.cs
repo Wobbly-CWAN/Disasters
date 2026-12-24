@@ -122,7 +122,7 @@ namespace Disasters.Water
                 Care = care, Name = top.name, Scene = scene, Path = path, Start = at.position, Turn = at.rotation, Last = at.position,
                 WasOverride = loose && loose.bOverrideDestoryInWater,
             };
-            record.Facts.Owned = car && (car.IsPersonalVehicle() || Candidates.Occupied(car)) || loose && loose.HasGrabbers();
+            record.Facts.Owned = car && (car.IsPersonalVehicle() || Candidates.Occupied(car)) || Touched(loose);
             Records.Add(record);
             Take(record, loose, car);
             return record;
@@ -210,6 +210,9 @@ namespace Disasters.Water
 
         private static bool LoadedAt(double x, double z) => Loaded(new Vector3((float)x, 0f, (float)z));
 
+        // Carried or grabbed at any time: a player's from then on. It is a copy by now, which the game deletes for good with its chunk.
+        private static bool Touched(DynamicObject loose) => loose && (loose.HasGrabbers() || loose.GetLastGrabber());
+
         private static bool Held(Record r) => r.Loose && r.Loose.HasGrabbers() || r.Car && Candidates.Occupied(r.Car);
 
         private static void LookRound()
@@ -233,7 +236,8 @@ namespace Disasters.Water
                     continue;
                 }
                 var todo = GuardRules.Look(r.Facts, present, Loaded(r.Last), present && r.Main && r.Main.IsSleeping(),
-                                           present && GuardRules.AtEdge(r.Last.x, r.Last.z, LoadedAt), held, Every);
+                                           present && GuardRules.AtEdge(r.Last.x, r.Last.z, LoadedAt), held, Every,
+                                           present && Touched(r.Loose));
                 if (held) Release(r);
                 else if ((todo & GuardRules.Todo.Stop) != 0 && r.Owner) Still(r);
                 if ((todo & GuardRules.Todo.Hold) != 0 && r.Owner) Keep(r);

@@ -214,9 +214,12 @@ internal static class WaterTests
                 if (present && had && (now & GuardRules.Todo.Hold) == 0) wrong.Add($"owned from {from * 5}: not held at {look}");
             }
         }
+        var carried = new GuardRules.Kept();
+        for (int look = 0; look < 40; look++)
+            if ((GuardRules.Look(carried, true, true, false, false, false, 0.5, true) & GuardRules.Todo.Hold) == 0) wrong.Add($"M8 carried before: not held at {look}");
         var same = GuardRules.Key("A", "B/C", 1.01, 2, -3.02) == GuardRules.Key("A", "B/C", 0.99, 2.04, -2.98);
         if (!same || GuardRules.Key("A", "B/C", 1, 2, 3) == GuardRules.Key("A", "B/D", 1, 2, 3)) wrong.Add("the key");
-        _check("B488 unloaded isn't lost and comes back the same, a floating car stops at the edge, a player's own is always kept",
+        _check("B488 M8 unloaded isn't lost and comes back the same, a floating car stops at the edge, a player's own or once carried is always kept",
                wrong.Count == 0, string.Join("; ", wrong.Take(5)));
     }
 

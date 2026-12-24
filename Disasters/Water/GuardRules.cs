@@ -68,7 +68,9 @@ namespace Disasters.Water
         /// <param name="chunkLoaded">The chunk where it was last is loaded.</param>
         /// <param name="held">Someone holds it or sits in it.</param>
         /// <param name="seconds">Since the last look.</param>
-        internal static Todo Look(Kept kept, bool present, bool chunkLoaded, bool asleep, bool atEdge, bool held, double seconds)
+        /// <param name="touched">A player has had it in their hands at some time.</param>
+        internal static Todo Look(Kept kept, bool present, bool chunkLoaded, bool asleep, bool atEdge, bool held, double seconds,
+                                  bool touched = false)
         {
             if (!present)
             {
@@ -82,7 +84,7 @@ namespace Disasters.Water
             }
             kept.Away = kept.Lost = false;
             kept.Missing = 0;
-            if (held) kept.Owned = true;
+            if (held || touched) kept.Owned = true;
             var todo = Todo.Nothing;
             if (!asleep && atEdge)
             {
