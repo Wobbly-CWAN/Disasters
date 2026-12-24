@@ -9,6 +9,18 @@ using ModdingToolkit;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
+// A mesh's arrays as the game takes them. On Game Pass ours would be copied into a new one at every handing over, so one of the
+// game's is kept beside each and filled; on Steam ours are the game's own.
+#if NET6_0_OR_GREATER
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Vectors = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<UnityEngine.Vector3>;
+using Coordinates = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<UnityEngine.Vector2>;
+using Tints = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<UnityEngine.Color32>;
+#else
+using Vectors = UnityEngine.Vector3[];
+using Coordinates = UnityEngine.Vector2[];
+using Tints = UnityEngine.Color32[];
+#endif
 
 namespace Disasters.Weather
 {
@@ -29,6 +41,9 @@ namespace Disasters.Weather
             internal readonly Vector2[] Uv;
             internal readonly Color32[] Colours;
             internal Mesh Mesh;
+            internal Vectors KeptVertices;
+            internal Coordinates KeptUv;
+            internal Tints KeptColours;
 
             internal Skin(int layer)
             {
@@ -48,6 +63,9 @@ namespace Disasters.Weather
             internal readonly Color32[] Colours = new Color32[WaveGrid.Points];
             internal readonly Skin[] Layers = { new Skin(0), new Skin(1), new Skin(2), new Skin(3) };
             internal Mesh Mesh;
+            internal Vectors KeptVertices, KeptNormals;
+            internal Coordinates KeptUv;
+            internal Tints KeptColours;
             internal bool Relaid;
             internal bool Busy;
             internal volatile bool Done;
@@ -359,6 +377,10 @@ namespace Disasters.Weather
                 view.Mesh.MarkDynamic();
                 view.Mesh.vertices = view.Vertices;
                 view.Mesh.triangles = WaveGrid.Triangles;
+                view.KeptVertices = Keep(view.Vertices);
+                view.KeptNormals = Keep(view.Normals);
+                view.KeptColours = Keep(view.Colours);
+                view.KeptUv = Keep(view.Uv);
                 for (int q = 0; q < 4; q++)
                 {
                     var skin = view.Layers[q];
@@ -366,6 +388,9 @@ namespace Disasters.Weather
                     skin.Mesh.MarkDynamic();
                     skin.Mesh.vertices = skin.Vertices;
                     skin.Mesh.triangles = WaveGrid.Layers[q].Triangles;
+                    skin.KeptVertices = Keep(skin.Vertices);
+                    skin.KeptColours = Keep(skin.Colours);
+                    skin.KeptUv = Keep(skin.Uv);
                 }
                 view.Done = true;
             }
@@ -376,15 +401,15 @@ namespace Disasters.Weather
                 _jobMs += view.Ms;
                 _jobs++;
                 long from = Stopwatch.GetTimestamp();
-                view.Mesh.vertices = view.Vertices;
-                view.Mesh.normals = view.Normals;
-                view.Mesh.colors32 = view.Colours;
-                view.Mesh.uv = view.Uv;
+                view.Mesh.vertices = Hand(view.Vertices, view.KeptVertices);
+                view.Mesh.normals = Hand(view.Normals, view.KeptNormals);
+                view.Mesh.colors32 = Hand(view.Colours, view.KeptColours);
+                view.Mesh.uv = Hand(view.Uv, view.KeptUv);
                 foreach (var skin in view.Layers)
                 {
-                    skin.Mesh.vertices = skin.Vertices;
-                    skin.Mesh.colors32 = skin.Colours;
-                    if (view.Relaid) skin.Mesh.uv = skin.Uv;
+                    skin.Mesh.vertices = Hand(skin.Vertices, skin.KeptVertices);
+                    skin.Mesh.colors32 = Hand(skin.Colours, skin.KeptColours);
+                    if (view.Relaid) skin.Mesh.uv = Hand(skin.Uv, skin.KeptUv);
                 }
                 double handed = (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
                 int moved = view.Relaid ? 1 : 0;
@@ -451,6 +476,20 @@ namespace Disasters.Weather
             DrawLayers(view, at + Vector3.up * Over, layer, camera, sea.renderQueue);
             Draws++;
         }
+
+#if NET6_0_OR_GREATER
+        private static Il2CppStructArray<T> Keep<T>(T[] ours) where T : unmanaged => new Il2CppStructArray<T>(ours.Length);
+
+        private static Il2CppStructArray<T> Hand<T>(T[] ours, Il2CppStructArray<T> kept) where T : unmanaged
+        {
+            ours.AsSpan().CopyTo(kept.AsSpan());
+            return kept;
+        }
+#else
+        private static T[] Keep<T>(T[] ours) => ours;
+
+        private static T[] Hand<T>(T[] ours, T[] kept) => kept;
+#endif
 
         // High waves' water is darker. In the block only, which is read afresh from the tile every frame.
         private static void Darken(Material sea)
