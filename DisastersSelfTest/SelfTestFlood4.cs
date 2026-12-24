@@ -55,6 +55,7 @@ namespace DisastersSelfTest
             var size = Settings.FloodSize.Value;
             float length = Settings.FloodLength.Value, warning = (float)Disasters.Tuning.Warning;
             int swim = Settings.FloodSwim.Value;
+            double waves = Disasters.Weather.Tuning.Waves;
             _f4Restore = () =>
             {
                 Settings.Floods.Value = floods;
@@ -62,6 +63,7 @@ namespace DisastersSelfTest
                 Settings.FloodLength.Value = length;
                 Settings.FloodSwim.Value = swim;
                 Disasters.Tuning.Warning = warning;
+                Disasters.Weather.Tuning.Waves = waves;
                 Sky.Off = true;
             };
             Settings.Floods.Value = true;
@@ -81,7 +83,10 @@ namespace DisastersSelfTest
             if (!F4Roof()) { Check("G0 a roof over y 50 near the street", false, "none within 80 m"); yield break; }
             var sections = new (string Name, Func<IEnumerator> Run, float Limit)[]
             {
-                ("G1 a flood", F4Whole, 600f), ("G8 settings", F4Settings, 30f), ("G5 stop all", F4Stops, 1500f), ("G6 tornado", F4Tornado, 300f),
+                // G9 right after G1: a run cut short has still answered it.
+                ("G1 a flood", F4Whole, 600f), ("G9 what mustn't vanish", F4Safety, 420f), ("G11 a borrowed car", F23Borrowed, 200f),
+                ("G8 settings", F4Settings, 30f), ("G5 stop all", F4Stops, 1500f), ("G6 tornado", F4Tornado, 300f),
+                ("G10 reload", F4Reload, 300f),
             };
             foreach (var section in sections)
             {
@@ -91,12 +96,53 @@ namespace DisastersSelfTest
                 F23Cap(false);
                 FloodEvent.Stop(FloodStop.Asked);
                 yield return Until(() => !FloodEvent.Live, 60f, new Outcome());
+                yield return F23Dry();
             }
             CheckShaders("G0");
             Check("G0 no exception of the mod's or the test's", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? "");
         }
 
         private static void F4Ears(string text) => F4Told.Add(text);
+
+        // flood23's two on what mustn't vanish, with the sea flat of waves as they set it.
+        private IEnumerator F4Safety()
+        {
+            double waves = Disasters.Weather.Tuning.Waves;
+            yield return F23Safety();
+            yield return F23Return();
+            Disasters.Weather.Tuning.Waves = waves;
+        }
+
+        // By name round the street, in a world just loaded and in one loaded out of a flood: a load without a flood is the
+        // game's own doing.
+        private IEnumerator F4Reload()
+        {
+            var counts = new List<List<F23Thing>>();
+            foreach (bool flooded in new[] { false, true })
+            {
+                if (flooded)
+                {
+                    yield return F23To("G10", F23Peak, 8f);
+                    if (!Wet.HighWater.On) yield break;
+                    yield return Wait(3f);
+                }
+                var back = new Outcome();
+                yield return ReloadWorld(back);
+                Check($"G10 the world loads again{(flooded ? " out of a flood" : "")}", back.Ok, back.Detail ?? "");
+                if (!back.Ok) yield break;
+                _f23Made.Clear();
+                _spawned.Clear();
+                _tracked.Clear();
+                _f23Car = _f23Bag = _f23Barrel = _f23Parked = _f23Stray = null;
+                yield return Wait(10f);
+                yield return Teleport(F23Street);
+                yield return Wait(8f);
+                counts.Add(F23Census());
+            }
+            if (!F23Find()) { Check("G10 the new world's sea is nine tiles at 6.5", false, $"{_f23Tiles.Count}"); yield break; }
+            Check("G10 high water is off in the new world", !Wet.HighWater.On && ModSea.Level < F23Flat + 0.5, $"level {ModSea.Level:F2}");
+            F23Count("G10", counts[0], F23Flat, false);
+        }
 
         private static readonly Vector3 F4Shop = new Vector3(-175f, 39.5f, -100f), F4Village = new Vector3(285f, 48f, 125f);
         private List<F23Thing> _f4Counted;

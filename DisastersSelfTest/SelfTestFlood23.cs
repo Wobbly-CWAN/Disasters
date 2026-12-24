@@ -108,7 +108,6 @@ namespace DisastersSelfTest
             Info("DATA F0 hooks " + string.Join(", ", F23Hooks.Select(h => $"{h} x{Flood.Fired.Count(h)}")));
             if (full) Check("F0 every hook fired", silent.Count == 0, silent.Count == 0 ? "" : "silent: " + string.Join(", ", silent));
             else Info("DATA F0 silent hooks " + (silent.Count == 0 ? "none" : string.Join(", ", silent)));
-            Check("F0 the guard gave nothing up as lost", Flood.Guard.Lost == 0, $"{Flood.Guard.Lost}");
             UnhookLog();
             CheckShaders("F0");
             Check("F0 no exception of the mod's or the test's", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? "");
@@ -794,7 +793,7 @@ namespace DisastersSelfTest
             }
             yield return Teleport(F23Street);
             var empty = new Outcome();
-            yield return Until(() => Flood.Guard.Waits == 0, 60f, empty);
+            yield return Until(() => Flood.Guard.WaitsNear(F23Street, 100f) == 0, 60f, empty);
             Info($"DATA {id} before the flood, waiting {Flood.Guard.Waits} after {empty.Seconds:F1} s");
             yield return F23Replace(id);
             yield return Settle(_f23Made);
@@ -814,8 +813,9 @@ namespace DisastersSelfTest
             Check($"{id} flat after about 30 s", flat.Ok && flat.Seconds > 25f && flat.Seconds < 36f, $"{flat.Seconds:F1} s from {from:F1}");
             Check($"{id} high water is over", over.Ok, $"putting {Flood.HighWater.Putting}, guard {Flood.Guard.Count}");
             var done = new Outcome();
-            yield return Until(() => Flood.Guard.Waits == 0, 60f, done);
-            Check($"{id} the waiting list empties", over.Ok && done.Ok, $"{Flood.Guard.Waits} waiting after {done.Seconds:F1} s");
+            yield return Until(() => Flood.Guard.WaitsNear(F23Street, 100f) == 0, 60f, done);
+            Check($"{id} nothing by the street waits", over.Ok && done.Ok,
+                  $"{Flood.Guard.WaitsNear(F23Street, 100f)} of {Flood.Guard.Waits} waiting after {done.Seconds:F1} s");
             yield return Teleport(F23Street);
             yield return Wait(3f);
             F23Flatness(id);
@@ -871,12 +871,25 @@ namespace DisastersSelfTest
                   $"remembers {before}, then {Flood.Guard.Count}");
             Flood.HighWater.End(true);
             var over = new Outcome();
-            yield return Until(() => !Flood.HighWater.On && Flood.Guard.Waits == 0, 40f, over);
+            yield return Until(() => !Flood.HighWater.On && F23Rests(thrown.Now), 40f, over);
             yield return Wait(8f);
             var go = thrown.Now;
             Check("F11 what was thrown into the raised sea is there afterwards, over the flat sea",
                   go && go.activeInHierarchy && go.transform.position.y >= F23Flat,
                   go ? $"at {go.transform.position:F1}, {Flood.Guard.Waits} waiting" : "gone");
+            if (!go) yield break;
+            var at = go.transform.position;
+            float off = new Vector2(at.x - stop.x, at.z - stop.z).magnitude;
+            Check("F11 what sank is put by the nearest stop, at (819.9, -227.3)", off < 8f, $"{off:F1} m from it, at {at:F1}");
+        }
+
+        private static bool F23Rests(GameObject go) => !go || Flood.Guard.WaitsNear(go.transform.position, 50f) == 0;
+
+        private IEnumerator F23Unseat(PlayerVehicle car)
+        {
+            if (!car || Presser.IsSeated != true) yield break;
+            car.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+            yield return Until(() => Presser.IsSeated != true, 5f, new Outcome());
         }
 
         // A car with its wheels in the surf as the water rises, with the player in it on the bed as it ends.
@@ -905,7 +918,7 @@ namespace DisastersSelfTest
             var seated = new Outcome();
             yield return Until(() => Presser.IsSeated == true, 10f, seated);
             yield return F23To("F11", F23Peak, 8f);
-            if (!Flood.HighWater.On) yield break;
+            if (!Flood.HighWater.On) { yield return F23Unseat(car); yield break; }
             yield return Wait(8f);
             Check("F11 the car that stood in the surf is there under the raised sea", car && car.gameObject.activeInHierarchy,
                   $"{deep:F1} m deep at the start, " + (car ? $"now at {car.transform.position:F1}" : "gone"));
@@ -939,11 +952,13 @@ namespace DisastersSelfTest
             else
             {
                 Check("F11 an occupied car on the bed at the end is kept and waits for its driver",
-                      car.gameObject.activeInHierarchy && Flood.Guard.Waits > 0, $"at {car.transform.position:F1}, {Flood.Guard.Waits} waiting");
-                car.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+                      car.gameObject.activeInHierarchy && Flood.Guard.WaitsNear(car.transform.position, 50f) > 0,
+                      $"at {car.transform.position:F1}, {Flood.Guard.Waits} waiting");
             }
+            // A seated player doesn't teleport, and what is spawned elsewhere is deleted at once.
+            yield return F23Unseat(car);
             var dry = new Outcome();
-            yield return Until(() => car && car.transform.position.y >= 4f && Flood.Guard.Waits == 0, 45f, dry);
+            yield return Until(() => car && car.transform.position.y >= 4f && F23Rests(car.gameObject), 45f, dry);
             yield return Wait(5f);
             Check("F11 the car is there afterwards, out of the deep", car && car.gameObject.activeInHierarchy && car.transform.position.y >= 4f,
                   car ? $"at {car.transform.position:F1}, {Flood.Guard.Waits} waiting" : "gone");
@@ -965,6 +980,12 @@ namespace DisastersSelfTest
         private IEnumerator F23Waiting()
         {
             yield return Teleport(F23Street);
+            var here = Character().GetPlayerPosition();
+            if (new Vector2(here.x - F23Street.x, here.z - F23Street.z).magnitude > 20f)
+            {
+                Skip("F11 Stop all while the put-back waits", $"the player isn't by the street: {here:F1}");
+                yield break;
+            }
             yield return F23Replace("F11");
             yield return Settle(_f23Made);
             var parked = _f23Parked?.Now;
@@ -988,10 +1009,85 @@ namespace DisastersSelfTest
             }
             Unpin();
             Flood.HighWater.End(true);
-            yield return Until(() => !Flood.HighWater.On && Flood.Guard.Waits == 0, 30f, new Outcome());
+            yield return Until(() => !Flood.HighWater.On && F23Rests(parked), 30f, new Outcome());
             Check("F11 the parked car is there", parked && parked.activeInHierarchy && parked.transform.position.y >= F23Flat,
                   parked ? $"at {parked.transform.position:F1}, {Vector3.Distance(parked.transform.position, from):F1} m from where it stood" : "gone");
             F23Flatness("F11");
+        }
+
+        // What a player leaves behind under the flood and finds again: the flood ends while they are away, so what is there
+        // waits for its chunk and is worked off when they come back.
+        private IEnumerator F23Return()
+        {
+            yield return F23Dry();
+            yield return Teleport(F23Street);
+            yield return F23Replace("F12");
+            yield return Settle(_f23Made);
+            yield return F23To("F12", F23Peak, 8f);
+            if (!Flood.HighWater.On) yield break;
+            yield return Wait(3f);
+            yield return Teleport(F23Street + new Vector3(600f, F23Peak - F23Street.y, 0f));
+            Flood.HighWater.End(true);
+            yield return Wait(5f);
+            int away = Flood.Guard.WaitsNear(F23Street, 100f);
+            Info($"DATA F12 waiting by the street with the player away: {away} of {Flood.Guard.Waits}, high water {Flood.HighWater.On}");
+            yield return Teleport(F23Street);
+            yield return Wait(5f);
+            if (away == 0) Skip("F12 what waits is worked off when its chunk loads", "nothing waited by the street");
+            else Check("F12 what waits is worked off when its chunk loads", Flood.Guard.WaitsNear(F23Street, 100f) == 0,
+                       $"{away} waited, {Flood.Guard.WaitsNear(F23Street, 100f)} still");
+            F23Own("F12");
+            Check("F12 the guard says nothing is lost", Flood.Guard.Lost == 0, $"{Flood.Guard.Lost} lost");
+        }
+
+        private IEnumerator F23Dry()
+        {
+            if (!Flood.HighWater.On) yield break;
+            Flood.HighWater.End(true);
+            yield return Until(() => !Flood.HighWater.On, 30f, new Outcome());
+        }
+
+        // A car that isn't the player's, driven in the flood and left before the water comes: then its driver drowns and is
+        // brought back far off. The car stays theirs.
+        private IEnumerator F23Borrowed()
+        {
+            const string name = "F13 a borrowed car whose driver drowned";
+            yield return F23Dry();
+            yield return Teleport(F23Street);
+            if (_f23CarAddress == null) { Skip(name, "no plain car to copy"); yield break; }
+            var made = new List<Tracked>();
+            var side = new Vector3(-4f, 0f, 10f).normalized;
+            var street = new Vector3(F23Street.x, Character().GetCenterFeetPosition().y, F23Street.z);
+            yield return Spawn(_f23CarAddress, street - side * 9f + Vector3.up * 0.3f, made, "borrowed car", false);
+            yield return Wait(4f);
+            var car = made.Count > 0 && F23There(made[0]) ? made[0].Now.GetComponent<PlayerVehicle>() : null;
+            if (!car) { Skip(name, "no car"); yield break; }
+            var from = car.transform.position;
+            // High water on and the sea still flat: the car is driven before it is in any water.
+            yield return F23To("F13", F23Flat, 1f);
+            if (!Flood.HighWater.On) { Remove(made); yield break; }
+            Character().SetPlayerPositionAndRotation(from + Vector3.up * 2.5f, car.transform.rotation, true);
+            yield return Wait(2f);
+            car.GetActionEnterExitInteract().RequestEnter(LocalPc(0));
+            var seated = new Outcome();
+            yield return Until(() => Presser.IsSeated == true, 10f, seated);
+            yield return Wait(2f);
+            yield return F23Unseat(car);
+            if (!seated.Ok || Presser.IsSeated == true) { Skip(name, seated.Ok ? "the player didn't get out" : "the player didn't get in"); Remove(made); yield break; }
+            yield return F23Drown("borrowed car", from, F23Top);
+            yield return Teleport(F23Street + new Vector3(600f, F23Top - F23Street.y, 0f));
+            yield return Wait(5f);
+            Check("F13 the borrowed car is kept while its driver is away", car && car.gameObject.activeInHierarchy,
+                  car ? $"at {car.transform.position:F1}, {Flood.Guard.Lost} lost" : "gone");
+            Flood.HighWater.End(true);
+            yield return Wait(5f);
+            yield return Teleport(F23Street);
+            yield return Wait(8f);
+            Check("F13 the borrowed car is there afterwards, out of the deep",
+                  car && car.gameObject.activeInHierarchy && car.transform.position.y >= F23Flat,
+                  car ? $"at {car.transform.position:F1}, {Vector3.Distance(car.transform.position, from):F1} m from where it stood" : "gone");
+            Check("F13 the guard says nothing is lost", Flood.Guard.Lost == 0, $"{Flood.Guard.Lost} lost");
+            Remove(made);
         }
 
         // ------------------------------------------------------------------ F10 reload
