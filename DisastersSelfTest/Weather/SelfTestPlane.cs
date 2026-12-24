@@ -37,7 +37,7 @@ namespace DisastersSelfTest
             Tuning.WaveStorm = High;
             Tuning.WaveNow = 0;
             var flat = new Outcome();
-            yield return Until(() => Sea.Height == 0, 40f, flat);
+            yield return Until(() => !Sea.Waves && Sea.Height < 0.2, 40f, flat);
             yield return Launch("sea plane", SeaPlane, 0f, 30f, 180f, original: true);
             var plane = _fleet.FirstOrDefault(b => b.Vehicle && b.Vehicle.GetComponent<PlayerSeaPlaneMovement>());
             if (!flat.Ok || plane == null)
