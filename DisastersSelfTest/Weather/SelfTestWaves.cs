@@ -115,7 +115,7 @@ namespace DisastersSelfTest
             _tuningBack?.Invoke();
             _tuningBack = null;
             _throttle = _rudder = 0f;
-            WalkOff();
+            NextOff();
             Settings.Active.Value = true;
             BoatHitsOff();
             Uncap(false);
@@ -496,10 +496,12 @@ namespace DisastersSelfTest
             }
         }
 
-        private IEnumerator Tunnel()
+        // A sea tunnel's mouth: an eye 6 m in from it and the way out.
+        private static bool SeaTunnel(out Vector3 eye, out Vector3 way, out string none)
         {
             var boxes = Object.FindObjectsOfType<TunnelTrigger>().SelectMany(t => t.GetComponentsInChildren<Collider>())
                 .Select(c => c.bounds).Where(b => b.min.y < Surface).ToList();
+            none = null;
             foreach (var b in boxes)
             {
                 // A part that isn't loaded has a box of no size.
@@ -507,19 +509,30 @@ namespace DisastersSelfTest
                 bool alongX = b.extents.x > b.extents.z;
                 foreach (int end in new[] { -1, 1 })
                 {
-                    var way = alongX ? Vector3.right * end : Vector3.forward * end;
+                    way = alongX ? Vector3.right * end : Vector3.forward * end;
                     var mouth = b.center + way * (alongX ? b.extents.x : b.extents.z);
                     if (SeaDepth.At(mouth.x + way.x * 30f, mouth.z + way.z * 30f) < 1) continue;
-                    var eye = new Vector3(mouth.x - way.x * 6f, Surface + 2f, mouth.z - way.z * 6f);
-                    Info($"DATA W8 tunnel box at {b.center} size {b.size}, eye {eye}");
-                    yield return Teleport(new Vector3(eye.x, Surface + 8f, eye.z));
-                    yield return Views("tunnel", () => (eye, eye + way * 40f), 2.5f);
-                    Unpin();
-                    yield return OnDeck();
-                    yield break;
+                    eye = new Vector3(mouth.x - way.x * 6f, Surface + 2f, mouth.z - way.z * 6f);
+                    Info($"DATA tunnel box at {b.center} size {b.size}, eye {eye}");
+                    return true;
                 }
             }
-            Skip("W8 the tunnel's mouth", $"no tunnel by the sea among {boxes.Count} boxes under its level, {boxes.Count(b => b.size == Vector3.zero)} of size 0");
+            eye = way = Vector3.zero;
+            none = $"no tunnel by the sea among {boxes.Count} boxes under its level, {boxes.Count(b => b.size == Vector3.zero)} of size 0";
+            return false;
+        }
+
+        private IEnumerator Tunnel()
+        {
+            if (!SeaTunnel(out var eye, out var way, out var none))
+            {
+                Skip("W8 the tunnel's mouth", none);
+                yield break;
+            }
+            yield return Teleport(new Vector3(eye.x, Surface + 8f, eye.z));
+            yield return Views("tunnel", () => (eye, eye + way * 40f), 2.5f);
+            Unpin();
+            yield return OnDeck();
         }
 
         private IEnumerator Frame(string what)

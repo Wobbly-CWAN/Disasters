@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using ModdingToolkit;
 using NWH.DWP2.WaterData;
 using NWH.DWP2.WaterObjects;
@@ -34,9 +35,14 @@ namespace Disasters.Weather
         internal static IEnumerable<Thing> All => Held.Values;
         internal static int Count => Held.Count;
 
+        /// <summary>What the steps have taken, for the self-test.</summary>
+        internal static double StepMs { get; private set; }
+        internal static int Steps { get; private set; }
+
         /// <summary>In the physics step, with waves up.</summary>
         internal static void Step()
         {
+            long began = Stopwatch.GetTimestamp();
             if (Time.fixedTime >= _nextScan) Scan();
             Gone.Clear();
             foreach (var pair in Held)
@@ -46,6 +52,8 @@ namespace Disasters.Weather
                 else if (!Move(thing)) Gone.Add(pair.Key);
             }
             foreach (int id in Gone) Release(id);
+            StepMs += (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
+            Steps++;
         }
 
         private static bool Move(Thing thing)

@@ -364,7 +364,7 @@ namespace DisastersSelfTest
             yield return Board(boat, id, ok);
         }
 
-        private IEnumerator Run(Sailing boat, string id, float seconds, bool steer, Stretch stretch)
+        private IEnumerator Run(Sailing boat, string id, float seconds, bool steer, Stretch stretch, float course = 180f)
         {
             var sailed = new Dictionary<Sailing, Sailed>();
             float began = Time.time;
@@ -402,8 +402,8 @@ namespace DisastersSelfTest
                     stretch.PutBacks++;
                 }
                 if (!steer) return;
-                // Into the waves (yaw 180); a positive rudder turns the yaw down.
-                float error = Mathf.DeltaAngle(Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg, 180f) * Mathf.Deg2Rad;
+                // By default into the waves (yaw 180); a positive rudder turns the yaw down.
+                float error = Mathf.DeltaAngle(Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg, course) * Mathf.Deg2Rad;
                 _rudder = Mathf.Clamp(-3f * error + body.angularVelocity.y, -1f, 1f);
             }, () => stretch.OverAt >= 0f && Time.time - began - stretch.OverAt > SeenOver
                      || stretch.Far > 0f && boat.Vehicle && Gone(boat) > stretch.Far);
@@ -445,11 +445,6 @@ namespace DisastersSelfTest
             var trials = new List<Stretch>();
             for (int i = 1; i <= rounds; i++)
             {
-                if (i > 6 && _stormEnd > 0f && Time.time > _stormEnd)
-                {
-                    Info($"DATA {section}: out of time, {rounds - i + 1} trials dropped");
-                    break;
-                }
                 _trial = i;
                 string id = $"side-{file}-{i}";
                 _throttle = _rudder = 0f;
