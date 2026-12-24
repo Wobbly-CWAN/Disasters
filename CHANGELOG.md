@@ -6,6 +6,8 @@
 - Plays better beside other mods. A tornado tells them what it is carrying, so they can leave it alone, and it leaves alone what another mod is holding.
 - A tornado that is still forming takes low planes again.
 
+Game versions: 1.2, 1.1, 1.0 and 0.9.6.5.
+
 ## 0.1.1 (2026-12-23)
 
 - Tornados come during jobs too: deliveries, hospital and air rescue, taxi, races, fire brigade, plowing and seeding. They take your vehicle, with you in it, and the goods. Lose the pizza or run out of time and the job fails; you can start it again.

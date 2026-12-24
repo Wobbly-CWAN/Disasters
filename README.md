@@ -9,7 +9,7 @@ Tornados for Wobbly Life's island. They drag you, lift you and throw you, and th
 - Wobbly Life on Steam, game version 1.2, 1.1, 1.0 or 0.9.6.5
 - BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.5.0 or later. CWAN installs both for you.
 
-Version 0.1.2 was tested in the game on 1.2 only. On 1.1, 1.0 and 0.9.6.5 the last test in the game was with 0.1.0; for 0.1.2 we only checked that those versions still have the game code the mod uses.
+Version 0.1.2 was tested in the game on each of these four.
 
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
