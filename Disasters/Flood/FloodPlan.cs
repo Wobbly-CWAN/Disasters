@@ -9,7 +9,7 @@ namespace Disasters.Flood
     /// <summary>One flood without the game: the sea's level as a function of the seed and the age in seconds alone.</summary>
     internal sealed class FloodPlan
     {
-        internal const double Flat = 6.5, Highest = 60, VillageStreets = 21.3, CityStreets = 39.3, MostSpeed = 0.25;
+        internal const double Flat = 6.5, Highest = 60, CityStreets = 39.3, MostSpeed = 0.25;
         internal const double Warning = 60, High = 90, After = 300;
         /// <summary>The level creeps this far up over the warning's last seconds.</summary>
         private const double CreepFrom = 40, Creep = 0.5;
@@ -18,30 +18,27 @@ namespace Disasters.Flood
 
         /// <summary>The size drawn, never Random.</summary>
         internal readonly FloodSize Size;
-        /// <summary>A small flood of the village: the city stays dry.</summary>
-        internal readonly bool Village;
         internal readonly double Peak, Streets;
 
         private readonly double _climb, _surging, _down, _out, _phase1, _phase2, _whole;
         // An early end: from what age, what level and in how long. From infinity, there is none.
         private readonly double _endAt = double.PositiveInfinity, _endFrom, _endTakes;
 
-        /// <param name="village">Most players are on the village island below y 38: a small flood is the village's.</param>
         /// <param name="length">The "Flood length" setting, 0.5 to 1.5.</param>
-        internal FloodPlan(uint seed, FloodSize size, bool village, double length = 1)
+        internal FloodPlan(uint seed, FloodSize size, double length = 1)
         {
             var rng = new Rng(seed);
             double draw = rng.Next01();
             Size = size != FloodSize.Random ? size : draw < 0.6 ? FloodSize.Small : draw < 0.85 ? FloodSize.Medium : FloodSize.Big;
-            Village = village && Size == FloodSize.Small;
-            Peak = Math.Min(Highest, Size == FloodSize.Big ? rng.Range(58, 60) : Size == FloodSize.Medium ? rng.Range(45, 48)
-                            : Village ? rng.Range(25.3, 26.7) : rng.Range(41, 42));
-            Streets = Village ? VillageStreets : CityStreets;
+            // Every one is over the city's streets (39.3 to 40). A small one stays 3 m under the stop at 48.4, a medium one under 52.5.
+            Peak = Math.Min(Highest, Size == FloodSize.Big ? rng.Range(58, 60) : Size == FloodSize.Medium ? rng.Range(47.5, 49.3)
+                            : rng.Range(43.3, 44.5));
+            Streets = CityStreets;
             _phase1 = rng.Range(0, 2 * Math.PI);
             _phase2 = rng.Range(0, 2 * Math.PI);
 
             length = Math.Max(0.5, Math.Min(1.5, length));
-            double climb = Village ? 150 : 210, under = Streets - 1;
+            double climb = 210, under = Streets - 1;
             _climb = Math.Max(climb * length, (Streets - Flat - Creep) / MostSpeed);
             _surging = (Rise - climb) * length;
             while ((Peak - Streets) * (1 + Surge) / Surged(_surging) > MostSpeed) _surging += 1;
@@ -53,7 +50,6 @@ namespace Disasters.Flood
         private FloodPlan(FloodPlan of, double at, double takes)
         {
             Size = of.Size;
-            Village = of.Village;
             Peak = of.Peak;
             Streets = of.Streets;
             _climb = of._climb;

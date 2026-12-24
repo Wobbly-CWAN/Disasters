@@ -93,7 +93,7 @@ namespace Disasters
                 return;
             }
             if (call.Player == null) { call.Error("no player"); return; }
-            if (!FloodEvent.Summon(call.Player, words.Seed, words.Size, words.Village, words.Fast)) call.Error(FloodEvent.LastRefusal ?? "no flood");
+            if (!FloodEvent.Summon(call.Player, words.Seed, words.Size, words.Fast)) call.Error(FloodEvent.LastRefusal ?? "no flood");
             else call.Reply("Flood");
         }
 

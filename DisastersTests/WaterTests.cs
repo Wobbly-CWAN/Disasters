@@ -466,7 +466,7 @@ internal static class WaterTests
         _check("M6 one faulty thing stops none of the others, and the guard's step can't stop the put-back", missed.Count == 0, string.Join("; ", missed.Take(3)));
 
         bool curve = true;
-        var plan = new FloodPlan(7, FloodSize.Big, false);
+        var plan = new FloodPlan(7, FloodSize.Big);
         foreach (double at in new[] { 100.0, 400, 700 })
         {
             var stop = plan.Fall(at, 30);

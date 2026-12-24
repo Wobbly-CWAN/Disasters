@@ -106,18 +106,21 @@ internal static class FloodEventTests
     private static void Words()
     {
         var wrong = new List<string>();
-        void Want(string line, bool fine, FloodSize? size = null, bool? village = null, int fast = 1, uint? seed = null)
+        void Want(string line, bool fine, FloodSize? size = null, int fast = 1, uint? seed = null)
         {
             bool read = FloodWords.TryRead(line.Split(' ', StringSplitOptions.RemoveEmptyEntries), out var w);
-            if (read != fine || fine && (w.Size != size || w.Village != village || w.Fast != fast || w.Seed != seed))
-                wrong.Add($"'{line}': {read} {w.Size} {w.Village} x{w.Fast} {w.Seed}");
+            if (read != fine || fine && (w.Size != size || w.Fast != fast || w.Seed != seed))
+                wrong.Add($"'{line}': {read} {w.Size} x{w.Fast} {w.Seed}");
         }
         Want("", true);
-        Want("small x5 123", true, FloodSize.Small, null, 5, 123);
-        Want("123 x5 small", true, FloodSize.Small, null, 5, 123);
-        Want("city x9", true, FloodSize.Small, false, 5);
-        Want("x2 village big", true, FloodSize.Big, true, 2);
-        Want("village", true, FloodSize.Small, true);
+        Want("small x5 123", true, FloodSize.Small, 5, 123);
+        Want("123 x5 small", true, FloodSize.Small, 5, 123);
+        Want("city x9", true, FloodSize.Small, 5);
+        Want("x2 city big", true, FloodSize.Big, 2);
+        Want("city", true, FloodSize.Small);
+        Want("small city x5", true, FloodSize.Small, 5);
+        Want("city city", false);
+        Want("village", false);
         Want("huge", false);
         Want("small big", false);
         Want("x", false);
@@ -160,7 +163,7 @@ internal static class FloodEventTests
     {
         var plan = TornadoPlan.Summon(3, TornadoKind.Normal, new Point2(0, 0), 0);
         double breaks = FlyingPlan.BreakAge(plan);
-        var flood = new FloodPlan(3, FloodSize.Small, false);
+        var flood = new FloodPlan(3, FloodSize.Small);
         var wrong = new List<string>();
         const double step = 0.5;
         foreach (bool tornado in new[] { false, true })
@@ -234,7 +237,7 @@ internal static class FloodEventTests
         bool Call(double length, double fast)
         {
             siren = Free();
-            run = new FloodRun(new FloodPlan(5, FloodSize.Small, false, length), fast);
+            run = new FloodRun(new FloodPlan(5, FloodSize.Small, length), fast);
             return siren;
         }
         tornados.Add(new VortexEntry { Born = Warning.Length, Warning = Warning.Length });
@@ -265,7 +268,7 @@ internal static class FloodEventTests
                 foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big })
                     foreach (double length in new[] { 0.5, 1, 1.5 })
                     {
-                        var plan = new FloodPlan(seed, size, seed % 2 == 0, length);
+                        var plan = new FloodPlan(seed, size, length);
                         foreach (double fast in new[] { 1.0, 3, 5 })
                         {
                             var run = new FloodRun(plan, fast);
@@ -300,7 +303,7 @@ internal static class FloodEventTests
     private static void Stops()
     {
         var wrong = new List<string>();
-        var plan = new FloodPlan(7, FloodSize.Small, false);
+        var plan = new FloodPlan(7, FloodSize.Small);
         const double step = 0.02;
         foreach (var phase in new[] { FloodPhase.Warning, FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall })
         {

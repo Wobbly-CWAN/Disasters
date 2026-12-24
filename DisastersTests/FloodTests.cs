@@ -25,6 +25,7 @@ internal static class FloodTests
         SeaDepth.Load();
         _check("B471 the map of the bed loads", SeaDepth.Error == null, SeaDepth.Error ?? "");
         Plan();
+        Real();
         var old = OldMap();
         Bed(old);
         var roads = Roads();
@@ -42,20 +43,19 @@ internal static class FloodTests
     private static void Plan()
     {
         var worst = new List<string>();
-        double fastest = 0, firstLater = double.MaxValue, lastLater = 0, firstVillage = double.MaxValue, lastVillage = 0;
+        double fastest = 0, firstLater = double.MaxValue, lastLater = 0;
         int plans = 0;
         var sizes = new int[4];
         for (uint seed = 1; seed <= 2000; seed++)
-            foreach (bool village in new[] { false, true })
                 foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big })
                 {
                     double length = seed % 3 == 0 ? 0.5 : seed % 3 == 1 ? 1 : 1.5;
-                    var plan = new FloodPlan(seed, size, village, length);
+                    var plan = new FloodPlan(seed, size, length);
                     plans++;
-                    if (size == FloodSize.Random && !village) sizes[(int)plan.Size]++;
-                    double low = plan.Size == FloodSize.Big ? 58 : plan.Size == FloodSize.Medium ? 45 : plan.Village ? 25.3 : 41;
-                    double top = plan.Size == FloodSize.Big ? 60 : plan.Size == FloodSize.Medium ? 48 : plan.Village ? 26.7 : 42;
-                    if (plan.Peak < low || plan.Peak > top || plan.Village != (village && plan.Size == FloodSize.Small))
+                    if (size == FloodSize.Random) sizes[(int)plan.Size]++;
+                    double low = plan.Size == FloodSize.Big ? 58 : plan.Size == FloodSize.Medium ? 47.5 : 43.3;
+                    double top = plan.Size == FloodSize.Big ? 60 : plan.Size == FloodSize.Medium ? 49.3 : 44.5;
+                    if (plan.Peak < low || plan.Peak > top)
                         worst.Add($"{seed} {size}: peak {plan.Peak:F2}");
                     double over = plan.Begins(FloodPhase.After), before = plan.LevelAt(0), highest = 0;
                     if (before != 6.5 || plan.LevelAt(over) != 6.5 || plan.LevelAt(over + 1000) != 6.5) worst.Add($"{seed} {size}: ends");
@@ -72,26 +72,17 @@ internal static class FloodTests
                     double climbed = plan.Begins(FloodPhase.Streets), reached = 0;
                     while (plan.LevelAt(reached) < plan.Streets - 1e-6 && reached < over) reached += 0.5;
                     if (Math.Abs(plan.LevelAt(climbed) - plan.Streets) > 1e-6) worst.Add($"{seed} {size}: climb's end");
-                    if (plan.Village)
-                    {
-                        firstVillage = Math.Min(firstVillage, reached);
-                        lastVillage = Math.Max(lastVillage, reached);
-                    }
-                    else
-                    {
-                        firstLater = Math.Min(firstLater, reached);
-                        lastLater = Math.Max(lastLater, reached);
-                    }
+                    firstLater = Math.Min(firstLater, reached);
+                    lastLater = Math.Max(lastLater, reached);
                 }
         _check("B470 2,000 seeds: from exactly 6.5 and back to it, the peak inside its size, never falls while rising",
                worst.Count == 0, worst.Count == 0 ? $"{plans} plans, sizes {sizes[1]}/{sizes[2]}/{sizes[3]}" : string.Join("; ", worst.Take(5)));
         _check("B470 never over 0.25 m/s", fastest <= FloodPlan.MostSpeed + 1e-9, $"{fastest:F3}");
-        _check("B470 the climb ends at the streets' level, reached after 260 to 280 s, the village's after 200 to 220 s",
-               firstLater >= 260 && lastLater <= 280 && firstVillage >= 200 && lastVillage <= 220,
-               $"{firstLater:F0} to {lastLater:F0}, village {firstVillage:F0} to {lastVillage:F0} s");
+        _check("B470 the climb ends at the streets' level, reached after 260 to 280 s",
+               firstLater >= 260 && lastLater <= 280, $"{firstLater:F0} to {lastLater:F0} s");
 
-        var one = new FloodPlan(7, FloodSize.Big, false);
-        var again = new FloodPlan(7, FloodSize.Big, false);
+        var one = new FloodPlan(7, FloodSize.Big);
+        var again = new FloodPlan(7, FloodSize.Big);
         double rate = 0;
         for (double t = 1; t < one.Begins(FloodPhase.After); t += 7)
         {
@@ -119,6 +110,38 @@ internal static class FloodTests
             ended &= twice.LevelAt(at + 10) == stop.LevelAt(at + 10) && twice.LevelAt(at + 190) == 6.5;
         }
         _check("B470 ended early from any phase: down to 6.5 in the time given, twice too", ended, "");
+    }
+
+    // B581 and B582: every flood is a real one in the city, and every peak has a respawn stop near over it.
+    private static void Real()
+    {
+        const double street = 40.0;
+        var wrong = new List<string>();
+        double lowest = double.MaxValue, shortest = double.MaxValue, last = double.MaxValue;
+        double highSmall = 0, highMedium = 0;
+        for (uint seed = 1; seed <= 2000; seed++)
+        {
+            foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium })
+            {
+                var plan = new FloodPlan(seed, size);
+                if (plan.Size == FloodSize.Small) highSmall = Math.Max(highSmall, plan.Peak);
+                if (plan.Size == FloodSize.Medium) highMedium = Math.Max(highMedium, plan.Peak);
+                lowest = Math.Min(lowest, plan.Peak);
+                double deep = 0;
+                for (double t = plan.Begins(FloodPhase.Climb); t < plan.Begins(FloodPhase.Fall); t += 0.5)
+                    if (plan.LevelAt(t) - street >= 1.2) deep += 0.5;
+                shortest = Math.Min(shortest, deep);
+                if (plan.Size != FloodSize.Small) continue;
+                double top = plan.Begins(FloodPhase.High);
+                last = Math.Min(last, plan.LevelAt(top) - plan.LevelAt(top - 60));
+            }
+        }
+        _check("B581 2,000 seeds: every peak at least 43.3, 3.3 m over a street, 1.2 m there for 150 s before the fall, a small rise ends with 1.2 m in 60 s",
+               lowest >= 43.3 && lowest - street >= 3.3 - 1e-9 && shortest >= 150 && last >= 1.2,
+               $"lowest peak {lowest:F2}, {lowest - street:F1} m over the street, {shortest:F0} s, last minute {last:F2} m");
+        _check("B582 every small peak has 3 m to the stop at 48.4, every medium one to the stop at 52.5",
+               highSmall + 3 < 48.4 && highMedium + 3 < 52.5 && SafeGround.Stops.Any(s => Math.Abs(s.Y - 48.4) < 0.2)
+               && SafeGround.Stops.Any(s => Math.Abs(s.Y - 52.5) < 0.2), $"small {highSmall:F2}, medium {highMedium:F2}");
     }
 
     private static byte[] OldMap()

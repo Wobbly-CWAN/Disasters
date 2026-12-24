@@ -105,7 +105,7 @@ namespace DisastersSelfTest
             Check("J2 the console sets the length", Mathf.Approximately(Settings.FloodLength.Value, 0.5f), $"{Settings.FloodLength.Value}");
             yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
             var run = FloodEvent.Run;
-            Check("J2 the console starts the flood", run != null && run.Plan.Size == FloodSize.Small && !run.Plan.Village, FloodEvent.LastRefusal ?? "");
+            Check("J2 the console starts the flood", run != null && run.Plan.Size == FloodSize.Small, FloodEvent.LastRefusal ?? "");
             if (run == null) yield break;
             float t0 = Time.realtimeSinceStartup;
             var phases = new List<FloodPhase> { FloodPhase.Warning };
@@ -146,7 +146,7 @@ namespace DisastersSelfTest
             Info($"DATA J2 the flood took {Time.realtimeSinceStartup - t0:F0} s, highest {highest:F2}; told: {string.Join(" | ", F4Told)}");
             Check("J2 the flood ends by itself, phases in order", FloodEvent.Run == null && phases.SequenceEqual(new[] { FloodPhase.Warning,
                   FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall, FloodPhase.After }), string.Join(" ", phases));
-            Check("J2 the peak is 41 to 42", highest > 40.8 && highest < 42.2, $"{highest:F2}");
+            Check("J2 the peak is 43.3 to 44.5", highest > 43.1 && highest < 44.7, $"{highest:F2}");
             var off = new Outcome();
             yield return Until(() => !Wet.HighWater.On, 130f, off);
             Check("J2 high water is off and the sea is flat", off.Ok && Math.Abs(ModSea.Level - F23Flat) < 0.01, $"level {ModSea.Level:F2}");

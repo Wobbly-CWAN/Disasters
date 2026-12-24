@@ -65,8 +65,8 @@ namespace Disasters
             // A new name: worlds that saved the old range's 3 would otherwise keep it.
             MostAtOnce = File.Bind("Tornados", "MostTornados", 5, mostHelp, new AcceptableValueRange<int>(1, 5));
             const string floodsHelp = "Off: no floods at all, not even from the button.";
-            const string sizeHelp = "Small: the village's or the city's streets, by where you are. Medium: the city's first floors. " +
-                "Big: up to the farm. Random: mostly small.";
+            const string sizeHelp = "Small: over your head in the city's streets. Medium: over its first floors. Big: up to the farm. " +
+                "The village lies lower and goes under in all of them. Random: mostly small.";
             const string lengthHelp = "1 is about 23 minutes from the sirens to dry land.";
             const string swimHelp = "How long you can swim before you tire. Holding on to something or standing rests you.";
             const string floatingHelp = "Cars, crates and other things that float in a flood. Fewer is lighter on a slow PC.";

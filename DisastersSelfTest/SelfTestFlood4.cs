@@ -211,7 +211,7 @@ namespace DisastersSelfTest
             yield return Teleport(F23Street);
             Settings.Floods.Value = false;
             var refusal = FloodEvent.Refusal(Presser);
-            bool summoned = FloodEvent.Summon(Presser, F4Seed, FloodSize.Small, false, 1);
+            bool summoned = FloodEvent.Summon(Presser, F4Seed, FloodSize.Small, 1);
             yield return Wait(2f);
             Check("G8 with floods off the button is greyed and nothing starts", refusal != null && !summoned && !FloodEvent.Live, refusal ?? "not refused");
             Settings.Floods.Value = true;
@@ -244,7 +244,7 @@ namespace DisastersSelfTest
         private IEnumerator F4Summon(string id, FloodSize size, double fast, Outcome started)
         {
             F4Told.Clear();
-            bool asked = FloodEvent.Summon(Presser, F4Seed, size, false, fast);
+            bool asked = FloodEvent.Summon(Presser, F4Seed, size, fast);
             yield return Until(() => FloodEvent.Run != null || !FloodEvent.Live, 5f, new Outcome());
             started.Ok = asked && FloodEvent.Run != null;
             Check($"{id} the flood starts", started.Ok, FloodEvent.LastRefusal ?? "");
@@ -369,7 +369,7 @@ namespace DisastersSelfTest
             var want = new[] { FloodTexts.Streets, FloodTexts.Fall, FloodTexts.Over };
             Check("G1 the headlines are told", want.All(F4Told.Contains) && F4Told.Any(t => t == FloodTexts.High || t == FloodTexts.HighInStorm)
                   && F4Told.Any(t => t == FloodTexts.WarningSirens || t == FloodTexts.WarningQuiet), string.Join(" | ", F4Told));
-            Check("G1 the peak is 41 to 42", highest > 40.8 && highest < 42.2, $"highest {highest:F2}, planned {plan.Peak:F2}");
+            Check("G1 the peak is 43.3 to 44.5", highest > 43.1 && highest < 44.7, $"highest {highest:F2}, planned {plan.Peak:F2}");
             Check("G1 high water is off within 120 s of the end", after > 0f && !Wet.HighWater.On && over - after <= 122f, $"{over - after:F0} s");
             if (lastSiren > 0f) Check("G1 sirens only in the first 60 s", lastSiren <= 62f, $"last on at {lastSiren:F0} s");
             else Skip("G1 sirens only in the first 60 s", "none sounded");

@@ -368,7 +368,7 @@ namespace DisastersSelfTest
 
             // The flood.
             Settings.FloodSize.Value = FloodSize.Medium;
-            bool asked = FloodEvent.Summon(Presser, F5Seed, FloodSize.Medium, false, 1);
+            bool asked = FloodEvent.Summon(Presser, F5Seed, FloodSize.Medium, 1);
             yield return F5Wait("flood begins", () => FloodEvent.Run != null || !FloodEvent.Live, 5f, () => FloodEvent.Debug());
             var run = FloodEvent.Run;
             Check("H the flood starts", asked && run != null, FloodEvent.LastRefusal ?? "");
@@ -843,7 +843,7 @@ namespace DisastersSelfTest
             Disasters.Tuning.FloatTier = 3;
             F5Stand(_f4Roof + Vector3.up * 0.5f);
             yield return Wait(3f);
-            bool asked = FloodEvent.Summon(Presser, F5Seed, FloodSize.Medium, false, 1);
+            bool asked = FloodEvent.Summon(Presser, F5Seed, FloodSize.Medium, 1);
             yield return F5Wait("second flood begins", () => FloodEvent.Run != null || !FloodEvent.Live, 5f, () => FloodEvent.Debug());
             var run = FloodEvent.Run;
             if (!asked || run == null) { Skip(name, "no second flood: " + FloodEvent.LastRefusal); yield break; }

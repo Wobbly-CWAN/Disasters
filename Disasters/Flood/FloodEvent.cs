@@ -15,13 +15,10 @@ namespace Disasters.Flood
         {
             internal uint Seed;
             internal FloodSize Size;
-            internal bool? Village;
             internal double Fast;
             internal ModPlayer Presser;
         }
 
-        // Where a small flood is the village's: most players stand in this box, under this height.
-        private const float VillageWest = 230, VillageEast = 600, VillageSouth = -60, VillageNorth = 290, VillageUnder = 38;
         private const float Shown = 6f;
 
         private static Request _asked;
@@ -86,12 +83,12 @@ namespace Disasters.Flood
         internal static bool Start(uint seed)
         {
             if (!CanStart(out _)) return false;
-            Ask(seed, Settings.FloodSize.Value, null, 1, null);
+            Ask(seed, Settings.FloodSize.Value, 1, null);
             return true;
         }
 
         /// <summary>A flood a player asked for. It begins in the next physics step.</summary>
-        internal static bool Summon(ModPlayer presser, uint? seed = null, FloodSize? size = null, bool? village = null, double fast = 1)
+        internal static bool Summon(ModPlayer presser, uint? seed = null, FloodSize? size = null, double fast = 1)
         {
             LastRefusal = null;
             var refusal = Refusal(presser);
@@ -103,13 +100,13 @@ namespace Disasters.Flood
                 ModMenu.Refresh();
                 return false;
             }
-            Ask(seed ?? (uint)DateTime.UtcNow.Ticks, size ?? Settings.FloodSize.Value, village, fast, presser);
+            Ask(seed ?? (uint)DateTime.UtcNow.Ticks, size ?? Settings.FloodSize.Value, fast, presser);
             return true;
         }
 
-        private static void Ask(uint seed, FloodSize size, bool? village, double fast, ModPlayer presser)
+        private static void Ask(uint seed, FloodSize size, double fast, ModPlayer presser)
         {
-            _asked = new Request { Seed = seed, Size = size, Village = village, Fast = fast, Presser = presser };
+            _asked = new Request { Seed = seed, Size = size, Fast = fast, Presser = presser };
             ModMenu.Refresh();
         }
 
@@ -125,8 +122,7 @@ namespace Disasters.Flood
                 ModMenu.Refresh();
                 return;
             }
-            bool village = asked.Village ?? MostInVillage();
-            var plan = new FloodPlan(asked.Seed, asked.Size, village, Settings.FloodLength.Value);
+            var plan = new FloodPlan(asked.Seed, asked.Size, Settings.FloodLength.Value);
             // Before there is a run: its own warning would count as one that is on.
             _siren = Sirens.Free;
             _from = (asked.Presser?.Position ?? Net.LocalPlayers.Select(p => p.Position).FirstOrDefault(p => p.HasValue)) ?? Vector3.zero;
@@ -146,23 +142,11 @@ namespace Disasters.Flood
             Weather.ModSea.Swim = Tired.Lift;
             Storm.Request();
             All(_siren && Sirens.Audible ? FloodTexts.WarningSirens : FloodTexts.WarningQuiet);
-            Plugin.Write.LogInfo($"flood: {plan.Size}, {(plan.Village ? "village" : "city")}, seed {asked.Seed}, peak {plan.Peak:F1}, " +
+            Plugin.Write.LogInfo($"flood: {plan.Size}, seed {asked.Seed}, peak {plan.Peak:F1}, " +
                 $"length {Settings.FloodLength.Value:F2}{(asked.Fast > 1 ? $", x{Math.Min(asked.Fast, FloodRun.MostFast):F0} after the warning (testing)" : "")}; " +
                 string.Join(", ", new[] { FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall, FloodPhase.After }
                     .Select(p => $"{p} at {plan.Begins(p):F0} s")) + (_siren ? "; with sirens" : ""));
             ModMenu.Refresh();
-        }
-
-        private static bool MostInVillage()
-        {
-            int all = 0, there = 0;
-            foreach (var player in Net.LocalPlayers)
-            {
-                if (!(player.Position is Vector3 at)) continue;
-                all++;
-                if (at.x >= VillageWest && at.x <= VillageEast && at.z >= VillageSouth && at.z <= VillageNorth && at.y < VillageUnder) there++;
-            }
-            return there * 2 > all;
         }
 
         // ------------------------------------------------------------------ running
@@ -195,7 +179,7 @@ namespace Disasters.Flood
                 Tired.Step(Time.fixedDeltaTime, Settings.FloodSwim.Value,
                            (player, spent) => Tell(player, spent ? FloodTexts.Spent : FloodTexts.Tired));
                 Townsfolk.Step();
-                if (!_run.Plan.Village && Weather.ModSea.Level > _run.Plan.Streets - 1) WetTraffic.Stop();
+                if (Weather.ModSea.Level > _run.Plan.Streets - 1) WetTraffic.Stop();
                 if (_storm.Due(Engine.Clock.Now) && StormWanted) Storm.Request();
             }
             catch (Exception e) { Fail(e); }
