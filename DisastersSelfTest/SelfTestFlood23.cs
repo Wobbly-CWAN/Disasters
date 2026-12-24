@@ -294,10 +294,11 @@ namespace DisastersSelfTest
 
         // By name: as many of each as before; by place: how many have none of their name within 1.5 m.
         private void F23Count(string id, List<F23Thing> before, float over = F23Flat, bool places = true, Tracked skip = null,
-                              GameObject ignorePlace = null)
+                              GameObject ignorePlace = null, bool swaps = false)
         {
             if (before == null || before.Count == 0) { Skip(id + " every name's count is as before", "nothing was counted before"); return; }
             var now = F23Census(over, skip);
+            if (swaps) before = F23Swaps(id, before, now);
             var differ = new List<string>();
             foreach (var name in before.Concat(now).Select(t => t.Name).Distinct().OrderBy(n => n))
             {
@@ -324,6 +325,25 @@ namespace DisastersSelfTest
             foreach (var line in off.Take(10)) Info($"DATA {id} off {line}");
             if (looked.Count == 0) Skip($"{id} nothing is over 1.5 m from its place", "nothing but own things and the dice");
             else Check($"{id} nothing is over 1.5 m from its place", off.Count == 0, $"{off.Count} of {looked.Count}: {string.Join("; ", off.Take(4))}");
+        }
+
+        // The game swaps a scene's thing for a "(Clone)" when it crosses a chunk border: a missing one with an extra clone
+        // at its old place is that thing. Both are taken out of what is counted; what is left of before is returned.
+        private List<F23Thing> F23Swaps(string id, List<F23Thing> before, List<F23Thing> now)
+        {
+            var left = before.ToList();
+            foreach (var thing in before)
+            {
+                if (left.Count(t => t.Name == thing.Name) <= now.Count(t => t.Name == thing.Name)) continue;
+                var clone = now.Where(t => t.Name.EndsWith("(Clone)", StringComparison.Ordinal) && (t.At - thing.At).magnitude <= 1.5f
+                                           && now.Count(n => n.Name == t.Name) > left.Count(b => b.Name == t.Name))
+                    .OrderBy(t => (t.At - thing.At).sqrMagnitude).FirstOrDefault();
+                if (clone == null) continue;
+                Info($"DATA {id} swapped {thing.Name} from {thing.At:F1} is {clone.Name} at {clone.At:F1}");
+                left.Remove(thing);
+                now.Remove(clone);
+            }
+            return left;
         }
 
         // The player's own things, each by its object.

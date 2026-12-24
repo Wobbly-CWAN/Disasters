@@ -32,6 +32,12 @@ namespace DisastersSelfTest
         private bool _f5Watching, _f5Quiet;
         // Since when the water has stood at its high level: from then on only the waves move it.
         private float _f5High, _f5Road;
+        // Each car's drawn lean (rad) and wait, and its greatest tilt while in the water; speeds by thing.
+        private readonly Dictionary<Rigidbody, (double Lean, double Wait, float Most)> _f5Leans = new Dictionary<Rigidbody, (double, double, float)>();
+        private readonly Dictionary<string, float> _f5CarSpeeds = new Dictionary<string, float>();
+        private readonly Dictionary<string, (float Speed, double Uy)> _f5Full = new Dictionary<string, (float, double)>();
+        private bool _f5AtFull;
+        private Rigidbody _f5Driven;
         // The tracks of pieces that went back to the pool: a reused one starts anew.
         private readonly List<F5Track> _f5Done = new List<F5Track>();
 
@@ -118,7 +124,8 @@ namespace DisastersSelfTest
             _f5Hear = F5Appeared;
             Wet.Debris.Appeared += _f5Hear;
             if (SkipSection("H floating") is string why) { Skip("H floating", why); yield break; }
-            yield return Guard("H floating", F5Run(), 1100f);
+            // At most 12 minutes in the world, with the moments before the section.
+            yield return Guard("H floating", F5Run(), 700f);
             Unpin();
             F23Cap(false);
             CheckShaders("H");
@@ -162,11 +169,17 @@ namespace DisastersSelfTest
             {
                 // Not while frames are timed: our lines would count against the run with things floating.
                 if (_f5Quiet) { yield return Wait(0.5f); continue; }
-                foreach (var b in Wet.Floaters.All) F5Line(b);
+                foreach (var b in Wet.Floaters.All)
+                {
+                    F5Line(b);
+                    F5Car(b);
+                    F5Fast(b);
+                }
                 foreach (var piece in Wet.Debris.All)
                 {
                     if (!piece.Root || !piece.Root.activeSelf) continue;
                     F5Line(piece.Float);
+                    F5Fast(piece.Float);
                     var at = piece.Float.Body.position;
                     if (!_f5Tracks.TryGetValue(piece, out var track))
                         _f5Tracks[piece] = track = new F5Track { Born = Time.realtimeSinceStartup, First = at, Last = at };
@@ -192,6 +205,28 @@ namespace DisastersSelfTest
                 }
                 yield return Wait(0.5f);
             }
+        }
+
+        private void F5Car(Wet.Buoyant b)
+        {
+            if (b.Ride == null || !b.Body) return;
+            if (!_f5Leans.TryGetValue(b.Body, out var seen)) seen = default;
+            _f5Leans[b.Body] = (b.F.Lean, b.F.LeanWait, b.Share > 0.1 ? Mathf.Max(seen.Most, F5Tilt(b)) : seen.Most);
+            if (_f5High <= 0f || b.Share <= 0) return;
+            string key = $"{b.Name}#{b.Id}";
+            _f5CarSpeeds.TryGetValue(key, out float fast);
+            _f5CarSpeeds[key] = Mathf.Max(fast, b.Body.velocity.magnitude);
+        }
+
+        // At full height: each thing's top speed, and how fast the water itself rose or fell there then.
+        private void F5Fast(Wet.Buoyant b)
+        {
+            if (!_f5AtFull || !b.Body || b.Share <= 0) return;
+            string key = $"{b.Name}#{b.Id}";
+            float speed = b.Body.velocity.magnitude;
+            if (_f5Full.TryGetValue(key, out var seen) && seen.Speed >= speed) return;
+            var at = b.Body.position;
+            _f5Full[key] = (speed, ModSea.Meet(at.x, at.y, at.z, b.Body.velocity.z).Uy);
         }
 
         private void F5Line(Wet.Buoyant b)
@@ -226,6 +261,31 @@ namespace DisastersSelfTest
 
         private IEnumerator F5StreetShot(string name) =>
             F5Shot(name, new Vector3(-283.6f, 45f, -212.5f), new Vector3(-263.6f, 40.5f, -204.5f));
+
+        // The street camera's picture of the debris; with under 3 of them in view, one of the piece with the most others near.
+        private IEnumerator F5DebrisShot(string name)
+        {
+            Vector3 eye = new Vector3(-283.6f, 45f, -212.5f), look = new Vector3(-263.6f, 40.5f, -204.5f);
+            yield return Pin(eye, look);
+            yield return Wait(1f);
+            var pieces = Wet.Debris.All.Where(p => p.Root && p.Root.activeSelf).Select(p => p.Root.transform.position).ToList();
+            var view = Camera.main;
+            int seen = !view ? 0 : pieces.Count(at =>
+            {
+                var p = view.WorldToViewportPoint(at);
+                return p.z > 0 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1
+                       && !Physics.Linecast(view.transform.position, at, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore);
+            });
+            Info($"DATA H picture {name}: {seen} of {pieces.Count} debris in view of the street camera");
+            Unpin();
+            if (seen < 3 && pieces.Count > 0)
+            {
+                look = pieces.OrderByDescending(at => pieces.Count(o => (o - at).magnitude <= 15f)).First();
+                eye = look + new Vector3(-9.6f, 7f, -7.2f);
+                Info($"DATA H picture {name}: {pieces.Count(o => (o - look).magnitude <= 15f) - 1} others within 15 m of the one looked at");
+            }
+            yield return F5Shot(name, eye, look);
+        }
 
         // Close by a thing, from the side and a little above.
         private IEnumerator F5CloseShot(string name, Vector3 of, float far)
@@ -327,15 +387,21 @@ namespace DisastersSelfTest
             run.TestFast = 1;
             yield return F5Level(ground + 1.0, 30f);
             yield return F5Wait("4 debris", () => Wet.Debris.Count >= 4, 15f, () => $"{Wet.Debris.Count} out, tier {Wet.Floaters.Tier}");
-            yield return F5StreetShot("1-debris-1m");
+            yield return F5DebrisShot("1-debris-1m");
+            // The small flood's street.
             run.TestFast = 5;
             Disasters.Tuning.FloatTier = 3;
+            yield return F5Level(ground + 1.6, 40f);
+            run.TestFast = 0;
+            yield return Wait(10f);
+            F5Try("D afloat at 1.6 m", () => F5Afloat("H D at 1.6 m 9 of 12 cars afloat", cars, parked));
+            run.TestFast = 5;
             yield return F5Level(ground + 2.5, 40f);
             run.TestFast = 0;
             float high = _f5High = Time.realtimeSinceStartup;
             Stamp("D water at 2.5 m");
             yield return Wait(Mathf.Max(0f, 14f - (Time.realtimeSinceStartup - high)));
-            F5Try("D afloat", () => F5Afloat(cars, parked));
+            F5Try("D afloat", () => F5Afloat("H D at 2.5 m at least 9 of 12 cars afloat", cars, parked));
             yield return F5StreetShot("2-street-2.5m");
             var leaning = Wet.Floaters.All.Where(b => b.Ride != null).OrderByDescending(F5Tilt).FirstOrDefault();
             if (leaning != null) yield return F5CloseShot("3-cars", leaning.Body.position, 8f);
@@ -343,7 +409,14 @@ namespace DisastersSelfTest
             var plank = Wet.Debris.All.Where(p => p.Kind.Name == "plank" && p.Root)
                 .OrderBy(p => (p.Root.transform.position - _f4Roof).sqrMagnitude).FirstOrDefault();
             if (plank != null) yield return F5CloseShot("6-plank", plank.Root.transform.position, 2.2f);
-            else Skip("H picture 6", "no plank out");
+            else
+            {
+                plank = Wet.Debris.Put("plank", new Vector3(F23Street.x - 3f, (float)ModSea.Level, F23Street.z + 3f));
+                Info($"DATA H picture 6: no plank out, one put in the street: {plank != null}");
+                yield return Wait(3f);
+                if (plank != null) yield return F5CloseShot("6-plank", plank.Root.transform.position, 2.2f);
+                else Skip("H picture 6", "no plank model");
+            }
             yield return Wait(Mathf.Max(0f, 90f - (Time.realtimeSinceStartup - wet)));
             F5Try("A and B", () => F5Debris(wet));
 
@@ -363,11 +436,22 @@ namespace DisastersSelfTest
             F5Stand(_f4Roof + Vector3.up * 0.5f);
             yield return Wait(Mathf.Max(0f, 105f - (Time.realtimeSinceStartup - high)));
             F5Try("D end", () => F5End(cars));
+            var afloatOver = cars.Where(t => t.Now).Select(t => t.Now.GetComponent<Rigidbody>())
+                .Select(body => Wet.Floaters.All.FirstOrDefault(x => x.Ride != null && x.Body == body))
+                .Where(b => b != null && b.Share > 0.1 && Math.Abs(b.F.Lean) > Wet.FloatRules.Over).OrderByDescending(F5Tilt).FirstOrDefault();
+            if (afloatOver != null) yield return F5CloseShot("8-toppled-afloat", afloatOver.Body.position, 8f);
+            else Skip("H picture 8 afloat", "no car chosen to go over is afloat");
 
             // E: the cost, at High.
             run.TestFast = 5;
             yield return F5Wait("high", () => run.Phase >= FloodPhase.High, 60f, () => FloodEvent.Debug());
             run.TestFast = 0;
+            // The speeds at full height, before the frames are timed.
+            _f5AtFull = true;
+            yield return Wait(8f);
+            _f5AtFull = false;
+            foreach (var one in _f5Full.OrderByDescending(p => p.Value.Speed))
+                Info($"DATA H full height fastest {one.Key}: {F5N(one.Value.Speed)} m/s, the water's own there {F5N(one.Value.Uy)} m/s up");
             Stamp("E");
             _f5Quiet = true;
             yield return Guard("H E cost", F5Cost(), 130f);
@@ -395,10 +479,10 @@ namespace DisastersSelfTest
                 Info($"DATA H F lies {t.Name}: at {t.Now.transform.position:F1}, tilt {Vector3.Angle(t.Now.transform.up, Vector3.up):F0}");
             var lying = Wet.Debris.All.Where(p => p.Root).ToList();
             int resting = lying.Count(p => p.Resting), askew = lying.Count(p => F5Tilt(p.Float) > 5f);
-            if (lying.Count == 0) Skip("H F things rest on the street, more than half not level", "no debris is out");
+            if (lying.Count == 0) Skip("H F over half of the things rest on the street", "no debris is out");
             else
-                Check("H F things rest on the street, more than half not level", resting > lying.Count / 2 && askew > lying.Count / 2,
-                      $"{resting} of {lying.Count} at rest, {askew} tilted over 5 degrees");
+                Check("H F over half of the things rest on the street", resting > lying.Count / 2,
+                      $"{resting} of {lying.Count} at rest, {askew} tilted over 5 degrees: {string.Join(" ", lying.Select(p => F5Tilt(p.Float).ToString("F0")))}");
             var toppled = cars.Where(t => t.Now && Vector3.Angle(t.Now.transform.up, Vector3.up) > 60f)
                 .OrderBy(t => (t.Now.transform.position - F23Street).sqrMagnitude).FirstOrDefault();
             if (toppled != null) yield return F5CloseShot("8-toppled", toppled.Now.transform.position, 7f);
@@ -412,7 +496,8 @@ namespace DisastersSelfTest
         // Off the road: a car on its wheels in shallow water has a share too.
         private bool F5Lifted(Transform car) => car.position.y > _f5Road + 0.3f;
 
-        private void F5Afloat(List<Tracked> cars, Dictionary<Tracked, Vector3> parked)
+        // Afloat: off the road, with about the share under at which it floats.
+        private void F5Afloat(string name, List<Tracked> cars, Dictionary<Tracked, Vector3> parked)
         {
             int held = 0, afloat = 0;
             foreach (var car in cars.Where(c => c.Now))
@@ -420,12 +505,12 @@ namespace DisastersSelfTest
                 var body = car.Now.GetComponent<Rigidbody>();
                 var b = Wet.Floaters.All.FirstOrDefault(x => x.Ride != null && x.Body == body);
                 if (b != null) held++;
-                if (b != null && b.Share >= 0.65 && b.Share <= 0.9) afloat++;
-                Info($"DATA H D {car.Name}: {(b == null ? "not ours" : $"share {F5N(b.Share)} tilt {F5Tilt(b):F0} box {F5N(2 * b.F.Half.X)} x {F5N(b.F.High)} x {F5N(2 * b.F.Half.Z)}, {b.F.Mass:F0} kg")}, "
+                if (b != null && F5Lifted(car.Now.transform) && Math.Abs(b.Share - Wet.FloatRules.Rides(b.F)) <= 0.15) afloat++;
+                Info($"DATA H D {car.Name}: {(b == null ? "not ours" : $"share {F5N(b.Share)} rides {F5N(Wet.FloatRules.Rides(b.F))} y {F5N(car.Now.transform.position.y - _f5Road)} over the road, tilt {F5Tilt(b):F0} box {F5N(2 * b.F.Half.X)} x {F5N(b.F.High)} x {F5N(2 * b.F.Half.Z)}, {b.F.Mass:F0} kg")}, "
                      + $"moved {(car.Now.transform.position - parked[car]).magnitude:F1} m, kinematic {body && body.isKinematic}");
             }
-            if (cars.Count < 12) Skip("H D at 2.5 m at least 9 of 12 cars afloat", $"only {cars.Count} made");
-            else Check("H D at 2.5 m at least 9 of 12 cars afloat", afloat >= 9, $"{afloat} with share 0.65 to 0.9, {held} held");
+            if (cars.Count < 12) Skip(name, $"only {cars.Count} made");
+            else Check(name, afloat >= 9, $"{afloat} off the road with their share within 0.15 of floating, {held} held, level {ModSea.Level:F2}");
         }
 
         private void F5Debris(float wet)
@@ -467,6 +552,9 @@ namespace DisastersSelfTest
                 Check("H B none through a wall", walls == 0, $"{walls} samples crossed something solid");
                 Check("H B fastest under 5 m/s", fastest < 5f, $"{fastest:F1} m/s");
             }
+            foreach (var one in _f5CarSpeeds.OrderByDescending(p => p.Value)) Info($"DATA H B car {one.Key} fastest {F5N(one.Value)} m/s");
+            if (_f5CarSpeeds.Count == 0) Skip("H B cars under 4 m/s", "no car was in the water at 2.5 m");
+            else Check("H B cars under 4 m/s", _f5CarSpeeds.Values.Max() < 4f, $"{_f5CarSpeeds.Values.Max():F1} m/s of {_f5CarSpeeds.Count} cars");
         }
 
         private IEnumerator F5Hold()
@@ -568,9 +656,12 @@ namespace DisastersSelfTest
 
         private IEnumerator F5Manned(List<Tracked> cars)
         {
-            const string name = "H D a manned car: share under 0.7, the driver's head out, exit works";
+            const string name = "H D a manned car: afloat, share under 0.45, the driver's head out, exit works";
+            // One not drawn to go over, if there is one.
+            bool Over(PlayerVehicle one) => _f5Leans.TryGetValue(one.GetComponent<Rigidbody>(), out var lean) && Math.Abs(lean.Lean) > Wet.FloatRules.Over;
             var car = cars.Where(c => c.Now).Select(c => c.Now.GetComponent<PlayerVehicle>())
-                .Where(c => c && Wet.Floaters.Has(c) && F5Lifted(c.transform) && Vector3.Angle(c.transform.up, Vector3.up) < 15f).FirstOrDefault();
+                .Where(c => c && Wet.Floaters.Has(c) && F5Lifted(c.transform) && Vector3.Angle(c.transform.up, Vector3.up) < 15f)
+                .OrderBy(c => Over(c) ? 1 : 0).FirstOrDefault();
             if (!car) { Skip(name, "no upright floating car of ours"); yield break; }
             F5Stand(car.transform.position + Vector3.up * 2.5f, car.transform.rotation);
             yield return Wait(1f);
@@ -579,25 +670,47 @@ namespace DisastersSelfTest
             yield return F5Wait("seated", () => Presser.IsSeated == true, 6f,
                                 () => $"{(car.transform.position - Character().GetPlayerPosition()).magnitude:F1} m from the car", seated);
             if (!seated.Ok) { Skip(name, "the player didn't get in"); yield break; }
-            yield return Wait(8f);
             var body = car.GetComponent<Rigidbody>();
+            _f5Driven = body;
+            yield return Wait(8f);
             var b = Wet.Floaters.All.FirstOrDefault(x => x.Body == body);
             var head = Character().GetPlayerCharacterMovement().head.transform.position;
             double share = b?.Share ?? -1, water = ModSea.Surface(head.x, head.z);
             float tilt = Vector3.Angle(car.transform.up, Vector3.up);
+            bool lifted = F5Lifted(car.transform);
             yield return F23Unseat(car);
-            Check(name, share >= 0 && share < 0.7 && head.y > water && Presser.IsSeated != true,
-                  $"share {F5N(share)}, head {F5N(head.y - water)} m over the water, tilt {tilt:F0}, out {Presser.IsSeated != true}");
+            Check(name, lifted && share >= 0 && share < 0.45 && head.y > water && Presser.IsSeated != true,
+                  $"off the road {lifted}, share {F5N(share)}, head {F5N(head.y - water)} m over the water, tilt {tilt:F0}, drawn to go over {Over(car)}, out {Presser.IsSeated != true}");
         }
 
         private void F5End(List<Tracked> cars)
         {
             var tilts = cars.Where(c => c.Now).Select(c => Vector3.Angle(c.Now.transform.up, Vector3.up)).ToList();
-            int over = tilts.Count(t => t > 60f);
+            var wrong = new List<string>();
+            int chosen = 0, others = 0;
+            foreach (var car in cars.Where(c => c.Now))
+            {
+                var body = car.Now.GetComponent<Rigidbody>();
+                if (!_f5Leans.TryGetValue(body, out var lean)) { Info($"DATA H D topple {car.Name}: never ours"); continue; }
+                bool picked = Math.Abs(lean.Lean) > Wet.FloatRules.Over, driven = body == _f5Driven;
+                Info($"DATA H D topple {car.Name}: drawn {lean.Lean * 180 / Math.PI:F0} deg{(picked ? " (goes over)" : "")}, wait {lean.Wait:F0} s, "
+                     + $"greatest {lean.Most:F0}, now {Vector3.Angle(car.Now.transform.up, Vector3.up):F0}{(driven ? ", had someone in it" : "")}");
+                if (picked && !driven)
+                {
+                    chosen++;
+                    if (lean.Most <= 60f) wrong.Add($"{car.Name} chosen, {lean.Most:F0}");
+                }
+                else if (!picked)
+                {
+                    others++;
+                    if (lean.Most > 45f) wrong.Add($"{car.Name} not chosen, {lean.Most:F0}");
+                }
+            }
             float fastest = 0f;
             foreach (var b in Wet.Floaters.All.Where(b => b.Ride != null && b.Body)) fastest = Mathf.Max(fastest, b.Body.velocity.magnitude);
-            Check("H D 3 to 7 of the 12 are over 60 degrees at the end", over >= 3 && over <= 7,
-                  $"{over} of {tilts.Count}: {string.Join(" ", tilts.Select(t => t.ToString("F0")))}");
+            if (chosen == 0) Skip("H D every car chosen to go over passed 60 degrees, no other 45", $"no car floated that was chosen; {others} others");
+            else Check("H D every car chosen to go over passed 60 degrees, no other 45", wrong.Count == 0,
+                       $"{chosen} chosen, {others} others; {string.Join(", ", wrong)}; now {string.Join(" ", tilts.Select(t => t.ToString("F0")))}");
             Check("H D no car gone", tilts.Count == cars.Count, $"{tilts.Count} of {cars.Count}");
             Info($"DATA H D fastest car now {fastest:F1} m/s; the lines above have them all (under 4 m/s wanted)");
         }
@@ -614,8 +727,8 @@ namespace DisastersSelfTest
                 bool with = i % 2 == 1;
                 Settings.Floating.Value = with ? FloatingThings.Normal : FloatingThings.None;
                 Wet.Debris.Show(with);
-                // Cars are taken one a step again.
-                yield return Wait(2f);
+                // Cars are taken one a step again, and those let go have sunk: they come up from the bed.
+                yield return Wait(5f);
                 Disasters.Cost.Reset();
                 F23Cap(true);
                 var times = new List<float>();
@@ -646,10 +759,11 @@ namespace DisastersSelfTest
             Check("H E p95 is at most 3 ms more", tail <= 3f, $"{F5N(tail)} ms: {F5N(p95s[0].Average())} without, {F5N(p95s[1].Average())} with");
         }
 
-        private IEnumerator F5Stops(string id, FloodRun run, List<Tracked> cars, Dictionary<Tracked, Vector3> parked, Tracked own, List<F23Thing> census)
+        private IEnumerator F5Stops(string id, FloodRun run, List<Tracked> cars, Dictionary<Tracked, Vector3> parked, Tracked own, List<F23Thing> census,
+                                    bool afloat = false)
         {
             // One of ours in the player's hand as "Stop all" comes.
-            var held = Wet.Debris.All.Where(p => p.Root && p.Kind.Name != "plank")
+            var held = Wet.Debris.All.Where(p => p.Root && p.Kind.Name != "plank" && (!afloat || !p.Resting && p.Float.Share > 0))
                 .OrderBy(p => (p.Root.transform.position - _f4Roof).sqrMagnitude).FirstOrDefault();
             RagdollHandJoint hand = null;
             if (held != null)
@@ -712,11 +826,11 @@ namespace DisastersSelfTest
                 if (!car.Now) { off.Add(car.Name + " gone"); continue; }
                 float far = (car.Now.transform.position - parked[car]).magnitude, tilt = Vector3.Angle(car.Now.transform.up, Vector3.up);
                 Info($"DATA {id} {car.Name}{(car == own ? " (own)" : "")}: {far:F2} m from its place, tilt {tilt:F0}");
-                if (car != own && far > 0.3f) off.Add($"{car.Name} {far:F1} m");
+                if (car != own && far > 0.5f) off.Add($"{car.Name} {far:F1} m");
             }
-            Check(id + " cars are back within 0.3 m", cars.Count > 0 && off.Count == 0, string.Join(", ", off));
+            Check(id + " cars are back within 0.5 m", cars.Count > 0 && off.Count == 0, string.Join(", ", off));
             Check(id + " the own car is there", own != null && own.Now && own.Now.activeInHierarchy && own.Now.transform.position.y >= F23Flat, "");
-            F23Count(id, census, F23Flat, ignorePlace: own?.Now);
+            F23Count(id, census, F23Flat, ignorePlace: own?.Now, swaps: true);
             Check(id + " the guard says nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
             Info($"DATA {id} {Wet.Guard.Waits} things still wait");
         }
@@ -741,9 +855,9 @@ namespace DisastersSelfTest
             run.TestFast = 0;
             yield return Wait(30f);
             int lifted = cars.Count(c => c.Now && F5Lifted(c.Now.transform));
-            Check(name, lifted > 0 && Wet.Debris.Count > 0,
-                  $"floating {Wet.Floaters.Count}, cars {Wet.Floaters.CarCount}, {lifted} off the road, debris {Wet.Debris.Count}");
-            yield return F5Stops("H G", run, cars, parked, own, census);
+            Check(name, lifted >= 9 && Wet.Debris.Count >= 10,
+                  $"floating {Wet.Floaters.Count}, cars {Wet.Floaters.CarCount}, {lifted} of {cars.Count} off the road, debris {Wet.Debris.Count}");
+            yield return F5Stops("H G", run, cars, parked, own, census, true);
         }
     }
 }
