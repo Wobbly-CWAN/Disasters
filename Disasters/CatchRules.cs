@@ -15,6 +15,8 @@ namespace Disasters
         /// <summary>A job's goods in or on a vehicle: that carries them.</summary>
         Carried,
         UnknownScript, UnknownProp,
+        /// <summary>Another mod holds it.</summary>
+        Claimed,
     }
 
     /// <summary>The facts about one object that the rules judge.</summary>
@@ -27,6 +29,8 @@ namespace Disasters
         /// <summary>The world came with it, or it is our swap of one that did.</summary>
         internal bool WorldsOwn = true;
         internal bool Vehicle, Occupied, Locked, Traffic;
+        /// <summary>Another mod holds it.</summary>
+        internal bool Claimed;
         /// <summary>The strictest of the jobs the players are on.</summary>
         internal JobKind Job;
         /// <summary>A delivery job wants it delivered; it lies in or on a vehicle.</summary>
@@ -178,6 +182,7 @@ namespace Disasters
                     return rule.Why;
             if (!f.HasOwner) return Verdict.NotLoose;
             if (f.Kinematic) return Verdict.Fixed;
+            if (f.Claimed) return Verdict.Claimed;
             foreach (var name in f.Below)
                 if (Skip.TryGetValue(name, out var rule) && (f.Vehicle ? rule.Vehicles : rule.Below)) return rule.Why;
             if (f.Vehicle)

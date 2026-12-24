@@ -175,10 +175,11 @@ namespace Disasters
             }
             facts.HeldByPlayer = CatchRules.PlayerHolds(HeldByPlayer.Contains(main.GetInstanceID()),
                                                         SatOn.Contains(main.GetInstanceID()), facts.Occupied);
+            facts.Claimed = Claims.Foreign(main, out var holder);
             var verdict = CatchRules.Judge(facts);
             if (verdict == Verdict.UnknownScript) Unknown.UnionWith(facts.Own.Where(n => !CatchRules.Allowed.Contains(n)));
             if (verdict == Verdict.UnknownProp) Unlisted.Add(CatchRules.Plain(facts.Name));
-            if (!CatchRules.Takes(verdict)) Refuse(verdict.ToString(), facts.Vehicle);
+            if (!CatchRules.Takes(verdict)) Refuse(verdict == Verdict.Claimed ? "Claimed by " + holder : verdict.ToString(), facts.Vehicle);
             return verdict;
         }
 
