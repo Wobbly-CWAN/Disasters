@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Disasters;
 using Disasters.Water;
 
 namespace DisastersTests;
@@ -17,7 +18,7 @@ internal static class WaterTests
     {
         internal string Scene, Path;
         internal double X, Y, Z;
-        internal string[] Hit;
+        internal string[] Hit, On;
     }
 
     internal static void Run(Action<string, bool, string> check)
@@ -25,6 +26,87 @@ internal static class WaterTests
         _check = check;
         var scan = Scan();
         Dry(scan);
+        Sorted(scan);
+        Edges();
+    }
+
+    // Every scanned thing through the guard's rules, with the tornado's verdict from its scripts (B476). The scan has no base
+    // classes and nobody aboard: the counts are a picture, the checks are what must never be.
+    private static void Sorted(List<Thing> scan)
+    {
+        const string name = "B476 every scanned thing is left, guarded or movable, and what mustn't move doesn't";
+        if (scan == null)
+        {
+            Console.WriteLine($"SKIP {name}: WW_SCAN names no scan of the island");
+            return;
+        }
+        var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var wrong = new List<string>();
+        foreach (var thing in scan)
+        {
+            var facts = new ObjectFacts
+            {
+                Name = thing.Path.Substring(thing.Path.LastIndexOf('/') + 1),
+                HasOwner = thing.On.Contains("WorldDynamicObject"),
+                Vehicle = thing.Hit.Contains("PlayerVehicle"),
+                Above = thing.On, Below = thing.On, Own = thing.On,
+            };
+            var verdict = CatchRules.Judge(facts);
+            var care = GuardRules.Sort(false, thing.Y, verdict, false);
+            string key = $"{care} {verdict}";
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+            bool never = thing.On.Contains("PlayerNPCController") || thing.On.Contains("MoneyBag") || thing.On.Contains("MuseumArtifact")
+                         || thing.On.Contains("PuzzleKeyOrb") || thing.Y < GuardRules.Flat;
+            if (never && care == GuardRules.Care.Movable) wrong.Add($"{thing.Path} would be moved");
+            if (GuardRules.Sort(false, thing.Y, verdict, true) == GuardRules.Care.Movable) wrong.Add($"{thing.Path} would be moved from a job");
+            if (GuardRules.Sort(true, thing.Y, verdict, false) != GuardRules.Care.Left) wrong.Add($"{thing.Path} already sinking, not left");
+        }
+        Console.WriteLine("B476 " + string.Join(", ", counts.Select(c => $"{c.Key}: {c.Value}")));
+        int movable = counts.Where(c => c.Key.StartsWith("Movable", StringComparison.Ordinal)).Sum(c => c.Value);
+        _check(name, wrong.Count == 0 && movable > 0, wrong.Count == 0 ? $"{scan.Count} things, {movable} movable" : string.Join("; ", wrong.Take(5)));
+    }
+
+    // B488 on fakes: a chunk that unloads and loads again, a floating car at the edge, the player's own.
+    private static void Edges()
+    {
+        var wrong = new List<string>();
+        var kept = new GuardRules.Kept();
+        var todo = GuardRules.Todo.Nothing;
+        for (int i = 0; i < 100; i++) todo |= GuardRules.Look(kept, false, false, false, false, false, 0.5);
+        if (todo != GuardRules.Todo.Nothing || !kept.Away || kept.Lost) wrong.Add("unloaded counts as lost");
+        for (int i = 0; i < 19; i++) todo |= GuardRules.Look(kept, false, true, false, false, false, 0.5);
+        if (todo != GuardRules.Todo.Nothing) wrong.Add("lost before 10 s loaded");
+        todo = GuardRules.Look(kept, true, true, false, false, false, 0.5);
+        if (todo != GuardRules.Todo.Nothing || kept.Away || kept.Missing != 0) wrong.Add("back again isn't the same record");
+        int lost = 0;
+        for (int i = 0; i < 60; i++)
+            if ((GuardRules.Look(kept, false, true, false, false, false, 0.5) & GuardRules.Todo.Lost) != 0) lost++;
+        if (lost != 1) wrong.Add($"lost said {lost} times");
+
+        var car = new GuardRules.Kept();
+        bool West(double x, double z) => x < 100;
+        if (!GuardRules.AtEdge(95, 0, West) || GuardRules.AtEdge(85, 0, West)) wrong.Add("the edge isn't 10 m");
+        if (GuardRules.Look(car, true, true, false, true, false, 0.5) != GuardRules.Todo.Stop) wrong.Add("a floating car doesn't stop");
+        if (GuardRules.Look(new GuardRules.Kept(), true, true, true, true, false, 0.5) != GuardRules.Todo.Nothing) wrong.Add("a sleeping one is stopped");
+
+        // From every phase: owned from any look on, the switch is held on every look with it there, and a time away or lost
+        // doesn't forget it.
+        for (int from = 0; from < 6; from++)
+        {
+            var own = new GuardRules.Kept();
+            bool had = false;
+            for (int look = 0; look < 40; look++)
+            {
+                bool present = look % 13 < 9, held = look == from * 5;
+                had |= held && present;
+                var now = GuardRules.Look(own, present, look % 2 == 0, look % 3 == 0, look % 7 == 0, held, 0.5);
+                if (present && had && (now & GuardRules.Todo.Hold) == 0) wrong.Add($"owned from {from * 5}: not held at {look}");
+            }
+        }
+        var same = GuardRules.Key("A", "B/C", 1.01, 2, -3.02) == GuardRules.Key("A", "B/C", 0.99, 2.04, -2.98);
+        if (!same || GuardRules.Key("A", "B/C", 1, 2, 3) == GuardRules.Key("A", "B/D", 1, 2, 3)) wrong.Add("the key");
+        _check("B488 unloaded isn't lost and comes back the same, a floating car stops at the edge, a player's own is always kept",
+               wrong.Count == 0, string.Join("; ", wrong.Take(5)));
     }
 
     private static List<Thing> Scan()
@@ -37,6 +119,7 @@ internal static class WaterTests
             Scene = o.GetProperty("scene").GetString(), Path = o.GetProperty("path").GetString(),
             X = o.GetProperty("pos")[0].GetDouble(), Y = o.GetProperty("pos")[1].GetDouble(), Z = o.GetProperty("pos")[2].GetDouble(),
             Hit = o.GetProperty("hit").EnumerateArray().Select(h => h.GetString()).ToArray(),
+            On = o.GetProperty("on").EnumerateArray().Select(h => h.GetString()).ToArray(),
         }).ToList();
     }
 

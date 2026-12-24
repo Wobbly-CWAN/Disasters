@@ -147,12 +147,18 @@ namespace Disasters.Water
 
         private static void Add(AmbientTrigger trigger)
         {
-            var path = trigger.name;
-            for (var up = trigger.transform.parent; up; up = up.parent) path = up.name + "/" + path;
             var scene = trigger.gameObject.scene;
-            if (!DryBoxes.Listed(scene.name + "/" + path)) return;
+            if (!DryBoxes.Listed(scene.name + "/" + PathOf(trigger.transform))) return;
             foreach (var source in trigger.GetComponentsInChildren<Collider>())
                 if (source.isTrigger) Copy(source, scene.handle);
+        }
+
+        /// <summary>An object's names from its scene's root down.</summary>
+        internal static string PathOf(Transform at)
+        {
+            var path = at.name;
+            for (var up = at.parent; up; up = up.parent) path = up.name + "/" + path;
+            return path;
         }
 
         private static GameObject Child(string name)
