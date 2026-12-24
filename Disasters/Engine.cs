@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using ModdingToolkit;
+using Disasters.Flood;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -36,8 +37,10 @@ namespace Disasters
         }
 
         internal static readonly List<Live> Vortexes = new List<Live>();
-        /// <summary>The event's warning level (<see cref="Warning"/>): what the storm and the sky go by.</summary>
-        internal static double WarningLevel => Warning.Level(Vortexes.Select(v => v.Vortex.Entry), Clock.Now);
+        /// <summary>The event's warning level (<see cref="Warning"/>), of the tornados or the flood: what the storm and the sky
+        /// go by.</summary>
+        internal static double WarningLevel =>
+            Math.Max(Warning.Level(Vortexes.Select(v => v.Vortex.Entry), Clock.Now), FloodEvent.WarningLevel);
         internal static EnginePhase Phase { get; private set; }
 
         private static ModScope _scope;
@@ -70,11 +73,12 @@ namespace Disasters
                 else if (_scope != null)
                 {
                     // The storm goes with the last tornado; the scope stays until the last vehicle has been seen to.
-                    Storm.End();
+                    Storm.Release();
                     if (!ObjectCatch.Busy) End();
                 }
                 Storm.Tick();
                 GateHighWater();
+                FloodEvent.Tick();
                 ObjectCatch.BackupFirstSave(Clock.Now);
                 RandomEvents.Tick(seconds);
                 Sirens.Tick(seconds);
@@ -94,9 +98,12 @@ namespace Disasters
         // As Run's own check, also with no tornado live: a raised sea goes down when the mod or the game no longer allows it.
         private static void GateHighWater()
         {
-            if (!Water.HighWater.On || Clock.Now < _nextWaterGate) return;
+            if ((!Water.HighWater.On && !FloodEvent.Live) || Clock.Now < _nextWaterGate) return;
             _nextWaterGate = Clock.Now + 1;
-            if (!OnlineGate.Allows(out _) || !Settings.ActiveHere) Water.HighWater.StopSoon();
+            bool online = !OnlineGate.Allows(out _);
+            if (!online && Settings.ActiveHere) return;
+            FloodEvent.Stop(online ? FloodStop.Friend : FloodStop.Asked);
+            Water.HighWater.StopSoon();
         }
 
         internal static void FixedTick()
@@ -145,7 +152,7 @@ namespace Disasters
                 Walls.Read();
                 // A friend without the mod can't see what would throw them, so it ends; so it does when Disasters is switched
                 // off. Over a few seconds, not at once: the fall cap has to stay for someone high up.
-                if (!OnlineGate.Allows(out _) || !Settings.ActiveHere) StopAll();
+                if (!OnlineGate.Allows(out _) || !Settings.ActiveHere) StopTornados();
             }
             bool over = false;
             RankByCamera();
@@ -373,7 +380,7 @@ namespace Disasters
         }
 
         /// <summary>Whether a warning with the sirens is on.</summary>
-        internal static bool Warned => Warning.Running(Vortexes.Select(v => v.Vortex.Entry), Clock.Now);
+        internal static bool Warned => Warning.Running(Vortexes.Select(v => v.Vortex.Entry), Clock.Now) || FloodEvent.Warned;
 
         // Seconds from the end of the new one's warning until each live tornado is closest to its player.
         private static List<double> Arrivals(double warning)
@@ -445,7 +452,7 @@ namespace Disasters
                 {
                     // Also reached when the world unloads or the mod is switched off here: gone at once.
                     _scope = null;
-                    Storm.End();
+                    Storm.Release();
                     PlayerCatch.ReleaseAll();
                     ObjectCatch.ReleaseAll();
                     Apply(new EventState());
@@ -484,10 +491,17 @@ namespace Disasters
 
         // ------------------------------------------------------------------ stopping
 
-        /// <summary>Ends every tornado over a few seconds, from the shape it has now.</summary>
+        /// <summary>Ends everything: every tornado and the flood.</summary>
         internal static void StopAll()
         {
+            StopTornados();
+            FloodEvent.Stop(FloodStop.Asked);
             Water.HighWater.StopSoon();
+        }
+
+        /// <summary>Ends every tornado over a few seconds, from the shape it has now.</summary>
+        internal static void StopTornados()
+        {
             var next = new EventState();
             foreach (var live in Vortexes)
             {
@@ -616,6 +630,7 @@ namespace Disasters
             yield return $"phase {Phase}, clock {Clock.Now:F1}, gate {(OnlineGate.Allows(out var reason) ? "open" : reason)}, wind {TornadoSound.Level:F2}";
             yield return RandomEvents.Debug();
             yield return Sirens.Debug();
+            yield return FloodEvent.Debug();
             foreach (var live in Vortexes)
             {
                 var v = live.Vortex;
@@ -629,7 +644,7 @@ namespace Disasters
         {
             if (Clock.Now < _nextRefresh) return;
             _nextRefresh = Clock.Now + 0.5;
-            string refusal = Refusal(null) + "|" + Refusal(null, TornadoKind.Super);
+            string refusal = Refusal(null) + "|" + Refusal(null, TornadoKind.Super) + "|" + FloodEvent.Refusal(null) + "|" + FloodEvent.Live;
             // Stop all is greyed by the phase, the summon buttons by their refusals.
             if (Phase == _shownPhase && refusal == _refusal) return;
             _shownPhase = Phase;

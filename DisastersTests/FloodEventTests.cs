@@ -22,6 +22,109 @@ internal static class FloodEventTests
         Swim();
         Refused();
         Texts();
+        Shared();
+        Siren();
+    }
+
+    // B493: the one storm, as Storm and FloodEvent go by StormShare and StormAgain.
+    private static void Shared()
+    {
+        var plan = TornadoPlan.Summon(3, TornadoKind.Normal, new Point2(0, 0), 0);
+        double breaks = FlyingPlan.BreakAge(plan);
+        var flood = new FloodPlan(3, FloodSize.Small, false);
+        var wrong = new List<string>();
+        const double step = 0.5;
+        foreach (bool tornado in new[] { false, true })
+            foreach (bool sea in new[] { false, true })
+                // In which order they end: each started early or late against the other.
+                foreach (double born in new[] { 0.0, 200, flood.Begins(FloodPhase.High) + 100 })
+                {
+                    var entries = new List<VortexEntry>();
+                    if (tornado) entries.Add(new VortexEntry { Born = born, Plan = plan });
+                    var run = sea ? new FloodRun(flood, 1) : null;
+                    int endings = 0;
+                    bool was = false;
+                    double last = 0, ended = 0;
+                    for (double now = 0; now < 2000; now += step)
+                    {
+                        run?.Step(step);
+                        bool wanted = StormShare.Wanted(entries, now, run != null && run.StormWanted);
+                        if (wanted) last = now;
+                        if (was && !wanted) { endings++; ended = now; }
+                        was = wanted;
+                    }
+                    double tornadoEnds = tornado ? born + plan.Buildup + breaks : 0;
+                    double floodEnds = sea ? flood.Begins(FloodPhase.High) : 0;
+                    double end = Math.Max(tornadoEnds, floodEnds);
+                    string what = $"tornado {tornado} at {born:F0}, flood {sea}";
+                    // A tornado that waits to form wants it from the start.
+                    int want = tornado || sea ? 1 : 0;
+                    if (endings != want || (want > 0 && Math.Abs(ended - end) > 2 * step)) wrong.Add($"{what}: {endings} ends, last at {ended:F0}, not {end:F0}");
+                }
+        _check("B493 the storm is wanted until the last of tornado and flood, and ends once", wrong.Count == 0, string.Join("; ", wrong));
+
+        var none = new List<VortexEntry>();
+        var alone = new FloodRun(flood, 1);
+        _check("B493 a flood alone is wanted while its storm is pending, for as long as to High",
+               StormShare.Wanted(none, 0, alone.StormWanted) && alone.WarningLevel < Warning.RainFrom
+               && Math.Abs(StormShare.Needed(none, 0, flood.Begins(FloodPhase.High)) - flood.Begins(FloodPhase.High)) < 1e-9, "");
+        var stopped = new List<VortexEntry> { new VortexEntry { Born = 0, Plan = plan, EndedAt = 1 } };
+        _check("B493 weather taken away: a stopped tornado wants it no more", !StormShare.Wanted(stopped, 2, false), "");
+
+        var again = new StormAgain();
+        var asked = new List<double>();
+        for (double now = 0; now < 200; now += step)
+        {
+            // Taken away again 2 s after each time it was asked for.
+            if (now == 10 || (asked.Count > 0 && now == asked[asked.Count - 1] + 2)) again.Lost(now);
+            if (again.Due(now)) asked.Add(now);
+        }
+        _check("B493 the flood asks again 5 s later, 3 times and no more", asked.SequenceEqual(new[] { 15.0, 22, 29 }), string.Join(" ", asked));
+    }
+
+    // B498: the sirens' pause counts for tornados and floods together. As Sirens.Tick and the two starts have it.
+    private static void Siren()
+    {
+        Tuning.SirenPause = 1;
+        const double step = 0.1;
+        var pause = new SirenPause();
+        var tornados = new List<VortexEntry>();
+        FloodRun run = null;
+        bool siren = false;
+        double now = 0, last = -1;
+        void To(double until)
+        {
+            for (; now < until - 1e-9; now += step)
+            {
+                run?.Step(step);
+                pause.Tick(now, 1, Warning.Running(tornados, now) || (run != null && run.Warned && siren), true);
+                if (pause.Sounding) last = now;
+            }
+        }
+        bool Free() => pause.Free(now, 1, Warning.Running(tornados, now) || (run != null && run.Warned), true);
+        bool Call(double length, double fast)
+        {
+            siren = Free();
+            run = new FloodRun(new FloodPlan(5, FloodSize.Small, false, length), fast);
+            return siren;
+        }
+        tornados.Add(new VortexEntry { Born = Warning.Length, Warning = Warning.Length });
+        To(100);
+        bool early = Call(1, 1);
+        To(400);
+        bool late = Call(1, 1);
+        _check("B498 a flood within 5 minutes of a tornado's sirens has none, after them it has", !early && late, $"{early}, {late}");
+        var wrong = new List<string>();
+        foreach (double length in new[] { 0.5, 1, 1.5 })
+            foreach (double fast in new[] { 1.0, 5 })
+            {
+                To(now + 700);
+                double from = now;
+                if (!Call(length, fast)) wrong.Add($"{length} x{fast}: none");
+                To(now + 200);
+                if (Math.Abs(last - from - 60) > 3 * step) wrong.Add($"{length} x{fast}: to {last - from:F1} s");
+            }
+        _check("B498 they are quiet from second 60 on at any length and speed", wrong.Count == 0, string.Join("; ", wrong));
     }
 
     private static void Phases()

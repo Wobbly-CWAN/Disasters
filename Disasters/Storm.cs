@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using Disasters.Flood;
 using ModdingToolkit;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -104,14 +106,15 @@ namespace Disasters
             if (Pending)
             {
                 // Stopped while waiting: no storm at all.
-                if (Engine.Vortexes.All(v => v.Vortex.Entry.EndedAt.HasValue)) Pending = false;
+                if (!Wanted()) Pending = false;
                 else if (Engine.WarningLevel >= Warning.RainFrom) Request();
             }
+            if (State == StormState.Refused && Engine.Vortexes.Count == 0 && !Wanted()) End();
             if (State == StormState.None || State == StormState.Refused) return;
             var weather = Find();
             if (!weather) return;
             // The sky clears while the last funnels thin out. A new tornado asks for a new storm.
-            if (Over()) { End(); return; }
+            if (!Wanted()) { End(); return; }
             // Again each time: a weather change draws a new strike time.
             if (_blocked) BlockStrikes(weather);
             StormBolts.Tick();
@@ -165,26 +168,25 @@ namespace Disasters
             }
         }
 
+        /// <summary>Ends it, unless a flood still wants it.</summary>
+        internal static void Release()
+        {
+            if (!FloodEvent.StormWanted) End();
+        }
+
         private static void TakenAway()
         {
             State = StormState.None;
             Restore();
             StormBolts.End();
-            Plugin.Write.LogInfo("storm: the weather was changed; the tornados dissipate");
-            Engine.StopAll();
+            Plugin.Write.LogInfo("storm: the weather was changed" + (Engine.Vortexes.Count > 0 ? "; the tornados dissipate" : ""));
+            Engine.StopTornados();
+            FloodEvent.StormLost();
         }
 
-        // Every live tornado is stopped or past the point where it lifts anything.
-        private static bool Over()
-        {
-            if (Engine.Vortexes.Count == 0) return false;
-            foreach (var live in Engine.Vortexes)
-            {
-                var e = live.Vortex.Entry;
-                if (!e.EndedAt.HasValue && e.Age(Engine.Clock.Now) < FlyingPlan.BreakAge(e.Plan)) return false;
-            }
-            return true;
-        }
+        private static IEnumerable<VortexEntry> Entries() => Engine.Vortexes.Select(v => v.Vortex.Entry);
+
+        private static bool Wanted() => StormShare.Wanted(Entries(), Engine.Clock.Now, FloodEvent.StormWanted);
 
         // Makes the storm a rainstorm, where its own type is snow. The game's strikes explode and come with rain, so they
         // are blocked first, and without that the type stays.
@@ -254,17 +256,8 @@ namespace Disasters
             return current != null && _storm < all.Count && current.data == all[_storm].data;
         }
 
-        // Seconds until the last live tornado is gone.
-        private static double Needed()
-        {
-            double latest = Engine.Clock.Now;
-            foreach (var live in Engine.Vortexes)
-            {
-                var e = live.Vortex.Entry;
-                if (!e.EndedAt.HasValue) latest = Math.Max(latest, e.Born + e.Plan.Buildup + e.Plan.Life);
-            }
-            return latest - Engine.Clock.Now;
-        }
+        // Seconds until the last live tornado is gone, or the flood is done with the storm.
+        private static double Needed() => StormShare.Needed(Entries(), Engine.Clock.Now, FloodEvent.StormNeeded);
 
         // A tornado added to the event, or one aimed again, may outlast the storm: move the expiry, not the weather.
         private static void Extend(WeatherSystem weather)
