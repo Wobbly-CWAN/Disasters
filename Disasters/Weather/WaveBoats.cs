@@ -410,8 +410,12 @@ namespace Disasters.Weather
             var forward = body.transform.forward;
             bool aboard = VehicleWake.Occupied(boat.Vehicle);
             double tilt = Math.Acos(Math.Max(-1.0, Math.Min(1.0, up.y))) * Mathf.Rad2Deg;
-            bool wet = com.y - (Sea.Level + centre) <= 0.5 * boat.Beam + 1;
+            bool wet = boat.Plane ? WavePlanes.Update(boat, water) : com.y - (Sea.Level + centre) <= 0.5 * boat.Beam + 1;
             bool claimed = ModPhysics.IsClaimed(boat.Body);
+            bool flown = boat.Plane && !claimed && WavePlanes.Flown(boat);
+            // Before the claim's return: a claimed plane gets the game's own water back.
+            if (flown) WavePlanes.Say(boat, water);
+            else if (boat.Plane) WavePlanes.GiveBack(boat);
             Moor(boat, aboard, tilt, now, step, claimed, wet && Sea.Depth(com.x, com.z) > 0);
             // Someone has claimed it (another mod, or this one outside the weather): that pull is far stronger.
             if (claimed)
@@ -474,6 +478,7 @@ namespace Disasters.Weather
                 var damp = BoatRules.PitchTurn(new V3(side.x, side.y, side.z), new V3(turning.x, turning.y, turning.z), rough);
                 body.AddTorque(new Vector3((float)damp.X, (float)damp.Y, (float)damp.Z), ForceMode.Acceleration);
             }
+            if (flown) WavePlanes.Fly(boat, water, flow, new V3(mean.X, mean.Y, Math.Min(mean.Z, sea.CrestSpeed)), step);
             // A drifting hull turns its side to the water's flow. Not under throttle: that would fight the rudder.
             if (rough > 0 && boat.Beam >= 2.5 && !boat.Moored && Tuning.WaveAcross > 0 && Idle(boat))
             {
@@ -486,7 +491,8 @@ namespace Disasters.Weather
                 Struck(boat, sea, t);
                 if (hit <= 0 && boat.Hit > 0) Happened?.Invoke(boat, BoatEvent.WhiteHit, (float)boat.Hit);
             }
-            HoldDown(boat, water, flow);
+            // The climb limit would hold down a take-off.
+            if (!flown || !WavePlanes.Lifting(boat)) HoldDown(boat, water, flow);
         }
 
         private static Vector3 BowOf(Boat boat) => boat.Points == null ? boat.Body.worldCenterOfMass
@@ -804,6 +810,7 @@ namespace Disasters.Weather
         {
             Held.Remove(boat.Id);
             ByBody.Remove(boat.BodyId);
+            if (boat.Plane) WavePlanes.GiveBack(boat);
             if (boat.Lifting) Lifting(boat, false);
             if (boat.Handed)
             {
