@@ -1,0 +1,750 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using HarmonyLib;
+using ModdingToolkit;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+
+namespace Disasters.Weather
+{
+    /// <summary>Draws the sea round each gameplay camera in place of the game's middle tile: with the game's own sea material,
+    /// and over it our layers: the storm's shading with the white tops, and the foam lines. Under it, its depth.</summary>
+    internal static class WaveView
+    {
+        private const float Snap = 10f, Over = 0.03f;
+        // The sea is drawn into the depth buffer first, so a near wave really hides what is behind it.
+        private const bool DepthFirst = true;
+        private const float LongestGap = 0.25f;
+
+        // Near ripples, far ripples, streaks and foam lines, by WaveLay's numbers: each its own small mesh, the sea's near
+        // points with other picture coordinates.
+        private sealed class Skin
+        {
+            internal readonly Vector3[] Vertices;
+            internal readonly Vector2[] Uv;
+            internal readonly Color32[] Colours;
+            internal Mesh Mesh;
+
+            internal Skin(int layer)
+            {
+                int count = WaveGrid.Layers[layer].Points.Length;
+                Vertices = new Vector3[count];
+                Uv = new Vector2[count];
+                Colours = new Color32[count];
+            }
+        }
+
+        // One per camera: its mesh, and the one job that fills the next.
+        private sealed class View
+        {
+            internal readonly WaveSheet Sheet = new WaveSheet();
+            internal readonly Vector3[] Vertices = new Vector3[WaveGrid.Points], Normals = new Vector3[WaveGrid.Points];
+            internal readonly Vector2[] Uv = new Vector2[WaveGrid.Points];
+            internal readonly Color32[] Colours = new Color32[WaveGrid.Points];
+            internal readonly Skin[] Layers = { new Skin(0), new Skin(1), new Skin(2), new Skin(3) };
+            internal Mesh Mesh;
+            internal bool Relaid;
+            internal bool Busy;
+            internal volatile bool Done;
+            internal volatile Exception Error;
+            internal float X, Z, NextX, NextZ;
+            internal double Ms;
+            internal float Filled;
+        }
+
+        // The motorboat's and the transport boat's.
+        private static readonly Mesh[] LidMeshes = new Mesh[2];
+        /// <summary>For the self-test.</summary>
+        internal static int LidsDrawn { get; private set; }
+        private static readonly Dictionary<int, View> Views = new Dictionary<int, View>();
+        private static ModCameraHook _before, _after;
+        // By camera: the fog after every mod's writing, for the next fill.
+        private static readonly Dictionary<int, WaveFog> Fogs = new Dictionary<int, WaveFog>();
+        // By the camera's game object: the game gets no water for it.
+        private static readonly Dictionary<int, bool> Dried = new Dictionary<int, bool>();
+        private static ModCameraHook _fog;
+        // By camera: how much of the storm's farther fog it has, 0 to 1; the game's fog end while a camera draws with ours.
+        private static readonly Dictionary<int, float> Shares = new Dictionary<int, float>();
+        private static ModCameraHook _farther, _fartherBack;
+        private static float _savedFog;
+        private static bool _fogSaved;
+        private static PatchGroup _underwater;
+        private static MethodBase _setWater;
+        private static bool _patched;
+        private static Material _crest, _depth, _lace, _streaks;
+        // By set, near then far, and by the older and the newer of the two pictures shown at once.
+        private static readonly Material[] Ripple = new Material[4];
+        private static bool _saidNoDepth;
+        // The foam lines, the streaks, then both ripple sets. Kept for the process: made once, on a worker, one upload a frame.
+        private const int LinesAt = 0, StreaksAt = 1, RipplesAt = 2, PictureCount = RipplesAt + 2 * WavePictures.RippleFrames;
+        private static readonly Texture2D[] Textures = new Texture2D[PictureCount];
+        private static readonly Color32[][] Pixels = new Color32[PictureCount][];
+        private static volatile int _painted;
+        private static volatile Exception _pictureError;
+        private static bool _drawingPictures;
+        private static int _uploaded, _uploadedIn = -1;
+        private static float _ripplesSince;
+        private static MaterialPropertyBlock _block;
+        private static MeshRenderer _tile;
+        private static bool _searched, _hid, _was;
+        // The tile's reflection probe; not typed as one, so that this class loads on a game without them.
+        private static Component _probe;
+        private static bool _saidNoTexture;
+        private static double _jobMs;
+        private static int _jobs;
+
+        /// <summary>There is a tile to stand in for, and the hooks are on.</summary>
+        internal static bool Ready => _before != null && _tile;
+        /// <summary>For the self-test and the console.</summary>
+        internal static int Draws { get; private set; }
+        internal static double JobMs => _jobMs;
+        internal static int Jobs => _jobs;
+        internal static double MeanJobMs => _jobs == 0 ? 0 : _jobMs / _jobs;
+        /// <summary>By whether the centre had moved (1) or not (0): the worker's fills, their time, and the main thread's time
+        /// handing the meshes over.</summary>
+        internal static readonly int[] Fills = new int[2];
+        internal static readonly double[] FillMs = new double[2], MeshMs = new double[2], FillMost = new double[2], MeshMost = new double[2];
+        /// <summary>The pictures on the graphics card, the main thread's time uploading them and compressing one.</summary>
+        internal static int PicturesUp => _uploaded;
+        internal static int PictureSlots => PictureCount;
+        internal static double PictureMs { get; private set; }
+        internal static double PictureMost { get; private set; }
+        internal static double CompressMost { get; private set; }
+        internal static long PictureBytes { get; private set; }
+
+        internal static void ResetTimes()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                Fills[i] = 0;
+                FillMs[i] = MeshMs[i] = FillMost[i] = MeshMost[i] = 0;
+            }
+        }
+
+        /// <summary>The bytes of every camera's mesh arrays, as handed to the graphics card.</summary>
+        internal static long MeshBytes()
+        {
+            long one = (long)WaveGrid.Points * (12 + 12 + 8 + 4) + WaveGrid.Triangles.Length * 2;
+            foreach (var layer in WaveGrid.Layers) one += layer.Points.Length * (12 + 8 + 4) + layer.Triangles.Length * 2;
+            return one * Views.Count;
+        }
+        /// <summary>The main thread's time in both hooks, all cameras.</summary>
+        internal static double MainMs { get; private set; }
+        internal static MeshRenderer Tile => _tile;
+        internal static bool Hooked => _before != null || _after != null;
+
+        /// <summary>Another world has another sea.</summary>
+        internal static void Forget()
+        {
+            _tile = null;
+            _probe = null;
+            _searched = false;
+        }
+
+        /// <summary>Outside rendering. Safe to call every frame.</summary>
+        internal static void Start()
+        {
+            if (!_tile && !_searched) Find();
+            if (_before != null || !_tile) return;
+            _block = new MaterialPropertyBlock();
+            var shader = Shader.Find("Sprites/Default");
+            if (shader)
+            {
+                // Its own picture is plain white.
+                _crest = new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset, renderQueue = 3001 };
+                _lace = Layered(shader);
+                _streaks = Layered(shader);
+                for (int i = 0; i < Ripple.Length; i++) Ripple[i] = Layered(shader);
+                if (_uploaded > LinesAt) _lace.mainTexture = Textures[LinesAt];
+                if (_uploaded > StreaksAt) _streaks.mainTexture = Textures[StreaksAt];
+                Pictures();
+            }
+            else Plugin.Write.LogWarning("waves: no crests, the shader is missing");
+            var hidden = Shader.Find("Hidden/Internal-Colored");
+            if (hidden)
+            {
+                // Writes the depth and nothing else.
+                _depth = new Material(hidden) { hideFlags = HideFlags.DontUnloadUnusedAsset };
+                _depth.SetInt("_SrcBlend", (int)BlendMode.Zero);
+                _depth.SetInt("_DstBlend", (int)BlendMode.One);
+                _depth.SetInt("_ZWrite", 1);
+                _depth.SetInt("_ZTest", (int)CompareFunction.LessEqual);
+                _depth.SetInt("_Cull", (int)CullMode.Off);
+                _depth.SetFloat("_ZBias", 1f);
+            }
+            else if (!_saidNoDepth)
+            {
+                _saidNoDepth = true;
+                Plugin.Write.LogWarning("waves: a near wave won't hide far ones, a shader is missing");
+            }
+            Patch();
+            // After the game and before the tornado's push (20), which starts from ours; the fog's note (30) sees both.
+            _farther = ModCameras.OnBeforeRender(Plugin.Instance, "wildweather storm fog", FogBefore, 10);
+            _fartherBack = ModCameras.OnAfterRender(Plugin.Instance, "wildweather storm fog back", _ => FogBack(), 30);
+            _before = ModCameras.OnBeforeRender(Plugin.Instance, "wildweather sea", Before);
+            // After every mod that writes the fog.
+            _fog = ModCameras.OnBeforeRender(Plugin.Instance, "waves fog", NoteFog, 30);
+            _after = ModCameras.OnAfterRender(Plugin.Instance, "wildweather sea", _ => Restore());
+        }
+
+        private static Material Layered(Shader shader) => new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset };
+
+        /// <summary>Safe to call twice.</summary>
+        internal static void Stop()
+        {
+            FogBack();
+            _farther?.Dispose();
+            _fartherBack?.Dispose();
+            _farther = _fartherBack = null;
+            Shares.Clear();
+            Restore();
+            Dried.Clear();
+            Unpatch();
+            _before?.Dispose();
+            _after?.Dispose();
+            _fog?.Dispose();
+            _before = _after = _fog = null;
+            Fogs.Clear();
+            // A job still running fills its own view, which nobody looks at again.
+            foreach (var view in Views.Values)
+            {
+                if (view.Mesh) Object.Destroy(view.Mesh);
+                foreach (var layer in view.Layers)
+                    if (layer.Mesh) Object.Destroy(layer.Mesh);
+            }
+            Views.Clear();
+            foreach (var mesh in LidMeshes)
+                if (mesh) Object.Destroy(mesh);
+            Array.Clear(LidMeshes, 0, LidMeshes.Length);
+            if (_crest) Object.Destroy(_crest);
+            if (_depth) Object.Destroy(_depth);
+            if (_lace) Object.Destroy(_lace);
+            if (_streaks) Object.Destroy(_streaks);
+            foreach (var material in Ripple)
+                if (material) Object.Destroy(material);
+            Array.Clear(Ripple, 0, Ripple.Length);
+            _crest = _depth = _lace = _streaks = null;
+        }
+
+        // The game blurs and tints any camera under its flat sea level, also one in a trough of ours.
+        private static void Patch()
+        {
+            if (_patched) return;
+            if (_underwater == null)
+            {
+                _underwater = ModPatches.Group(Plugin.Instance, "waves underwater", group =>
+                {
+                    _setWater = group.Method(typeof(GameplayCameraWater), "SetWaterData");
+                    group.Patch(_setWater, prefix: new HarmonyMethod(typeof(WaveView), nameof(NoWater)));
+                });
+                _patched = _underwater.Active;
+                return;
+            }
+            if (!_underwater.Active) return;
+            try
+            {
+                _underwater.Harmony.Patch(_setWater, prefix: new HarmonyMethod(typeof(WaveView), nameof(NoWater)));
+                _patched = true;
+            }
+            catch (Exception e) { Plugin.Write.LogWarning("waves: the game's underwater view can't be held back: " + e.Message); }
+        }
+
+        private static void Unpatch()
+        {
+            if (!_patched) return;
+            _patched = false;
+            _underwater.Harmony.Unpatch(_setWater, HarmonyPatchType.All, _underwater.Harmony.Id);
+        }
+
+        private static void NoWater(GameplayCameraWater __instance, ref WaterDataScriptableObject __0)
+        {
+            if (Dried.Count == 0 || !__instance) return;
+            // Higher than the sea is a pond's business.
+            if (Dried.TryGetValue(__instance.gameObject.GetInstanceID(), out bool dry) && dry
+                && __instance.transform.position.y < Sea.Level + 0.1) __0 = null;
+        }
+
+        /// <summary>The fog of this camera as last noted.</summary>
+        internal static WaveFog FogOf(Camera camera) => camera && Fogs.TryGetValue(camera.GetInstanceID(), out var fog) ? fog : Fog();
+
+        private static void NoteFog(ModCamera camera)
+        {
+            if (camera.Camera) Fogs[camera.Camera.GetInstanceID()] = Fog();
+        }
+
+        private static WaveFog Fog() => new WaveFog
+        {
+            Mode = RenderSettings.fog ? (int)RenderSettings.fogMode : WaveFog.None,
+            Start = RenderSettings.fogStartDistance, End = RenderSettings.fogEndDistance, Density = RenderSettings.fogDensity,
+        };
+
+        // The middle one of the game's sea tiles.
+        private static void Find()
+        {
+            _searched = true;
+            foreach (var water in Object.FindObjectsOfType<Water>())
+            {
+                var parent = water.transform.parent;
+                if (!parent || parent.name != "WaterBounds") continue;
+                var box = water.GetComponentInChildren<BoxCollider>();
+                if (!box || Mathf.Abs(box.bounds.center.x) > box.bounds.extents.x || Mathf.Abs(box.bounds.center.z) > box.bounds.extents.z) continue;
+                _tile = water.GetComponentInChildren<MeshRenderer>();
+                break;
+            }
+            if (!_tile)
+            {
+                Plugin.Write.LogWarning("waves: the game's sea wasn't found, so the boats move but the sea looks flat");
+                return;
+            }
+            try { FindProbe(); }
+            catch (TypeLoadException e) { NoTexture(e.Message); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void FindProbe()
+        {
+            _probe = _tile.GetComponentInParent<WobblyPlanarReflectionProbe>();
+            // Game 0.9.6.5 has no such class. Kept out of line, so that only this and Mirrored fail to compile there.
+            if (!_probe) NoTexture("no probe on the sea");
+        }
+
+        private static void NoTexture(string why)
+        {
+            if (_saidNoTexture) return;
+            _saidNoTexture = true;
+            Plugin.Write.LogInfo($"waves: the sea takes the reflection its tile last had, so split screen may show another player's ({why})");
+        }
+
+        private static void Before(ModCamera camera)
+        {
+            try
+            {
+                var game = ModInterop.As<GameplayCamera>(camera.GameCamera);
+                int body = game ? game.gameObject.GetInstanceID() : 0;
+                // Caves and the city tunnel keep the tile's own cut-out.
+                if (!SeaWaves.Running || !_tile || camera.InAmbientTrigger)
+                {
+                    Dried.Remove(body);
+                    return;
+                }
+                var clock = Stopwatch.StartNew();
+                var eye = camera.Camera.transform.position;
+                double over = eye.y - Sea.Level;
+                var player = camera.Player;
+                double dry = WaveGrid.Dry(over, over - WaveField.Height(eye.x, eye.z, Sea.PictureTime),
+                                          player != null && WaveBoats.Aboard.Contains(player));
+                if (body != 0) Dried[body] = dry > 0.5;
+                Draw(camera.Camera, dry);
+                MainMs += clock.Elapsed.TotalMilliseconds;
+            }
+            catch (Exception e) { Sea.Fail(e); }
+        }
+
+        private static void Draw(Camera camera, double dry)
+        {
+            int id = camera.GetInstanceID();
+            if (!Views.TryGetValue(id, out var view)) Views[id] = view = new View();
+            var eye = camera.transform.position;
+            if (view.Mesh == null)
+            {
+                Aim(view, eye);
+                Job(view, camera, dry, Sea.PictureTime)();
+                if (view.Error != null) throw view.Error;
+                view.Mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Wild Weather sea" };
+                view.Mesh.MarkDynamic();
+                view.Mesh.vertices = view.Vertices;
+                view.Mesh.triangles = WaveGrid.Triangles;
+                for (int q = 0; q < 4; q++)
+                {
+                    var skin = view.Layers[q];
+                    skin.Mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Wild Weather sea layer " + q };
+                    skin.Mesh.MarkDynamic();
+                    skin.Mesh.vertices = skin.Vertices;
+                    skin.Mesh.triangles = WaveGrid.Layers[q].Triangles;
+                }
+                view.Done = true;
+            }
+            if (view.Done)
+            {
+                if (view.Error != null) throw view.Error;
+                view.Done = view.Busy = false;
+                _jobMs += view.Ms;
+                _jobs++;
+                long from = Stopwatch.GetTimestamp();
+                view.Mesh.vertices = view.Vertices;
+                view.Mesh.normals = view.Normals;
+                view.Mesh.colors32 = view.Colours;
+                view.Mesh.uv = view.Uv;
+                foreach (var skin in view.Layers)
+                {
+                    skin.Mesh.vertices = skin.Vertices;
+                    skin.Mesh.colors32 = skin.Colours;
+                    if (view.Relaid) skin.Mesh.uv = skin.Uv;
+                }
+                double handed = (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
+                int moved = view.Relaid ? 1 : 0;
+                Fills[moved]++;
+                FillMs[moved] += view.Ms;
+                FillMost[moved] = Math.Max(FillMost[moved], view.Ms);
+                MeshMs[moved] += handed;
+                MeshMost[moved] = Math.Max(MeshMost[moved], handed);
+                view.X = view.NextX;
+                view.Z = view.NextZ;
+                // Centred where the tile's are: Unity picks probes and sorts the see-through by that point.
+                view.Mesh.bounds = new Bounds(_tile.bounds.center - new Vector3(view.X, _tile.transform.position.y, view.Z),
+                                              Vector3.one * (float)(4 * WaveGrid.Rim));
+                foreach (var skin in view.Layers) skin.Mesh.bounds = view.Mesh.bounds;
+            }
+            if (!view.Busy)
+            {
+                view.Busy = true;
+                Aim(view, eye);
+                var job = Job(view, camera, dry, Sea.PictureTime + Time.deltaTime);
+                ThreadPool.QueueUserWorkItem(_ => job());
+            }
+            var sea = _tile.sharedMaterial;
+            // A camera whose after-hook never came would otherwise leave our own "hidden" to be remembered as the tile's.
+            Restore();
+            _was = _tile.forceRenderingOff;
+            _hid = true;
+            _tile.forceRenderingOff = true;
+            var at = new Vector3(view.X, _tile.transform.position.y, view.Z);
+            int layer = _tile.gameObject.layer;
+            // The game's own material, never written to; its block carries the reflection, and the game's bob is off.
+            _tile.GetPropertyBlock(_block);
+            _block.SetFloat("_WaveMovement", 0f);
+            Darken(sea);
+            if (_probe)
+            {
+                try
+                {
+                    var texture = Mirrored(camera);
+                    if (texture) _block.SetTexture("_PlanarReflectionsTex", texture);
+                }
+                catch (MissingFieldException e)
+                {
+                    _probe = null;
+                    NoTexture(e.Message);
+                }
+            }
+            _block.SetFloat("_PlanarReflectionsVisible", _block.GetFloat("_PlanarReflectionsVisible")
+                * (float)WaveGrid.Reflection(Sea.Height, camera.transform.position.y - Sea.Level));
+            if (DepthFirst && _depth)
+            {
+                _depth.renderQueue = sea.renderQueue - 1;
+                Submit(view.Mesh, at, _depth, layer, camera, null);
+                Lids(layer, camera, sea.renderQueue - 1);
+            }
+            Submit(view.Mesh, at, sea, layer, camera, _block);
+            if (_crest)
+            {
+                // Right after the sea, whichever queue a graphics mod gave it.
+                _crest.renderQueue = sea.renderQueue + 1;
+                Submit(view.Mesh, at + Vector3.up * Over, _crest, layer, camera, null);
+            }
+            Upload();
+            DrawLayers(view, at + Vector3.up * Over, layer, camera, sea.renderQueue);
+            Draws++;
+        }
+
+        // High waves' water is darker. In the block only, which is read afresh from the tile every frame.
+        private static void Darken(Material sea)
+        {
+            float storm = (float)WaveGrid.Storm(Sea.Height, Tuning.WaveDark);
+            if (!(storm > 0) || !sea.HasProperty("_WaterColour") || !sea.HasProperty("_EdgeColour") || !sea.HasProperty("_FoamColour")) return;
+            // Not _WaterDepth: the shader's opacity comes from it.
+            _block.SetColor("_WaterColour", Color.Lerp(sea.GetColor("_WaterColour"), new Color(0f, 0.30f, 0.64f), storm));
+            _block.SetColor("_EdgeColour", Color.Lerp(sea.GetColor("_EdgeColour"), new Color(0.04f, 0.34f, 0.68f), storm));
+            var foam = sea.GetColor("_FoamColour");
+            float less = 1 - 0.9f * storm;
+            _block.SetColor("_FoamColour", new Color(foam.r * less, foam.g * less, foam.b * less, foam.a));
+        }
+
+        // The storm's own fog ends at about one wave and a half. Over the sea it ends farther off while a camera draws, and
+        // is the game's again right after: the game dims its sun by this number.
+        private static void FogBefore(ModCamera camera)
+        {
+            try
+            {
+                FogBack();
+                if (!SeaWaves.Running || camera.InAmbientTrigger || !camera.Camera
+                    || !RenderSettings.fog || RenderSettings.fogMode != FogMode.Linear) return;
+                int id = camera.Camera.GetInstanceID();
+                Shares.TryGetValue(id, out float share);
+                var eye = camera.Camera.transform.position;
+                // Over land, the towns, it goes back to the game's.
+                share = Mathf.MoveTowards(share, SeaDepth.At(eye.x, eye.z) > 0.05 ? 1f : 0f, 0.5f * Time.deltaTime);
+                Shares[id] = share;
+                float game = RenderSettings.fogEndDistance;
+                float far = (float)WaveGrid.FogEnd(game, Sea.Height, Tuning.WaveFog, camera.Camera.farClipPlane);
+                _savedFog = game;
+                _fogSaved = true;
+                RenderSettings.fogEndDistance = Mathf.Lerp(game, far, share);
+            }
+            catch (Exception e) { Sea.Fail(e); }
+        }
+
+        private static void FogBack()
+        {
+            if (!_fogSaved) return;
+            _fogSaved = false;
+            RenderSettings.fogEndDistance = _savedFog;
+        }
+
+        // An open boat's floor lies above the calm sea, but a crest inside its hull stands higher. A flat lid at the rail, seen
+        // only by the depth buffer, keeps the sea behind it from being drawn; water over the rail still shows.
+        private static void Lids(int layer, Camera camera, int queue)
+        {
+            foreach (var boat in WaveBoats.All)
+            {
+                if (!boat.Vehicle || !boat.Body) continue;
+                var body = boat.Body.transform;
+                if (body.up.y <= 0.5f) continue;
+                string name = boat.Vehicle.name;
+                var lid = name.Contains("Sea_MotorBoat") ? Lid(0, 1.31f, -3.78f, 2.94f, 1.30f)
+                        : name.Contains("Sea_TransportBoat") ? Lid(1, 4.03f, -10.28f, 10.36f, 1.70f) : null;
+                if (lid == null) continue;
+                _depth.renderQueue = queue;
+                Graphics.DrawMesh(lid, Matrix4x4.TRS(body.position, body.rotation, Vector3.one), _depth, layer, camera, 0, null,
+                                  ShadowCastingMode.Off, false);
+                LidsDrawn++;
+            }
+        }
+
+        private static Mesh Lid(int kind, float half, float back, float front, float height)
+        {
+            if (LidMeshes[kind]) return LidMeshes[kind];
+            var mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Wild Weather boat lid " + kind };
+            mesh.vertices = new[]
+            {
+                new Vector3(-half, height, back), new Vector3(-half, height, front), new Vector3(half, height, front), new Vector3(half, height, back),
+            };
+            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            return LidMeshes[kind] = mesh;
+        }
+
+        // The moving pictures over the sea: two ripple sets, each two pictures of its loop fading into each other, then the
+        // streaks and the foam lines.
+        private static void DrawLayers(View view, Vector3 at, int layer, Camera camera, int queue)
+        {
+            if (!_lace) return;
+            double height = Sea.Height;
+            float ramp = _uploaded < PictureCount ? 0 : Mathf.Clamp01(Time.unscaledTime - _ripplesSince);
+            if (ramp > 0 && height > 0.1)
+                for (int set = 0; set < 2; set++)
+                {
+                    double turns = Sea.PictureTime * WavePictures.RippleFrames / WavePictures.RippleLoop[set];
+                    int frame = (int)(turns % WavePictures.RippleFrames);
+                    float next = (float)(turns - Math.Floor(turns)),
+                          strength = ramp * (float)Tuning.WaveRipples * 0.5f * (set == 0 ? 1.1f : 1.35f);
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var material = Ripple[set * 2 + i];
+                        material.mainTexture = Textures[RipplesAt + set * WavePictures.RippleFrames
+                                                        + (frame + i) % WavePictures.RippleFrames];
+                        Layer(view.Layers[set == 0 ? WaveLay.Near : WaveLay.Far], material, queue + 2 + i,
+                              strength * (i == 0 ? 1 - next : next), at, layer, camera);
+                    }
+                }
+            if (_uploaded > StreaksAt)
+                Layer(view.Layers[WaveLay.Streak], _streaks, queue + 4,
+                      (float)(SeaShape.Smooth(2, 8, height) * 0.55 * Tuning.WaveFoam), at, layer, camera);
+            if (_uploaded > LinesAt) Layer(view.Layers[WaveLay.Lace], _lace, queue + 5, 1, at, layer, camera);
+        }
+
+        private static void Layer(Skin sheet, Material material, int queue, float strength, Vector3 at, int layer, Camera camera)
+        {
+            if (strength <= 0.004f) return;
+            material.renderQueue = queue;
+            material.color = new Color(1, 1, 1, strength);
+            Submit(sheet.Mesh, at, material, layer, camera, null);
+        }
+
+        // This camera's own mirror image; null when it has none yet.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Texture Mirrored(Camera camera)
+        {
+            var map = ((WobblyPlanarReflectionProbe)_probe)._camTextureMap;
+            return map != null && map.TryGetValue(camera, out var texture) ? texture : null;
+        }
+
+        // Lit and sorted as the tile is, without shadows either way.
+        private static void Submit(Mesh mesh, Vector3 at, Material material, int layer, Camera camera, MaterialPropertyBlock block)
+        {
+            var probes = _tile.lightProbeUsage == LightProbeUsage.UseProxyVolume ? LightProbeUsage.BlendProbes : _tile.lightProbeUsage;
+            Graphics.DrawMesh(mesh, Matrix4x4.TRS(at, Quaternion.identity, Vector3.one), material, layer, camera, 0, block,
+                              ShadowCastingMode.Off, false, _tile.probeAnchor ? _tile.probeAnchor : _tile.transform, probes);
+        }
+
+        // What the tile was is put back, not "shown": another mod may have hidden it.
+        private static void Restore()
+        {
+            if (!_hid) return;
+            _hid = false;
+            if (_tile) _tile.forceRenderingOff = _was;
+        }
+
+        private static void Aim(View view, Vector3 eye)
+        {
+            view.NextX = Mathf.Round(eye.x / Snap) * Snap;
+            view.NextZ = Mathf.Round(eye.z / Snap) * Snap;
+        }
+
+        // All it needs is read here, on the main thread.
+        private static Action Job(View view, Camera camera, double dry, double time)
+        {
+            var waves = WaveField.Shape;
+            float cx = view.NextX, cz = view.NextZ;
+            var eye = camera.transform.position;
+            // Before the first note, the fog as it is now.
+            if (!Fogs.TryGetValue(camera.GetInstanceID(), out var fog)) fog = Fog();
+            var look = new WaveLook
+            {
+                H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark,
+                Focal = camera.pixelHeight / (2 * Math.Tan(camera.fieldOfView * Math.PI / 360)),
+                Dt = Mathf.Min(LongestGap, (float)Sea.PictureTime - view.Filled), Eye = new V3(eye.x, eye.y - Sea.Level, eye.z), Dry = dry, Fog = fog,
+            };
+            view.Filled = (float)Sea.PictureTime;
+            return () =>
+            {
+                try
+                {
+                    var clock = Stopwatch.StartNew();
+                    var sheet = view.Sheet;
+                    WaveGrid.Fill(sheet, waves, cx, cz, time, look);
+                    // On a worker: no Unity constructors, on Game Pass they are native calls and this thread isn't attached.
+                    float[] p = sheet.Positions, n = sheet.Normals, uv = sheet.Uv;
+                    byte[] c = sheet.Colours;
+                    for (int i = 0; i < WaveGrid.Points; i++)
+                    {
+                        view.Vertices[i] = new Vector3 { x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2] };
+                        view.Normals[i] = new Vector3 { x = n[i * 3], y = n[i * 3 + 1], z = n[i * 3 + 2] };
+                        view.Uv[i] = new Vector2 { x = uv[i * 2], y = uv[i * 2 + 1] };
+                        view.Colours[i] = new Color32 { r = c[i * 4], g = c[i * 4 + 1], b = c[i * 4 + 2], a = c[i * 4 + 3] };
+                    }
+                    var dim = (byte)(255 * (1 - 0.75 * look.Night) + 0.5);
+                    view.Relaid = sheet.Relaid;
+                    for (int q = 0; q < 4; q++)
+                    {
+                        var layer = view.Layers[q];
+                        var points = WaveGrid.Layers[q].Points;
+                        byte[] opacity = sheet.Alpha[q];
+                        float[] laid = sheet.Uv4[q];
+                        for (int i = 0; i < points.Length; i++)
+                        {
+                            int at = points[i];
+                            layer.Vertices[i] = view.Vertices[at];
+                            layer.Colours[i] = new Color32 { r = dim, g = dim, b = dim, a = opacity[at] };
+                            if (sheet.Relaid) layer.Uv[i] = new Vector2 { x = laid[at * 2], y = laid[at * 2 + 1] };
+                        }
+                    }
+                    view.Ms = clock.Elapsed.TotalMilliseconds;
+                }
+                catch (Exception e) { view.Error = e; }
+                view.Done = true;
+            };
+        }
+
+        // The sea's pictures take seconds, so a worker makes them.
+        private static void Pictures()
+        {
+            if (_drawingPictures) return;
+            _drawingPictures = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    Paint(LinesAt, WavePictures.FoamLines());
+                    Paint(StreaksAt, WavePictures.Streaks());
+                    for (int set = 0; set < 2; set++)
+                    {
+                        var ripples = new WavePictures.Ripples(set);
+                        for (int frame = 0; frame < WavePictures.RippleFrames; frame++)
+                            Paint(RipplesAt + set * WavePictures.RippleFrames + frame, ripples.Picture(frame));
+                    }
+                }
+                catch (Exception e) { _pictureError = e; }
+            });
+        }
+
+        // In the order of the slots.
+        private static void Paint(int slot, byte[] bytes)
+        {
+            // On a worker: no Unity constructors, on Game Pass they are native calls and this thread isn't attached.
+            var pixels = new Color32[bytes.Length / 4];
+            for (int i = 0; i < pixels.Length; i++)
+                pixels[i] = new Color32 { r = bytes[i * 4], g = bytes[i * 4 + 1], b = bytes[i * 4 + 2], a = bytes[i * 4 + 3] };
+            Pixels[slot] = pixels;
+            _painted = slot + 1;
+        }
+
+        // The next picture that is ready, as a texture: one a frame, whatever the number of cameras.
+        private static void Upload()
+        {
+            if (_pictureError != null)
+            {
+                Plugin.Write.LogWarning("waves: a sea picture failed, so some ripples or foam lines are missing: " + _pictureError);
+                _pictureError = null;
+            }
+            int slot = _uploaded;
+            if (!_lace || slot >= _painted || _uploadedIn == Time.frameCount) return;
+            _uploadedIn = Time.frameCount;
+            long from = Stopwatch.GetTimestamp();
+            bool ripple = slot >= RipplesAt;
+            int size = ripple ? WavePictures.RippleSize : WavePictures.Size;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            { hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Repeat };
+            try { Sharpen(texture); }
+            catch (Exception e)
+            {
+                if (slot == LinesAt) Plugin.Write.LogInfo("waves: the sea's pictures blur at a flat angle: " + e.Message);
+            }
+            texture.SetPixels32(Pixels[slot]);
+            // A quarter of the memory for the many ripple pictures.
+            long bytes = (long)size * size * 4 * 4 / 3;
+            if (ripple)
+            {
+                texture.Apply(true, false);
+                long before = Stopwatch.GetTimestamp();
+                try
+                {
+                    Squeeze(texture);
+                    bytes /= 4;
+                }
+                catch (Exception e)
+                {
+                    if (slot == RipplesAt) Plugin.Write.LogInfo("waves: the ripples stay uncompressed: " + e.Message);
+                }
+                CompressMost = Math.Max(CompressMost, (Stopwatch.GetTimestamp() - before) * 1000.0 / Stopwatch.Frequency);
+                texture.Apply(false, true);
+            }
+            else texture.Apply(true, true);
+            Textures[slot] = texture;
+            Pixels[slot] = null;
+            _uploaded = slot + 1;
+            PictureBytes += bytes;
+            if (slot == LinesAt) _lace.mainTexture = texture;
+            if (slot == StreaksAt) _streaks.mainTexture = texture;
+            if (_uploaded == PictureCount) _ripplesSince = Time.unscaledTime;
+            double ms = (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
+            PictureMs += ms;
+            PictureMost = Math.Max(PictureMost, ms);
+        }
+
+        // Out of line: a game may lack one of the setters.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Sharpen(Texture2D texture)
+        {
+            texture.filterMode = FilterMode.Trilinear;
+            texture.anisoLevel = 8;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Squeeze(Texture2D texture) => texture.Compress(false);
+    }
+}

@@ -1,0 +1,32 @@
+namespace Disasters.Weather
+{
+    /// <summary>The fine-tuning numbers: the waves' own. Plain fields, so the tests read them without the game;
+    /// <c>TuningConfig</c> fills them from the mod's settings.</summary>
+    internal static class Tuning
+    {
+        /// <summary>All waves' height; 0 is the game's flat sea.</summary>
+        internal static double Waves = 1;
+        /// <summary>The height really met, in metres, in calm, rain, a storm and a disaster's storm.</summary>
+        internal static double WaveCalm = 0.1, WaveRain = 1.5, WaveStorm = 12, WaveDisaster = 16;
+        /// <summary>For trying out: above 0 replaces the weather.</summary>
+        internal static double WaveNow = 0;
+        /// <summary>Seconds from calm to a storm's waves; how long the waves are.</summary>
+        internal static double WaveTime = 90, WaveLength = 1;
+        /// <summary>How hard breaking crests hit a boat, 0: they never tip one over; seconds until an empty one turns up again.</summary>
+        internal static double WaveFlip = 1, WaveRight = 20;
+        /// <summary>How much higher than the game's a boat's weight sits in high waves, in metres.</summary>
+        internal static double WaveHighWeight = BoatRules.HighWeight;
+        /// <summary>How much a drifting boat turns its side to the waves in a high sea; 0: as the game has it.</summary>
+        internal static double WaveAcross = 1;
+        /// <summary>How heavy big boats feel in the waves; 0: they bob like small ones.</summary>
+        internal static double WaveWeight = 1;
+        /// <summary>How much white; over 0.5, boats ride on our own lift.</summary>
+        internal static double WaveFoam = 1.4, WaveLift = 0;
+        /// <summary>How far one sees over a stormy sea, in metres; 0 keeps the game's own fog.</summary>
+        internal static double WaveFog = 400;
+        /// <summary>How much spray a boat throws up when it hits a wave.</summary>
+        internal static double WaveBoatSpray = 1;
+        /// <summary>The small waves and ripples, the spray and how dark high waves look.</summary>
+        internal static double WaveRipples = 1, WaveSpray = 1, WaveDark = 1;
+    }
+}

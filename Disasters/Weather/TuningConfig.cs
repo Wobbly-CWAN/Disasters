@@ -1,0 +1,72 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using BepInEx.Configuration;
+using ModdingToolkit;
+
+namespace Disasters.Weather
+{
+    /// <summary>The fine-tuning settings: numbers in the mod's own config file on this PC, for the toolkit's
+    /// <c>config wildweather</c> command and the "All worlds" page. Never in a save.</summary>
+    internal static class TuningConfig
+    {
+        private const string Section = "Fine-tuning", Live = " Works at once.";
+        private static readonly List<ConfigEntry<float>> All = new List<ConfigEntry<float>>();
+
+        internal static void Bind(ToolkitMod mod)
+        {
+            Add(mod, "waves", 0f, 2f, "All waves' height. 0 is a flat sea as in the game." + Live, v => Tuning.Waves = v);
+            Add(mod, "wavecalm", 0f, 2f, "Height in metres in calm weather, as really met. Under 0.2 you see the game's own sea." + Live, v => Tuning.WaveCalm = v, 0.1f);
+            Add(mod, "waverain", 0f, 6f, "Height in metres of the bigger waves in rain." + Live, v => Tuning.WaveRain = v, 1.5f);
+            Add(mod, "wavestorm", 0f, 20f, "The same in a storm." + Live, v => Tuning.WaveStorm = v, 12f);
+            Add(mod, "wavedisaster", 0f, 20f, "The same in a disaster's storm." + Live, v => Tuning.WaveDisaster = v, 16f);
+            Add(mod, "wavenow", 0f, 3f, "For trying out: 0 follows the weather, 1 rain, 2 storm, 3 disaster, in 10 seconds." + Live, v => Tuning.WaveNow = v, 0f);
+            Add(mod, "wavetime", 5f, 600f, "Seconds from calm to a storm's waves. They take twice that to go down." + Live, v => Tuning.WaveTime = v, 90f);
+            Add(mod, "wavelength", 0.5f, 2f, "How long the waves are. Longer ones are gentler." + Live, v => Tuning.WaveLength = v);
+            Add(mod, "waveflip", 0f, 2f, "How hard breaking crests hit a boat. 0: they don't." + Live, v => Tuning.WaveFlip = v);
+            Add(mod, "wavehighweight", 0f, 0.6f, "How much higher a boat's weight sits in high waves, in metres. Higher tips over more easily; calm water is never changed." + Live,
+                v => Tuning.WaveHighWeight = v, (float)BoatRules.HighWeight);
+            Add(mod, "waveacross", 0f, 2f, "How much a drifting boat turns its side to the waves in a high sea. 0: as the game has it." + Live, v => Tuning.WaveAcross = v);
+            Add(mod, "waveweight", 0f, 2f, "How much big boats ignore small waves." + Live, v => Tuning.WaveWeight = v);
+            Add(mod, "waveright", 5f, 120f, "Seconds until an empty boat that lies upside down turns up again." + Live, v => Tuning.WaveRight = v, 20f);
+            Add(mod, "waveripples", 0f, 2f, "How strong the small waves and ripples are. Boats don't feel them." + Live, v => Tuning.WaveRipples = v);
+            Add(mod, "wavefoam", 0f, 2f, "How much white: tops, foam and streaks." + Live, v => Tuning.WaveFoam = v, 1.4f);
+            Add(mod, "wavespray", 0f, 2f, "How much spray flies off the waves and boats." + Live, v => Tuning.WaveSpray = v);
+            Add(mod, "waveboatspray", 0f, 2f, "How much spray a boat throws up when it hits a wave." + Live, v => Tuning.WaveBoatSpray = v);
+            Add(mod, "wavedark", 0f, 2f, "How dark high waves and the water look." + Live, v => Tuning.WaveDark = v);
+            Add(mod, "wavefog", 0f, 1000f, "How far you see over a stormy sea, in metres. 0 keeps the game's own fog." + Live, v => Tuning.WaveFog = v, 400f);
+            Add(mod, "wavelift", 0f, 1f, "What carries the boats: 0 the game's floats, 1 our own lift. Over 0.5 counts as 1." + Live, v => Tuning.WaveLift = v, 0f);
+            ModSettings.AddPage(mod, "Wild Weather", page =>
+            {
+                page.Header("Waves");
+                page.Note("For all worlds on this PC. In the console: config wildweather <name> <value>");
+                foreach (var entry in All)
+                {
+                    var range = (AcceptableValueRange<float>)entry.Description.AcceptableValues;
+                    page.Slider(entry.Definition.Key, entry, range.MinValue, range.MaxValue);
+                }
+            });
+        }
+
+        private static void Add(ToolkitMod mod, string name, float least, float most, string help, Action<double> set, float standard = 1f)
+        {
+            var entry = mod.Config.Bind(Section, name, standard, new ConfigDescription(help, new AcceptableValueRange<float>(least, most)));
+            All.Add(entry);
+            set(entry.Value);
+            entry.SettingChanged += (_, __) =>
+            {
+                set(entry.Value);
+                Plugin.Write.LogInfo(Changed());
+            };
+        }
+
+        /// <summary>The values that differ from the design, in one line.</summary>
+        internal static string Changed()
+        {
+            var changed = All.Where(e => e.Value != (float)e.DefaultValue)
+                .Select(e => e.Definition.Key + " " + e.Value.ToString("0.###", CultureInfo.InvariantCulture)).ToList();
+            return "fine-tuning: " + (changed.Count == 0 ? "all as designed" : string.Join(", ", changed));
+        }
+    }
+}

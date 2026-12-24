@@ -1,0 +1,152 @@
+using System;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using ModdingToolkit;
+using UnityEngine;
+
+namespace Disasters.Weather
+{
+    /// <summary>The waves: how high they are, the boats on them and the picture. A fault here never stops a tornado.</summary>
+    internal static class Sea
+    {
+        /// <summary>The game's sea level.</summary>
+        internal const double Level = 6.5;
+        private const double On = 0.2, Off = 0.1, WeatherEvery = 0.5;
+
+        private static readonly SeaStrength Rough = new SeaStrength();
+        private static bool _live, _failed, _noRain;
+        private static double _weatherAt, _weather;
+
+        // The sea's two clocks; nobody else reads the time for it.
+        internal static double PictureTime => Time.time;
+        internal static double StepTime => Time.fixedTime;
+
+        internal static double Height => Rough.Height;
+        internal static double Strength => Rough.Strength;
+        /// <summary>High enough to hold boats and draw.</summary>
+        internal static bool Waves { get; private set; }
+
+        internal static bool Allowed => Settings.ActiveHere && ModWorld.Kind == WorldKind.Island && OnlineGate.Allows(out _) && Tuning.Waves > 0;
+
+        internal static void Bind()
+        {
+            SeaDepth.Load();
+            if (SeaDepth.Error != null) Plugin.Write.LogWarning("waves: no depth map, so they are as high by the shore: " + SeaDepth.Error);
+            if (Tuning.WaveNow > 0) Plugin.Write.LogWarning($"waves: wavenow is {Tuning.WaveNow}, so the sea ignores the weather");
+            ModWorld.Unloading += _ =>
+            {
+                End();
+                WaveView.Forget();
+                _failed = false;
+            };
+        }
+
+        /// <summary>For the later flood and tsunami; see <see cref="SeaStrength.Ask"/>.</summary>
+        internal static void Ask(double? strength) => Rough.Ask(strength);
+
+        internal static void Tick(float seconds)
+        {
+            if (_failed) { End(); return; }
+            try
+            {
+                bool allowed = Allowed;
+                if (!allowed && Rough.Height <= 0) { End(); return; }
+                if (allowed && Time.unscaledTimeAsDouble >= _weatherAt)
+                {
+                    _weatherAt = Time.unscaledTimeAsDouble + WeatherEvery;
+                    _weather = Weather();
+                }
+                Rough.Tick(seconds, allowed, _weather, Tuning.WaveNow, Tuning.WaveTime, Tuning.Waves,
+                           Tuning.WaveCalm, Tuning.WaveRain, Tuning.WaveStorm, Tuning.WaveDisaster);
+                WaveField.Set(Rough.Height, Tuning.WaveLength);
+                if (!allowed && Rough.Height <= 0) { End(); return; }
+                _live = true;
+                Waves = Rough.Height >= (Waves ? Off : On);
+                if (Waves) WaveView.Start(); else WaveView.Stop();
+                SeaWaves.Set(Waves && WaveView.Ready);
+                // Its own try inside: a fault stops the spray only.
+                WaveSpray.Tick(seconds);
+            }
+            catch (Exception e)
+            {
+                Fail(e);
+                End();
+            }
+        }
+
+        internal static void FixedTick()
+        {
+            if (_failed) { End(); return; }
+            if (!_live) return;
+            try
+            {
+                if (Waves || WaveBoats.Righting) WaveBoats.Step(Waves);
+                else if (WaveBoats.Count > 0) WaveBoats.ReleaseAll();
+            }
+            catch (Exception e)
+            {
+                Fail(e);
+                End();
+            }
+        }
+
+        /// <summary>Also from inside the game's water step and the cameras, so it only notes it: the next tick takes everything
+        /// down, and the waves stay off until the next world.</summary>
+        internal static void Fail(Exception e)
+        {
+            if (_failed) return;
+            _failed = true;
+            Plugin.Write.LogError($"The waves stopped after an error: {e}");
+        }
+
+        /// <summary>Everything as it was. Safe to call twice.</summary>
+        internal static void End()
+        {
+            if (!_live) return;
+            _live = false;
+            Waves = false;
+            Try(WaveBoats.ReleaseAll);
+            Try(WaveView.Stop);
+            Try(WaveSpray.End);
+            Rough.Reset();
+            WaveField.Set(0, Tuning.WaveLength);
+            _weather = _weatherAt = 0;
+            Try(() => SeaWaves.Set(false));
+        }
+
+        private static void Try(Action step)
+        {
+            try { step(); }
+            catch (Exception e) { Plugin.Write.LogError($"waves: not put back: {e}"); }
+        }
+
+        private static double Weather()
+        {
+            var weather = GameSky.Find();
+            var data = weather ? weather.GetCurrentWeatherData() : null;
+            if (data == null || !data.data) return 0;
+            int rain = 0;
+            try { rain = Rain(data.data); }
+            catch (MissingFieldException e)
+            {
+                if (!_noRain) Plugin.Write.LogWarning("waves: rain makes none on this game version: " + e.Message);
+                _noRain = true;
+            }
+            return SeaStrength.FromWeather(data.data.bIsStorm, rain);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int Rain(WeatherDataScriptableObject data) => (int)data.rainState;
+
+        /// <summary>The console's line.</summary>
+        internal static string Line()
+        {
+            var weather = GameSky.Find();
+            var data = weather ? weather.GetCurrentWeatherData() : null;
+            var c = CultureInfo.InvariantCulture;
+            return string.Format(c, "waves: strength {0:F2}, target {1:F2}, {2:F2} m, weather {3}, {4} boats held, {5} floats not on ours, job {6:F2} ms, {7} draws{8}",
+                Rough.Strength, Rough.Target, Rough.Height, data != null && data.data ? data.data.title : "none",
+                WaveBoats.Count, WaveBoats.NotOurs(), WaveView.MeanJobMs, WaveView.Draws, _failed ? ", stopped after an error" : "");
+        }
+    }
+}

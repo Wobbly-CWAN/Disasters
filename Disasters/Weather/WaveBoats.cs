@@ -1,0 +1,782 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using ModdingToolkit;
+using NWH.DWP2.WaterData;
+using NWH.DWP2.WaterObjects;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Disasters.Weather
+{
+    internal enum BoatEvent { CrestPassed, Slam, WaterOnDeck, WhiteHit, Over, Righted }
+
+    /// <summary>Wakes the boats near the players, puts our water under them and lets them go again.</summary>
+    internal static class WaveBoats
+    {
+        private const float ScanEvery = 0.5f, Take = 120f, Keep = 450f, WakeEvery = 1f, TryAgain = 10f;
+        // Over the cost limit, boats this far from every player feel only the longest waves.
+        private const float Far = 60f;
+        private const double CostLimit = 1.0;
+        private const int CostSteps = 60, LongWaves = 8;
+        private const int Most = 12, HandAfter = 2;
+
+        internal sealed class Boat
+        {
+            internal int Id, OwnerId;
+            internal PlayerVehicle Vehicle;
+            internal PlayerBoatMovement Movement;
+            internal Rigidbody Body;
+            internal int BodyId;
+            internal WaterObject[] Floats;
+            internal WaterObject Main;
+            /// <summary>What answers this hull once it is handed over.</summary>
+            internal WaterDataProvider Water;
+            internal int Frame, Steps;
+            internal bool Checked, Handed, Lifting;
+            internal float NextWake;
+            internal Righting Right;
+            internal double Centre;
+            internal int PutBacks;
+            // What the floats were asked before ours.
+            internal bool[] Flows, Normals;
+            // Our own lift: the coefficients to put back, and the four corners in metres from the body, unrotated.
+            internal float[] Force, Torque;
+            internal V3[] Corners;
+            internal double Draft;
+            // The hull in the body's space, measured at the handover. Length and Beam are 0 where there is none.
+            internal V3[] Points;
+            internal double Length, Beam, MidZ;
+            /// <summary>How heavy it feels, 0 to 1.</summary>
+            internal double Heavy;
+            /// <summary>Its factor for each wave's height, the same with only the long waves, and the one in use.</summary>
+            internal double[] Less, Long, Feels;
+            internal double Weight = -1;
+            internal float Away;
+            internal bool Moored;
+            /// <summary>The water's mean speed at the hull's points in the last step, and what this step has added up.</summary>
+            internal V3 Mean, Sum;
+            internal int Summed, Wet;
+            /// <summary>The most water over the hull's upper points.</summary>
+            internal double Deck;
+            /// <summary>In the body's space: the height of the upper points and the foremost point.</summary>
+            internal double TopY;
+            internal V3 Bow;
+            /// <summary>How blunt the hull is from the bow round to the stern (<see cref="BoatRules.Blunt"/>), and its highest
+            /// point in the body's space.</summary>
+            internal double[] Blunt;
+            internal double HullTop;
+            /// <summary>What white water pushed it with in the last step, m/s².</summary>
+            internal double Hit;
+            internal V3 Surface;
+            internal bool HasSurface, Rising, BowUnder, DeckWet, IsOver;
+            // For the later sound and camera: degrees, m/s, a slope, shares.
+            internal double Heel, Pitch, RisingSpeed, SlopeAhead, SpeedThroughWater, Under, White;
+        }
+
+        /// <summary>What happens to a held boat, for the later sound and camera: in the physics step, with a number (a crest's
+        /// height, a slam's speed, the water's depth over the deck).</summary>
+        internal static event Action<Boat, BoatEvent, float> Happened;
+
+        private static readonly Dictionary<int, Boat> Held = new Dictionary<int, Boat>();
+        // By the body's id, for the water's own question.
+        private static readonly Dictionary<int, Boat> ByBody = new Dictionary<int, Boat>();
+        private static readonly Dictionary<int, float> Refused = new Dictionary<int, float>();
+        private static readonly List<Boat> Work = new List<Boat>();
+        private static readonly List<(float Distance, PlayerVehicle Vehicle)> Found = new List<(float, PlayerVehicle)>();
+        private static readonly HashSet<int> Chosen = new HashSet<int>();
+        private static readonly List<(ModPlayer Player, PlayerCharacter Character, PlayerController Controller, Vector3 At)> Players =
+            new List<(ModPlayer, PlayerCharacter, PlayerController, Vector3)>();
+        /// <summary>The players sitting in a held boat.</summary>
+        internal static readonly HashSet<ModPlayer> Aboard = new HashSet<ModPlayer>();
+        private static readonly double[] Costs = new double[CostSteps];
+        private static double _queryMs, _recent;
+        private static GameObject _handle;
+        private static float _nextScan;
+        private static bool _noHead;
+#if !NET6_0_OR_GREATER
+        private static WaveWater _water;
+#endif
+
+        internal static IEnumerable<Boat> All => Held.Values;
+        internal static int Count => Held.Count;
+
+        /// <summary>The held and handed boat with this body, or null.</summary>
+        internal static Boat Of(Rigidbody body) => body && ByBody.TryGetValue(body.GetInstanceID(), out var boat) ? boat : null;
+        internal static int PutBack { get; private set; }
+        internal static int MainOff { get; private set; }
+        /// <summary>All steps' time together, with the water's questions.</summary>
+        internal static double StepMs { get; private set; }
+        /// <summary>A step on average over the last 60.</summary>
+        internal static double RecentMs => _recent / CostSteps;
+
+        /// <summary>The water's question takes part of the boats' time.</summary>
+        internal static void Spent(long ticks) => _queryMs += ticks * 1000.0 / Stopwatch.Frequency;
+        internal static int Steps { get; private set; }
+
+        internal static bool Righting
+        {
+            get
+            {
+                foreach (var boat in Held.Values)
+                    if (boat.Right.Turning) return true;
+                return false;
+            }
+        }
+
+        internal static int NotOurs()
+        {
+            int count = 0;
+            foreach (var boat in Held.Values)
+            {
+                if (!boat.Handed) continue;
+                foreach (var part in boat.Floats)
+                    if (part && part.enabled && part.CurrentWaterDataProvider != boat.Water) count++;
+            }
+            return count;
+        }
+
+        /// <summary>In the physics step.</summary>
+        /// <param name="take">Off: only what is held is looked after.</param>
+        internal static void Step(bool take)
+        {
+            long started = Stopwatch.GetTimestamp();
+            float now = Time.fixedTime;
+            ReadPlayers();
+            bool gone = false;
+            foreach (var boat in Held.Values) gone |= !boat.Vehicle || !boat.Vehicle.gameObject.activeInHierarchy;
+            if (gone || take && now >= _nextScan) Scan(now, take);
+            Work.Clear();
+            Work.AddRange(Held.Values);
+            foreach (var boat in Work)
+            {
+                if (!boat.Vehicle || !boat.Body) continue;
+                if (!boat.Checked)
+                {
+                    if (Time.frameCount <= boat.Frame) continue;
+                    // A mission or a shop has it.
+                    if (VehicleWake.Locked(boat.Vehicle))
+                    {
+                        Refused[boat.Id] = now + TryAgain;
+                        Release(boat);
+                        continue;
+                    }
+                    boat.Checked = true;
+                }
+                if (!boat.Handed)
+                {
+                    if (++boat.Steps > HandAfter) Hand(boat);
+                    continue;
+                }
+                Move(boat, now, Time.fixedDeltaTime);
+            }
+            Aboard.Clear();
+            foreach (var (player, character, controller, _) in Players) KeepDry(player, character, controller);
+            double ms = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency + _queryMs;
+            _queryMs = 0;
+            StepMs += ms;
+            _recent += ms - Costs[Steps % CostSteps];
+            Costs[Steps % CostSteps] = ms;
+            Steps++;
+        }
+
+        private static void ReadPlayers()
+        {
+            Players.Clear();
+            foreach (var player in Net.LocalPlayers)
+            {
+                var controller = ModInterop.As<PlayerController>(player.GameController);
+                var character = controller != null ? controller.GetPlayerCharacter() : null;
+                // A dead one too: for those seconds the boats are still looked at from where they fell.
+                if (character) Players.Add((player, character, controller, character.GetPlayerPosition()));
+            }
+        }
+
+        private static float Distance(Vector3 at)
+        {
+            float nearest = float.MaxValue;
+            foreach (var (_, _, _, player) in Players)
+                nearest = Mathf.Min(nearest, new Vector2(at.x - player.x, at.z - player.z).magnitude);
+            return nearest;
+        }
+
+        private static void Scan(float now, bool take)
+        {
+            _nextScan = now + ScanEvery;
+            Found.Clear();
+            var manager = UnitySingleton<VehicleManager>.GetRawInstance();
+            if (manager)
+                foreach (var vehicle in ModInterop.Items<PlayerVehicle>(manager.GetVehicles()))
+                {
+                    if (!vehicle || !vehicle.gameObject.activeInHierarchy || !vehicle.GetComponent<PlayerBoatMovement>()) continue;
+                    var body = vehicle.GetComponent<Rigidbody>();
+                    if (!body || body.isKinematic) continue;
+                    int id = vehicle.GetInstanceID();
+                    bool held = Held.ContainsKey(id);
+                    if (!held && (!take || Refused.TryGetValue(id, out float until) && now < until)) continue;
+                    // With nobody to measure from, what is held stays held; the world's end lets it go.
+                    float distance = held && Players.Count == 0 ? 0f : Distance(body.position);
+                    if (distance <= (held ? Keep : Take)) Found.Add((distance, vehicle));
+                }
+            Found.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            foreach (var (distance, vehicle) in Found)
+                if (Held.TryGetValue(vehicle.GetInstanceID(), out var held))
+                {
+                    held.Away = distance;
+                    held.Moored = BoatRules.Moored(held.Moored, distance, VehicleWake.Occupied(vehicle));
+                }
+            if (Found.Count > Most) Found.RemoveRange(Most, Found.Count - Most);
+            Chosen.Clear();
+            foreach (var (_, vehicle) in Found) Chosen.Add(vehicle.GetInstanceID());
+            Work.Clear();
+            Work.AddRange(Held.Values);
+            foreach (var boat in Work)
+                if (!Chosen.Contains(boat.Id)) Release(boat);
+            foreach (var (_, vehicle) in Found)
+                if (!Held.ContainsKey(vehicle.GetInstanceID())) Wake(vehicle);
+        }
+
+        // Our own handle: the tornado's and the wind's book is per vehicle, and they would give ours back.
+        private static void Wake(PlayerVehicle vehicle)
+        {
+            if (!_handle)
+            {
+                _handle = new GameObject("Wild Weather waves handle");
+                Object.DontDestroyOnLoad(_handle);
+            }
+            var owner = vehicle.GetWorldDynamicObject();
+            var boat = new Boat
+            {
+                Id = vehicle.GetInstanceID(), OwnerId = owner ? owner.GetInstanceID() : 0, Vehicle = vehicle,
+                Movement = vehicle.GetComponent<PlayerBoatMovement>(), Body = vehicle.GetComponent<Rigidbody>(), Frame = Time.frameCount,
+            };
+            boat.BodyId = boat.Body.GetInstanceID();
+            Held[boat.Id] = boat;
+            VehicleWake.WakeNear(vehicle);
+            vehicle.AddNotAllowedOptimizationHandle(_handle);
+            vehicle.SetIsOptimized(false);
+        }
+
+        private static void Hand(Boat boat)
+        {
+            boat.Floats = boat.Vehicle.GetComponentsInChildren<WaterObject>();
+            boat.Main = boat.Movement.mainWaterObject;
+            if (boat.Main && Elsewhere(boat.Main.CurrentWaterDataProvider))
+            {
+                Refuse(boat, Time.fixedTime);
+                return;
+            }
+            Measure(boat);
+#if NET6_0_OR_GREATER
+            var at = new GameObject("Wild Weather sea waves") { layer = LayerMask.NameToLayer("Water") };
+            at.transform.position = new Vector3(0f, (float)Sea.Level, 0f);
+            boat.Water = ModInterop.AddComponent<FlatWaterDataProvider>(at);
+#else
+            if (!_water)
+            {
+                var at = new GameObject("Wild Weather sea waves") { layer = LayerMask.NameToLayer("Water") };
+                at.transform.position = new Vector3(0f, (float)Sea.Level, 0f);
+                _water = at.AddComponent<WaveWater>();
+            }
+            boat.Water = _water;
+#endif
+            foreach (var part in boat.Floats) part.OnEnterWaterDataProvider(boat.Water);
+#if !NET6_0_OR_GREATER
+            Switch(boat);
+#endif
+            var com = boat.Body.worldCenterOfMass;
+            boat.Centre = WaveField.Height(com.x, com.z, Sea.StepTime);
+            boat.Handed = true;
+            ByBody[boat.BodyId] = boat;
+        }
+
+        // Water that isn't at the sea's level, a pond or a pool: the sea's waves have no business there.
+        private static bool Elsewhere(WaterDataProvider water) => water && Mathf.Abs(water.transform.position.y - (float)Sea.Level) > 0.5f;
+
+        private static void Refuse(Boat boat, float now)
+        {
+            Refused[boat.Id] = now + TryAgain;
+            Release(boat);
+        }
+
+#if !NET6_0_OR_GREATER
+        // The floats also ask for the water's speed and the surface's direction.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Switch(Boat boat)
+        {
+            boat.Flows = new bool[boat.Floats.Length];
+            boat.Normals = new bool[boat.Floats.Length];
+            for (int i = 0; i < boat.Floats.Length; i++)
+            {
+                var part = boat.Floats[i];
+                if (!part) continue;
+                boat.Flows[i] = part.calculateWaterFlows;
+                boat.Normals[i] = part.calculateWaterNormals;
+                part.calculateWaterFlows = part.calculateWaterNormals = true;
+            }
+        }
+
+        // As they were. The last slope would stay in the float, so it is made level.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SwitchBack(Boat boat)
+        {
+            for (int i = 0; i < boat.Flows.Length; i++)
+            {
+                var part = boat.Floats[i];
+                if (!part) continue;
+                if (!_noWait)
+                    try { Wait(part); }
+                    catch (MissingMethodException) { _noWait = true; }
+                part.calculateWaterFlows = boat.Flows[i];
+                part.calculateWaterNormals = boat.Normals[i];
+                var normals = part.waterObjectJob.WaterNormals;
+                if (!normals.IsCreated) continue;
+                for (int j = 0; j < normals.Length; j++) normals[j] = Vector3.up;
+            }
+        }
+
+        // 0.9.6.5 has nothing to wait for by this name.
+        private static bool _noWait;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Wait(WaterObject part) => part.ForceJobComplete();
+#endif
+
+        private static void Move(Boat boat, float now, float step)
+        {
+            var body = boat.Body;
+            var com = body.worldCenterOfMass;
+            Weigh(boat);
+            double hit = boat.Hit;
+            boat.Hit = 0;
+            var sea = WaveField.Shape;
+            double t = Sea.StepTime, depth = SeaDepth.At(com.x, com.z);
+            sea.At(com.x, com.z, t, depth, boat.Feels, out var water);
+            double centre = water.Y, was = boat.Centre;
+            boat.Centre = centre;
+#if NET6_0_OR_GREATER
+            boat.Water.transform.position = new Vector3(com.x, (float)(Sea.Level + centre), com.z);
+#endif
+            if (boat.Main && !boat.Main.enabled && now >= boat.NextWake)
+            {
+                boat.NextWake = now + WakeEvery;
+                boat.Vehicle.SetIsOptimized(false);
+                MainOff++;
+            }
+            // The sea's own comes back whenever a boat leaves the water and falls in: ours goes last again.
+            foreach (var part in boat.Floats)
+            {
+                if (!part || !part.enabled || part.CurrentWaterDataProvider == boat.Water) continue;
+                if (Elsewhere(part.CurrentWaterDataProvider))
+                {
+                    Refuse(boat, now);
+                    return;
+                }
+                if (part.CurrentWaterDataProvider) { PutBack++; boat.PutBacks++; }
+                part.OnExitWaterDataProvider(boat.Water);
+                part.OnEnterWaterDataProvider(boat.Water);
+            }
+#if NET6_0_OR_GREATER
+            const bool lift = true;
+#else
+            bool lift = Tuning.WaveLift > 0.5;
+#endif
+            if (lift != boat.Lifting) Lifting(boat, lift);
+            if (boat.Lifting) Lift(boat, sea, t);
+            // What the floats and the corners met since the last step.
+            if (boat.Summed > 0)
+            {
+                boat.Mean = boat.Sum * (1.0 / boat.Summed);
+                boat.Under = (double)boat.Wet / boat.Summed;
+            }
+            var mean = boat.Mean;
+            double deck = boat.Deck;
+            boat.Sum = default;
+            boat.Summed = boat.Wet = 0;
+            boat.Deck = 0;
+
+            var up = body.transform.up;
+            var forward = body.transform.forward;
+            // Another mod has it: a tornado's pull, say, which is far stronger.
+            if (ModPhysics.IsClaimed(boat.Body))
+            {
+                boat.Right.Stop();
+                boat.HasSurface = false;
+                return;
+            }
+            var velocity = body.velocity;
+            if (boat.Moored)
+            {
+                velocity.x = velocity.z = 0f;
+                body.velocity = velocity;
+            }
+            var flow = BoatRules.Flow(water, Sea.Level + centre - com.y, sea.Height, sea.CrestSpeed, velocity.z);
+            bool wet = com.y - (Sea.Level + centre) <= 0.5 * boat.Beam + 1;
+            Tell(boat, sea, water, flow, t, depth, was, deck);
+            var normal = BoatRules.Normal(water.Gx, water.Gz);
+            var surface = boat.HasSurface ? BoatRules.SurfaceTurn(boat.Surface, normal, step) : default;
+            bool turned = boat.HasSurface;
+            boat.Surface = normal;
+            boat.HasSurface = true;
+
+            bool aboard = VehicleWake.Occupied(boat.Vehicle);
+            double tilt = Math.Acos(Math.Max(-1.0, Math.Min(1.0, up.y))) * Mathf.Rad2Deg;
+            if (boat.Right.Step(step, tilt, aboard, sea.Height, Tuning.WaveRight, boat.Heavy))
+            {
+                var spin = BoatRules.RightingSpin(new V3(up.x, up.y, up.z), new V3(forward.x, forward.y, forward.z), boat.Heavy);
+                body.angularVelocity = new Vector3((float)spin.X, (float)spin.Y, (float)spin.Z);
+                if (wet) HoldDown(boat, water, flow);
+                return;
+            }
+            // In high waves the weight sits higher. Not on the jet ski, which balances itself, or without a hull.
+            double rough = BoatRules.Rough(sea.Height, depth);
+            if (rough > 0 && boat.Beam >= 2.5)
+            {
+                var weight = BoatRules.WeightTurn(new V3(up.x, up.y, up.z), body.mass, Physics.gravity.magnitude, Tuning.WaveHighWeight * rough);
+                body.AddTorque(new Vector3((float)weight.X, (float)weight.Y, (float)weight.Z), ForceMode.Force);
+            }
+            if (!wet) return;
+            // The game brakes a boat against standing water; this water moves.
+            var drag = new Vector3((float)mean.X, (float)mean.Y, (float)Math.Min(mean.Z, sea.CrestSpeed)) * body.drag;
+            if (!boat.Moored)
+            {
+                body.AddForce(drag, ForceMode.Acceleration);
+                if (aboard && up.y >= 0.5f && boat.Movement.IsEngineInWater()) body.AddForce(drag, ForceMode.Acceleration);
+            }
+            // A heavy boat's own slowness. Never yaw: steering needs it.
+            if (boat.Heavy > 0 && turned)
+            {
+                body.AddForce(Vector3.up * (float)(-BoatRules.HeaveDamp * boat.Heavy * (body.velocity.y - flow.Y)), ForceMode.Acceleration);
+                var spin = body.angularVelocity;
+                body.AddTorque(new Vector3((float)(spin.x - surface.X), 0f, (float)(spin.z - surface.Z)) * (float)(-BoatRules.TurnDamp * boat.Heavy),
+                               ForceMode.Acceleration);
+            }
+            // A hull that nods pushes much water, more than the floats give.
+            if (rough > 0 && turned)
+            {
+                var side = body.transform.right;
+                var turning = body.angularVelocity - new Vector3((float)surface.X, (float)surface.Y, (float)surface.Z);
+                var damp = BoatRules.PitchTurn(new V3(side.x, side.y, side.z), new V3(turning.x, turning.y, turning.z), rough);
+                body.AddTorque(new Vector3((float)damp.X, (float)damp.Y, (float)damp.Z), ForceMode.Acceleration);
+            }
+            // A drifting hull turns its side to the water's flow. Not under throttle: that would fight the rudder.
+            if (rough > 0 && boat.Beam >= 2.5 && !boat.Moored && Tuning.WaveAcross > 0 && Idle(boat))
+            {
+                var past = new Vector3((float)mean.X, (float)mean.Y, (float)Math.Min(mean.Z, sea.CrestSpeed)) - body.velocity;
+                double turn = BoatRules.AcrossTurn(Vector3.Dot(past, body.transform.right), Vector3.Dot(past, forward), body.mass);
+                body.AddTorque(up * (float)(turn * rough * Tuning.WaveAcross), ForceMode.Force);
+            }
+            if (Tuning.WaveFlip > 0 && boat.Blunt != null && !boat.Moored)
+            {
+                Struck(boat, sea, t);
+                if (hit <= 0 && boat.Hit > 0) Happened?.Invoke(boat, BoatEvent.WhiteHit, (float)boat.Hit);
+            }
+            HoldDown(boat, water, flow);
+        }
+
+        // The game's rudder is dead without throttle; what was last pressed stays there after the driver leaves.
+        private static bool Idle(Boat boat) =>
+            !boat.Vehicle.GetDriverPlayerController() || Math.Abs(boat.Movement.previousInput.acceleration) < 0.05f;
+
+        // White water against the hull, at three places along the side it comes from: a push the way the crest runs.
+        private static void Struck(Boat boat, SeaShape sea, double t)
+        {
+            var body = boat.Body;
+            var transform = body.transform;
+            Vector3 right = transform.right, forward = transform.forward, up = transform.up, com = body.worldCenterOfMass;
+            double along = body.velocity.z;
+            double top = com.y + (boat.HullTop - body.centerOfMass.y) * Math.Max(0, up.y);
+            for (int j = -1; j <= 1; j++)
+            {
+                var p = com + forward * (float)(0.35 * j * boat.Length) - right * (float)(right.z * boat.Beam / 2);
+                // The white is the drawn sea's, whatever the boat feels of it.
+                sea.At(p.x, p.z, t, SeaDepth.At(p.x, p.z), null, out var water);
+                double y = Sea.Level + water.Y;
+                double deep = Math.Min(0.15 * sea.Height, Math.Max(0, y - p.y + 0.25 * boat.Beam));
+                double a = BoatRules.Hit(water.White, deep, sea.CrestSpeed, along, boat.Blunt, boat.Length, boat.Beam, right.z, forward.z)
+                           * Tuning.WaveFlip;
+                if (!(a > 0)) continue;
+                body.AddForceAtPosition(new Vector3(0f, 0f, (float)(a * body.mass)), new Vector3(p.x, (float)(Math.Min(y, top) - deep / 2), p.z),
+                                        ForceMode.Force);
+                boat.Hit += a;
+            }
+        }
+
+        // The climb limit: the water never throws a boat up. Falling is free.
+        private static void HoldDown(Boat boat, in WavePoint water, V3 flow)
+        {
+            var velocity = boat.Body.velocity;
+            float most = (float)BoatRules.MostRise(flow.Y, velocity.x, velocity.z, flow.X, flow.Z, water.Gx, water.Gz);
+            if (velocity.y > most) boat.Body.velocity = new Vector3(velocity.x, most, velocity.z);
+        }
+
+        // The numbers and the events for whoever listens.
+        private static void Tell(Boat boat, SeaShape sea, in WavePoint water, V3 flow, double t, double depth, double was, double deck)
+        {
+            var body = boat.Body;
+            var transform = body.transform;
+            Vector3 up = transform.up, right = transform.right, forward = transform.forward, velocity = body.velocity;
+            double flat = Math.Sqrt(forward.x * forward.x + forward.z * forward.z);
+            boat.Heel = Math.Asin(Math.Max(-1.0, Math.Min(1.0, right.y))) * Mathf.Rad2Deg;
+            boat.Pitch = Math.Asin(Math.Max(-1.0, Math.Min(1.0, forward.y))) * Mathf.Rad2Deg;
+            boat.RisingSpeed = velocity.y - flow.Y;
+            boat.SlopeAhead = flat > 0.01 ? (water.Gx * forward.x + water.Gz * forward.z) / flat : 0;
+            boat.SpeedThroughWater = flat > 0.01 ? ((velocity.x - flow.X) * forward.x + (velocity.z - flow.Z) * forward.z) / flat : 0;
+            boat.White = water.White;
+
+            bool rising = water.Y > was;
+            if (boat.Rising && !rising && water.Y > 0) Happened?.Invoke(boat, BoatEvent.CrestPassed, (float)water.Y);
+            boat.Rising = rising;
+            if (boat.Points != null)
+            {
+                var bow = body.position + body.rotation * new Vector3((float)boat.Bow.X, (float)boat.Bow.Y, (float)boat.Bow.Z);
+                sea.At(bow.x, bow.z, t, depth, boat.Feels, out var there);
+                bool under = Sea.Level + there.Y > bow.y;
+                var bowSpeed = body.GetPointVelocity(bow);
+                // How fast the bow and the surface close: the surface rises, and the bow moves along its slope.
+                double speed = there.Uy + bowSpeed.x * there.Gx + bowSpeed.z * there.Gz - bowSpeed.y;
+                if (under && !boat.BowUnder && speed > 3) Happened?.Invoke(boat, BoatEvent.Slam, (float)speed);
+                boat.BowUnder = under;
+            }
+            if (deck > 0 && !boat.DeckWet) Happened?.Invoke(boat, BoatEvent.WaterOnDeck, (float)deck);
+            boat.DeckWet = deck > 0;
+            if (!boat.IsOver && up.y < 0)
+            {
+                boat.IsOver = true;
+                Happened?.Invoke(boat, BoatEvent.Over, 0f);
+            }
+            else if (boat.IsOver && up.y > Math.Cos(global::Disasters.Weather.Righting.Done * Math.PI / 180))
+            {
+                boat.IsOver = false;
+                Happened?.Invoke(boat, BoatEvent.Righted, 0f);
+            }
+        }
+
+        // How heavy it is now, and how much of each wave it feels.
+        private static void Weigh(Boat boat)
+        {
+            boat.Heavy = BoatRules.Heavy(boat.Length, boat.Beam, Tuning.WaveWeight);
+            if (boat.Weight != Tuning.WaveWeight)
+            {
+                boat.Weight = Tuning.WaveWeight;
+                boat.Less = new double[SeaShape.Count];
+                boat.Long = new double[SeaShape.Count];
+                for (int i = 0; i < SeaShape.Count; i++)
+                {
+                    boat.Less[i] = BoatRules.Less(SeaShape.K[i], boat.Beam, Tuning.WaveWeight);
+                    if (i < LongWaves) boat.Long[i] = boat.Less[i];
+                }
+            }
+            boat.Feels = RecentMs > CostLimit && boat.Away > Far ? boat.Long : boat.Less;
+        }
+
+        // On: the floats keep our water, without which the engine won't drive, but push nothing.
+        private static void Lifting(Boat boat, bool on)
+        {
+            if (on)
+            {
+                if (boat.Corners == null && !Hull(boat)) return;
+                boat.Force = new float[boat.Floats.Length];
+                boat.Torque = new float[boat.Floats.Length];
+                for (int i = 0; i < boat.Floats.Length; i++)
+                {
+                    var part = boat.Floats[i];
+                    if (!part) continue;
+                    boat.Force[i] = part.finalForceCoefficient;
+                    boat.Torque[i] = part.finalTorqueCoefficient;
+                    part.finalForceCoefficient = part.finalTorqueCoefficient = 0f;
+                }
+            }
+            else
+                for (int i = 0; i < boat.Floats.Length; i++)
+                {
+                    var part = boat.Floats[i];
+                    if (!part) continue;
+                    part.finalForceCoefficient = boat.Force[i];
+                    part.finalTorqueCoefficient = boat.Torque[i];
+                }
+            boat.Lifting = on;
+        }
+
+        // The hull's points in the body's space, and its length, beam and middle. Without a hull it stays light.
+        private static void Measure(Boat boat)
+        {
+            var main = boat.Main;
+            var mesh = main ? main.serializedSimulationMesh : null;
+            if (mesh == null) return;
+            var vertices = mesh.vertices;
+            if (vertices.Length == 0) return;
+            var points = new V3[vertices.Length];
+            var back = Quaternion.Inverse(boat.Body.rotation);
+            double lowX = double.MaxValue, highX = -double.MaxValue, lowY = double.MaxValue, highY = -double.MaxValue,
+                   lowZ = double.MaxValue, highZ = -double.MaxValue;
+            for (int i = 0; i < points.Length; i++)
+            {
+                var p = back * (main.transform.TransformPoint(vertices[i]) - boat.Body.position);
+                points[i] = new V3(p.x, p.y, p.z);
+                lowX = Math.Min(lowX, p.x);
+                highX = Math.Max(highX, p.x);
+                lowY = Math.Min(lowY, p.y);
+                highY = Math.Max(highY, p.y);
+                lowZ = Math.Min(lowZ, p.z);
+                highZ = Math.Max(highZ, p.z);
+            }
+            boat.Points = points;
+            boat.Length = highZ - lowZ;
+            boat.Beam = highX - lowX;
+            boat.MidZ = (lowZ + highZ) / 2;
+            boat.TopY = highY - 0.35 * (highY - lowY);
+            // The foremost point, the highest of those level with it.
+            var bow = new V3(0, -double.MaxValue, highZ);
+            foreach (var p in points)
+                if (p.Z > highZ - 0.2 && p.Y > bow.Y) bow = new V3(p.X, p.Y, p.Z);
+            boat.Bow = bow;
+            boat.Blunt = BoatRules.Blunt(points, Triangles(mesh.triangles));
+            boat.HullTop = highY;
+        }
+
+        // Game Pass hands out the game's own kind of array.
+        private static int[] Triangles(IList<int> indices)
+        {
+            var triangles = new int[indices.Count];
+            for (int i = 0; i < triangles.Length; i++) triangles[i] = indices[i];
+            return triangles;
+        }
+
+        /// <summary>The height of a boat's waterline in its own space, worked out once.</summary>
+        internal static bool Waterline(Boat boat, out double line)
+        {
+            line = 0;
+            if (boat.Corners == null && !Hull(boat)) return false;
+            line = boat.Corners[0].Y;
+            return true;
+        }
+
+        private static bool Hull(Boat boat)
+        {
+            var main = boat.Main;
+            var points = boat.Points;
+            if (!main || points == null) return false;
+            var triangles = Triangles(main.serializedSimulationMesh.triangles);
+            double mostX = 0, lowY = double.MaxValue, lowZ = 0, highZ = 0;
+            foreach (var p in points)
+            {
+                mostX = Math.Max(mostX, p.X);
+                lowY = Math.Min(lowY, p.Y);
+                lowZ = Math.Min(lowZ, p.Z);
+                highZ = Math.Max(highZ, p.Z);
+            }
+            double line = BoatRules.Waterline(points, triangles, boat.Body.mass, main.fluidDensity * main.buoyantForceCoefficient);
+            boat.Draft = BoatRules.Clamp(line - lowY, 0.4, 1.5);
+            boat.Corners = new[]
+            {
+                new V3(-0.8 * mostX, line, 0.8 * lowZ), new V3(-0.8 * mostX, line, 0.8 * highZ),
+                new V3(0.8 * mostX, line, 0.8 * lowZ), new V3(0.8 * mostX, line, 0.8 * highZ),
+            };
+            return true;
+        }
+
+        // Our own lift at the four corners: along the surface's direction, against the water's speed along it, with some drag
+        // across the hull and little along it.
+        private static void Lift(Boat boat, SeaShape sea, double t)
+        {
+            var body = boat.Body;
+            double gravity = Physics.gravity.magnitude, along = body.velocity.z;
+            var at = body.position;
+            var turn = body.rotation;
+            var ahead = body.transform.forward;
+            var forward = new V3(ahead.x, ahead.y, ahead.z);
+            foreach (var c in boat.Corners)
+            {
+                var p = at + turn * new Vector3((float)c.X, (float)c.Y, (float)c.Z);
+                sea.At(p.x, p.z, t, SeaDepth.At(p.x, p.z), boat.Feels, out var water);
+                double depth = Sea.Level + water.Y - p.y;
+                var flow = BoatRules.Flow(water, depth, sea.Height, sea.CrestSpeed, along);
+                boat.Sum += flow;
+                boat.Summed++;
+                if (depth > 0) boat.Wet++;
+                var normal = BoatRules.Normal(water.Gx, water.Gz);
+                var speed = body.GetPointVelocity(p);
+                var past = flow - new V3(speed.x, speed.y, speed.z);
+                double into = BoatRules.Dot(past, normal);
+                double lift = BoatRules.Lift(depth, boat.Draft, -into, 0, gravity);
+                double on = BoatRules.Clamp(1 + depth / boat.Draft, 0, 1);
+                var beside = past - normal * into;
+                var ran = forward * BoatRules.Dot(beside, forward);
+                var a = normal * lift + ((beside - ran) * 0.6 + ran * 0.05) * (on / 4);
+                if (a.Length > 0) body.AddForceAtPosition(new Vector3((float)a.X, (float)a.Y, (float)a.Z) * body.mass, p);
+            }
+            body.AddTorque(body.angularVelocity * (float)-BoatRules.LiftSpin, ForceMode.Acceleration);
+        }
+
+        // The game drowns by the flat level, so a low boat in a trough could drown a driver who is dry.
+        private static void KeepDry(ModPlayer player, PlayerCharacter character, PlayerController controller)
+        {
+            if (Held.Count == 0 || character.IsDead()) return;
+            var interactor = controller.GetPlayerControllerInteractor();
+            var seat = interactor ? ModInterop.As<ActionEnterExitInteract>(interactor.GetEnteredAction()) : null;
+            var vehicle = seat ? seat.GetComponentInParent<PlayerVehicle>() : null;
+            if (!vehicle || !Held.ContainsKey(vehicle.GetInstanceID())) return;
+            Aboard.Add(player);
+            if (_noHead) return;
+            try { Dry(character.GetPlayerCharacterMovement()); }
+            catch (MissingFieldException e)
+            {
+                _noHead = true;
+                Plugin.Write.LogWarning("waves: a trough may drown a driver on this game version: " + e.Message);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Dry(PlayerCharacterMovement movement)
+        {
+            if (!movement || !movement.head) return;
+            var head = movement.head.transform.position;
+            if (head.y > Sea.Level + WaveField.Height(head.x, head.z, Sea.StepTime)) movement.bDrowning = false;
+        }
+
+        private static void Release(Boat boat)
+        {
+            Held.Remove(boat.Id);
+            ByBody.Remove(boat.BodyId);
+            if (boat.Lifting) Lifting(boat, false);
+            if (boat.Handed)
+            {
+#if !NET6_0_OR_GREATER
+                if (boat.Flows != null) SwitchBack(boat);
+#endif
+                foreach (var part in boat.Floats)
+                    if (part) part.OnExitWaterDataProvider(boat.Water);
+            }
+#if NET6_0_OR_GREATER
+            if (boat.Water) Object.Destroy(boat.Water.gameObject);
+#endif
+            if (boat.Vehicle && _handle) boat.Vehicle.RemoveNotAllowedOptimizationHandle(_handle);
+        }
+
+        /// <summary>Every boat let go, then our water and handle gone. Safe to call twice.</summary>
+        internal static void ReleaseAll()
+        {
+            Work.Clear();
+            Work.AddRange(Held.Values);
+            foreach (var boat in Work)
+            {
+                try { Release(boat); }
+                catch (Exception e) { Plugin.Write.LogError($"waves: a boat wasn't put back: {e}"); }
+            }
+            Held.Clear();
+            ByBody.Clear();
+            Refused.Clear();
+            Aboard.Clear();
+            _nextScan = 0f;
+#if !NET6_0_OR_GREATER
+            // After every float has dropped it.
+            if (_water) Object.Destroy(_water.gameObject);
+            _water = null;
+#endif
+            if (_handle) Object.Destroy(_handle);
+            _handle = null;
+        }
+    }
+}

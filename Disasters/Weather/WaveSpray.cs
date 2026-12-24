@@ -1,0 +1,256 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using ModdingToolkit;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+
+namespace Disasters.Weather
+{
+    /// <summary>The spray on screen: one particle system of our own that we fill ourselves every frame.</summary>
+    internal static class WaveSpray
+    {
+        private const int PictureSize = 64;
+        /// <summary>A boat this far from every camera throws nothing.</summary>
+        private const float FarBoat = 300f;
+
+        private static readonly SprayField Field = new SprayField(17);
+        private static readonly ParticleSystem.Particle[] Particles = new ParticleSystem.Particle[SprayField.Most];
+        private static readonly List<ModCamera> Watching = new List<ModCamera>();
+        // By boat: its five hull points.
+        private static readonly Dictionary<int, HullPoint[]> Hulls = new Dictionary<int, HullPoint[]>();
+        private static readonly Func<double, double, double> Height = (x, z) => WaveField.Height(x, z, Sea.PictureTime);
+        private static ParticleSystem _system;
+        private static Material _material;
+        private static Texture2D _picture;
+        private static bool _failed, _saidNoShader;
+
+        /// <summary>For the self-test: puffs shown now, and the main thread's time.</summary>
+        internal static int Shown { get; private set; }
+        internal static int Thrown { get; private set; }
+        internal static int MostShown { get; private set; }
+        internal static double Ms { get; private set; }
+        internal static double MostMs { get; private set; }
+        internal static int Frames { get; private set; }
+        internal static int Watched => Watching.Count;
+
+        internal static void ResetTimes()
+        {
+            Ms = MostMs = 0;
+            Frames = MostShown = Thrown = 0;
+        }
+
+        /// <summary>Every frame. A fault stops the spray, not the waves.</summary>
+        internal static void Tick(float seconds)
+        {
+            if (_failed) return;
+            try
+            {
+                if (!Sea.Waves || !WaveView.Ready || SprayField.Share(Sea.Height, Tuning.WaveSpray) <= 0)
+                {
+                    Hide();
+                    return;
+                }
+                long from = Stopwatch.GetTimestamp();
+                if (!Show(seconds)) return;
+                double ms = (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
+                Ms += ms;
+                MostMs = Math.Max(MostMs, ms);
+                Frames++;
+            }
+            catch (Exception e)
+            {
+                _failed = true;
+                Plugin.Write.LogError($"waves: the spray stopped after an error: {e}");
+                try { Hide(); }
+                catch (Exception) { }
+            }
+        }
+
+        private static bool Show(float seconds)
+        {
+            if (!_system && !Make()) return false;
+            Watching.Clear();
+            foreach (var camera in ModCameras.All)
+                if (camera.IsValid && !camera.InAmbientTrigger && Watching.Count < SprayField.Cameras) Watching.Add(camera);
+            if (Watching.Count == 0)
+            {
+                Hide();
+                return false;
+            }
+            double sea = Sea.Height, setting = Tuning.WaveSpray;
+            Field.Move(seconds);
+            for (int i = 0; i < Watching.Count; i++)
+            {
+                var view = Watching[i].Camera.transform;
+                var eye = view.position;
+                Field.Crests(i, sea, Height, eye.x, eye.z, view.eulerAngles.y * Mathf.Deg2Rad, seconds, setting);
+            }
+            Hits(sea, setting * Tuning.WaveBoatSpray);
+            Fill();
+            return true;
+        }
+
+        // The four corners of each held boat at its waterline, and the bow.
+        private static void Hits(double sea, double setting)
+        {
+            var shape = WaveField.Shape;
+            double t = Sea.PictureTime, now = Time.timeAsDouble;
+            foreach (var boat in WaveBoats.All)
+            {
+                if (!boat.Vehicle || !boat.Body || !boat.Handed) continue;
+                var at = boat.Body.position;
+                bool near = false;
+                foreach (var camera in Watching)
+                    near |= (camera.Camera.transform.position - at).sqrMagnitude < FarBoat * FarBoat;
+                if (!near || !WaveBoats.Waterline(boat, out double line)) continue;
+                if (!Hulls.TryGetValue(boat.Id, out var points)) Hulls[boat.Id] = points = new HullPoint[5];
+                var turn = boat.Body.rotation;
+                double half = boat.Beam / 2, length = boat.Length / 2;
+                for (int i = 0; i < points.Length; i++)
+                {
+                    double side = i == 4 ? 0 : (i < 2 ? -half : half), along = boat.MidZ + (i == 4 || i % 2 == 1 ? length : -length);
+                    var p = at + turn * new Vector3((float)side, (float)line, (float)along);
+                    shape.At(p.x, p.z, t, SeaDepth.At(p.x, p.z), null, out var water);
+                    var speed = boat.Body.GetPointVelocity(p);
+                    // The water rises, and the point moves along its slope.
+                    double closing = water.Uy + speed.x * water.Gx + speed.z * water.Gz - speed.y;
+                    int count = SprayField.Hit(ref points[i], Sea.Level + water.Y > p.y, closing, now, sea, setting);
+                    if (count == 0) continue;
+                    var at3 = new V3(p.x, water.Y, p.z);
+                    if (i == 4)
+                    {
+                        // The bow's goes to both sides, not up in front of the camera.
+                        Vector3 one = turn * new Vector3(0.9f, 0f, 0.45f), other = turn * new Vector3(-0.9f, 0f, 0.45f);
+                        Field.Burst(at3, one.x, one.z, count - count / 2, closing, boat.Beam);
+                        Field.Burst(at3, other.x, other.z, count / 2, closing, boat.Beam);
+                    }
+                    else
+                    {
+                        var outward = turn * new Vector3((float)side, 0f, 0f);
+                        Field.Burst(at3, outward.x, outward.z, count, closing, boat.Beam);
+                    }
+                    Thrown += count;
+                }
+            }
+        }
+
+        private static void Fill()
+        {
+            float dim = (float)(1 - 0.75 * Daylight.NightShare());
+            int count = 0;
+            var tile = WaveView.Tile;
+            foreach (var puff in Field.Puffs)
+            {
+                if (!puff.Alive) continue;
+                var at = new Vector3((float)puff.Place.X, (float)(Sea.Level + puff.Place.Y), (float)puff.Place.Z);
+                float away = float.MaxValue;
+                ModCamera nearest = default;
+                foreach (var camera in Watching)
+                {
+                    float d = Vector3.Distance(at, camera.Camera.transform.position);
+                    if (d >= away) continue;
+                    away = d;
+                    nearest = camera;
+                }
+                SprayField.Look(puff, away, out double size, out double alpha);
+                alpha *= WaveView.FogOf(nearest.Camera).Factor(away);
+                if (alpha <= 0.004) continue;
+                var p = Particles[count];
+                p.position = at;
+                // Nothing moves by it (the system stands still): it only turns the strip.
+                var eye = nearest.Camera.transform.position;
+                var across = SprayField.Across(puff.Velocity, new V3(at.x - eye.x, at.y - eye.y, at.z - eye.z));
+                p.velocity = new Vector3((float)across.X, (float)across.Y, (float)across.Z);
+                p.startSize = (float)size;
+                p.startColor = new Color(0.86f * dim, 0.91f * dim, 0.94f * dim, (float)alpha);
+                p.startLifetime = 1000f;
+                p.remainingLifetime = 1000f;
+                Particles[count++] = p;
+            }
+            if (tile) _material.renderQueue = tile.sharedMaterial.renderQueue + 8;
+            _system.SetParticles(Particles, count);
+            Shown = count;
+            MostShown = Math.Max(MostShown, count);
+        }
+
+        private static bool Make()
+        {
+            var shader = Shader.Find("Sprites/Default");
+            if (!shader)
+            {
+                if (!_saidNoShader) Plugin.Write.LogWarning("waves: no spray, the shader is missing");
+                _saidNoShader = true;
+                return false;
+            }
+            if (!_picture)
+            {
+                _picture = new Texture2D(PictureSize, PictureSize, TextureFormat.RGBA32, true)
+                { hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Clamp };
+                var pixels = new Color32[PictureSize * PictureSize];
+                for (int y = 0; y < PictureSize; y++)
+                    for (int x = 0; x < PictureSize; x++)
+                    {
+                        float dx = (x + 0.5f) / PictureSize * 2 - 1, dy = (y + 0.5f) / PictureSize * 2 - 1,
+                              k = Mathf.Max(0f, 1 - dx * dx - dy * dy);
+                        pixels[y * PictureSize + x] = new Color32(255, 255, 255, (byte)(255 * k * k + 0.5f));
+                    }
+                _picture.SetPixels32(pixels);
+                _picture.Apply(true, true);
+            }
+            if (!_material) _material = new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset, mainTexture = _picture };
+            var holder = new GameObject("Wild Weather spray");
+            _system = holder.AddComponent<ParticleSystem>();
+            var main = _system.main;
+            main.playOnAwake = false;
+            main.loop = true;
+            main.maxParticles = SprayField.Most;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.simulationSpeed = 0f;
+            var emission = _system.emission;
+            emission.enabled = false;
+            var renderer = holder.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = _material;
+            renderer.renderMode = ParticleSystemRenderMode.Stretch;
+            renderer.maxParticleSize = 10f;   // the default shrinks a puff that fills the view
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            Set(renderer, "lengthScale", 1f);
+            Set(renderer, "velocityScale", 0.19f);
+            _system.Play();
+            return true;
+        }
+
+        // Game Pass strips setters the game itself never calls.
+        private static void Set(object target, string property, float value)
+        {
+            var found = target.GetType().GetProperty(property);
+            if (found != null && found.CanWrite) found.SetValue(target, value, null);
+            else Plugin.Write.LogWarning($"waves: the spray's '{property}' can't be set on this build");
+        }
+
+        private static void Hide()
+        {
+            if (Field.Total > 0) Field.Clear();
+            Hulls.Clear();
+            if (_system && Shown > 0) _system.SetParticles(Particles, 0);
+            Shown = 0;
+        }
+
+        /// <summary>Everything gone. Safe to call twice.</summary>
+        internal static void End()
+        {
+            Field.Clear();
+            Hulls.Clear();
+            Watching.Clear();
+            if (_system) Object.Destroy(_system.gameObject);
+            if (_material) Object.Destroy(_material);
+            if (_picture) Object.Destroy(_picture);
+            _system = null;
+            _material = null;
+            _picture = null;
+            _failed = false;
+            Shown = 0;
+        }
+    }
+}

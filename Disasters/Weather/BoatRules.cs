@@ -1,0 +1,221 @@
+using System;
+
+namespace Disasters.Weather
+{
+    /// <summary>What the waves do to a boat beyond the game's own buoyancy, without the game: what it feels of the water, our own
+    /// lift, its damping and climb limit and the righting. All directions as the game has them (left-handed, y up).</summary>
+    internal static class BoatRules
+    {
+        internal const double LiftSpin = 1, RightSpin = 1.2;
+        internal const double PitchDamp = 2.5, HighWeight = 0.25, HitForce = 6, MostHit = 2;   // 1/s, m, slam coefficient, g
+        /// <summary>The sea's heights, in metres, between which the raised weight and the pitch damping come in.</summary>
+        private const double RoughFrom = 1, RoughFull = 6;
+
+        /// <summary>How much of the raised weight and the pitch damping a boat gets, 0 to 1, from the sea's height where it is.
+        /// 0 up to 1 m, so that in calm water it handles as in the unmodded game.</summary>
+        /// <param name="height">The sea's height.</param>
+        /// <param name="depth">The water's depth at the boat: the waves are less near the shore.</param>
+        internal static double Rough(double height, double depth) =>
+            SeaShape.Smooth(RoughFrom, RoughFull, height * WaveField.Fade(depth, height));
+
+        /// <summary>The torque of a boat's weight sitting <paramref name="higher"/> metres further up its own axis. The body's
+        /// centre of mass stays where it is, so there is nothing to put back.</summary>
+        internal static V3 WeightTurn(V3 up, double mass, double gravity, double higher) =>
+            Cross(up * higher, new V3(0, -gravity * mass, 0));
+
+        /// <summary>The angular acceleration that damps a hull's nodding.</summary>
+        /// <param name="side">The boat's right.</param>
+        /// <param name="turning">Its angular velocity against the water surface's.</param>
+        internal static V3 PitchTurn(V3 side, V3 turning, double rough) => side * (-PitchDamp * rough * Dot(turning, side));
+
+        internal const double TurnAcross = 0.7;   // added mass across the hull less that along it, over the boat's mass
+
+        /// <summary>The torque about its own up axis that turns a drifting hull side-on to the water running past it, in Nm.</summary>
+        /// <param name="across">The water's speed against the boat's, along the boat's right, m/s.</param>
+        /// <param name="along">The same along its bow.</param>
+        internal static double AcrossTurn(double across, double along, double mass) => -TurnAcross * mass * across * along;
+
+        /// <summary>How blunt a hull is to water from 13 directions, every 15 degrees from the bow (0) to the stern (180): the mean
+        /// squared cosine over the area it shows.</summary>
+        internal static double[] Blunt(V3[] points, int[] triangles)
+        {
+            var blunt = new double[13];
+            for (int a = 0; a < 13; a++)
+            {
+                double turn = a * Math.PI / 12, sum = 0, area = 0;
+                var flow = new V3(Math.Sin(turn), 0, -Math.Cos(turn));
+                for (int t = 0; t + 2 < triangles.Length; t += 3)
+                {
+                    V3 p = points[triangles[t]];
+                    var n = Cross(points[triangles[t + 1]] - p, points[triangles[t + 2]] - p);
+                    double size = n.Length;
+                    if (size < 1e-9) continue;
+                    double facing = Math.Max(0, -Dot(n, flow) / size);
+                    sum += size * facing * facing * facing;
+                    area += size * facing;
+                }
+                blunt[a] = area > 1e-9 ? sum / area : 0;
+            }
+            return blunt;
+        }
+
+        /// <summary>What white water does to a third of a hull: an acceleration the way the crest runs, never more than 2/3 g.</summary>
+        /// <param name="deep">How deep the hull's side stands in the layer of white water, in metres.</param>
+        /// <param name="sideways">The boat's right along the waves' direction, -1 to 1.</param>
+        /// <param name="ahead">Its bow along the same.</param>
+        internal static double Hit(double white, double deep, double crest, double along, double[] blunt, double length, double beam,
+                                   double sideways, double ahead)
+        {
+            double speed = Math.Max(0, crest - along);
+            if (white <= 0.01 || deep <= 0 || speed <= 0) return 0;
+            double at = Math.Atan2(Math.Abs(sideways), -ahead) * 12 / Math.PI;
+            int i = Math.Min(11, (int)at);
+            double shape = blunt[i] + (blunt[i + 1] - blunt[i]) * (at - i);
+            double face = length * Math.Abs(sideways) + beam * Math.Abs(ahead);
+            double push = 0.5 * HitForce * shape * deep * speed * speed * face / (length * beam * 0.25 * beam) * white / 3;
+            return Math.Min(push, MostHit * SeaShape.Gravity / 3);
+        }
+
+        /// <summary>The height at which the upright hull, a closed mesh, holds <paramref name="mass"/>.</summary>
+        /// <param name="density">The water's, times the hull's buoyancy coefficient.</param>
+        internal static double Waterline(V3[] points, int[] triangles, double mass, double density)
+        {
+            double low = double.MaxValue, high = double.MinValue;
+            foreach (var p in points)
+            {
+                low = Math.Min(low, p.Y);
+                high = Math.Max(high, p.Y);
+            }
+            for (int i = 0; i < 30; i++)
+            {
+                double y = (low + high) / 2;
+                if (Under(points, triangles, y) * density < mass) low = y; else high = y;
+            }
+            return (low + high) / 2;
+        }
+
+        // The volume under a level: each triangle cut there, against a point on the level, so the cut face adds nothing.
+        private static double Under(V3[] points, int[] triangles, double level)
+        {
+            var cut = new V3[4];
+            var from = new V3(0, level, 0);
+            double sum = 0;
+            for (int t = 0; t + 2 < triangles.Length; t += 3)
+            {
+                int n = 0;
+                for (int k = 0; k < 3; k++)
+                {
+                    V3 a = points[triangles[t + k]], b = points[triangles[t + (k + 1) % 3]];
+                    if (a.Y <= level) cut[n++] = a;
+                    if (a.Y <= level != b.Y <= level) cut[n++] = a + (b - a) * ((level - a.Y) / (b.Y - a.Y));
+                }
+                for (int k = 1; k + 1 < n; k++) sum += Dot(cut[0] - from, Cross(cut[k] - from, cut[k + 1] - from));
+            }
+            return Math.Abs(sum) / 6;
+        }
+
+        /// <summary>The upward acceleration at one of the four corners.</summary>
+        /// <param name="depth">The water's height over the point.</param>
+        internal static double Lift(double depth, double draft, double pointSpeed, double waterSpeed, double gravity)
+        {
+            if (depth <= -draft) return 0;
+            double sunk = 1 + depth / draft;
+            double up = gravity / 4 * Clamp(sunk, 0, 2.5) - 0.75 * Clamp(sunk, 0, 1) * (pointSpeed - waterSpeed);
+            return Clamp(up, -gravity / 4, gravity);
+        }
+
+        /// <summary>An empty boat this far from every player stops travelling and only rides up and down, so it drifts no farther.</summary>
+        internal static bool Moored(bool was, double away, bool aboard) => !aboard && away > (was ? 120 : 150);
+
+        internal static double Clamp(double v, double least, double most) => v < least ? least : v > most ? most : v;
+
+        internal static double Dot(V3 a, V3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+
+        internal static V3 Cross(V3 a, V3 b) => new V3(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+
+        /// <summary>How heavy a boat feels, 0 to 1, from its hull. The game's masses don't follow size.</summary>
+        internal static double Heavy(double length, double beam, double weight) =>
+            Math.Pow(Math.Min(1, weight * Clamp((Math.Sqrt(length * beam) - 9) / 13, 0, 1)), 0.6);
+
+        /// <summary>A boat's factor for one wave's height: pressure under a wave fades with depth, so a deep hull feels short waves
+        /// less.</summary>
+        /// <param name="k">The wave's number, per metre.</param>
+        internal static double Less(double k, double beam, double weight) => Math.Exp(-k * 0.25 * beam * weight);
+
+        /// <summary>The water's speed at a point of a hull. White water moves with the crest, and never brakes a boat that is
+        /// faster than it. Water that moves sideways along a slope also rises or sinks with it; without this it streams up
+        /// through its own surface and throws boats.</summary>
+        /// <param name="p">The sea at the point's place.</param>
+        /// <param name="under">The point's depth under the surface, 0 above it.</param>
+        /// <param name="height">The sea's height.</param>
+        /// <param name="crest">The speed of its crests.</param>
+        /// <param name="along">The boat's speed along +z, the way the waves run.</param>
+        internal static V3 Flow(in WavePoint p, double under, double height, double crest, double along)
+        {
+            double white = p.White > 0 ? p.White * Math.Exp(-Math.Max(0, under) / (0.15 * height)) : 0;
+            double x = p.Ux * (1 - white), z = p.Uz + white * (Math.Max(crest, along) - p.Uz);
+            return new V3(x, p.Uy + x * p.Gx + z * p.Gz, z);
+        }
+
+        /// <summary>The most a boat may rise, in m/s: with the water and by its own speed up the slope, but never thrown.</summary>
+        internal static double MostRise(double uy, double vx, double vz, double ux, double uz, double gx, double gz) =>
+            Math.Min(Math.Max(0, uy + (vx - ux) * gx + (vz - uz) * gz), 6 + Math.Max(0, uy)) + 1.5;
+
+        /// <summary>The angular velocity of the water's surface, from its normal now and a step ago, both of length 1.</summary>
+        internal static V3 SurfaceTurn(V3 before, V3 now, double seconds) => Cross(before, (now - before) * (1 / seconds));
+
+        /// <summary>The surface's normal where it has this slope.</summary>
+        internal static V3 Normal(double gx, double gz)
+        {
+            var n = new V3(-gx, 1, -gz);
+            return n * (1 / n.Length);
+        }
+
+        internal const double HeaveDamp = 1.0, TurnDamp = 1.5;
+
+        internal static double RightTurn(double heavy) => RightSpin - 0.7 * heavy;
+
+        /// <summary>The angular velocity that turns a boat upright: about the shortest axis, or forward when exactly upside down.</summary>
+        internal static V3 RightingSpin(V3 up, V3 forward, double heavy = 0)
+        {
+            var axis = Cross(up, new V3(0, 1, 0));
+            double size = axis.Length, turn = RightTurn(heavy);
+            return size > 1e-3 ? axis * (turn / size) : forward * (turn / forward.Length);
+        }
+    }
+
+    /// <summary>When an upside-down boat is turned up again. Never with anyone in it.</summary>
+    internal struct Righting
+    {
+        private const double Over = 100, Calm = 0.3;
+        internal const double Done = 25;
+        private double _lain, _left;
+
+        internal bool Turning => _left > 0;
+
+        /// <summary>Whether it is being turned in this step.</summary>
+        /// <param name="tilt">Degrees from upright.</param>
+        /// <param name="height">The sea's height.</param>
+        /// <param name="wait">How long it lies first.</param>
+        /// <param name="heavy">A heavy one turns slower, and gets longer for it.</param>
+        internal bool Step(double seconds, double tilt, bool aboard, double height, double wait, double heavy = 0)
+        {
+            if (aboard) return Stop();
+            if (Turning)
+            {
+                _left -= seconds;
+                return tilt < Done || _left <= 0 ? Stop() : true;
+            }
+            _lain = tilt > Over ? _lain + seconds : 0;
+            if (_lain <= 0 || _lain < wait && height >= Calm) return false;
+            _left = 5 + 5 * heavy;
+            return true;
+        }
+
+        internal bool Stop()
+        {
+            _lain = _left = 0;
+            return false;
+        }
+    }
+}
