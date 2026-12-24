@@ -136,8 +136,9 @@ namespace Disasters.Water
         /// <param name="held">Someone holds it or sits in it.</param>
         /// <param name="seconds">Since the last look.</param>
         /// <param name="touched">A player has had it in their hands at some time.</param>
+        /// <param name="strayed">It is in another chunk than it started in.</param>
         internal static Todo Look(Kept kept, bool present, bool sceneLoaded, bool asleep, bool atEdge, bool held, double seconds,
-                                  bool touched = false)
+                                  bool touched = false, bool strayed = false)
         {
             if (!present)
             {
@@ -159,7 +160,8 @@ namespace Disasters.Water
                 todo |= Todo.Stop;
             }
             // A player's own is never left with the delete switch on: the game turns it on again when a driver leaves.
-            if (kept.Owned) todo |= Todo.Hold;
+            // One that crossed into another chunk is a copy there, gone for good if that one unloads.
+            if (kept.Owned || strayed) todo |= Todo.Hold;
             return todo;
         }
     }
