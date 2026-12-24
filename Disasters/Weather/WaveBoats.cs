@@ -48,6 +48,8 @@ namespace Disasters.Weather
             // The hull in the body's space, measured at the handover. Length and Beam are 0 where there is none.
             internal V3[] Points;
             internal double Length, Beam, MidZ;
+            /// <summary>The hull's box in the body's space: its lowest corner and the other.</summary>
+            internal V3 Low, High;
             /// <summary>How heavy it feels, 0 to 1.</summary>
             internal double Heavy;
             /// <summary>Its factor for each wave's height, the same with only the long waves, and the one in use.</summary>
@@ -92,7 +94,7 @@ namespace Disasters.Weather
         private static readonly List<Boat> Work = new List<Boat>();
         private static readonly List<(float Distance, PlayerVehicle Vehicle)> Found = new List<(float, PlayerVehicle)>();
         private static readonly HashSet<int> Chosen = new HashSet<int>();
-        private static readonly List<(ModPlayer Player, PlayerCharacter Character, PlayerController Controller, Vector3 At)> Players =
+        internal static readonly List<(ModPlayer Player, PlayerCharacter Character, PlayerController Controller, Vector3 At)> Players =
             new List<(ModPlayer, PlayerCharacter, PlayerController, Vector3)>();
         /// <summary>The players sitting in a held boat.</summary>
         internal static readonly HashSet<ModPlayer> Aboard = new HashSet<ModPlayer>();
@@ -104,7 +106,6 @@ namespace Disasters.Weather
         private static double _queryMs, _recent;
         private static GameObject _handle;
         private static float _nextScan;
-        private static bool _noHead;
 #if !NET6_0_OR_GREATER
         private static WaveWater _water;
 #endif
@@ -198,7 +199,7 @@ namespace Disasters.Weather
                 Move(boat, now, Time.fixedDeltaTime);
             }
             Aboard.Clear();
-            foreach (var (player, character, controller, _) in Players) KeepDry(player, character, controller);
+            foreach (var (player, character, controller, _) in Players) Seated(player, character, controller);
             double ms = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency + _queryMs;
             _queryMs = 0;
             StepMs += ms;
@@ -207,7 +208,7 @@ namespace Disasters.Weather
             Steps++;
         }
 
-        private static void ReadPlayers()
+        internal static void ReadPlayers()
         {
             Players.Clear();
             foreach (var player in Net.LocalPlayers)
@@ -722,6 +723,8 @@ namespace Disasters.Weather
             boat.Bow = bow;
             boat.Blunt = BoatRules.Blunt(points, Triangles(mesh.triangles));
             boat.HullTop = highY;
+            boat.Low = new V3(lowX, lowY, lowZ);
+            boat.High = new V3(highX, highY, highZ);
         }
 
         // Game Pass hands out the game's own kind of array.
@@ -798,8 +801,8 @@ namespace Disasters.Weather
             body.AddTorque(body.angularVelocity * (float)-BoatRules.LiftSpin, ForceMode.Acceleration);
         }
 
-        // The game drowns by the flat level, so a low boat in a trough could drown a driver who is dry.
-        private static void KeepDry(ModPlayer player, PlayerCharacter character, PlayerController controller)
+        // Who sits in a held boat: SeaPeople keeps them dry.
+        private static void Seated(ModPlayer player, PlayerCharacter character, PlayerController controller)
         {
             if (Held.Count == 0 || character.IsDead()) return;
             var interactor = controller.GetPlayerControllerInteractor();
@@ -808,21 +811,6 @@ namespace Disasters.Weather
             if (!vehicle || !Held.ContainsKey(vehicle.GetInstanceID())) return;
             Aboard.Add(player);
             Sat[player] = vehicle.GetInstanceID();
-            if (_noHead) return;
-            try { Dry(character.GetPlayerCharacterMovement()); }
-            catch (MissingFieldException e)
-            {
-                _noHead = true;
-                WeatherModule.Write.LogWarning("waves: a trough may drown a driver on this game version: " + e.Message);
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Dry(PlayerCharacterMovement movement)
-        {
-            if (!movement || !movement.head) return;
-            var head = movement.head.transform.position;
-            if (head.y > Sea.Level + WaveField.Height(head.x, head.z, Sea.StepTime)) movement.bDrowning = false;
         }
 
         private static void Release(Boat boat)

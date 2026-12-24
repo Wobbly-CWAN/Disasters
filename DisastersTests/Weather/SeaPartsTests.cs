@@ -17,6 +17,7 @@ internal static class SeaPartsTests
         LetGo();
         Placed();
         Anchors();
+        People();
     }
 
     private static void Level()
@@ -148,5 +149,103 @@ internal static class SeaPartsTests
         bool flat = CatchRules.AfloatAgain(7.4, 0.9, 6.5, 6.5, step), over = CatchRules.AfloatAgain(7.6, 0, 6.5, 6.5, step),
              up = CatchRules.AfloatAgain(7.0, 1.1, 6.5, 6.5, step);
         _check("B440 on flat water as before: under 7.5 m and rising under 1 m/s", flat && !over && !up, $"{flat} {over} {up}");
+    }
+
+    // Mass, height of the middle over the feet, part: an upright body, as in scratch's sim2.py.
+    private static readonly (double Mass, double At, BodyPart Part)[] Body =
+    {
+        (1.25, 1.635, BodyPart.Head), (3.125, 0.945, BodyPart.Chest), (3.125, 0.64, BodyPart.Hip), (9, 1.01, BodyPart.Arm),
+        (3.75, 0.31, BodyPart.UpperLeg), (3.75, 0.09, BodyPart.LowerLeg),
+    };
+    private const double G = 19.62, Mass = 24;
+
+    private static void People()
+    {
+        // The hip carries the chest and both thighs; the chest the head and two arms; an arm its forearm.
+        var parts = PeopleRules.Parts(new[] { -1, 0, 1, 1, 1, 3, 4, 0, 0, 7, 8 }, 2, 0);
+        var named = new[] { BodyPart.Hip, BodyPart.Chest, BodyPart.Head, BodyPart.Arm, BodyPart.Arm, BodyPart.Arm, BodyPart.Arm,
+                            BodyPart.UpperLeg, BodyPart.UpperLeg, BodyPart.LowerLeg, BodyPart.LowerLeg };
+        _check("B446 the body's parts are told apart by their joints", string.Join(" ", parts) == string.Join(" ", named), string.Join(" ", parts));
+
+        double low = -3, high = 1;
+        for (int i = 0; i < 40; i++)
+        {
+            double feet = (low + high) / 2, lift = 0;
+            foreach (var (mass, at, part) in Body)
+            {
+                double share = PeopleRules.Share(0, feet + at, PeopleRules.HalfHeight(part));
+                lift += mass / Mass * PeopleRules.Push(share, default, 0, default, G).Y;
+            }
+            if (lift > G) low = feet; else high = feet;
+        }
+        double head = low + 1.635;
+        _check("B446 at rest in flat water the head's middle is out", head > 0.4 && head < 0.8, $"{head:F2} m out");
+
+        double longest = 0, farthest = 0;
+        var sea = new SeaShape(12, 1);
+        const double step = 0.02;
+        for (int start = 0; start < 4; start++)
+        {
+            double z0 = start * 170, z = z0, t = start * 31;
+            sea.At(0, z, t, 20, null, out var water);
+            double y = water.Y - 1, up = 0, along = 0, under = 0;
+            for (int n = 0; n < 6000; n++, t += step)
+            {
+                sea.At(0, z, t, 20, null, out water);
+                var speed = new V3(0, up, along);
+                double ay = -G, az = 0;
+                foreach (var (mass, at, part) in Body)
+                {
+                    double share = PeopleRules.Share(water.Y, y + at, PeopleRules.HalfHeight(part));
+                    if (share <= 0) continue;
+                    var flow = BoatRules.Flow(water, water.Y - (y + at), sea.Height, sea.CrestSpeed, along);
+                    var push = PeopleRules.Push(share, flow, PeopleRules.Rise(water, speed), speed, G);
+                    ay += mass / Mass * push.Y;
+                    az += mass / Mass * push.Z;
+                }
+                up += ay * step;
+                along += az * step;
+                y += up * step;
+                z += along * step;
+                under = n * step > 5 && water.Y - (y + 1.635) > 1 ? under + step : 0;
+                longest = Math.Max(longest, under);
+            }
+            farthest = Math.Max(farthest, z - z0);
+        }
+        _check("B447 120 s afloat in 12 m waves: never 3 s deep under, carried under 160 m", longest < 3 && farthest < 160 && farthest > 10,
+               $"{longest:F2} s at most, {farthest:F0} m");
+
+        var still = BoatRules.Flow(default, 1, 0, 0, 0);
+        var rest = PeopleRules.Push(0.7, still, 0, default, G);
+        var none = PeopleRules.Stroke(1, still, default);
+        _check("B448 flat water and no stick: no push sideways at all", rest.X == 0 && rest.Z == 0 && none.X == 0 && none.Z == 0 && rest.Y > 0,
+               $"{rest.X} {rest.Z}, {rest.Y:F1} up");
+        var swum = new V3(0, 0, 8) + PeopleRules.Stroke(1, still, new V3(0, 0, 8));
+        var torrent = PeopleRules.Push(1, new V3(30, 0, 40), 50, default, G);
+        _check("B448 swimming is 40 % of walking, and one part's push has its limits",
+               Math.Abs(swum.Z - 3.2) < 1e-9 && Math.Abs(torrent.Flat.Length - 0.5 * G) < 1e-9 && torrent.Y == 2.5 * G,
+               $"{swum.Z:F1} m/s, {torrent.Flat.Length:F1} and {torrent.Y:F1} m/s2");
+
+        V3 lowest = new V3(-2, -1, -5), highest = new V3(2, 1.5, 5);
+        bool deck = PeopleRules.Within(new V3(0, 2, 0), lowest, highest), beside = PeopleRules.Within(new V3(3, 0, 0), lowest, highest),
+             above = PeopleRules.Within(new V3(0, 4.1, 0), lowest, highest), below = PeopleRules.Within(new V3(0, -1.5, 0), lowest, highest);
+        // Capsized, the box isn't asked: SeaPeople takes only upright hulls.
+        _check("B449 on deck dry, beside, above and below the hull wet", deck && !beside && !above && !below, $"{deck} {beside} {above} {below}");
+
+        bool Wakes(bool down, double share, bool holding, bool dead, bool locked)
+        {
+            var waking = default(Waking);
+            for (int i = 0; i < 210; i++)
+                if (waking.Step(0.02, down, share, holding, dead, locked)) return true;
+            return false;
+        }
+        var early = default(Waking);
+        bool soon = false;
+        for (int i = 0; i < 190; i++) soon |= early.Step(0.02, true, 1, false, false, false);
+        _check("B450 knocked out and afloat wakes after 4 s, not holding, dead, locked, shallow or up",
+               Wakes(true, 0.5, false, false, false) && !soon && !Wakes(true, 0.5, true, false, false) && !Wakes(true, 0.5, false, true, false)
+               && !Wakes(true, 0.5, false, false, true) && !Wakes(true, 0.2, false, false, false) && !Wakes(false, 1, false, false, false), "");
+        _check("B450 a drowned body rises 2 m/s and the surface's speed, then stays on it",
+               PeopleRules.Follow(0, 10, 3, 0.02) == 0.1 && PeopleRules.Follow(9.99, 10, 0, 0.02) == 10, "");
     }
 }

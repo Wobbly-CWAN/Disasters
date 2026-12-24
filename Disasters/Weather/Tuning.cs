@@ -20,6 +20,8 @@ namespace Disasters.Weather
         internal static double WaveAcross = 1;
         /// <summary>How hard an empty boat's anchor line pulls; 0: they drift as the waves take them.</summary>
         internal static double WaveAnchor = 1;
+        /// <summary>Whether people float in the waves (over 0.5); 0: they sink as in the game.</summary>
+        internal static double WaveSwim = 1;
         /// <summary>How heavy big boats feel in the waves; 0: they bob like small ones.</summary>
         internal static double WaveWeight = 1;
         /// <summary>How much white; over 0.5, boats ride on our own lift.</summary>

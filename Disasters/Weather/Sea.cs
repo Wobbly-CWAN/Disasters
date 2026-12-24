@@ -83,6 +83,7 @@ namespace Disasters.Weather
             {
                 if (Waves || WaveBoats.Righting) WaveBoats.Step(Waves);
                 else if (WaveBoats.Count > 0) WaveBoats.ReleaseAll();
+                SeaPeople.Step(Waves);
             }
             catch (Exception e)
             {
@@ -108,6 +109,7 @@ namespace Disasters.Weather
             _live = false;
             Waves = false;
             Try(WaveBoats.ReleaseAll);
+            Try(SeaPeople.End);
             Try(WaveView.Stop);
             Try(WaveSpray.End);
             Rough.Reset();
@@ -149,9 +151,9 @@ namespace Disasters.Weather
             var weather = GameSky.Find();
             var data = weather ? weather.GetCurrentWeatherData() : null;
             var c = CultureInfo.InvariantCulture;
-            return string.Format(c, "waves: strength {0:F2}, target {1:F2}, {2:F2} m, weather {3}, {4} boats held, {9} at anchor, {5} floats not on ours, job {6:F2} ms, {7} draws{8}",
+            return string.Format(c, "waves: strength {0:F2}, target {1:F2}, {2:F2} m, weather {3}, {4} boats held, {9} at anchor, {10} people afloat, {5} floats not on ours, job {6:F2} ms, {7} draws{8}",
                 Rough.Strength, Rough.Target, Rough.Height, data != null && data.data ? data.data.title : "none",
-                WaveBoats.Count, WaveBoats.NotOurs(), WaveView.MeanJobMs, WaveView.Draws, _failed ? ", stopped after an error" : "", WaveBoats.AtAnchor);
+                WaveBoats.Count, WaveBoats.NotOurs(), WaveView.MeanJobMs, WaveView.Draws, _failed ? ", stopped after an error" : "", WaveBoats.AtAnchor, SeaPeople.Count);
         }
     }
 }
