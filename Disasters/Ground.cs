@@ -29,7 +29,7 @@ namespace Disasters
         {
             if (_water == 0) _water = LayerMask.GetMask("Water");
             return Physics.Raycast(new Vector3((float)x, From, (float)z), Vector3.down, out var hit, From - (float)PathBuilder.SeaLevel, _water,
-                                   QueryTriggerInteraction.Collide) && hit.collider.GetComponentInParent<Water>() ? hit.point.y : double.NaN;
+                                   QueryTriggerInteraction.Collide) && hit.collider.GetComponentInParent<global::Water>() ? hit.point.y : double.NaN;
         }
 
         /// <summary>The ground there, or the surface of the water over it. Where no terrain is loaded the coarse map says how

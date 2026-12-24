@@ -133,7 +133,7 @@ namespace Disasters.Weather
         }
 
         /// <summary>A sea tile, and no pond or pool above or below it.</summary>
-        internal static bool IsSea(Water water) => water && Mathf.Abs(water.transform.position.y - (float)Level) <= 0.5f;
+        internal static bool IsSea(global::Water water) => water && Mathf.Abs(water.transform.position.y - (float)Level) <= 0.5f;
 
         private static double Weather()
         {

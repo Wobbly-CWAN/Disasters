@@ -287,7 +287,7 @@ namespace Disasters.Weather
         private static void Find()
         {
             _searched = true;
-            foreach (var water in Object.FindObjectsOfType<Water>())
+            foreach (var water in Object.FindObjectsOfType<global::Water>())
             {
                 var parent = water.transform.parent;
                 if (!parent || parent.name != "WaterBounds") continue;
