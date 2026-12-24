@@ -140,8 +140,8 @@ internal static class SprayTests
 
         // The spray's nearest camera, distance and alpha as they were worked out before the eyes and fogs were kept a frame: in
         // floats, as Unity's Vector3.Distance does.
-        var luck = new Random(5);
-        float Spot() => (float)(-1000 + 200 * luck.NextDouble());
+        var dice = new Random(5);
+        float Spot() => (float)(-1000 + 200 * dice.NextDouble());
         var eyes = new V3[SprayField.Cameras];
         var floats = new (float X, float Y, float Z)[SprayField.Cameras];
         var fogs = new[] { new WaveFog { Mode = WaveFog.Linear, Start = 20, End = 180 }, new WaveFog { Mode = WaveFog.Exponential, Density = 0.01 } };
@@ -151,13 +151,13 @@ internal static class SprayTests
         {
             for (int i = 0; i < eyes.Length; i++)
             {
-                floats[i] = (Spot(), (float)(2 + 20 * luck.NextDouble()), Spot());
+                floats[i] = (Spot(), (float)(2 + 20 * dice.NextDouble()), Spot());
                 eyes[i] = new V3(floats[i].X, floats[i].Y, floats[i].Z);
             }
-            float x = Spot(), y = (float)(10 * luck.NextDouble()), z = Spot();
+            float x = Spot(), y = (float)(10 * dice.NextDouble()), z = Spot();
             var puff = new Puff
             {
-                Age = luck.NextDouble(), Life = 1.2, Size = 0.5 + 3 * luck.NextDouble(), Strength = 0.1 + 0.2 * luck.NextDouble(), Grow = 1.5,
+                Age = dice.NextDouble(), Life = 1.2, Size = 0.5 + 3 * dice.NextDouble(), Strength = 0.1 + 0.2 * dice.NextDouble(), Grow = 1.5,
             };
             float away = float.MaxValue;
             int before = 0;
