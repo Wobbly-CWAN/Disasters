@@ -28,6 +28,14 @@ A normal tornado is about 145 to 325 m tall and throws you from 45 m up at most.
 
 **Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot. A plane whose pilot does nothing usually crashes. You survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
 
+## The storm sea (unreleased)
+
+Not in a release yet. Rain and the game's storms, a tornado's storm among them, raise waves on the sea round the island, and clear weather lets it calm down. There is no button for it: the weather decides.
+
+Nothing but the water moves a boat: its height, slope and speed. Big boats feel heavy and move less than the water. A steep wave from the side can roll a boat over, and an empty one that lies upside down turns up again after a while. A boat that a tornado or another mod has claimed is left to it.
+
+It follows the world's "Disasters on in this world" switch and stays off in online games. Its settings are the "Storm sea" group in the mods menu: `waves` (0 is the game's flat sea), `wavestorm`, `wavefoam`, `wavespray` and the other `wave...` names, each with `config disasters <name> <value>`. `waves` alone in the console prints the sea's state.
+
 ## Summon and stop
 
 Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Disasters**.
@@ -70,7 +78,7 @@ Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
 
 ## Fine-tuning
 
-These are for all your worlds on this PC. Each one is a multiplier, and 1 is the normal game. Change them in the mods menu or with `config disasters <name> <value>` in the console.
+These are for all your worlds on this PC. Each one for tornados is a multiplier, and 1 is the normal game. Change them in the mods menu or with `config disasters <name> <value>` in the console.
 
 | Name | Range | What it changes |
 |---|---|---|

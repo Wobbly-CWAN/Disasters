@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A storm sea: rain and the game's storms raise waves round the island, and clear weather lets them calm down. A tornado's storm raises them too. Boats climb, roll and can tip over; heavy ones feel short waves less, and an empty boat that lies upside down turns up again. In calm water boats handle as in the unmodded game.
+- A high sea looks like one: dark fronts, white breaking tops, lines of foam, spray and a longer view through the storm's fog.
+- A tornado takes a boat out of the waves' hands while it has it.
+- A "Storm sea" group of settings on the mod's "All worlds" page, `config disasters <name> <value>` for each, and `waves` in the console for the state.
+
 ## 0.1.2
 
 - Needs ModdingToolkit 0.5.0.
