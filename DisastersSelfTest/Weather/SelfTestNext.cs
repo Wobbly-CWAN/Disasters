@@ -279,11 +279,12 @@ namespace DisastersSelfTest
 
         private IEnumerator SetOut(List<Sailing> moored, List<(string Name, GameObject Object)> floating)
         {
-            foreach (var (name, address, x) in new[] { ("anchored motorboat", MotorBoat, 80f), ("anchored small fishing boat", SmallFishingBoat, 95f),
-                                                       ("motorboat to lose its anchor", MotorBoat, 110f) })
+            // 35 m apart, beside the trial boats' start: an empty boat 150 m from every player is held still and proves nothing.
+            foreach (var (name, address, z) in new[] { ("anchored motorboat", MotorBoat, -60f), ("anchored small fishing boat", SmallFishingBoat, -25f),
+                                                       ("motorboat to lose its anchor", MotorBoat, 10f) })
             {
                 int had = _fleet.Count;
-                yield return Launch(name, address, x, 30f, 90f);
+                yield return Launch(name, address, 65f, z, 90f);
                 if (_fleet.Count == had) continue;
                 moored.Add(_fleet[had]);
                 _fleet.RemoveAt(had);
@@ -314,6 +315,7 @@ namespace DisastersSelfTest
             var roll = new float[moored.Count];
             var samples = new int[moored.Count];
             var halted = new int[moored.Count];
+            var looks = new int[moored.Count];
             for (int i = 0; i < moored.Count; i++) from[i] = moored[i].Vehicle ? moored[i].Vehicle.transform.position : moored[i].From;
             float began = Time.time, line = 0f;
             bool loose = false;
@@ -338,6 +340,7 @@ namespace DisastersSelfTest
                     var moved = v.transform.position - from[i];
                     float far = new Vector2(moved.x, moved.z).magnitude;
                     var held = HeldBoat(moored[i]);
+                    looks[i]++;
                     if (held != null && held.Moored) halted[i]++;
                     if (loose) after[i] = Mathf.Max(after[i], far);
                     else
@@ -356,9 +359,11 @@ namespace DisastersSelfTest
                 Info($"DATA N3 {moored[i].Name}: {farthest[i]:F0} m at anchor, {after[i]:F0} m once anchors were off, most roll {roll[i]:F0}, "
                      + $"{halted[i]} looks held still as too far from everyone, {anchoredFor:F0} s");
                 if (samples[i] < 100) Skip(name, $"{samples[i]} looks");
+                else if (halted[i] * 10 > looks[i]) Skip(name, $"held still as too far in {halted[i]} of {looks[i]} looks");
                 else Check(name, farthest[i] < 60f && roll[i] > 5f, $"{farthest[i]:F0} m, roll {roll[i]:F0}");
             }
             if (moored.Count < 3 || !loose) Skip("N3 without its anchor a boat drifts off", "anchors were never off");
+            else if (halted[2] * 10 > looks[2]) Skip("N3 without its anchor a boat drifts off", $"held still as too far in {halted[2]} of {looks[2]} looks");
             else Check("N3 without its anchor a boat drifts off", after[2] > farthest[2] + 10f, $"{farthest[2]:F0} m with, {after[2]:F0} m without");
         }
 
@@ -398,7 +403,8 @@ namespace DisastersSelfTest
                         at[i] = body.position;
                     }
                     if (!started) from[i] = at[i];
-                    riding[i].Add(at[i]);
+                    // A thing out of reach of every player is let go by design; the margin covers the time between scans.
+                    if (c || WaveBoats.Players.Any(p => Vector3.Distance(at[i], p.Item4) < ThingRules.Reach - 5f)) riding[i].Add(at[i]);
                     if (due) Info($"DATA N4 {floating[i].Name}: at {at[i]}, {Vector2.Distance(new Vector2(at[i].x, at[i].z), new Vector2(from[i].x, from[i].z)):F0} m carried, under {longest[i]:F1} s at most");
                 }
                 started = true;
