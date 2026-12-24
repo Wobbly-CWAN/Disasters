@@ -369,6 +369,10 @@ internal static class SeaPartsTests
         _check("B453 a minute at 12 m: 3 to 40 splashes, none within 0.7 s; none at 1 m",
                splashes[0].Count >= 3 && splashes[0].Count <= 40 && closest >= 0.7 - 1e-9 && splashes[1].Count == 0,
                $"{splashes[0].Count} and {splashes[1].Count}, {closest:F1} s apart at least");
+        bool never = true;
+        for (double w = 0.05; w <= 2; w += 0.05) never &= StormMix.Loud(w) >= StormMix.Loud(w - 0.05);
+        _check("B457 the loops take all of wavesound up to 1 and 1.4 of 2, never falling",
+               StormMix.Loud(0) == 0 && StormMix.Loud(1) == 1 && Math.Abs(StormMix.Loud(2) - 1.4) < 1e-9 && never, $"{StormMix.Loud(2)}");
         _check("B454 another wind counts for 2 frames after it was last told",
                StormMix.Other(1, 0) == 1 && StormMix.Other(1, 1) == 1 && StormMix.Other(1, 2) == 0, "");
     }

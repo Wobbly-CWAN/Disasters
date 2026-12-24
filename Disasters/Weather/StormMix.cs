@@ -6,10 +6,13 @@ namespace Disasters.Weather
     /// splashes where crests break.</summary>
     internal static class StormMix
     {
-        internal const float WindVolume = 0.7f, SeaVolume = 2f;
+        internal const float WindVolume = 1.2f, SeaVolume = 2.6f;
         private const double Inside = 0.4, Under = 0.3, UnderPitch = 0.8;
         /// <summary>The part of our wind that gives way to another's.</summary>
         private const double Ducked = 0.85;
+
+        /// <summary>What the loops make of the wavesound setting: all of it up to 1, less of what is over, or they clip.</summary>
+        internal static double Loud(double wavesound) => wavesound <= 1 ? wavesound : 1 + 0.4 * (wavesound - 1);
 
         /// <summary>The wind's swell, at a time in seconds.</summary>
         internal static double Gust(double t) =>
