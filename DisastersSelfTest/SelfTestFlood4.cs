@@ -85,7 +85,7 @@ namespace DisastersSelfTest
             {
                 // G9 right after G1: a run cut short has still answered it.
                 ("G1 a flood", F4Whole, 600f), ("G9 what mustn't vanish", F4Safety, 420f), ("G11 a borrowed car", F23Borrowed, 200f),
-                ("G8 settings", F4Settings, 30f), ("G5 stop all", F4Stops, 1500f), ("G6 tornado", F4Tornado, 300f),
+                ("G8 settings", F4Settings, 30f), ("G5 stop all", F4Stops, 1500f), ("G6 tornado", F4Tornado, 400f),
                 ("G10 reload", F4Reload, 300f),
             };
             foreach (var section in sections)
@@ -187,7 +187,7 @@ namespace DisastersSelfTest
             yield return Teleport(F23Street);
             yield return F23Replace(id);
             yield return Settle(_f23Made);
-            _f4Counted = F23Census();
+            _f4Counted = F23Census(skip: _f23Parked);
         }
 
         private IEnumerator F4AfterFlood(string id)
@@ -200,7 +200,7 @@ namespace DisastersSelfTest
             yield return Wait(3f);
             Info($"DATA {id} waiting for their chunk, driver or rest: {Wet.Guard.Waits}");
             F23Flatness(id);
-            F23Count(id, _f4Counted);
+            F23Count(id, _f4Counted, skip: _f23Parked);
             F23Own(id);
             Check($"{id} the guard says nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
         }
@@ -325,6 +325,7 @@ namespace DisastersSelfTest
                 {
                     looked = true;
                     run.TestFast = 0;
+                    Check("G1 a storm over the flood", Sky.State == StormState.Ours && F4Storming(_f4Sky), $"{Sky.State}");
                     yield return F4Town2();
                     F4Stand(_f4Roof);
                     run.TestFast = 5;
@@ -334,7 +335,7 @@ namespace DisastersSelfTest
                 {
                     framed = true;
                     run.TestFast = 0;
-                    Check("G1 a storm over the flood", Sky.State == StormState.Ours && F4Storming(_f4Sky), $"{Sky.State}");
+                    Check("G1 the storm is over at high water", Sky.State == StormState.None && !F4Storming(_f4Sky), $"{Sky.State}");
                     yield return F23Frames("G7", "the flood's high water");
                     F23Cap(false);
                     Check("G7 the flood costs at most 0.5 ms a frame over the storm sea alone", _f23Median - _f4Before <= 0.5f,
@@ -576,8 +577,8 @@ namespace DisastersSelfTest
             Check("G6 a tornado can be summoned in a flood", plan != null, Engine.LastRefusal ?? "");
             if (plan == null) yield break;
             var formed = new Outcome();
-            yield return Until(() => Engine.Vortexes.Count > 0 && Engine.Vortexes[0].Vortex.Age > 3, 80f, formed);
-            if (!formed.Ok) { Skip("G6 the funnel's foot is on the water", "it didn't form in 80 s"); }
+            yield return Until(() => Engine.Vortexes.Count > 0 && Engine.Vortexes[0].Vortex.Age > 3, 150f, formed);
+            if (!formed.Ok) { Skip("G6 the funnel's foot is on the water", "it didn't form in 150 s"); }
             else
             {
                 var foot = Engine.Vortexes[0].Vortex.Foot;

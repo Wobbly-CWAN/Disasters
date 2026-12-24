@@ -979,6 +979,9 @@ namespace DisastersSelfTest
         // "Stop all" while the put-back waits for what a camera sees.
         private IEnumerator F23Waiting()
         {
+            // After the car on the bed the player may still be on the way back: a teleport then doesn't hold.
+            yield return Until(() => Character() && !Character().IsDead(), 30f, new Outcome());
+            yield return Wait(3f);
             yield return Teleport(F23Street);
             var here = Character().GetPlayerPosition();
             if (new Vector2(here.x - F23Street.x, here.z - F23Street.z).magnitude > 20f)
