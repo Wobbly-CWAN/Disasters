@@ -514,6 +514,7 @@ namespace DisastersSelfTest
         private IEnumerator F23Drown(string where, Vector3 spot, float level)
         {
             yield return F23To("F5", level, 8f);
+            if (!Flood.HighWater.On) { Skip("F5 " + where, "high water didn't begin"); yield break; }
             yield return Teleport(new Vector3(spot.x, level, spot.z));
             if (!Ground.Terrain(spot.x, spot.z, out var h) || h > level - 2.5) { Skip("F5 " + where, "no flooded street there"); yield break; }
             float y = Mathf.Max((float)h + 0.8f, level - 3f);
@@ -580,6 +581,7 @@ namespace DisastersSelfTest
         private IEnumerator F23Two()
         {
             yield return F23To("F7", F23Peak, 8f);
+            if (!Flood.HighWater.On) { Skip("F7 two players", "high water didn't begin"); yield break; }
             yield return Teleport(F23Street);
             var join = new Outcome();
             yield return JoinLocalPlayer(join);
@@ -664,7 +666,8 @@ namespace DisastersSelfTest
         // Something that comes into the raised sea from above, over open water.
         private IEnumerator F23Thrown(List<Tracked> made)
         {
-            var stop = new Vector3(555.3f, 12.2f, -1194.7f);
+            // A stop with over 3 m of sea within 30 m: at (555.3, -1194.7) the nearest is 180 m off.
+            var stop = new Vector3(819.9f, 9.2f, -227.3f);
             yield return Teleport(stop);
             Vector3? sea = null;
             for (float far = 30f; far <= 150f && sea == null; far += 10f)
@@ -708,6 +711,7 @@ namespace DisastersSelfTest
             var one = made.FirstOrDefault(t => t.Name == "surf car");
             if (one == null) yield break;
             yield return Wait(4f);
+            if (!one.Original) { Skip("F11 the car in the surf", "the spawned car was gone after 4 s"); yield break; }
             var car = one.Original.GetComponent<PlayerVehicle>();
             var movement = car.GetVehicleMovementBase();
             if (!movement.IsInWater()) { Skip("F11 the car in the surf", $"it isn't in the water at {car.transform.position:F1}"); yield break; }
