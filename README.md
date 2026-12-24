@@ -38,6 +38,8 @@ Nothing but the water moves a boat: its height, slope and speed. Big boats feel 
 
 **People float** in these waves, on this PC's players. You ride them, breakers dunk you, and in a disaster's sea one can now and then drown you. The stick swims at less than half walking speed, someone knocked out wakes after a few seconds in the water or on a deck (longer while holding on to something), and a swimmer at a hull gets "Climb aboard" from any side, on the game's interact key. In calm water you sink as in the game, and `waveswim 0` makes that so in waves too. Loose things that float near you ride along.
 
+**The sea plane rides the waves too.** It climbs and leans with them, takes off from them and lands on them, and an empty one is held and anchored like a boat. In a full storm the waves can turn an empty one over, again and again.
+
 **Empty boats lie at anchor.** Get out of a boat on purpose and it stays by where you left it. Fall off and it drifts for up to a minute first. One that a tornado carried off anchors where it comes down in the water. `waveanchor 0` lets them drift.
 
 **Sound:** wind, sea and breaking crests, all from the game's own sounds. `wavesound` sets how loud, 0 for none.
