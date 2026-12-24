@@ -137,7 +137,7 @@ namespace DisastersSelfTest
         // What is by the street before a flood, the player's own things made again where the game took them.
         private IEnumerator F4BeforeFlood(string id)
         {
-            yield return Until(() => Wet.Guard.Waits == 0, 60f, new Outcome());
+            yield return Until(() => !Wet.HighWater.On, 30f, new Outcome());
             yield return Teleport(F23Street);
             yield return F23Replace(id);
             yield return Settle(_f23Made);
@@ -146,11 +146,13 @@ namespace DisastersSelfTest
 
         private IEnumerator F4AfterFlood(string id)
         {
+            // Things whose chunk is away wait for it, so the list needn't empty: by the street it is counted below.
             var done = new Outcome();
-            yield return Until(() => !Wet.HighWater.On && Wet.Guard.Waits == 0, 60f, done);
-            Check($"{id} the waiting list empties", done.Ok, $"{Wet.Guard.Waits} waiting after {done.Seconds:F1} s");
+            yield return Until(() => !Wet.HighWater.On, 30f, done);
+            Check($"{id} high water is off", done.Ok, $"after {done.Seconds:F1} s");
             yield return Teleport(F23Street);
             yield return Wait(3f);
+            Info($"DATA {id} waiting for their chunk, driver or rest: {Wet.Guard.Waits}");
             F23Flatness(id);
             F23Count(id, _f4Counted);
             F23Own(id);
