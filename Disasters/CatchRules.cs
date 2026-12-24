@@ -52,6 +52,13 @@ namespace Disasters
     /// harmless things: many mission items carry nothing but the scripts of any loose prop (review C1).</summary>
     internal static class CatchRules
     {
+        /// <summary>Whether a boat that was let go floats again: its middle under a metre over the water, and not rising
+        /// faster than the water under it by 1 m/s.</summary>
+        /// <param name="water">The water's height under it now.</param>
+        /// <param name="before">The same a step ago, where the boat was then.</param>
+        internal static bool AfloatAgain(double y, double rising, double water, double before, double step) =>
+            y < water + 1 && rising - (water - before) / step < 1;
+
         /// <summary>Scripts that leave an object alone. <c>Below</c>: also counts on a child of a loose thing;
         /// <c>Vehicles</c>: also counts on a child of a vehicle. Above the object it always counts.</summary>
         internal static readonly Dictionary<string, (Verdict Why, bool Below, bool Vehicles)> Skip =

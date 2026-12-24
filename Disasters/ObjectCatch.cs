@@ -919,7 +919,14 @@ namespace Disasters
 
         private const float AirDrag = 0.05f;
 
-        private static bool Afloat(Rigidbody boat) => boat.worldCenterOfMass.y < PathBuilder.SeaLevel + 1 && boat.velocity.y < 1f;
+        // On the sea as it is, waves and all.
+        private static bool Afloat(Rigidbody boat)
+        {
+            Vector3 at = boat.worldCenterOfMass, velocity = boat.velocity;
+            double t = Time.fixedTime, step = Time.fixedDeltaTime;
+            return CatchRules.AfloatAgain(at.y, velocity.y, Weather.ModSea.Height(at.x, at.z, t),
+                                          Weather.ModSea.Height(at.x - velocity.x * step, at.z - velocity.z * step, t - step), step);
+        }
 
         private static void Unsweep(Fall fall)
         {
