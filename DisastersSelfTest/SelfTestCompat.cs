@@ -187,6 +187,19 @@ namespace DisastersSelfTest
             var seen = new Touched();
             bool shot = false;
             ShowUi(false);
+            // What the toolkit is told about the take and the give-back.
+            int opened = 0, closed = 0, ofCar = 0, ofPlayer = 0;
+            var carBodies = new HashSet<Rigidbody>();
+            Action<ModClaimEvent> onClaim = e =>
+            {
+                if (!ReferenceEquals(e.Mod, Plugin.Instance)) return;
+                opened++;
+                if (e.Player != null) ofPlayer++;
+                else if (e.Body && e.Body.GetComponent<PlayerVehicle>()) { ofCar++; carBodies.Add(e.Body); }
+            };
+            Action<ModClaimEvent> onRelease = e => { if (ReferenceEquals(e.Mod, Plugin.Instance)) closed++; };
+            ModPhysics.Claimed += onClaim;
+            ModPhysics.Released += onRelease;
             Engine.Start(plan, _lead);
             yield return Watching(55f, () =>
             {
@@ -202,6 +215,12 @@ namespace DisastersSelfTest
             yield return Watch(cars, 20f, () => cars.All(c => !c.Now || Landed(c, out _)));
             yield return StandsUp("K3");
             AllLanded("K3 the car", cars);
+            ModPhysics.Claimed -= onClaim;
+            ModPhysics.Released -= onRelease;
+            Check("K3 a claim opens for the car and the player", ofCar > 0 && ofPlayer > 0, $"{opened} opened, {ofCar} vehicle, {ofPlayer} player");
+            int still = carBodies.Count(b => b && ModPhysics.IsClaimed(b, out var by, out _) && ReferenceEquals(by, Plugin.Instance));
+            Check("K3 every claim closes and the car is given back", opened > 0 && closed == opened && still == 0 && Claims.Count == 0 && Claims.Forgotten == 0,
+                  $"{opened} opened, {closed} closed, still claimed {still}, open {Claims.Count}, closed by the net {Claims.Forgotten}");
             ShowUi(true);
         }
 
