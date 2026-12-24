@@ -427,9 +427,11 @@ namespace Disasters.Weather
             var forward = body.transform.forward;
             bool aboard = VehicleWake.Occupied(boat.Vehicle);
             double tilt = Math.Acos(Math.Max(-1.0, Math.Min(1.0, up.y))) * Mathf.Rad2Deg;
-            Moor(boat, aboard, tilt, now, step);
+            bool wet = com.y - (Sea.Level + centre) <= 0.5 * boat.Beam + 1;
+            bool claimed = ModPhysics.IsClaimed(boat.Body);
+            Moor(boat, aboard, tilt, now, step, claimed, wet && Sea.Depth(com.x, com.z) > 0);
             // Someone has claimed it (another mod, or this one outside the weather): that pull is far stronger.
-            if (ModPhysics.IsClaimed(boat.Body))
+            if (claimed)
             {
                 boat.Right.Stop();
                 boat.HasSurface = false;
@@ -442,7 +444,6 @@ namespace Disasters.Weather
                 body.velocity = velocity;
             }
             var flow = BoatRules.Flow(water, Sea.Level + centre - com.y, sea.Height, sea.CrestSpeed, velocity.z);
-            bool wet = com.y - (Sea.Level + centre) <= 0.5 * boat.Beam + 1;
             Tell(boat, sea, water, flow, t, depth, was, deck);
             var normal = BoatRules.Normal(water.Gx, water.Gz);
             var surface = boat.HasSurface ? BoatRules.SurfaceTurn(boat.Surface, normal, step) : default;
@@ -507,7 +508,7 @@ namespace Disasters.Weather
         private static Vector3 BowOf(Boat boat) => boat.Points == null ? boat.Body.worldCenterOfMass
             : boat.Body.position + boat.Body.rotation * new Vector3((float)boat.Bow.X, (float)boat.Bow.Y, (float)boat.Bow.Z);
 
-        private static void Moor(Boat boat, bool aboard, double tilt, float now, float step)
+        private static void Moor(Boat boat, bool aboard, double tilt, float now, float step, bool claimed, bool floating)
         {
             bool fell = false;
             if (aboard)
@@ -529,7 +530,7 @@ namespace Disasters.Weather
                     fell = Fell(boat.Id) || boat.LeftTilted;
                 }
             }
-            if (!boat.Mooring.Step(step, boat.Manned, fell, boat.Away)) return;
+            if (!boat.Mooring.Step(step, boat.Manned, fell, boat.Away, claimed, floating)) return;
             var bow = BowOf(boat);
             boat.AnchorAt = new V3(bow.x, bow.y, bow.z);
         }

@@ -204,23 +204,30 @@ namespace Disasters.Weather
 
     internal enum Anchor { None, Adrift, Down }
 
-    /// <summary>When a boat is at anchor. Never with anyone in it; one whose last person fell off drifts for a while first.</summary>
+    /// <summary>When a boat is at anchor. Never with anyone in it; one whose last person fell off drifts for a while first. One that
+    /// someone else held anchors where it next floats.</summary>
     internal struct Mooring
     {
         private const double Drifts = 60, Lost = 80;   // s; m to the nearest player
         private double _adrift;
-        private bool _taken, _occupied;
+        private bool _taken, _occupied, _carried;
 
         internal Anchor State { get; private set; }
 
         /// <summary>Whether the anchor goes down where the boat is, in this step.</summary>
         /// <param name="fell">Whoever just left didn't leave on purpose.</param>
         /// <param name="nearest">Metres to the nearest player.</param>
-        internal bool Step(double seconds, bool occupied, bool fell, double nearest)
+        /// <param name="held">Someone else holds the boat: the old anchor is gone.</param>
+        /// <param name="floating">It is in the water.</param>
+        internal bool Step(double seconds, bool occupied, bool fell, double nearest, bool held = false, bool floating = true)
         {
             var was = State;
-            if (occupied) State = Anchor.None;
-            else if (!_taken) State = Anchor.Down;
+            if (held) _carried = true;
+            else if (occupied || floating) _carried = false;
+            if (_carried) State = Anchor.None;
+            else if (occupied) State = Anchor.None;
+            // Let go just now, or never seen before.
+            else if (!_taken || was == Anchor.None && !_occupied) State = Anchor.Down;
             else if (_occupied)
             {
                 State = fell ? Anchor.Adrift : Anchor.Down;

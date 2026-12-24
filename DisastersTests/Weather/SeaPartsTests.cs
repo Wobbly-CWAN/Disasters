@@ -18,6 +18,7 @@ internal static class SeaPartsTests
         Placed();
         Anchors();
         People();
+        Carried();
     }
 
     private static void Level()
@@ -247,5 +248,20 @@ internal static class SeaPartsTests
                && !Wakes(true, 0.5, false, false, true) && !Wakes(true, 0.2, false, false, false) && !Wakes(false, 1, false, false, false), "");
         _check("B450 a drowned body rises 2 m/s and the surface's speed, then stays on it",
                PeopleRules.Follow(0, 10, 3, 0.02) == 0.1 && PeopleRules.Follow(9.99, 10, 0, 0.02) == 10, "");
+    }
+
+    // A tornado takes an anchored boat away: the old anchor never pulls it back.
+    private static void Carried()
+    {
+        var mooring = default(Mooring);
+        bool first = mooring.Step(0.02, false, false, 5) && mooring.State == Anchor.Down;
+        bool held = !mooring.Step(0.02, false, false, 5, true) && mooring.State == Anchor.None;
+        bool land = !mooring.Step(60, false, false, 200, false, false) && mooring.State == Anchor.None;
+        bool down = mooring.Step(0.02, false, false, 5) && mooring.State == Anchor.Down;
+        mooring.Step(0.02, false, false, 5, true);
+        bool sat = !mooring.Step(0.02, true, false, 0, false, false) && !mooring.Step(0.02, true, false, 0) && mooring.State == Anchor.None;
+        bool parked = mooring.Step(0.02, false, false, 0) && mooring.State == Anchor.Down;
+        _check("B443 a boat someone else held anchors where it next floats, not on land", first && held && land && down && sat && parked,
+               $"{first} {held} {land} {down} {sat} {parked}");
     }
 }
