@@ -190,9 +190,6 @@ namespace Disasters.Flood
             Plugin.Write.LogInfo($"flood: {phase} at age {_run.Age:F0}, level {Weather.ModSea.Level:F1}");
             switch (phase)
             {
-                case FloodPhase.Streets:
-                    All(FloodTexts.Streets);
-                    break;
                 case FloodPhase.High:
                     Weather.ModSea.Ask(null);
                     All(Engine.Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue) ? FloodTexts.HighInStorm : FloodTexts.High);

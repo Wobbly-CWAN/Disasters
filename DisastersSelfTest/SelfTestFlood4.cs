@@ -366,7 +366,7 @@ namespace DisastersSelfTest
             float over = Time.realtimeSinceStartup;
             Check("G1 the phases come in order", phases.SequenceEqual(new[] { FloodPhase.Warning, FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High,
                   FloodPhase.Fall, FloodPhase.After }), string.Join(" ", phases));
-            var want = new[] { FloodTexts.Streets, FloodTexts.Fall, FloodTexts.Over };
+            var want = new[] { FloodTexts.Fall, FloodTexts.Over };
             Check("G1 the headlines are told", want.All(F4Told.Contains) && F4Told.Any(t => t == FloodTexts.High || t == FloodTexts.HighInStorm)
                   && F4Told.Any(t => t == FloodTexts.WarningSirens || t == FloodTexts.WarningQuiet), string.Join(" | ", F4Told));
             Check("G1 the peak is 43.3 to 44.5", highest > 43.1 && highest < 44.7, $"highest {highest:F2}, planned {plan.Peak:F2}");

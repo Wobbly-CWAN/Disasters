@@ -7,7 +7,6 @@ namespace Disasters.Flood
     {
         internal const string WarningSirens = "Sirens! A flood is coming. Get to high ground";
         internal const string WarningQuiet = "The sea is about to rise. Get to high ground";
-        internal const string Streets = "The water has reached the streets";
         internal const string High = "The storm is over. The water stops rising";
         /// <summary>With a tornado still live the storm isn't over.</summary>
         internal const string HighInStorm = "The water stops rising";
