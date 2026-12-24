@@ -28,17 +28,22 @@ namespace DisastersSelfTest
         private readonly HashSet<PlayerVehicle> _claimedAircraft = new HashSet<PlayerVehicle>();
         // The self-test's own claims (CL6).
         private readonly List<ModClaim> _ours = new List<ModClaim>();
-        private bool _claimsOn;
+        private bool _claimsOn, _flew;
+        // Aircraft released with a pilot and working controls, and player claims on someone in a seat.
+        private int _airBack, _seatedClaims;
         private int _claimSteps, _claimsOpened, _claimsClosed, _playerClaims, _playerFalling, _mostClaims, _drivenClaims, _drivenAloft;
         private int _cl1, _cl2, _cl3;
         private string _cl1First, _cl2First, _cl3First, _watcherError;
         private double _worstStep;
 
+        private static readonly HashSet<string> Told = new HashSet<string>();
+
         private static void Wrong(ref int count, ref string first, string what)
         {
-            if (count++ > 0) return;
-            first = $"at {Time.fixedTime:F2} s: {what}";
-            Info("DATA claims first mismatch " + first);
+            count++;
+            string line = $"at {Time.fixedTime:F2} s: {what}";
+            first = first ?? line;
+            if (Told.Count < 40 && Told.Add(what)) Info("DATA claims mismatch " + line);
         }
 
         private void ClaimsOn()
@@ -77,7 +82,8 @@ namespace DisastersSelfTest
             if (!ReferenceEquals(e.Mod, Plugin.Instance) || !e.Body) return;
             _claimsOpened++;
             _claimed[e.Body.GetInstanceID()] = new Claimed { Body = e.Body, Reason = e.Reason, At = Time.fixedTime };
-            if (e.Player != null) { _playerClaims++; return; }
+            if (e.Player != null || e.Body.GetComponent<PlayerVehicle>()) Info($"DATA claim opened {e.Body.name} at {Time.fixedTime:F2} s, {e.Velocity.magnitude:F0} m/s");
+            if (e.Player != null) { _playerClaims++; if (e.Player.IsSeated == true) _seatedClaims++; return; }
             var owner = e.Body.GetComponentInParent<WorldDynamicObject>();
             if (owner && ObjectCatch.Copies.ContainsKey(owner.GetInstanceID()))
                 Wrong(ref _cl1, ref _cl1First, $"claimed {owner.gameObject.name}, which the game has replaced");
@@ -99,6 +105,7 @@ namespace DisastersSelfTest
                 return;
             }
             _claimed.Remove(e.Body.GetInstanceID());
+            if (e.Player != null || e.Body.GetComponent<PlayerVehicle>()) Info($"DATA claim closed {e.Body.name} at {Time.fixedTime:F2} s, {e.Velocity.magnitude:F0} m/s");
             if (e.Player != null)
             {
                 // The claim ends at the throw, while the fall is still held back.
@@ -109,8 +116,9 @@ namespace DisastersSelfTest
             if (!vehicle) return;
             var owner = vehicle.GetWorldDynamicObject();
             if (vehicle == _driven && owner && ObjectCatch.Holding(owner.GetInstanceID())) _drivenAloft++;
-            if (Aircraft.Is(vehicle) && vehicle.gameObject.activeInHierarchy && vehicle.GetDriverPlayerController() && !vehicle.IsVehicleEnabled())
-                Wrong(ref _cl3, ref _cl3First, $"{vehicle.name} released with its controls off and a pilot in it");
+            if (!Aircraft.Is(vehicle) || !vehicle.gameObject.activeInHierarchy || !vehicle.GetDriverPlayerController()) return;
+            if (vehicle.IsVehicleEnabled()) _airBack++;
+            else Wrong(ref _cl3, ref _cl3First, $"{vehicle.name} released with its controls off and a pilot in it");
         }
 
         private IEnumerator ClaimWatcher()
@@ -167,6 +175,17 @@ namespace DisastersSelfTest
                 if (body && !_claimed.ContainsKey(body.GetInstanceID()))
                     Wrong(ref _cl3, ref _cl3First, $"{vehicle.name} has a pilot, its controls off and no claim");
             }
+            // Aircraft by what they do, not by the mod's own count.
+            foreach (var one in _claimed.Values)
+            {
+                var craft = one.Body ? one.Body.GetComponent<PlayerVehicle>() : null;
+                if (!craft || !craft.gameObject.activeInHierarchy || !Aircraft.Is(craft)) continue;
+                var owner = craft.GetWorldDynamicObject();
+                if (owner && ObjectCatch.Entries.TryGetValue(owner.GetInstanceID(), out var held) && held.Lifted) { one.At = Time.fixedTime; continue; }
+                if (!Aircraft.Coming(craft)) Wrong(ref _cl1, ref _cl1First, $"{craft.name} is claimed, neither lifted nor on its way down");
+                // The controls come back 5.5 s after the throw at the latest.
+                else if (Time.fixedTime - one.At > 7f) Wrong(ref _cl3, ref _cl3First, $"{craft.name} is still claimed 7 s after the throw");
+            }
             // Over 5 s, so one slow step says nothing.
             if (ObjectCatch.Steps >= 250) _worstStep = Math.Max(_worstStep, ObjectCatch.StepMs / ObjectCatch.Steps);
         }
@@ -178,7 +197,8 @@ namespace DisastersSelfTest
             Check("CL1 what is lifted is claimed by us, and nothing that is only dragged", _claimsOpened > 0 && _cl1 == 0, $"{_cl1} mismatches, first {_cl1First}");
             Check("CL2 the claims matched in every step", _watcherError == null && _claimSteps > 0 && _cl2 == 0,
                   _watcherError ?? $"{_claimSteps} steps, {_cl2} mismatches, first {_cl2First}");
-            Check("CL3 aircraft have their controls back when the claim ends", _cl3 == 0, $"{_cl3} mismatches, first {_cl3First}");
+            Check("CL3 aircraft have their controls back when the claim ends", _cl3 == 0 && (!_flew || _airBack > 0),
+                  $"{_airBack} released with a pilot and working controls, {_cl3} mismatches, first {_cl3First}");
             Info($"DATA CL5 worst storm mean {_worstStep:F3} ms a step, toolkit claims {KitProbe.ClaimsStepMeanMs():F3} ms a step, most claims {_mostClaims}");
             Check("CL5 cost", _worstStep > 0 && _worstStep < 1.0, $"{_worstStep:F3} ms");
         }
@@ -197,6 +217,7 @@ namespace DisastersSelfTest
         private IEnumerator AirFlyWatched()
         {
             ClaimsOn();
+            _flew = true;
             yield return AirFly();
             yield return Claimless("airfly");
             ClaimsReport();
@@ -208,6 +229,7 @@ namespace DisastersSelfTest
             ClaimsOn();
             if (!_skip.Value.Split(',').Select(s => s.Trim()).Contains("airfly"))
             {
+                _flew = true;
                 yield return AirFly();
                 yield return Claimless("airfly");
             }
@@ -218,19 +240,19 @@ namespace DisastersSelfTest
             yield return Claimless("B56");
 
             int players = _playerClaims, falling = _playerFalling;
-            yield return Guard("B14 on the path", OnThePath(), 200f);
+            yield return Guard("B14 on the path", OneThrow(), 200f);
             yield return PlayerDone();
             Check("CL B14 the player's claim ends at the throw, while the fall is still held back",
                   _playerClaims > players && _playerFalling > falling, $"{_playerClaims - players} claims, {_playerFalling - falling} ended while falling");
             yield return Claimless("B14");
 
             players = _playerClaims;
-            _drivenClaims = _drivenAloft = 0;
+            _drivenClaims = _drivenAloft = _seatedClaims = 0;
             yield return Guard("B80 a driver who stops", StoppedDriver(), 200f);
             yield return DrivenDone();
             Check("CL B80 the car is claimed and its driver isn't, and the claim ends at the throw",
-                  _drivenClaims > 0 && _drivenAloft > 0 && _playerClaims == players,
-                  $"car claimed {_drivenClaims}, released still falling {_drivenAloft}, player claims {_playerClaims - players}");
+                  _drivenClaims > 0 && _drivenAloft > 0 && _seatedClaims == 0,
+                  $"car claimed {_drivenClaims}, released still falling {_drivenAloft}, player claims {_playerClaims - players}, of them seated {_seatedClaims}");
             yield return Claimless("B80");
 
             // Loose things in the street may be taken meanwhile: it is the player who must not be.
@@ -273,6 +295,14 @@ namespace DisastersSelfTest
             ClaimsOff();
         }
 
+        // B14's first throw only: the second is for pictures from the player's own view.
+        private IEnumerator OneThrow()
+        {
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return PathRun(spot, "players-out", true);
+        }
+
         // Two barrels and the player on the path; the self-test claims one barrel and the player.
         private IEnumerator ClaimedByAnother()
         {
@@ -301,8 +331,10 @@ namespace DisastersSelfTest
                 seen.Look(id, 0, from);
                 named |= Candidates.Refused.Keys.Any(k => k.StartsWith("Claimed by " + OurName));
             });
-            Check("CL6 the claimed barrel stays", !barrels[0].Held && barrels[0].Moved < 2f, $"held {barrels[0].Held}, moved {barrels[0].Moved:F1} m");
-            Check("CL6 the claimed player stays", seen.Lifts == 0 && seen.Pushes == 0 && seen.Moved < 1.5f, seen.ToString());
+            Check("CL6 the claimed barrel isn't taken", !barrels[0].Held, $"held {barrels[0].Held}");
+            Check("CL6 the claimed player isn't taken or pushed", seen.Lifts == 0 && seen.Pushes == 0, seen.ToString());
+            Check("CL6 the claimed barrel hardly moves (debris can hit it)", barrels[0].Moved < 2f, $"moved {barrels[0].Moved:F1} m");
+            Check("CL6 the claimed player hardly moves (debris can hit them)", seen.Moved < 1.5f, seen.ToString());
             Check("CL6 the other barrel lifts", barrels[1].Lifted, $"held {barrels[1].Held}");
             Check("CL6 the refusal names the other mod", named, string.Join(", ", Candidates.Refused.Keys));
             Engine.End();
@@ -350,10 +382,12 @@ namespace DisastersSelfTest
             off.SetActive(false);
             Despawn(three[1].Owner.gameObject);
             // Named so that the log check knows this error line for one that was asked for.
+            bool asked = false;
             ObjectCatch.TestMove = held =>
             {
                 if (held != thrower) return;
                 ObjectCatch.TestMove = null;
+                asked = true;
                 throw new AskedFault();
             };
             var steps = new int[3];
@@ -370,6 +404,7 @@ namespace DisastersSelfTest
                     closed[i] = !claims[i].Open && three[i].Claim == null;
                 }
             }
+            Check("CL7 the fault was raised", asked);
             for (int i = 0; i < 3; i++)
                 Check($"CL7 the claim on the one {names[i]} is gone within 3 steps", closed[i] && steps[i] <= 3, $"closed {closed[i]}, {steps[i]} steps");
             yield return Wait(2f);

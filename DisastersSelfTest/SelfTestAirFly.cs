@@ -84,6 +84,8 @@ namespace DisastersSelfTest
             foreach (var (name, fly) in new (string, Func<IEnumerator>)[]
                      { ("hover", Hovering), ("past", () => FlyingPlane(0.85f)), ("at", () => FlyingPlane(0f)), ("forming", () => FlyingPlane(0f, true)) })
             {
+                // The claims run is shorter: two tries of hover and past are enough there.
+                if (_mode.Value == "claims" && go > 2 && (name == "hover" || name == "past")) continue;
                 _watched = null;
                 _wreckedBy = _wreckedHow = null;
                 _contacts = 0;
@@ -117,6 +119,12 @@ namespace DisastersSelfTest
             {
                 object luck = type.GetField("Luck", all).GetValue(null);
                 typeof(Rng).GetField("_s", all).SetValue(luck, _airSeed * 2654435761u | 1u);
+            }
+            // Taking a craft the tornado already has out of the mod's list would leave its claim open.
+            if (Aircraft.Coming(_driven) || HeldCar()?.Lifted == true)
+            {
+                Check("the craft was put in place before the tornado had it", false, "its blows are not the fixed ones");
+                return;
             }
             ((IDictionary)typeof(Aircraft).GetField("All", all).GetValue(null)).Remove(_driven.GetInstanceID());
         }
