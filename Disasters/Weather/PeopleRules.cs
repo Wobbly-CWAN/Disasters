@@ -79,19 +79,23 @@ namespace Disasters.Weather
         }
     }
 
-    /// <summary>A knocked-out swimmer could never wake: the game asks for the jump button and ground or stillness.</summary>
+    /// <summary>A knocked-out swimmer could never wake: the game asks for the jump button and ground or stillness. The time
+    /// drains while they are out of the water and doesn't start over, big waves toss a body clear of it again and again.</summary>
     internal struct Waking
     {
-        private const double Afloat = 0.3, After = 4;
-        private double _for;
+        internal const double Afloat = 0.3, After = 4, Holding = 8, Again = 2;
+        internal double For { get; private set; }
 
         /// <summary>Whether to wake them now.</summary>
+        /// <param name="deck">Lying in a boat that rides our waves.</param>
         /// <param name="holding">A hand holds something.</param>
-        internal bool Step(double seconds, bool down, double share, bool holding, bool dead, bool locked)
+        internal bool Step(double seconds, bool down, double share, bool deck, bool holding, bool dead, bool locked)
         {
-            _for = down && share > Afloat && !holding && !dead && !locked ? _for + seconds : 0;
-            if (_for < After) return false;
-            _for = 0;
+            if (!down || dead) { For = 0; return false; }
+            if (locked) return false;
+            For = share > Afloat || deck ? For + seconds : Math.Max(0, For - 0.5 * seconds);
+            if (For < (holding ? Holding : After)) return false;
+            For -= Again;       // still down after this: tried again in 2 s
             return true;
         }
     }

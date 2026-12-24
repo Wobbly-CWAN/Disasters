@@ -239,17 +239,50 @@ internal static class SeaPartsTests
         {
             var waking = default(Waking);
             for (int i = 0; i < 210; i++)
-                if (waking.Step(0.02, down, share, holding, dead, locked)) return true;
+                if (waking.Step(0.02, down, share, false, holding, dead, locked)) return true;
             return false;
         }
         var early = default(Waking);
         bool soon = false;
-        for (int i = 0; i < 190; i++) soon |= early.Step(0.02, true, 1, false, false, false);
+        for (int i = 0; i < 190; i++) soon |= early.Step(0.02, true, 1, false, false, false, false);
         _check("B450 knocked out and afloat wakes after 4 s, not holding, dead, locked, shallow or up",
                Wakes(true, 0.5, false, false, false) && !soon && !Wakes(true, 0.5, true, false, false) && !Wakes(true, 0.5, false, true, false)
                && !Wakes(true, 0.5, false, false, true) && !Wakes(true, 0.2, false, false, false) && !Wakes(false, 1, false, false, false), "");
+        Tossed();
         _check("B450 a drowned body rises 2 m/s and the surface's speed, then stays on it",
                PeopleRules.Follow(0, 10, 3, 0.02) == 0.1 && PeopleRules.Follow(9.99, 10, 0, 0.02) == 10, "");
+    }
+
+    // When each wake comes, in seconds, for a body as told at every 0.02 s step.
+    private static System.Collections.Generic.List<double> Woken(Func<double, (double Share, bool Deck, bool Holding, bool Dead, bool Locked)> at,
+                                                                   double seconds = 12)
+    {
+        var waking = default(Waking);
+        var wakes = new System.Collections.Generic.List<double>();
+        for (int i = 1; i * 0.02 <= seconds + 1e-9; i++)
+        {
+            var now = at(i * 0.02);
+            if (waking.Step(0.02, true, now.Share, now.Deck, now.Holding, now.Dead, now.Locked)) wakes.Add(i * 0.02);
+        }
+        return wakes;
+    }
+
+    private static double First(System.Collections.Generic.List<double> wakes) => wakes.Count == 0 ? double.PositiveInfinity : wakes[0];
+
+    private static void Tossed()
+    {
+        static bool About(double a, double b) => Math.Abs(a - b) < 0.05;
+        int step = 0;
+        double tossed = First(Woken(_ => (++step % 10 == 0 ? 0 : 1, false, false, false, false)));
+        double deck = First(Woken(_ => (0, true, false, false, false))), dry = First(Woken(_ => (0, false, false, false, false)));
+        var held = Woken(_ => (1, false, true, false, false));
+        double locked = First(Woken(t => (1, false, false, false, t > 1 && t <= 4)));
+        double dead = First(Woken(_ => (1, false, false, true, false)));
+        var twice = Woken(_ => (1, false, false, false, false), 7);
+        _check("B455 waking: tossed clear of the water it goes on, on a deck too; holding takes 8 s, a lock waits, a second try follows",
+               tossed > 4 && tossed < 6 && About(deck, 4) && double.IsInfinity(dry) && About(First(held), 8) && About(locked, 7)
+               && double.IsInfinity(dead) && twice.Count == 2 && About(twice[1] - twice[0], 2),
+               $"tossed {tossed:F2}, deck {deck:F2}, holding {First(held):F2}, locked {locked:F2}, {twice.Count} tries");
     }
 
     // A tornado takes an anchored boat away: the old anchor never pulls it back.

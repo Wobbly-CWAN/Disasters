@@ -15,28 +15,58 @@ namespace Disasters.Weather
             internal int Character;
             internal Rigidbody[] Bodies;
             internal double[] Halves, Shares;
-            internal Waking Waking;
+        }
+
+        /// <summary>Where the last step left a player.</summary>
+        internal enum Left { Unseen, Aboard, Dead, NotSea, NoHip, Sitting, Still, Masked, Noclip, Claimed, NoDepth, SwimOff, Deck, NoRagdoll, Dry, Stands, Floats }
+
+        private struct Note
+        {
+            internal Left Left;
+            internal double Share, Down;
+            internal bool Deck, Holding;
         }
 
         // Those the waves have taken: still carried when these have died down.
         private static readonly Dictionary<ModPlayer, Swimmer> Floating = new Dictionary<ModPlayer, Swimmer>();
         private static readonly HashSet<ModPlayer> Dead = new HashSet<ModPlayer>();
+        // Kept apart from those afloat: a body tossed clear of the water, or lying on a deck, goes on waking.
+        private static readonly Dictionary<ModPlayer, Waking> Down = new Dictionary<ModPlayer, Waking>();
+        private static readonly Dictionary<ModPlayer, Note> Notes = new Dictionary<ModPlayer, Note>();
+        private static readonly List<ModPlayer> Gone = new List<ModPlayer>();
         private static bool _noMember, _noBody;
 
         internal static int Count => Floating.Count;
 
         internal static bool Floats(ModPlayer player) => Floating.ContainsKey(player);
 
+        /// <summary>How many knocked-out players have been woken, for the self-test.</summary>
+        internal static int Woken { get; private set; }
+
+        /// <summary>For the self-test: what the waking goes by.</summary>
+        internal static string DownLine(ModPlayer player)
+        {
+            Notes.TryGetValue(player, out var note);
+            var controller = ModInterop.As<PlayerController>(player.GameController);
+            var character = controller != null ? controller.GetPlayerCharacter() : null;
+            var movement = character ? character.GetPlayerCharacterMovement() : null;
+            var ragdoll = character ? character.GetRagdollController() : null;
+            return $"down {note.Down:F1} s, share {note.Share:F2}, deck {note.Deck}, holding {note.Holding}, "
+                   + $"locked {(ragdoll ? ragdoll.IsRagdollStateLocked().ToString() : "-")}, grounded {(movement ? movement.IsGrounded().ToString() : "-")}, "
+                   + $"claimed {ModPhysics.IsClaimed(player)}, {note.Left}";
+        }
+
         /// <summary>In the physics step, after the boats.</summary>
         /// <param name="waves">Off: nobody new is taken.</param>
         internal static void Step(bool waves)
         {
-            if (!waves && Floating.Count == 0 && Dead.Count == 0 && WaveBoats.Aboard.Count == 0) return;
+            if (!waves && Floating.Count == 0 && Dead.Count == 0 && Down.Count == 0 && WaveBoats.Aboard.Count == 0) return;
             WaveBoats.ReadPlayers();
             if (_noMember) return;
             try
             {
                 foreach (var (player, character, controller, _) in WaveBoats.Players) Meet(waves, player, character, controller);
+                ForgetGone();
             }
             catch (MissingFieldException e) { Lack(e); }
             catch (MissingMethodException e) { Lack(e); }
@@ -46,6 +76,29 @@ namespace Disasters.Weather
         {
             Floating.Clear();
             Dead.Clear();
+            Down.Clear();
+            Notes.Clear();
+        }
+
+        private static void ForgetGone()
+        {
+            if (Down.Count == 0) return;
+            foreach (var player in Down.Keys)
+            {
+                bool here = false;
+                foreach (var (other, _, _, _) in WaveBoats.Players) here |= other == player;
+                if (!here) Gone.Add(player);
+            }
+            foreach (var player in Gone) Down.Remove(player);
+            Gone.Clear();
+        }
+
+        // Out of the waves' hands altogether, and why.
+        private static void Drop(ModPlayer player, Left why)
+        {
+            Floating.Remove(player);
+            Down.Remove(player);
+            Notes[player] = new Note { Left = why };
         }
 
         private static void Lack(Exception e)
@@ -66,7 +119,7 @@ namespace Disasters.Weather
             // Drivers keep the stricter rule: a low boat in a trough, their head over our surface.
             if (WaveBoats.Aboard.Contains(player))
             {
-                Floating.Remove(player);
+                Drop(player, Left.Aboard);
                 if (at.y > Sea.Surface(at.x, at.z, Sea.StepTime)) movement.bDrowning = false;
                 return;
             }
@@ -74,6 +127,8 @@ namespace Disasters.Weather
             bool ours = !water || Sea.IsSea(water);
             if (character.IsDead())
             {
+                Down.Remove(player);
+                Notes[player] = new Note { Left = Left.Dead };
                 // Only who died while the waves had them.
                 if (ours && (waves || Floating.ContainsKey(player) || Dead.Contains(player)))
                 {
@@ -90,33 +145,72 @@ namespace Disasters.Weather
             if (!ours || !hip || sitting || !waves && !Floating.ContainsKey(player) || movement.bInWaterMask || movement.bNoClip
                 || ModPhysics.IsClaimed(player) || Sea.Depth(hip.position.x, hip.position.z) <= 0)
             {
-                Floating.Remove(player);
+                Drop(player, !ours ? Left.NotSea : !hip ? Left.NoHip : sitting ? Left.Sitting : !waves && !Floating.ContainsKey(player) ? Left.Still
+                    : movement.bInWaterMask ? Left.Masked : movement.bNoClip ? Left.Noclip : ModPhysics.IsClaimed(player) ? Left.Claimed : Left.NoDepth);
                 return;
             }
             // The game would drown them at the flat level: its three seconds only run when the real wave is over them.
             if (at.y > Sea.Surface(at.x, at.z, Sea.StepTime) - 1) movement.bDrowning = false;
-            if (Tuning.WaveSwim < 0.5 || OnDeck(hip.position))
+            if (Tuning.WaveSwim < 0.5)
             {
-                Floating.Remove(player);
+                Drop(player, Left.SwimOff);
                 return;
             }
             var ragdoll = character.GetRagdollController();
-            if (!ragdoll) return;
+            if (OnDeck(hip.position))
+            {
+                // No buoyancy on a deck, but one knocked out there wakes too.
+                Floating.Remove(player);
+                if (ragdoll) Wake(player, character, ragdoll, Left.Deck, 0, waves);
+                return;
+            }
+            if (!ragdoll)
+            {
+                Drop(player, Left.NoRagdoll);
+                return;
+            }
             var swimmer = Of(player, character, head, hip);
             double share = Buoy(swimmer, hip);
             bool active = ragdoll.IsActiveRagdoll(), grounded = movement.IsGrounded();
-            if (share <= 0 || !waves && active && grounded)
+            var left = share <= 0 ? Left.Dry : !waves && active && grounded ? Left.Stands : Left.Floats;
+            // Before the dry return: a hop out of the water only drains the time down.
+            Wake(player, character, ragdoll, left, share, false);
+            if (left != Left.Floats)
             {
                 Floating.Remove(player);
                 return;
             }
             Floating[player] = swimmer;
             if (active && !grounded && movement.bPlayerMoved) Swim(movement, hip, share);
+        }
+
+        private static void Wake(ModPlayer player, PlayerCharacter character, RagdollController ragdoll, Left left, double share, bool deck)
+        {
+            Notes.TryGetValue(player, out var note);
+            note.Left = left;
+            note.Share = share;
+            note.Deck = deck;
+            if (ragdoll.IsActiveRagdoll())
+            {
+                Down.Remove(player);
+                note.Down = 0;
+                note.Holding = false;
+                Notes[player] = note;
+                return;
+            }
             var body = character.GetPlayerBody();
-            var left = body ? body.GetLeftHand() : null;
-            var right = body ? body.GetRightHand() : null;
-            bool holding = left && left.GetGrabbingObject() || right && right.GetGrabbingObject();
-            if (swimmer.Waking.Step(Time.fixedDeltaTime, !active, share, holding, false, ragdoll.IsRagdollStateLocked())) ragdoll.Wakeup(true);
+            var leftHand = body ? body.GetLeftHand() : null;
+            var rightHand = body ? body.GetRightHand() : null;
+            note.Holding = leftHand && leftHand.GetGrabbingObject() || rightHand && rightHand.GetGrabbingObject();
+            bool first = !Down.TryGetValue(player, out var waking);
+            note.Down = (first ? 0 : note.Down) + Time.fixedDeltaTime;
+            bool wake = waking.Step(Time.fixedDeltaTime, true, share, deck, note.Holding, false, ragdoll.IsRagdollStateLocked());
+            Down[player] = waking;
+            Notes[player] = note;
+            if (!wake) return;
+            ragdoll.Wakeup(true);
+            Woken++;
+            WeatherModule.Write.LogInfo($"waves: woke a player after {note.Down:F1} s down, {(deck ? "in a boat" : "in the water")}");
         }
 
         private static Swimmer Of(ModPlayer player, PlayerCharacter character, RagdollPart head, Rigidbody hip)
