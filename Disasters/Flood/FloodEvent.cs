@@ -32,6 +32,9 @@ namespace Disasters.Flood
         private static float _afterAt, _nextLook;
         private static readonly HashSet<uint> Known = new HashSet<uint>();
 
+        /// <summary>For the self-test: the one that runs, or null.</summary>
+        internal static FloodRun Run => _run;
+
         /// <summary>From the press until the last thing is back.</summary>
         internal static bool Live => _asked != null || _run != null;
         internal static bool StormWanted => _run != null && _run.StormWanted;

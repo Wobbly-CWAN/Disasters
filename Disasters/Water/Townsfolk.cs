@@ -31,6 +31,8 @@ namespace Disasters.Water
         private static GameObject _holder;
 
         internal static int Count => Away.Count;
+        /// <summary>For the self-test.</summary>
+        internal static bool Hides(PlayerNPCController person) => Away.ContainsKey(person.GetInstanceID());
 
         /// <summary>Once a physics step while the sea is raised: a 25th of them is looked at.</summary>
         internal static void Step()

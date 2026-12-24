@@ -11,6 +11,8 @@ namespace Disasters.Flood
         internal const double MostFast = 5, AfterAtMost = 120;
 
         private readonly double _fast;
+        /// <summary>For the self-test: faster than the console allows, so that a phase is reached soon.</summary>
+        internal double? TestFast = null;
 
         /// <param name="fast">How much faster the age runs after the warning, 1 to 5: for testing.</param>
         internal FloodRun(FloodPlan plan, double fast)
@@ -28,7 +30,7 @@ namespace Disasters.Flood
         internal bool Step(double seconds)
         {
             if (Stopped != FloodStop.None) return false;
-            Age += Phase == FloodPhase.Warning ? seconds : seconds * _fast;
+            Age += Phase == FloodPhase.Warning ? seconds : seconds * (TestFast ?? _fast);
             // One at a time, so none is skipped: a long step enters the next on the next step.
             if (Phase == FloodPhase.After || Plan.PhaseAt(Age) <= Phase) return false;
             Phase++;
