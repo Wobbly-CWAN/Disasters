@@ -41,6 +41,8 @@ namespace Disasters.Water
             internal int Placed;
             /// <summary>A car put beside its taken place, or left where it lies: the put-back is done with it.</summary>
             internal bool Put;
+            /// <summary>A sunk car with no free place, told of once.</summary>
+            internal bool Full;
             /// <summary>No scene file brings it back.</summary>
             internal bool Spawned;
             /// <summary>Since it was last there: it was seen switched off, and whether its chunk was loaded when first missed.
@@ -176,7 +178,7 @@ namespace Disasters.Water
                 r.Facts.Thrown = true;
                 r.Calm = 0f;
                 r.Placed = 0;
-                r.Put = false;
+                r.Put = r.Full = false;
                 r.InGone = false;
                 r.LookedAt = Time.fixedTime;
                 if (r.Loose) r.Loose.SetOverrideDestroyInWater(true);
@@ -842,18 +844,12 @@ namespace Disasters.Water
                 if (!Later.Exists(l => one.Car && l.R.Car == one.Car)) others = true;
             }
             if (met && !others) return false;
-            var size = Floaters.Size(r.At.gameObject.GetInstanceID());
-            var half = new Vector3((float)size.Half.X - 0.1f, (float)size.Half.Y - 0.1f, (float)size.Half.Z - 0.1f);
-            var middle = r.Turn * new Vector3((float)size.Middle.X, (float)size.Middle.Y, (float)size.Middle.Z);
-            if (_ground == 0) _ground = Disasters.Ground.Solid;
             for (int i = 0; i < 8; i++)
             {
                 var lot = GuardRules.Beside(home, i);
                 var to = new Vector3((float)lot.X, spot.y, (float)lot.Z);
-                if (Meeting(lot) || Later.Exists(l => l.R.Car && GuardRules.Meets(lot, LotOf(l.R.At, l.Spot, l.R.Turn))) || !Loaded(to)) continue;
-                var ground = Below(r.At, to, Under, GuardRules.Low(true));
-                if (ground == null || Math.Abs(ground.Value - spot.y) > 0.5
-                    || Physics.CheckBox(to + middle + Vector3.up * 0.4f, half, r.Turn, _ground, QueryTriggerInteraction.Ignore)) continue;
+                if (Meeting(lot) || Later.Exists(l => l.R.Car && GuardRules.Meets(lot, LotOf(l.R.At, l.Spot, l.R.Turn)))
+                    || !Open(r, to, spot.y - 0.5, spot.y + 0.5)) continue;
                 Lots.Add((lot, null));
                 r.Put = true;
                 Move(r, to);
@@ -863,6 +859,45 @@ namespace Disasters.Water
             r.Put = true;
             Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} stays where it lies: its place is taken and there is none beside it");
             return true;
+        }
+
+        // Loaded ground at this height to stand on, and no wall in the car's box.
+        private static bool Open(Record r, Vector3 to, double least, double most)
+        {
+            if (!Loaded(to)) return false;
+            var ground = Below(r.At, to, Under, GuardRules.Low(true));
+            if (ground == null || ground < least || ground > most) return false;
+            var size = Floaters.Size(r.At.gameObject.GetInstanceID());
+            var half = new Vector3((float)size.Half.X - 0.1f, (float)size.Half.Y - 0.1f, (float)size.Half.Z - 0.1f);
+            var middle = r.Turn * new Vector3((float)size.Middle.X, (float)size.Middle.Y, (float)size.Middle.Z);
+            return !Physics.CheckBox(to + middle + Vector3.up * 0.4f, half, r.Turn, _ground, QueryTriggerInteraction.Ignore);
+        }
+
+        // A car under water goes only onto free ground: its spot, beside it, then the next stop or a place beside that. False
+        // with none: it stays as it is, kept, and is asked about again.
+        private static bool Dock(Record r, Vector3 spot)
+        {
+            Gather();
+            if (_ground == 0) _ground = Disasters.Ground.Solid;
+            var taken = new List<GuardRules.Lot>();
+            foreach (var car in Cars)
+                if (car && car != r.Car) taken.Add(LotOf(car.transform, car.transform.position, car.transform.rotation));
+            foreach (var (lot, kind) in GuardRules.Berths(LotOf(r.At, spot, r.Turn)))
+            {
+                if (!GuardRules.Free(lot, taken)) continue;
+                var to = new Vector3((float)lot.X, (float)lot.Y, (float)lot.Z);
+                // Its own spot and a stop's middle are known places: a player's car is held there while nothing is loaded.
+                bool known = kind == GuardRules.Berth.Home || kind == GuardRules.Berth.Stop && !Loaded(to);
+                if (!(known ? Reach(r, to) : Open(r, to, to.y - (kind == GuardRules.Berth.BesideHome ? 0.5 : 1.5), to.y + 0.5))) continue;
+                Move(r, to);
+                r.Full = false;
+                if (kind != GuardRules.Berth.Home)
+                    Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} was put at {to.ToString("F0")}: its place is taken");
+                return true;
+            }
+            if (!r.Full) Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} waits: there is no free place for it");
+            r.Full = true;
+            return false;
         }
 
         /// <summary>The ground a car takes at a place, turned so.</summary>
@@ -887,7 +922,9 @@ namespace Disasters.Water
             // A loose thing first seen that low lay there in the sea already: it isn't deleted where it is.
             if (r.Loose && r.Start.y < GuardRules.Flat) return;
             var spot = Spot(r);
-            if (Reach(r, spot) && (r.Facts.Owned || !Doubled(r))) Move(r, spot);
+            if (!r.Facts.Owned && Doubled(r)) return;
+            if (r.Car) Dock(r, spot);
+            else if (Reach(r, spot)) Move(r, spot);
         }
 
         // Where a thing may be moved to. A player's may also go where nothing is loaded: held there until someone comes. Only
@@ -1075,8 +1112,16 @@ namespace Disasters.Water
                 return;
             }
             var spot = Spot(r);
-            if (!Reach(r, spot)) return;
-            Move(r, spot);
+            if (r.Car)
+            {
+                // No room isn't a try: it waits on the list until there is some.
+                if (!Dock(r, spot)) return;
+            }
+            else
+            {
+                if (!Reach(r, spot)) return;
+                Move(r, spot);
+            }
             r.Placed++;
             r.Calm = 0f;
         }

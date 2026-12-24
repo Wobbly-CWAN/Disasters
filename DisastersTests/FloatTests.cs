@@ -41,6 +41,7 @@ internal static class FloatTests
         Kept();
         Lot();
         Order();
+        SunkCars();
         StaysOver();
         OwnWeight();
     }
@@ -393,6 +394,30 @@ internal static class FloatTests
         var each = Regex.Match(back, @"PutBackRules\.Each\(Records,[\s\S]*?Failed\);").Value;
         _check("B586 the put-back moves no car while it goes through the records, and leaves one put beside",
                each.Length > 0 && !Regex.IsMatch(each, @"\bMove\(") && each.Contains("r.Put") && Guarded().Contains("r.Put = true"), "");
+    }
+
+    private static void SunkCars()
+    {
+        var home = new GuardRules.Lot { X = -281.0, Y = 39.5, Z = -208.1, Fz = 1, Long = 5.94 / 2, Wide = 2.92 / 2 };
+        var wrong = new List<string>();
+        var berths = GuardRules.Berths(home).ToList();
+        GuardRules.Berth? First(Func<GuardRules.Lot, bool> open)
+        {
+            foreach (var one in berths)
+                if (open(one.Lot)) return one.Kind;
+            return null;
+        }
+        var parked = new List<GuardRules.Lot> { home };
+        if (First(l => GuardRules.Free(l, parked)) != GuardRules.Berth.BesideHome) wrong.Add("its spot taken: not beside it");
+        if (First(l => Math.Abs(l.X - home.X) > 30 || Math.Abs(l.Z - home.Z) > 30) != GuardRules.Berth.Stop)
+            wrong.Add("no room round its spot: not the next stop");
+        var all = berths.Select(b => b.Lot).ToList();
+        if (First(l => GuardRules.Free(l, all)) != null) wrong.Add("all taken: still given a place");
+        // The two ways a car under water is moved, both through the search for room.
+        foreach (var head in new[] { "static void MoveOneSunk(", "static void Place(" })
+            if (!Method(Guarded(), head).Contains("Dock(r, spot)")) wrong.Add(head + " moves a car without looking for room");
+        _check("B589 a car under water goes only onto free ground, and waits where there is none", wrong.Count == 0,
+               string.Join("; ", wrong));
     }
 
     // The body's place is its centre of mass, so a new one moves the place and everything measured from it.

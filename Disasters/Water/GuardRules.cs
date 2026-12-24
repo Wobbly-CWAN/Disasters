@@ -38,6 +38,38 @@ namespace Disasters.Water
             return at;
         }
 
+        /// <summary>A lot clear of all the others.</summary>
+        internal static bool Free(in Lot lot, IReadOnlyList<Lot> taken)
+        {
+            for (int i = 0; i < taken.Count; i++)
+                if (Meets(lot, taken[i])) return false;
+            return true;
+        }
+
+        /// <summary>Where a car under water may be put, in the order they are tried: its spot and the eight places beside it, then
+        /// the same at each bus stop over the flat sea, the nearest first.</summary>
+        internal static IEnumerable<(Lot Lot, Berth Kind)> Berths(Lot home)
+        {
+            yield return (home, Berth.Home);
+            for (int i = 0; i < 8; i++) yield return (Beside(home, i), Berth.BesideHome);
+            var stops = new List<SafeGround.Stop>();
+            foreach (var stop in SafeGround.Stops)
+                if (stop.Y > Flat) stops.Add(stop);
+            double Away(SafeGround.Stop s) => (s.X - home.X) * (s.X - home.X) + (s.Z - home.Z) * (s.Z - home.Z);
+            stops.Sort((a, b) => Away(a).CompareTo(Away(b)));
+            foreach (var stop in stops)
+            {
+                var at = home;
+                at.X = stop.X;
+                at.Y = stop.Y + Over;
+                at.Z = stop.Z;
+                yield return (at, Berth.Stop);
+                for (int i = 0; i < 8; i++) yield return (Beside(at, i), Berth.BesideStop);
+            }
+        }
+
+        internal enum Berth { Home, BesideHome, Stop, BesideStop }
+
         /// <summary>Left to the game; kept from being deleted; kept, and may be moved (back to its place).</summary>
         internal enum Care { Left, Guarded, Movable }
 
