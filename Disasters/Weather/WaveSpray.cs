@@ -112,7 +112,7 @@ namespace Disasters.Weather
                 {
                     double side = i == 4 ? 0 : (i < 2 ? -half : half), along = boat.MidZ + (i == 4 || i % 2 == 1 ? length : -length);
                     var p = at + turn * new Vector3((float)side, (float)line, (float)along);
-                    shape.At(p.x, p.z, t, SeaDepth.At(p.x, p.z), null, out var water);
+                    Sea.At(p.x, p.z, t, null, out var water);
                     var speed = boat.Body.GetPointVelocity(p);
                     // The water rises, and the point moves along its slope.
                     double closing = water.Uy + speed.x * water.Gx + speed.z * water.Gz - speed.y;

@@ -241,7 +241,7 @@ namespace Disasters.Weather
         {
             var at = hip.position;
             var sea = WaveField.Shape;
-            sea.At(at.x, at.z, Sea.StepTime, SeaDepth.At(at.x, at.z), null, out var water);
+            Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             double gravity = Physics.gravity.magnitude, sum = 0;
             for (int i = 0; i < swimmer.Bodies.Length; i++)
             {
@@ -272,7 +272,7 @@ namespace Disasters.Weather
             var to = hip.transform.forward * stick.y + hip.transform.right * stick.x;
             var at = hip.position;
             var sea = WaveField.Shape;
-            sea.At(at.x, at.z, Sea.StepTime, SeaDepth.At(at.x, at.z), null, out var water);
+            Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             var flow = BoatRules.Flow(water, Sea.Level + water.Y - at.y, sea.Height, sea.CrestSpeed, hip.velocity.z);
             var add = PeopleRules.Stroke(share, flow, new V3(to.x, 0, to.z));
             hip.AddForce(new Vector3((float)add.X, 0f, (float)add.Z), ForceMode.VelocityChange);
@@ -308,8 +308,7 @@ namespace Disasters.Weather
             if (!body) return;
             var at = body.position;
             if (Sea.Depth(at.x, at.z) <= 0) return;
-            var sea = WaveField.Shape;
-            sea.At(at.x, at.z, Sea.StepTime, SeaDepth.At(at.x, at.z), null, out var water);
+            Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             at.y = (float)PeopleRules.Follow(at.y, Sea.Level + water.Y, water.Uy, Time.fixedDeltaTime);
             body.MovePosition(at);
         }

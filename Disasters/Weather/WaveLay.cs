@@ -62,6 +62,21 @@ namespace Disasters.Weather
             }
         }
 
+        /// <summary>The near and the far <see cref="Bend"/> at once, to the same digit.</summary>
+        internal static void Bends(double x, double z, out double nx, out double nz, out double fx, out double fz)
+        {
+            double[] bx = BendX, bz = BendZ, phase = Phase;
+            double near = BendShift[0], far = BendShift[1];
+            nx = nz = fx = fz = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                nx += SeaShape.Wave(x * bx[i] + z * bz[i] + phase[i]) * near * 0.816;
+                nz += SeaShape.Wave(x * bx[i + 3] + z * bz[i + 3] + phase[i + 3]) * near * 0.816;
+                fx += SeaShape.Wave(x * bx[i + 6] + z * bz[i + 6] + phase[i]) * far * 0.816;
+                fz += SeaShape.Wave(x * bx[i + 9] + z * bz[i + 9] + phase[i + 3]) * far * 0.816;
+            }
+        }
+
         /// <summary>A place's picture coordinates, in tiles.</summary>
         internal static void Lay(int layer, double x, double z, out double u, out double v)
         {
@@ -77,6 +92,21 @@ namespace Disasters.Weather
             for (int i = 0; i < 3; i++)
                 sum += SeaShape.Wave(x * PatchX[layer * 3 + i] + (z - 7 * t) * PatchZ[layer * 3 + i] + layer * 1.7 + i * 2.3);
             return 0.35 + 0.65 * SeaShape.Smooth(-1.3, 1.3, sum);
+        }
+
+        /// <summary><see cref="Patch"/> for many places at once, to the same digit.</summary>
+        internal static void Patches(int layer, int[] points, double[] xs, double[] zs, double t, float[] into)
+        {
+            double x0 = PatchX[layer * 3], x1 = PatchX[layer * 3 + 1], x2 = PatchX[layer * 3 + 2],
+                   z0 = PatchZ[layer * 3], z1 = PatchZ[layer * 3 + 1], z2 = PatchZ[layer * 3 + 2], own = layer * 1.7, back = 7 * t;
+            for (int n = 0; n < points.Length; n++)
+            {
+                int k = points[n];
+                double x = xs[k], z = zs[k] - back;
+                double sum = SeaShape.Wave(x * x0 + z * z0 + own + 0 * 2.3) + SeaShape.Wave(x * x1 + z * z1 + own + 1 * 2.3)
+                             + SeaShape.Wave(x * x2 + z * z2 + own + 2 * 2.3);
+                into[k] = (float)(0.35 + 0.65 * SeaShape.Smooth(-1.3, 1.3, sum));
+            }
         }
 
         /// <summary>0.15 to 1: holes of 20 to 60 m in the far white tops, standing still.</summary>

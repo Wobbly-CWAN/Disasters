@@ -23,6 +23,12 @@ namespace Disasters.Weather
         private const double LeanFrom = 0.4, LeanTo = 1.6, LeanCells = 15, Dry = 0.05;
         private const int Rows = 161, Steps = 4096;
         private const double Turn = 2 * Math.PI;
+        /// <summary>Over flooded land: the first of the four waves that carry the first <see cref="ShortMost"/> metres there, and
+        /// where the open sea's own waves are gone, as <see cref="SeaDepth.Open(double, double, double)"/> says.</summary>
+        private const int Short = 12;
+        internal const double ShortMost = 1, LandFrom = 0.6;
+        // The four at this amplitude make a sea 1 m high: 4 x the root of half the sum of their squares.
+        private const double ShortEach = 0.17677669529663687;
 
         /// <summary>Fixed, longest first. <see cref="K"/> per metre, <see cref="W"/> per second, the direction, radians.</summary>
         internal static readonly double[] Length = { 240, 205, 176, 151, 131, 113, 97, 83, 70, 58, 47, 37, 29, 22.5, 17, 12.7 },
@@ -65,7 +71,7 @@ namespace Disasters.Weather
         internal readonly double Height, Stretch, CrestSpeed;
         internal readonly double[] A;
         // The drawn amplitudes by mesh step, and the squared amplitude left out.
-        private readonly double[] _drawn = new double[Rows * Count], _lost = new double[Rows];
+        private readonly double[] _drawn = new double[Rows * Count], _slope = new double[Rows * Count], _lost = new double[Rows];
         private readonly double _lean;
 
         internal SeaShape(double height, double stretch)
@@ -101,6 +107,7 @@ namespace Disasters.Weather
                 {
                     double w = Drawn[q * Count + i];
                     _drawn[q * Count + i] = w * A[i];
+                    _slope[q * Count + i] = w * A[i] * K[i];
                     _lost[q] += A[i] * A[i] * (1 - w * w);
                 }
         }
@@ -113,12 +120,42 @@ namespace Disasters.Weather
             height <= 0 ? 0 : Smooth(0.5, 1.1, 2 * h / height) * Smooth(-0.05, 0.3, -gz) * Smooth(1.2, 3.5, height);
 
         /// <param name="depth">The water's depth there.</param>
+        /// <param name="open">How open to the sea the place is, from <see cref="SeaDepth.Open(double, double, double)"/>: 1 leaves
+        /// every digit as the open sea has it.</param>
         /// <param name="less">A factor for every wave's height, as one boat feels them; null for the drawn sea. A wave at 0 is
         /// skipped.</param>
-        internal void At(double x, double z, double t, double depth, double[] less, out WavePoint p)
+        internal void At(double x, double z, double t, double depth, double open, double[] less, out WavePoint p)
         {
             p = default;
             if (Height <= 0 || !(depth > Dry)) return;
+            double sea = 1, low = 0, small = 0;
+            if (open < 1) Land(depth, open, out sea, out low, out small);
+            if (sea > 0 || low > 0)
+            {
+                Raw(x, z, t, less, out p);
+                double y = Shore(p.Y, depth, out double f);
+                if (open < 1)
+                {
+                    y = y * sea + p.Y * low;
+                    f = f * sea + low;
+                    p.Ux *= sea + low;
+                    p.Uz *= sea + low;
+                }
+                p.Y = y;
+                p.Gx *= f;
+                p.Gz *= f;
+                p.Uy *= f;
+            }
+            if (small > 0) AddShort(x, z, t, small, less, ref p);
+            p.White = White(p.Y, p.Gz, Height);
+        }
+
+        /// <summary>The open sea's, whatever the sea's level: <see cref="Sea.At"/> is the water of a place.</summary>
+        internal void At(double x, double z, double t, double depth, double[] less, out WavePoint p) => At(x, z, t, depth, 1, less, out p);
+
+        // The open sea before the shore bends it.
+        private void Raw(double x, double z, double t, double[] less, out WavePoint p)
+        {
             Sum(x, z, t, less, out double r, out double gx, out double gz, out double vt, out double ux, out double uz);
             double q = 1 + 2 * Sharp * r / Height, h = Sharpen(r);
             gx *= q;
@@ -140,19 +177,46 @@ namespace Disasters.Weather
                 vt -= by * t1;
                 gz -= by * z1;
             }
-            p.Y = Shore(h, depth, out double f);
-            p.Gx = gx * f;
-            p.Gz = gz * f;
-            p.Ux = ux;
-            p.Uy = vt * f;
-            p.Uz = uz;
-            p.White = White(p.Y, p.Gz, Height);
+            p = new WavePoint { Y = h, Gx = gx, Gz = gz, Ux = ux, Uy = vt, Uz = uz };
+        }
+
+        /// <summary>What a place on flooded land has of each: the open sea's waves as the shore bends them (a share), the same
+        /// waves only lowered (a share), and the short ones, in metres of height. The last two together are at most
+        /// 0.8 x depth x open high.</summary>
+        internal void Land(double depth, double open, out double sea, out double low, out double small)
+        {
+            sea = Smooth(LandFrom, 1, open);
+            double high = Math.Min(Height, 0.8 * depth * open);
+            small = Math.Min(high, ShortMost);
+            low = (1 - sea) * Math.Sqrt(high * high - small * small) / Height;
+            small *= 1 - sea;
+        }
+
+        private static void AddShort(double x, double z, double t, double small, double[] less, ref WavePoint p)
+        {
+            for (int i = Short; i < Count; i++)
+            {
+                double a = ShortEach * small * (less == null ? 1 : less[i]);
+                double th = K[i] * (x * Dx[i] + z * Dz[i]) - W[i] * t + Phase[i], sin = Math.Sin(th), cos = Math.Cos(th);
+                double shape = sin * (1 - Skew * cos), change = cos - Skew * (2 * cos * cos - 1);
+                p.Y += a * shape;
+                p.Gx += a * K[i] * change * Dx[i];
+                p.Gz += a * K[i] * change * Dz[i];
+                p.Uy -= a * W[i] * change;
+                p.Ux += a * W[i] * shape * Dx[i];
+                p.Uz += a * W[i] * shape * Dz[i];
+            }
         }
 
         /// <summary>The same Y as <see cref="At"/> gives the drawn sea, nothing else.</summary>
-        internal double HeightAt(double x, double z, double t, double depth)
+        internal double HeightAt(double x, double z, double t, double depth, double open = 1)
         {
             if (Height <= 0 || !(depth > Dry)) return 0;
+            if (open < 1)
+            {
+                At(x, z, t, depth, open, null, out var p);
+                return p.Y;
+            }
             double h = Sharpen(Rise(x, z, t)), c = 2 * h / Height;
             if (c > LeanFrom) h = Sharpen(Rise(x, z - _lean * Leaning(c, out _), t));
             return Shore(h, depth, out _);
@@ -162,7 +226,7 @@ namespace Disasters.Weather
         /// where each wave is in its round at a time, so that a late clock loses nothing.</summary>
         internal static void Turns(double t, double[] into)
         {
-            for (int i = 0; i < Count; i++) into[i] = Math.IEEERemainder(W[i] * t, Turn);
+            for (int i = 0; i < Count; i++) into[i] = (Phase[i] - Math.IEEERemainder(W[i] * t, Turn)) * (Steps / Turn);
         }
 
         internal double Picture(double x, double z, double t, double depth, double step, out double gx, out double gz, out double lost)
@@ -190,26 +254,74 @@ namespace Disasters.Weather
             gx = gz = lost = 0;
             if (Height <= 0 || !(depth > Dry)) return 0;
             lost = _lost[row];
-            double r = Drawing(x, z, turned, row, out gx, out gz);
+            double h = Raw(x, z, turned, row, leans, out double sx, out double sz), y = Shore(h, depth, out double f);
+            gx = sx * f;
+            gz = sz * f;
+            return y;
+        }
+
+        /// <summary>The same over what is land at the flat level: <paramref name="open"/> under 1.</summary>
+        internal double Picture(double x, double z, double[] turned, double depth, double open, int row, bool leans, out double gx,
+                                out double gz, out double lost)
+        {
+            gx = gz = lost = 0;
+            if (Height <= 0 || !(depth > Dry)) return 0;
+            double y = 0;
+            Land(depth, open, out double sea, out double low, out double small);
+            if (sea > 0 || low > 0)
+            {
+                double h = Raw(x, z, turned, row, leans, out gx, out gz);
+                y = Shore(h, depth, out double f) * sea + h * low;
+                f = f * sea + low;
+                gx *= f;
+                gz *= f;
+                lost = _lost[row] * (sea + low) * (sea + low);
+            }
+            if (small > 0) y += DrawShort(x, z, turned, small, row, ref gx, ref gz);
+            return y;
+        }
+
+        private double Raw(double x, double z, double[] turned, int row, bool leans, out double gx, out double gz)
+        {
+            double r = Drawing(x, z, turned, row, out double sx, out double sz);
             double q = 1 + 2 * Sharp * r / Height, h = Sharpen(r);
-            gx *= q;
-            gz *= q;
+            sx *= q;
+            sz *= q;
             double c = 2 * h / Height;
             if (c > LeanFrom && leans)
             {
-                double m = Leaning(c, out double dm), x1 = gx, z1 = gz;
-                r = Drawing(x, z - _lean * m, turned, row, out gx, out gz);
+                double m = Leaning(c, out double dm);
+                r = Drawing(x, z - _lean * m, turned, row, out double tx, out double tz);
                 q = 1 + 2 * Sharp * r / Height;
                 h = Sharpen(r);
-                gx *= q;
-                gz *= q;
-                double by = gz * _lean * dm;
-                gx -= by * x1;
-                gz -= by * z1;
+                tx *= q;
+                tz *= q;
+                double by = tz * _lean * dm;
+                sx = tx - by * sx;
+                sz = tz - by * sz;
             }
-            double y = Shore(h, depth, out double f);
-            gx *= f;
-            gz *= f;
+            gx = sx;
+            gz = sz;
+            return h;
+        }
+
+        // As AddShort, for the picture.
+        private static double DrawShort(double x, double z, double[] turned, double small, int row, ref double gx, ref double gz)
+        {
+            double y = 0;
+            for (int i = Short; i < Longest[row]; i++)
+            {
+                double a = ShortEach * small * Drawn[row * Count + i];
+                double at = x * TableX[i] + z * TableZ[i] + turned[i] + (1 << 30);
+                long whole = (long)at;
+                double part = at - whole;
+                int s = (int)whole & (Steps - 1), c = (s + Steps / 4) & (Steps - 1);
+                double sin = Sine[s] + (Sine[s + 1] - Sine[s]) * part, cos = Sine[c] + (Sine[c + 1] - Sine[c]) * part;
+                y += a * sin * (1 - Skew * cos);
+                double slope = a * K[i] * (cos - Skew * (2 * cos * cos - 1));
+                gx += slope * Dx[i];
+                gz += slope * Dz[i];
+            }
             return y;
         }
 
@@ -271,19 +383,20 @@ namespace Disasters.Weather
         {
             // Sums in locals: adding straight into the out arguments goes to memory every time.
             double r = 0, sx = 0, sz = 0;
-            for (int i = 0, n = Longest[row]; i < n; i++)
+            double[] sine = Sine, tx = TableX, tz = TableZ, dx = Dx, dz = Dz, drawn = _drawn, slopes = _slope;
+            for (int i = 0, n = Longest[row], from = row * Count; i < n; i++)
             {
-                double a = _drawn[row * Count + i];
+                double a = drawn[from + i];
                 // Shifted by many whole rounds, so it is never negative.
-                double at = x * TableX[i] + z * TableZ[i] + (Phase[i] - turned[i]) * (Steps / Turn) + (1 << 30);
+                double at = x * tx[i] + z * tz[i] + turned[i] + (1 << 30);
                 long whole = (long)at;
                 double part = at - whole;
-                int s = (int)(whole & (Steps - 1)), c = (s + Steps / 4) & (Steps - 1);
-                double sin = Sine[s] + (Sine[s + 1] - Sine[s]) * part, cos = Sine[c] + (Sine[c + 1] - Sine[c]) * part;
+                int s = (int)whole & (Steps - 1), c = (s + Steps / 4) & (Steps - 1);
+                double s0 = sine[s], c0 = sine[c], sin = s0 + (sine[s + 1] - s0) * part, cos = c0 + (sine[c + 1] - c0) * part;
                 r += a * sin * (1 - Skew * cos);
-                double slope = a * K[i] * (cos - Skew * (2 * cos * cos - 1));
-                sx += slope * Dx[i];
-                sz += slope * Dz[i];
+                double slope = slopes[from + i] * (cos - Skew * (2 * cos * cos - 1));
+                sx += slope * dx[i];
+                sz += slope * dz[i];
             }
             gx = sx;
             gz = sz;
@@ -296,8 +409,10 @@ namespace Disasters.Weather
             // Shifted by many whole rounds, so it is never negative.
             double at = angle * (Steps / Turn) + (1 << 30);
             long whole = (long)at;
-            int s = (int)(whole & (Steps - 1));
-            return Sine[s] + (Sine[s + 1] - Sine[s]) * (at - whole);
+            int s = (int)whole & (Steps - 1);
+            var sine = Sine;
+            double from = sine[s];
+            return from + (sine[s + 1] - from) * (at - whole);
         }
 
         internal static double Smooth(double from, double to, double value)

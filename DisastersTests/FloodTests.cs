@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Disasters.Flood;
 using Disasters.Water;
@@ -29,6 +30,10 @@ internal static class FloodTests
         var roads = Roads();
         Shares(roads);
         Waves();
+        OverLand();
+        Shore();
+        SameDigits();
+        Picture();
         Stops(roads);
     }
 
@@ -36,7 +41,6 @@ internal static class FloodTests
     {
         var worst = new List<string>();
         double fastest = 0, firstLater = double.MaxValue, lastLater = 0, firstVillage = double.MaxValue, lastVillage = 0;
-        double streets = double.MaxValue, streetsLast = 0;
         int plans = 0;
         var sizes = new int[4];
         for (uint seed = 1; seed <= 2000; seed++)
@@ -63,28 +67,26 @@ internal static class FloodTests
                     }
                     if (Math.Abs(highest - plan.Peak) > 0.01 || highest > FloodPlan.Highest) worst.Add($"{seed} {size}: top {highest:F2}");
                     if (length != 1) continue;
-                    double climbed = plan.Begins(FloodPhase.Streets), reached = climbed;
-                    while (plan.LevelAt(reached) < plan.Streets) reached += 0.5;
-                    if (Math.Abs(plan.LevelAt(climbed) - (plan.Streets - 1)) > 1e-6) worst.Add($"{seed} {size}: climb's end");
+                    double climbed = plan.Begins(FloodPhase.Streets), reached = 0;
+                    while (plan.LevelAt(reached) < plan.Streets - 1e-6 && reached < over) reached += 0.5;
+                    if (Math.Abs(plan.LevelAt(climbed) - plan.Streets) > 1e-6) worst.Add($"{seed} {size}: climb's end");
                     if (plan.Village)
                     {
-                        firstVillage = Math.Min(firstVillage, climbed);
-                        lastVillage = Math.Max(lastVillage, climbed);
+                        firstVillage = Math.Min(firstVillage, reached);
+                        lastVillage = Math.Max(lastVillage, reached);
                     }
                     else
                     {
-                        firstLater = Math.Min(firstLater, climbed);
-                        lastLater = Math.Max(lastLater, climbed);
-                        streets = Math.Min(streets, reached);
-                        streetsLast = Math.Max(streetsLast, reached);
+                        firstLater = Math.Min(firstLater, reached);
+                        lastLater = Math.Max(lastLater, reached);
                     }
                 }
         _check("B470 2,000 seeds: from exactly 6.5 and back to it, the peak inside its size, never falls while rising",
                worst.Count == 0, worst.Count == 0 ? $"{plans} plans, sizes {sizes[1]}/{sizes[2]}/{sizes[3]}" : string.Join("; ", worst.Take(5)));
         _check("B470 never over 0.25 m/s", fastest <= FloodPlan.MostSpeed + 1e-9, $"{fastest:F3}");
-        _check("B470 the climb ends 1 m under the streets after 260 to 330 s, the village's after 200 to 270 s",
-               firstLater >= 260 && lastLater <= 330 && firstVillage >= 200 && lastVillage <= 270,
-               $"{firstLater:F0} to {lastLater:F0}, village {firstVillage:F0} to {lastVillage:F0} s; level 39.3 itself after {streets:F0} to {streetsLast:F0} s");
+        _check("B470 the climb ends at the streets' level, reached after 260 to 280 s, the village's after 200 to 220 s",
+               firstLater >= 260 && lastLater <= 280 && firstVillage >= 200 && lastVillage <= 220,
+               $"{firstLater:F0} to {lastLater:F0}, village {firstVillage:F0} to {lastVillage:F0} s");
 
         var one = new FloodPlan(7, FloodSize.Big, false);
         var again = new FloodPlan(7, FloodSize.Big, false);
@@ -146,13 +148,13 @@ internal static class FloodTests
             {
                 double was = Old(old, x, z), now = SeaDepth.At(x, z, Sea.Flat);
                 off = Math.Max(off, Math.Abs(now - was));
-                if (was > 0) shut = Math.Max(shut, 1 - SeaDepth.Open(x, z));
+                shut = Math.Max(shut, Math.Abs(1 - SeaDepth.Open(x, z, Sea.Flat)));
                 places++;
                 if (was > 0) wet++;
             }
         _check("B471 the bed at 6.5 gives the old depth, everywhere", old.Length == Side * Side && off < 1e-9, $"{places} places, off {off:E1} m");
-        _check("B475 the sea's output at 6.5 is today's: the same depth, and open 1 wherever there is water",
-               off < 1e-9 && shut < 1e-9 && wet > 0 && Sea.Level == Sea.Flat, $"{wet} wet places, depth off {off:E1} m, open under 1 by {shut:E1}");
+        _check("B475 the sea's output at 6.5 is today's: the same depth, and open exactly 1 everywhere",
+               off < 1e-9 && shut == 0 && wet > 0 && Sea.Level == Sea.Flat, $"{wet} wet places, depth off {off:E1} m, open off 1 by {shut:E1}");
         _check("B471 past the map the depth rises with the level",
                SeaDepth.At(-3000, 0, Sea.Flat) == 20 && SeaDepth.At(-3000, 0, 58) == 71.5 && SeaDepth.Bed(-3000, 0) == -13.5,
                $"{SeaDepth.At(-3000, 0, 58):F1} m at 58");
@@ -224,19 +226,240 @@ internal static class FloodTests
             for (double x = -1400; x <= 1400; x += 20)
                 for (double z = -1400; z <= 1400; z += 20)
                 {
-                    double depth = SeaDepth.At(x, z, level), open = SeaDepth.Open(x, z);
+                    double depth = SeaDepth.At(x, z, level), open = SeaDepth.Open(x, z, level);
                     if (depth <= 0 || SeaDepth.At(x, z, Sea.Flat) > 0) continue;
                     flooded++;
                     foreach (double height in new[] { 0.3, 2.5, 4.5, 12 })
                     {
                         worst = Math.Max(worst, height * WaveField.Fade(depth, height, open) - 0.8 * depth * open);
-                        worst = Math.Max(worst, (WaveGrid.ChopStrength(height, depth, 1, open) - WaveGrid.ChopStrength(height, 1000, 1)
+                        worst = Math.Max(worst, (WaveGrid.ChopStrength(height, depth, 1, open) - WaveGrid.ChopStrength(height, 1000, 1, 1)
                                                  * Math.Min(1, 0.8 * depth * open / height)));
                     }
                 }
         _check("B472 the small waves over flooded ground are never over 0.8 x depth x open", flooded > 0 && worst <= 1e-9,
                $"{flooded} places, over by {worst:E1} m");
-        Console.WriteLine("SKIP B472 the drawn sea's and the boats' big waves: no such limit is built yet");
+    }
+
+    // The big waves over flooded land, the drawn sea's and the boats': plan-flood-slices23 1.1.
+    private static void OverLand()
+    {
+        var wrong = new List<string>();
+        double most = 0, mostShallow = 0, crest = 0;
+        foreach (double height in new[] { 2.5, 5.0, 12 })
+        {
+            var sea = new SeaShape(height, 1);
+            foreach (double open in new[] { 0.25, 0.6 })
+                foreach (double depth in new[] { 0.3, 1.0, 2, 7, 18 })
+                {
+                    var places = new Random(1);
+                    double sum = 0, squares = 0, top = 0;
+                    const int Samples = 20000;
+                    for (int i = 0; i < Samples; i++)
+                    {
+                        sea.At(places.NextDouble() * 2000 - 1000, places.NextDouble() * 2000 - 1000, places.NextDouble() * 2000, depth,
+                               open, null, out var p);
+                        sum += p.Y;
+                        squares += p.Y * p.Y;
+                        top = Math.Max(top, p.Y);
+                    }
+                    double cap = 0.8 * depth * open, high = 4 * Math.Sqrt(Math.Max(0, squares / Samples - sum / Samples * (sum / Samples)));
+                    most = Math.Max(most, high / cap);
+                    bool fine = high > 0 && high <= 1.3 * cap;
+                    if (depth <= 2)
+                    {
+                        mostShallow = Math.Max(mostShallow, high / cap);
+                        crest = Math.Max(crest, top / cap);
+                        fine &= high <= 1.1 * cap && top <= cap;
+                    }
+                    if (!fine) wrong.Add($"H {height} open {open} depth {depth}: {high / cap:F2} and crest {top / cap:F2} of the cap");
+                }
+        }
+        _check("B472 the big waves over flooded ground keep to 0.8 x depth x open", wrong.Count == 0,
+               wrong.Count == 0 ? $"of the cap: {most:F2}, to 2 m {mostShallow:F2}, crests {crest:F2}" : string.Join("; ", wrong.Take(5)));
+
+        var twelve = new SeaShape(12, 1);
+        var rnd = new Random(2);
+        double all = 0, allSquares = 0, steep = 0;
+        int n = 0;
+        var moved = new List<double>();
+        for (int place = 0; place < 400; place++)
+        {
+            double x = rnd.NextDouble() * 2000 - 1000, z = rnd.NextDouble() * 2000 - 1000, from = rnd.NextDouble() * 2000;
+            double low = double.MaxValue, top = double.MinValue, slope = 0;
+            for (int step = 0; step <= 60; step++)
+            {
+                twelve.At(x, z, from + 0.05 * step, 2, 0.25, null, out var p);
+                all += p.Y;
+                allSquares += p.Y * p.Y;
+                n++;
+                slope = Math.Max(slope, Math.Sqrt(p.Gx * p.Gx + p.Gz * p.Gz));
+                low = Math.Min(low, p.Y);
+                top = Math.Max(top, p.Y);
+            }
+            steep += Math.Atan(slope) * 180 / Math.PI;
+            moved.Add(top - low);
+        }
+        moved.Sort();
+        double inland = 4 * Math.Sqrt(allSquares / n - all / n * (all / n));
+        steep /= moved.Count;
+        _check("B487 waves in 2 m of water inland: 0.35 to 0.45 m high, over 3 degrees steep within 3 s, a crate moves over 0.25 m",
+               inland >= 0.35 && inland <= 0.45 && steep > 3 && moved[moved.Count / 2] > 0.25,
+               $"{inland:F2} m high, {steep:F1} degrees, moves {moved[moved.Count / 2]:F2} m");
+    }
+
+    private static void Shore()
+    {
+        // The map's own points, 5 m apart, with the water high enough for the map to hold.
+        double jump = 0;
+        for (int i = 0; i < Side; i++)
+            for (int j = 0; j < Side; j++)
+            {
+                double x = -1500 + 5 * i, z = -1500 + 5 * j, here = SeaDepth.Open(x, z, 60);
+                if (i + 1 < Side) jump = Math.Max(jump, Math.Abs(here - SeaDepth.Open(x + 5, z, 60)));
+                if (j + 1 < Side) jump = Math.Max(jump, Math.Abs(here - SeaDepth.Open(x, z + 5, 60)));
+            }
+        var sea = new SeaShape(12, 1);
+        double step = 0;
+        int places = 0;
+        foreach (double level in new[] { 26, 41.5, 60 })
+            for (double x = -1400; x <= 1400; x += 4)
+                for (double z = -1400; z <= 1400; z += 4)
+                {
+                    double open = SeaDepth.Open(x, z, level);
+                    if (open < 0.97 || open >= 1) continue;
+                    double depth = SeaDepth.At(x, z, level);
+                    if (depth <= 0) continue;
+                    places++;
+                    double t = places % 97 * 1.3;
+                    step = Math.Max(step, Math.Abs(sea.HeightAt(x, z, t, depth, open) - sea.HeightAt(x, z, t, depth, 1)) / 12);
+                }
+        _check("B490 open changes by 0.07 at most between neighbouring points, and the old shore is no step",
+               jump <= 0.07 && places > 0 && step < 0.02, $"jump {jump:F3}; {places} places by the shore, {100 * step:F2} % of the height");
+    }
+
+    // Four fills at the flat level, hashed before the sea could be raised (B475): the centre, and the sea's height there.
+    private static readonly (double X, double Z, double H, string Hash)[] Fills =
+    {
+        (-940, -960, 12, "17C693C741AFC9B7"), (-100, -500, 12, "2867C2ADE06776C6"), (-200, -200, 12, "03C43F32A5FF8814"),
+        (-940, -960, 4, "3090464CD4673FDB"),
+    };
+
+    private static void SameDigits()
+    {
+        var shape = WaveField.Shape;
+        WaveField.Set(12, 1);
+        var sea = WaveField.Shape;
+        var places = new Random(3);
+        int differ = 0, wet = 0;
+        for (int i = 0; i < 100000; i++)
+        {
+            double x = places.NextDouble() * 3100 - 1550, z = places.NextDouble() * 3100 - 1550, t = places.NextDouble() * 2000;
+            Sea.At(x, z, t, null, out var a);
+            sea.At(x, z, t, SeaDepth.At(x, z, Sea.Flat), null, out var b);
+            if (!Same(a.Y, b.Y) || !Same(a.Gx, b.Gx) || !Same(a.Gz, b.Gz) || !Same(a.Ux, b.Ux) || !Same(a.Uy, b.Uy) || !Same(a.Uz, b.Uz)
+                || !Same(a.White, b.White)) differ++;
+            if (a.Y != 0) wet++;
+        }
+        WaveField.Set(shape.Height, shape.Stretch);
+        _check("B475 at 6.5 the water of a place is the open sea's, bit for bit", differ == 0 && wet > 10000, $"{differ} differ, {wet} wet");
+
+        var got = Fills.Select(f => Hash(f.X, f.Z, f.H)).ToList();
+        _check("B475 a fill at level 6.5 is the fill from before the sea could be raised", got.SequenceEqual(Fills.Select(f => f.Hash)),
+               string.Join(" ", got));
+
+        var grid = Source("rule/inside/WaveGrid.cs");
+        var view = Source("rule/inside/WaveView.cs");
+        int from = view.IndexOf("Action Job(", StringComparison.Ordinal);
+        from = from < 0 ? -1 : view.IndexOf("return () =>", from, StringComparison.Ordinal);
+        int to = from < 0 ? -1 : view.IndexOf("private ", from, StringComparison.Ordinal);
+        _check("B475 the sea's level is never read in a job", grid.Length > 0 && from > 0 && to > from && !grid.Contains("Sea.Level")
+               && !view.Substring(from, to - from).Contains("Sea.Level"), $"{grid.Length} and {to - from} characters read");
+    }
+
+    private static bool Same(double a, double b) => BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);
+
+    private static string Source(string name)
+    {
+        using var stream = typeof(FloodTests).Assembly.GetManifestResourceStream(name);
+        return stream == null ? "" : new StreamReader(stream).ReadToEnd();
+    }
+
+    private static string Hash(double cx, double cz, double height)
+    {
+        var sheet = new WaveSheet();
+        var look = new WaveLook
+        {
+            Level = Sea.Flat, H = height, Foam = 1, Ripples = 1, Dark = 1, Dt = 0.03, Focal = 935, Eye = new V3(cx, 8, cz), Fog = new WaveFog(),
+        };
+        WaveGrid.Fill(sheet, new SeaShape(height, 1), cx, cz, 37.2, look);
+        using var all = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(Array values)
+        {
+            var bytes = new byte[Buffer.ByteLength(values)];
+            Buffer.BlockCopy(values, 0, bytes, 0, bytes.Length);
+            all.AppendData(bytes);
+        }
+        Add(sheet.Positions);
+        Add(sheet.Normals);
+        Add(sheet.Uv);
+        Add(sheet.Colours);
+        foreach (var uv in sheet.Uv4) Add(uv);
+        foreach (var opacity in sheet.Alpha) Add(opacity);
+        return Convert.ToHexString(all.GetHashAndReset())[..16];
+    }
+
+    // The drawn sea against the water of a place (B491), on the finest cells, where every wave is drawn whole.
+    private static void Picture()
+    {
+        var shape = WaveField.Shape;
+        WaveField.Set(12, 1);
+        var mids = new HashSet<int>(WaveGrid.Means.Select(m => m.Mid));
+        var sheet = new WaveSheet();
+        double off = 0, last = 0;
+        int near = 0, land = 0;
+        var centres = new List<(double X, double Z)> { (-200, -200), (400, 100) };
+        var levels = new[] { 26, 41.5, 46, 60 };
+        // One on each raised level's new shore.
+        foreach (double level in levels) centres.Add(NewShore(level));
+        double t = 37.2;
+        void Compare(double cx, double cz, double level)
+        {
+            Sea.SetLevel(level);
+            WaveGrid.Fill(sheet, WaveField.Shape, cx, cz, t,
+                          new WaveLook { Level = level, H = 12, Foam = 1, Eye = new V3(cx, 8, cz), Fog = new WaveFog() });
+            var p = sheet.Positions;
+            for (int k = 0; k < WaveGrid.Inner; k++)
+            {
+                double x = p[k * 3], z = p[k * 3 + 2];
+                if (mids.Contains(k) || Math.Abs(x) > 9 || Math.Abs(z) > 9) continue;
+                near++;
+                if (SeaDepth.At(cx + x, cz + z, Sea.Flat) <= 0 && SeaDepth.At(cx + x, cz + z, level) > 0.05) land++;
+                Sea.At(cx + x, cz + z, t, null, out var water);
+                off = Math.Max(off, Math.Abs(p[k * 3 + 1] - water.Y));
+                last = Math.Max(last, Math.Abs(water.Y));
+            }
+        }
+        foreach (var (cx, cz) in centres)
+        {
+            foreach (double level in levels) Compare(cx, cz, level);
+            // The level changes and the centre stays.
+            Compare(cx, cz, 41.5);
+            Compare(cx, cz, 41.7);
+        }
+        Sea.SetLevel(Sea.Flat);
+        WaveField.Set(shape.Height, shape.Stretch);
+        _check("B491 the picture of a raised sea is the water of each place, within 1 mm", near > 1000 && land > 100 && last > 0.1 && off < 1e-3,
+               $"off by {off:E1} m at {near} points, {land} on flooded land");
+    }
+
+    // A place where the water at a level ends on what is land today.
+    private static (double X, double Z) NewShore(double level)
+    {
+        for (double x = -400; x <= 1400; x += 2.5)
+            for (double z = -400; z <= 1400; z += 2.5)
+                if (SeaDepth.At(x, z, Sea.Flat) <= 0 && SeaDepth.At(x - 5, z, Sea.Flat) <= 0 && SeaDepth.At(x, z, level) <= 0
+                    && SeaDepth.At(x + 5, z, level) > 0.3) return (x, z);
+        return (400, 100);
     }
 
     private static void Stops(List<(double X, double Y, double Z)> roads)
@@ -256,12 +479,14 @@ internal static class FloodTests
         }
         foreach (var (got, want) in new[]
                  {
-                     (At(160, 25, -20, 27), "(157, 40, -20)"), (At(270, 25, -315, 27), "(266, 40, -315)"),
-                     (At(520, 25, -17, 27), "(518, 41, -17)"), (At(700, 12, -930, 27), "(699, 39, -928)"),
-                     (At(700, 12, -930, 42), "(1081, 87, -1072)"), (At(700, 12, -930, 59), "(1081, 87, -1072)"),
+                     (At(160, 25, -20, 26), "(157, 40, -20)"), (At(520, 25, -17, 26), "(518, 41, -17)"),
+                     (At(700, 12, -930, 26), "(699, 39, -928)"), (At(700, 12, -930, 42), "(1081, 87, -1072)"),
+                     (At(700, 12, -930, 48), "(1081, 87, -1072)"), (At(700, 12, -930, 60), "(1081, 87, -1072)"),
                      // The city's: the western hill's stops.
-                     (At(-300, 40, 0, 42), "(-405, 48, 77)"), (At(-300, 40, -110, 48), "(-498, 52, -110)"),
-                     (At(-300, 40, -100, 59), "(-503, 67, -37)"), (At(0, 30.1, 0, 27), "kept"), (At(0, 30, 0, 100000), "kept"),
+                     (At(-450, 40, -100, 42), "(-498, 52, -110)"), (At(-400, 40, 60, 42), "(-405, 48, 77)"),
+                     (At(-300, 40, -110, 48), "(-498, 52, -110)"), (At(400, 25, 100, 48), "(-498, 52, -110)"),
+                     (At(-300, 40, -100, 60), "(-503, 67, -37)"), (At(400, 25, 100, 60), "(-503, 67, -37)"),
+                     (At(0, 30.1, 0, 27), "kept"), (At(0, 30, 0, 100000), "kept"),
                  })
             if (got != want) wrong.Add($"{got} for {want}");
         _check("B473 29 stops; the counts and the choices of the plan's table", all.Length == 29 && wrong.Count == 0,
@@ -273,6 +498,24 @@ internal static class FloodTests
             Console.WriteLine($"SKIP {name}: WW_SCAN names no scan of the island");
             return;
         }
+        var village = roads.Where(p => p.X >= 230 && p.X <= 600 && p.Z >= -60 && p.Z <= 290).ToList();
+        int high = village.Count == 0 ? -1 : 0;
+        var at42 = new Dictionary<string, int>();
+        for (double peak = 25; peak <= 60; peak += 0.5)
+            foreach (var p in village)
+            {
+                int i = SafeGround.Choose(p.X, p.Y, p.Z, peak);
+                if (i < 0) continue;
+                if (all[i].Y > 100) high++;
+                if (peak != 42) continue;
+                string stop = $"({all[i].X:F0}, {all[i].Y:F0}, {all[i].Z:F0})";
+                at42[stop] = at42.GetValueOrDefault(stop) + 1;
+            }
+        string counts = string.Join(", ", at42.OrderByDescending(a => a.Value).Select(a => $"{a.Value} to {a.Key}"));
+        _check("B473 no village road point is sent over y 100, and at 42 they go as the plan says", high == 0
+               && at42.Count == 2 && at42.GetValueOrDefault("(-405, 48, 77)") == 121 && at42.GetValueOrDefault("(945, 46, 657)") == 94,
+               $"{village.Count} points, {high} over y 100; at 42: {counts}");
+
         int bad = 0, moved = 0;
         for (double peak = 25; peak <= 60; peak += 0.5)
             foreach (var p in roads)

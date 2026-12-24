@@ -32,7 +32,7 @@ namespace Disasters.Weather
         internal readonly double[] Wx = new double[WaveGrid.Points], Wz = new double[WaveGrid.Points], Depth = new double[WaveGrid.Points],
                                    Open = new double[WaveGrid.Points];
         /// <summary>The centre the places, coordinates and patches were worked out for: they depend on the place alone.</summary>
-        internal double LaidX = double.NaN, LaidZ = double.NaN;
+        internal double LaidX = double.NaN, LaidZ = double.NaN, LaidLevel = double.NaN;
         /// <summary>Whether the last fill worked them out again.</summary>
         internal bool Relaid;
     }
@@ -60,6 +60,8 @@ namespace Disasters.Weather
     {
         /// <summary>The sea's height; 0 by day to 1 at night.</summary>
         internal double H, Night;
+        /// <summary>The sea's level as the job was made; 0 for the flat one.</summary>
+        internal double Level;
         internal double Ripples, Foam, Dark;
         /// <summary>The camera's height in pixels over twice the tangent of half its view.</summary>
         internal double Focal;
@@ -341,7 +343,7 @@ namespace Disasters.Weather
 
         /// <summary>The chop's strength for <see cref="Chop"/>: <paramref name="ripples"/> over 1 only strengthens the
         /// pictures, so boats never float off the water.</summary>
-        internal static double ChopStrength(double height, double depth, double ripples, double open = 1) =>
+        internal static double ChopStrength(double height, double depth, double ripples, double open) =>
             height > 0 ? 0.09 * Smooth(0, 3, height) * Math.Min(1, 0.8 * depth * open / height) * Math.Min(1, ripples) : 0;
 
         /// <summary>How far the water before a camera is kept under it: 1 above the flat level or above the water, and in a
@@ -377,6 +379,9 @@ namespace Disasters.Weather
             sheet.Foam.Fade(look.Dt);
             sheet.Relaid = cx != sheet.LaidX || cz != sheet.LaidZ;
             if (sheet.Relaid) Laying(sheet, cx, cz);
+            double level = look.Level > 0 ? look.Level : Sea.Flat;
+            bool calm = level <= Sea.Flat;
+            if (sheet.Relaid || level != sheet.LaidLevel) Deepen(sheet, level);
             // The ripples' and streaks' patches drift with the wind, slowly enough for every 8th fill.
             if (sheet.Relaid || ++sheet.Drifted >= 8) Drift(sheet, t);
             var chopTurned = sheet.ChopTurned;
@@ -394,7 +399,9 @@ namespace Disasters.Weather
                     if (away < PastFog * fogEnd)
                     {
                         double depth = sheet.Depth[k];
-                        y = sea.Picture(wx, wz, turned, depth, Rows[k], Leans[k], out gx, out gz, out double lost);
+                        double open = calm ? 1 : sheet.Open[k], lost;
+                        y = open >= 1 ? sea.Picture(wx, wz, turned, depth, Rows[k], Leans[k], out gx, out gz, out lost)
+                                      : sea.Picture(wx, wz, turned, depth, open, Rows[k], Leans[k], out gx, out gz, out lost);
                         // What hits a boat, from the big waves alone.
                         double hits = SeaShape.White(y, gz, height);
                         if (lost > 1e-6)
@@ -411,7 +418,7 @@ namespace Disasters.Weather
                         if (k < NearPoints && away < ChopTo && depth > 0.05)
                         {
                             double close_ = 1 - Smooth(ChopFrom, ChopTo, away);
-                            Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * ChopStrength(height, depth, ripples, sheet.Open[k]), ref y, ref gx, ref gz);
+                            Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * ChopStrength(height, depth, ripples, open), ref y, ref gx, ref gz);
                         }
                         double edge = Edge[k] * (1 - Smooth(WorldFade, Rim, Math.Max(Math.Abs(wx), Math.Abs(wz))));
                         y *= edge;
@@ -521,9 +528,6 @@ namespace Disasters.Weather
                     wz += Math.Floor(cz / size + 0.5) * size;
                     wx = wx < -Rim ? -Rim : wx > Rim ? Rim : wx;
                     wz = wz < -Rim ? -Rim : wz > Rim ? Rim : wz;
-                    // Filled on another thread, which never reads the sea's level.
-                    sheet.Depth[k] = SeaDepth.At(wx, wz, Sea.Flat);
-                    if (k < NearPoints) sheet.Open[k] = SeaDepth.Open(wx, wz);
                 }
                 sheet.Wx[k] = wx;
                 sheet.Wz[k] = wz;
@@ -540,8 +544,7 @@ namespace Disasters.Weather
             foreach (int k in Layers[WaveLay.Lace].Points)
             {
                 double wx = sheet.Wx[k], wz = sheet.Wz[k];
-                WaveLay.Bend(WaveLay.Near, wx, wz, out double nx, out double nz);
-                WaveLay.Bend(WaveLay.Far, wx, wz, out double fx, out double fz);
+                WaveLay.Bends(wx, wz, out double nx, out double nz, out double fx, out double fz);
                 for (int layer = 0; layer < 4; layer++)
                 {
                     double dx = layer == WaveLay.Near ? nx : layer == WaveLay.Far ? fx : nx + fx,
@@ -567,13 +570,27 @@ namespace Disasters.Weather
             }
         }
 
+        // The water's depth at every point and how open it is, at a level: again only when either moved. At the flat level no point
+        // is less than open.
+        private static void Deepen(WaveSheet sheet, double level)
+        {
+            sheet.LaidLevel = level;
+            bool flat = level <= Sea.Flat;
+            for (int k = 0; k < Inner; k++)
+            {
+                double x = sheet.Wx[k], z = sheet.Wz[k];
+                sheet.Depth[k] = SeaDepth.At(x, z, level);
+                if (!flat) sheet.Open[k] = SeaDepth.Open(x, z, level);
+            }
+        }
+
         private static void Drift(WaveSheet sheet, double t)
         {
             sheet.Drifted = 0;
             for (int layer = 0; layer < 3; layer++)
             {
                 float[] patch = sheet.Patch[layer];
-                foreach (int k in Layers[layer].Points) patch[k] = (float)WaveLay.Patch(layer, sheet.Wx[k], sheet.Wz[k], t);
+                WaveLay.Patches(layer, Layers[layer].Points, sheet.Wx, sheet.Wz, t, patch);
                 foreach (var (mid, a, b) in Means)
                     if (mid < NearPoints) patch[mid] = (patch[a] + patch[b]) / 2;
             }

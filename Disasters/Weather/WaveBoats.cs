@@ -357,7 +357,7 @@ namespace Disasters.Weather
             boat.Hit = 0;
             var sea = WaveField.Shape;
             double t = Sea.StepTime, depth = SeaDepth.At(com.x, com.z);
-            sea.At(com.x, com.z, t, depth, boat.Feels, out var water);
+            Sea.At(com.x, com.z, t, boat.Feels, out var water);
             double centre = water.Y, was = boat.Centre;
             boat.Centre = centre;
 #if NET6_0_OR_GREATER
@@ -431,7 +431,7 @@ namespace Disasters.Weather
                 return;
             }
             // In high waves the weight sits higher. Not on the jet ski, which balances itself, or without a hull.
-            double rough = BoatRules.Rough(sea.Height, depth, SeaDepth.Open(com.x, com.z));
+            double rough = BoatRules.Rough(sea.Height, depth, SeaDepth.Open(com.x, com.z, Sea.Level));
             if (rough > 0 && boat.Beam >= 2.5)
             {
                 var weight = BoatRules.WeightTurn(new V3(up.x, up.y, up.z), body.mass, Physics.gravity.magnitude, Tuning.WaveHighWeight * rough);
@@ -553,7 +553,7 @@ namespace Disasters.Weather
             {
                 var p = com + forward * (float)(0.35 * j * boat.Length) - right * (float)(right.z * boat.Beam / 2);
                 // The white is the drawn sea's, whatever the boat feels of it.
-                sea.At(p.x, p.z, t, SeaDepth.At(p.x, p.z), null, out var water);
+                Sea.At(p.x, p.z, t, null, out var water);
                 double y = Sea.Level + water.Y;
                 double deep = Math.Min(0.15 * sea.Height, Math.Max(0, y - p.y + 0.25 * boat.Beam));
                 double a = BoatRules.Hit(water.White, deep, sea.CrestSpeed, along, boat.Blunt, boat.Length, boat.Beam, right.z, forward.z)
@@ -593,7 +593,7 @@ namespace Disasters.Weather
             if (boat.Points != null)
             {
                 var bow = body.position + body.rotation * new Vector3((float)boat.Bow.X, (float)boat.Bow.Y, (float)boat.Bow.Z);
-                sea.At(bow.x, bow.z, t, depth, boat.Feels, out var there);
+                Sea.At(bow.x, bow.z, t, boat.Feels, out var there);
                 bool under = Sea.Level + there.Y > bow.y;
                 var bowSpeed = body.GetPointVelocity(bow);
                 // How fast the bow and the surface close: the surface rises, and the bow moves along its slope.
@@ -754,7 +754,7 @@ namespace Disasters.Weather
             foreach (var c in boat.Corners)
             {
                 var p = at + turn * new Vector3((float)c.X, (float)c.Y, (float)c.Z);
-                sea.At(p.x, p.z, t, SeaDepth.At(p.x, p.z), boat.Feels, out var water);
+                Sea.At(p.x, p.z, t, boat.Feels, out var water);
                 double depth = Sea.Level + water.Y - p.y;
                 var flow = BoatRules.Flow(water, depth, sea.Height, sea.CrestSpeed, along);
                 boat.Sum += flow;

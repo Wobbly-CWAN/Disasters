@@ -61,7 +61,7 @@ namespace Disasters.Weather
             var body = thing.Body;
             var at = body.position;
             var sea = WaveField.Shape;
-            sea.At(at.x, at.z, Sea.StepTime, SeaDepth.At(at.x, at.z), null, out var water);
+            Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             double surface = Sea.Level + water.Y;
 #if NET6_0_OR_GREATER
             thing.Water.transform.position = new Vector3(at.x, (float)surface, at.z);

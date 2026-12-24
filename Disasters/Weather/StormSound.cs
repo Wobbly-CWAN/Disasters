@@ -120,12 +120,11 @@ namespace Disasters.Weather
 
         private static void Break(Crests crests, Vector3 eye, double height, bool inside, double loud)
         {
-            var sea = WaveField.Shape;
             for (int i = 0; i < Places; i++)
             {
                 double turn = i % 6 * Math.PI / 3, far = i < 6 ? 15 : 40;
                 double x = eye.x + far * Math.Cos(turn), z = eye.z + far * Math.Sin(turn);
-                sea.At(x, z, Sea.PictureTime, SeaDepth.At(x, z), null, out var water);
+                Sea.At(x, z, Sea.PictureTime, null, out var water);
                 if (!crests.Step(i, water.White, Time.unscaledTime)) continue;
                 var splash = StormMix.Splash(height, inside);
                 if (Once(CrestEvent, new Vector3((float)x, (float)(Sea.Level + water.Y), (float)z), splash.Volume * loud, splash.Pitch))

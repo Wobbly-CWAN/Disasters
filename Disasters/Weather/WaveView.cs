@@ -605,7 +605,7 @@ namespace Disasters.Weather
             if (!Fogs.TryGetValue(camera.GetInstanceID(), out var fog)) fog = Fog();
             var look = new WaveLook
             {
-                H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark,
+                Level = Sea.Level, H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark,
                 Focal = camera.pixelHeight / (2 * Math.Tan(camera.fieldOfView * Math.PI / 360)),
                 Dt = Mathf.Min(LongestGap, (float)Sea.PictureTime - view.Filled), Eye = new V3(eye.x, eye.y - Sea.Level, eye.z), Dry = dry, Fog = fog,
             };

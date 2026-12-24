@@ -16,7 +16,7 @@ namespace Disasters.Weather
         /// <param name="height">The sea's height.</param>
         /// <param name="depth">The water's depth at the boat: the waves are less near the shore.</param>
         /// <param name="open">How open to the sea the place is.</param>
-        internal static double Rough(double height, double depth, double open = 1) =>
+        internal static double Rough(double height, double depth, double open) =>
             SeaShape.Smooth(RoughFrom, RoughFull, height * WaveField.Fade(depth, height, open));
 
         /// <summary>The torque of a boat's weight sitting <paramref name="higher"/> metres further up its own axis. The body's

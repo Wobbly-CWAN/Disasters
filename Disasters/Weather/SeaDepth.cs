@@ -87,6 +87,12 @@ namespace Disasters.Weather
             return ((open[at] * (1 - az) + open[at + 1] * az) * (1 - ax) + (open[at + Side] * (1 - az) + open[at + Side + 1] * az) * ax) / 255;
         }
 
+        /// <summary>The same at a level: 1 everywhere at the flat one, so that today's sea stays as it is in the holes inland too,
+        /// and the map's from 2 m over it.</summary>
+        internal static double Open(double x, double z, double level) => level <= Sea.Flat ? 1 : Raised(Open(x, z), level);
+
+        internal static double Raised(double open, double level) => 1 - (1 - open) * SeaShape.Smooth(Sea.Flat, Sea.Flat + 2, level);
+
         // The map's square a place is in and where in it; false past the map.
         private static bool Find(double x, double z, out int at, out double ax, out double az)
         {
