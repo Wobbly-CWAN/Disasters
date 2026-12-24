@@ -395,7 +395,7 @@ internal static class FloatTests
     {
         var wrong = new List<string>();
         var high = Source("rule.outside.Water.HighWater.cs") ?? "";
-        if (!Regex.IsMatch(high, @"case PutBackRules\.Step\.Flat:\s*//[^\n]*\s*Floaters\.LetGo\(\);\s*Weather\.ModSea\.Lower\(\);")) wrong.Add("LetGo isn't before Lower");
+        if (!Regex.IsMatch(high, @"case PutBackRules\.Step\.Flat:\s*//[^\n]*\s*ClimbOn\.End\(\);\s*Floaters\.LetGo\(\);\s*Weather\.ModSea\.Lower\(\);")) wrong.Add("LetGo isn't before Lower");
         if (!Regex.IsMatch(high, @"static void Drop\(bool quitting\)[\s\S]*?Weather\.ModSea\.Drift = null[\s\S]*?if \(On\)")) wrong.Add("Drop keeps the current");
         foreach (var file in new[] { "FloatRules", "Floaters", "Debris", "Currents", "ClimbOn" })
         {

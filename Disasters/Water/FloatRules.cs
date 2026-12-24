@@ -128,6 +128,16 @@ namespace Disasters.Water
         internal static double LeanNow(in Floating f, double t) =>
             f.LeanFor <= 0 || double.IsPositiveInfinity(f.LeanAt) ? 0 : f.Lean * Clamp((t - f.LeanAt) / f.LeanFor, 0, 1) * f.LeanHold;
 
+        /// <summary>The speed of a hop from the water onto a floating thing: up enough to clear its top by 0.7 m, at most 11 m/s,
+        /// and sideways what reaches its middle in the time of flight.</summary>
+        internal static V3 Hop(double top, V3 hip, V3 middle, double gravity)
+        {
+            const double over = 0.7, most = 11;
+            double up = Math.Min(most, Math.Sqrt(2 * gravity * Math.Max(0, top - hip.Y + over)));
+            double time = up / gravity + Math.Sqrt(2 * over / gravity);
+            return new V3((middle.X - hip.X) / time, up, (middle.Z - hip.Z) / time);
+        }
+
         /// <summary>All forces on one body in one step, as one force at its centre of mass and one torque.</summary>
         /// <param name="at">The body's place.</param>
         /// <param name="sea">The sea as met at the box's middle.</param>

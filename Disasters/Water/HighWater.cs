@@ -169,6 +169,7 @@ namespace Disasters.Water
                 if (_broke != null)
                 {
                     _broke = null;
+                    ClimbOn.End();
                     Floaters.LetGo();
                     Weather.ModSea.Lower();
                     End(true);
@@ -189,6 +190,7 @@ namespace Disasters.Water
                 Currents.Step(Rate, Time.fixedDeltaTime, Time.fixedTime);
                 Floaters.Step();
                 Debris.Step();
+                if (_back == null) ClimbOn.Step();
                 if (_back == null) return;
                 _back.Run();
                 if (_back.Done) _back = null;
@@ -214,6 +216,7 @@ namespace Disasters.Water
             {
                 case PutBackRules.Step.Flat:
                     // Before the water goes: cars and things are free of us as the game's own put-back finds them.
+                    ClimbOn.End();
                     Floaters.LetGo();
                     Weather.ModSea.Lower();
                     return true;
@@ -247,6 +250,7 @@ namespace Disasters.Water
         {
             Try(Floaters.LetGo);
             Try(Floaters.Forget);
+            Try(ClimbOn.Forget);
             Try(Debris.Clear);
             Try(() => Weather.ModSea.Drift = null);
             Rate = 0;
