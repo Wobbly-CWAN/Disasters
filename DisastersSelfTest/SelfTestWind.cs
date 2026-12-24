@@ -57,15 +57,16 @@ namespace DisastersSelfTest
         // Offline per-channel level as the in-game meter counts it: the two channels' squares summed.
         private static float Meter(float perChannelDb) => Mathf.Sqrt(2f) * Linear(perChannelDb);
 
-        // Game Pass: the metering struct comes back without its arrays, so the mix can't be read there.
+        // Game Pass: getMeteringInfo builds its struct from a bad pointer there, which has given a NullReferenceException in one
+        // run and ended the game in the next, so the mix is not read.
         private static bool MasterLevels(out float total, out float left, out float right, out float peak)
         {
-            try { return ReadLevels(out total, out left, out right, out peak); }
-            catch (NullReferenceException)
-            {
-                total = left = right = peak = 0f;
-                return false;
-            }
+#if NET6_0_OR_GREATER
+            total = left = right = peak = 0f;
+            return false;
+#else
+            return ReadLevels(out total, out left, out right, out peak);
+#endif
         }
 
         private static bool ReadLevels(out float total, out float left, out float right, out float peak)
