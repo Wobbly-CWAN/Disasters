@@ -232,6 +232,7 @@ namespace Disasters.Water
                     DryPlaces.Drop();
                     return true;
                 default:
+                    Floaters.UnweighAll();
                     Fired.On = false;
                     _atOnce = false;
                     Wet = null;

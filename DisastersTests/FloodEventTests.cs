@@ -460,7 +460,8 @@ internal static class FloodEventTests
             "Carried(Record r) => r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Carrying(r.Car);",
             "Held(Record r) => InHands(r) || Carried(r);",
             "held = hands || carried",
-            "if (r.Care != GuardRules.Care.Movable || !r.Present || Held(r)) return;",
+            "if (r.Care != GuardRules.Care.Movable || !r.Present || r.Put) return;",
+            "if (Held(r))",
             "if (!r.Present || r.Boat || Held(r) ||",
             "GuardRules.Ready(loaded, Held(r),",
         })

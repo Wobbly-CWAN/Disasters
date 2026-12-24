@@ -76,6 +76,10 @@ namespace Disasters.Water
         private static readonly List<Guard.Candidate> Wanted = new List<Guard.Candidate>();
         private static readonly Dictionary<int, float> Refused = new Dictionary<int, float>();
         private static readonly List<(float Distance, int Index)> FoundCars = new List<(float, int)>();
+        // Cars that lie toppled, with the centre of mass that was theirs.
+        private static readonly Dictionary<int, (Rigidbody Body, Vector3 Old)> Weighed = new Dictionary<int, (Rigidbody, Vector3)>();
+        // Each measured car's box, in its own space.
+        private static readonly Dictionary<int, (V3 Middle, V3 Half)> Sizes = new Dictionary<int, (V3, V3)>();
         private static GameObject _handle;
         private static uint _seed;
 
@@ -120,10 +124,47 @@ namespace Disasters.Water
             return new V3(vx, 0, vz);
         }
 
+        /// <summary>A car's box as it was measured, or a pickup's.</summary>
+        internal static (V3 Middle, V3 Half) Size(int id) =>
+            Sizes.TryGetValue(id, out var size) ? size : (new V3(0, 1, 0), new V3(1.6, 1, 3.1));
+
+        /// <summary>The car lies toppled by our weight. For the self-test.</summary>
+        internal static bool Weighs(int id) => Weighed.ContainsKey(id);
+
+        // Once a car has gone over, its weight goes to the side it lies on, or its own would roll it back as the water leaves.
+        private static void Weigh(Buoyant thing)
+        {
+            if (thing.Ride.Manned || Weighed.ContainsKey(thing.Id)) return;
+            var rotation = thing.Body.rotation;
+            var turn = new Q(rotation.x, rotation.y, rotation.z, rotation.w);
+            if (!FloatRules.Lies(thing.F, turn.Rotate(thing.F.Up), Time.fixedTime)) return;
+            var down = new Q(-turn.X, -turn.Y, -turn.Z, turn.W).Rotate(new V3(0, -1, 0));
+            if (FloatRules.OnNose(thing.F, down)) return;
+            var com = FloatRules.Ballast(thing.F, down);
+            Weighed[thing.Id] = (thing.Body, thing.Body.centerOfMass);
+            thing.Body.centerOfMass = new Vector3((float)com.X, (float)com.Y, (float)com.Z);
+            thing.F.Com = com;
+        }
+
+        /// <summary>The car has its own weight back.</summary>
+        internal static void Unweigh(int id)
+        {
+            if (!Weighed.TryGetValue(id, out var one)) return;
+            Weighed.Remove(id);
+            if (one.Body) one.Body.centerOfMass = one.Old;
+            if (Held.TryGetValue(id, out var thing)) thing.F.Com = new V3(one.Old.x, one.Old.y, one.Old.z);
+        }
+
+        internal static void UnweighAll()
+        {
+            foreach (int id in new List<int>(Weighed.Keys)) Unweigh(id);
+        }
+
         internal static void Begin(uint seed)
         {
             LetGo();
             Leans.Clear();
+            UnweighAll();
             _on = true;
             _seed = seed;
             _next = 0f;
@@ -132,6 +173,8 @@ namespace Disasters.Water
         /// <summary>The world is going.</summary>
         internal static void Forget()
         {
+            UnweighAll();
+            Sizes.Clear();
             _failed = false;
             Own.Clear();
             Faulty.Clear();
@@ -246,6 +289,7 @@ namespace Disasters.Water
                         FloatRules.Leaning(ref thing.F, thing.Share, Time.fixedTime, thing.Ride.Manned, seconds);
                     }
                     thing.Push(_step, Distance(at) <= Close, seconds, gravity);
+                    if (thing.Ride != null) Weigh(thing);
                 }
                 catch (Exception e)
                 {
@@ -317,6 +361,7 @@ namespace Disasters.Water
                 floating.Mass = car.Body.mass;
                 car.Manned = Disasters.Candidates.Occupied(car.Vehicle);
                 floating.Capacity = floating.Mass * FloatRules.CarLift(floating.High) * (car.Manned ? FloatRules.ManLift : 1);
+                Sizes[id] = (floating.Middle, floating.Half);
                 FloatRules.DrawLean(ref floating, _seed, id, Tuning.FloatLean);
                 if (Leans.TryGetValue(id, out double at)) floating.LeanAt = at;
                 var owner = car.Vehicle.GetWorldDynamicObject();
@@ -341,6 +386,7 @@ namespace Disasters.Water
             var car = thing.Ride;
             if (!car.Vehicle || !car.Body) return;
             car.Manned = Disasters.Candidates.Occupied(car.Vehicle);
+            if (car.Manned) Unweigh(thing.Id);
             thing.F.Capacity = thing.F.Mass * FloatRules.CarLift(thing.F.High) * (car.Manned ? FloatRules.ManLift : 1);
             var at = car.Body.position;
             bool lies = car.Body.velocity.magnitude < Slow && Weather.ModSea.Depth(at.x, at.z) < CarDry;
@@ -423,6 +469,14 @@ namespace Disasters.Water
             Gone.Clear();
             foreach (var thing in Work)
                 if (thing.Ride != null) Look(thing);
+            // One that lies dry isn't ours any more: got into, it has its own weight back too.
+            foreach (var one in Weighed)
+            {
+                var vehicle = !one.Value.Body || Held.ContainsKey(one.Key) ? null : one.Value.Body.GetComponent<PlayerVehicle>();
+                if (vehicle && Disasters.Candidates.Occupied(vehicle)) Gone.Add(one.Key);
+            }
+            foreach (int id in Gone) Unweigh(id);
+            Gone.Clear();
             foreach (var found in Found)
             {
                 var one = Candidates[found.Index];
@@ -502,7 +556,8 @@ namespace Disasters.Water
             var com = back * (body.worldCenterOfMass - at);
             floating.Middle = new V3(middle.x, middle.y, middle.z);
             floating.Half = new V3(Math.Max(0.05f, size.x), Math.Max(0.05f, size.y), Math.Max(0.05f, size.z));
-            floating.Up = FloatRules.Axis(new V3(up.x, up.y, up.z));
+            // A car's roof is never its floor, also when it is measured again upside down.
+            floating.Up = car ? new V3(0, 1, 0) : FloatRules.Axis(new V3(up.x, up.y, up.z));
             floating.Com = new V3(com.x, com.y, com.z);
             floating.High = FloatRules.Height(floating.Half, floating.Up);
             return true;

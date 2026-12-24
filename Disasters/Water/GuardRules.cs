@@ -7,6 +7,37 @@ namespace Disasters.Water
     /// <summary>What the guard does with a thing in the raised sea, from facts alone. Without the game.</summary>
     internal static class GuardRules
     {
+        /// <summary>The ground a car takes: middle, flat unit way forward, half its length and width.</summary>
+        internal struct Lot { internal double X, Y, Z, Fx, Fz, Long, Wide; }
+
+        /// <summary>Each side of a car's ground is this much larger, and one this far up or down is another floor's.</summary>
+        private const double Room = 0.1, Floor = 3, Between = 0.6;
+
+        /// <summary>Two turned rectangles on the ground share a place: none of their four ways parts them.</summary>
+        internal static bool Meets(in Lot a, in Lot b)
+        {
+            if (Math.Abs(a.Y - b.Y) > Floor) return false;
+            return !Parts(a, b, a.Fx, a.Fz) && !Parts(a, b, a.Fz, -a.Fx) && !Parts(a, b, b.Fx, b.Fz) && !Parts(a, b, b.Fz, -b.Fx);
+        }
+
+        private static bool Parts(in Lot a, in Lot b, double x, double z) =>
+            Math.Abs((b.X - a.X) * x + (b.Z - a.Z) * z) > Reaches(a, x, z) + Reaches(b, x, z);
+
+        private static double Reaches(in Lot one, double x, double z) =>
+            (one.Long + Room) * Math.Abs(one.Fx * x + one.Fz * z) + (one.Wide + Room) * Math.Abs(one.Fz * x - one.Fx * z);
+
+        /// <summary>A place beside a car's own, 0 to 7: right, left, ahead, behind by its own size and a gap, then twice as far.
+        /// </summary>
+        internal static Lot Beside(in Lot home, int i)
+        {
+            int way = i % 4;
+            double far = (i / 4 + 1) * (2 * (way < 2 ? home.Wide : home.Long) + Between) * (way % 2 == 0 ? 1 : -1);
+            var at = home;
+            at.X += (way < 2 ? home.Fz : home.Fx) * far;
+            at.Z += (way < 2 ? -home.Fx : home.Fz) * far;
+            return at;
+        }
+
         /// <summary>Left to the game; kept from being deleted; kept, and may be moved (back to its place).</summary>
         internal enum Care { Left, Guarded, Movable }
 

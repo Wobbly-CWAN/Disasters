@@ -137,6 +137,25 @@ namespace Disasters.Water
         internal static double LeanNow(in Floating f, double t) =>
             f.LeanFor <= 0 || double.IsPositiveInfinity(f.LeanAt) ? 0 : f.Lean * Clamp((t - f.LeanAt) / f.LeanFor, 0, 1) * f.LeanHold;
 
+        /// <summary>It has gone over as far as it was meant to.</summary>
+        internal static bool Lies(in Floating f, V3 up, double t) =>
+            f.LeanFor > 0 && Math.Abs(f.Lean) >= Over && f.LeanHold >= 1 && t >= f.LeanAt + f.LeanFor
+            && Math.Acos(Clamp(up.Y, -1, 1)) >= Math.Abs(f.Lean) - 25 * Math.PI / 180;
+
+        /// <summary>The weight's new place: halfway from the box's middle to the side that is down.</summary>
+        internal static V3 Ballast(in Floating f, V3 down)
+        {
+            var a = Axis(down);
+            return f.Middle + new V3(a.X * f.Half.X, a.Y * f.Half.Y, a.Z * f.Half.Z) * 0.5;
+        }
+
+        /// <summary>It stands on its nose or its tail: the side that is down is an end of its long axis.</summary>
+        internal static bool OnNose(in Floating f, V3 down)
+        {
+            Level(f.Half, f.Up, out var along, out _);
+            return Math.Abs(Dot(Axis(down), along)) > 0.5;
+        }
+
         /// <summary>The speed of a hop from the water onto a floating thing: up enough to clear its top by 0.7 m, at most 11 m/s,
         /// and sideways what reaches its middle in the time of flight.</summary>
         internal static V3 Hop(double top, V3 hip, V3 middle, double gravity)
@@ -282,7 +301,7 @@ namespace Disasters.Water
             new DebrisKind("picnic bench", 2, 45, 48),
             new DebrisKind("patio chair", 2, 12, 20),
             new DebrisKind("fence", 1, 30, 30),
-            new DebrisKind("couch", 1, 50, 48),
+            new DebrisKind("couch", 1, 50, 150),
             new DebrisKind("umbrella", 1, 15, 20),
             new DebrisKind("danger sign", 1, 15, 20),
             new DebrisKind("rocking horse", 1, 15, 20),

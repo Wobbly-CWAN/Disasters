@@ -39,6 +39,8 @@ namespace Disasters.Water
             /// <summary>Waiting: seconds it has lain still, and how often it was moved.</summary>
             internal float Calm;
             internal int Placed;
+            /// <summary>A car put beside its taken place, or left where it lies: the put-back is done with it.</summary>
+            internal bool Put;
             /// <summary>No scene file brings it back.</summary>
             internal bool Spawned;
             /// <summary>Since it was last there: it was seen switched off, and whether its chunk was loaded when first missed.
@@ -64,6 +66,11 @@ namespace Disasters.Water
         }
 
         private static readonly List<Record> Records = new List<Record>();
+        // The put-back's lists: what goes now, what waits to be out of view, the cars whose home is taken, the ground taken.
+        private static readonly List<(Record R, Vector3 Spot)> Going = new List<(Record, Vector3)>();
+        private static readonly List<(Record R, Vector3 Spot)> Later = new List<(Record, Vector3)>();
+        private static readonly HashSet<Record> Barred = new HashSet<Record>();
+        private static readonly List<(GuardRules.Lot Lot, PlayerVehicle Car)> Lots = new List<(GuardRules.Lot, PlayerVehicle)>();
         // After the high water: what isn't safe to give its flags back yet. It outlives the high water.
         private static readonly List<Record> Waiting = new List<Record>();
         private static readonly RaycastHit[] Hits = new RaycastHit[16];
@@ -169,6 +176,7 @@ namespace Disasters.Water
                 r.Facts.Thrown = true;
                 r.Calm = 0f;
                 r.Placed = 0;
+                r.Put = false;
                 r.InGone = false;
                 r.LookedAt = Time.fixedTime;
                 if (r.Loose) r.Loose.SetOverrideDestroyInWater(true);
@@ -742,19 +750,132 @@ namespace Disasters.Water
         internal static bool MoveBack(bool atOnce)
         {
             bool all = true;
+            Going.Clear();
+            Later.Clear();
             PutBackRules.Each(Records, r =>
             {
-                if (r.Care != GuardRules.Care.Movable || !r.Present || Held(r)) return;
+                if (r.Care != GuardRules.Care.Movable || !r.Present || r.Put) return;
+                if (Held(r))
+                {
+                    if (r.Car) Floaters.Unweigh(r.At.gameObject.GetInstanceID());
+                    return;
+                }
                 var at = r.At.position;
                 // A player's stays where they have it: their car on its wheels and dry, what they carried somewhere dry.
                 if (r.Facts.Owned && at.y >= GuardRules.Low(r.Car) && (r.Loose || r.At.up.y > Upright)) return;
                 var spot = Spot(r);
                 // Where its chunk isn't loaded it would be deleted: it stays where it lies.
                 if ((at - spot).magnitude < Moved || !Loaded(spot) || Doubled(r)) return;
-                if (!atOnce && (Seen(at) || Seen(spot))) all = false;
-                else Move(r, spot);
+                if (!atOnce && (Seen(at) || Seen(spot))) { all = false; Later.Add((r, spot)); }
+                else Going.Add((r, spot));
             }, Failed);
+            // Things first: they take no room.
+            PutBackRules.Each(Going, one => { if (!one.R.Car) Move(one.R, one.Spot); }, (one, e) => Failed(one.R, e));
+            Going.RemoveAll(one => !one.R.Car);
+            if (Going.Count == 0) return all;
+            try { if (!Park()) all = false; }
+            catch (Exception e) { Tell("parking", e); }
             return all;
+        }
+
+        // Cars go home only where there is room, and nothing is ever moved to make it.
+        private static bool Park()
+        {
+            bool all = true;
+            // A car that can't go home stays where it is, and takes that room from the others: found before any is moved.
+            Barred.Clear();
+            bool found = true;
+            while (found)
+            {
+                found = false;
+                Taken();
+                foreach (var one in Going)
+                {
+                    if (Barred.Contains(one.R)) continue;
+                    var home = LotOf(one.R.At, one.Spot, one.R.Turn);
+                    if (Meeting(home)) { Barred.Add(one.R); found = true; break; }
+                    Lots.Add((home, null));
+                }
+            }
+            Taken();
+            foreach (var one in Going)
+            {
+                if (Barred.Contains(one.R)) continue;
+                Lots.Add((LotOf(one.R.At, one.Spot, one.R.Turn), null));
+                Move(one.R, one.Spot);
+            }
+            foreach (var one in Going)
+                if (Barred.Contains(one.R) && !Aside(one.R, one.Spot)) all = false;
+            return all;
+        }
+
+        // The ground every car takes that isn't about to go: its own, or a stuck one's.
+        private static void Taken()
+        {
+            Lots.Clear();
+            foreach (var car in Cars)
+            {
+                if (!car || !car.gameObject.activeInHierarchy) continue;
+                var going = Going.Find(one => one.R.Car == car);
+                if (going.R != null && !Barred.Contains(going.R)) continue;
+                var at = car.transform;
+                Lots.Add((LotOf(at, at.position, at.rotation), car));
+            }
+        }
+
+        private static bool Meeting(in GuardRules.Lot lot)
+        {
+            foreach (var one in Lots)
+                if (GuardRules.Meets(lot, one.Lot)) return true;
+            return false;
+        }
+
+        // Its home is taken. False to wait: only cars that are still to go are in the way.
+        private static bool Aside(Record r, Vector3 spot)
+        {
+            var home = LotOf(r.At, spot, r.Turn);
+            bool met = false, others = false;
+            foreach (var one in Lots)
+            {
+                if (!GuardRules.Meets(home, one.Lot)) continue;
+                met = true;
+                if (!Later.Exists(l => one.Car && l.R.Car == one.Car)) others = true;
+            }
+            if (met && !others) return false;
+            var size = Floaters.Size(r.At.gameObject.GetInstanceID());
+            var half = new Vector3((float)size.Half.X - 0.1f, (float)size.Half.Y - 0.1f, (float)size.Half.Z - 0.1f);
+            var middle = r.Turn * new Vector3((float)size.Middle.X, (float)size.Middle.Y, (float)size.Middle.Z);
+            if (_ground == 0) _ground = Disasters.Ground.Solid;
+            for (int i = 0; i < 8; i++)
+            {
+                var lot = GuardRules.Beside(home, i);
+                var to = new Vector3((float)lot.X, spot.y, (float)lot.Z);
+                if (Meeting(lot) || Later.Exists(l => l.R.Car && GuardRules.Meets(lot, LotOf(l.R.At, l.Spot, l.R.Turn))) || !Loaded(to)) continue;
+                var ground = Below(r.At, to, Under, GuardRules.Low(true));
+                if (ground == null || Math.Abs(ground.Value - spot.y) > 0.5
+                    || Physics.CheckBox(to + middle + Vector3.up * 0.4f, half, r.Turn, _ground, QueryTriggerInteraction.Ignore)) continue;
+                Lots.Add((lot, null));
+                r.Put = true;
+                Move(r, to);
+                Plugin.Write.LogInfo($"high water: '{r.Name}' stands beside its place, which is taken");
+                return true;
+            }
+            r.Put = true;
+            Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} stays where it lies: its place is taken and there is none beside it");
+            return true;
+        }
+
+        /// <summary>The ground a car takes at a place, turned so.</summary>
+        internal static GuardRules.Lot LotOf(Transform car, Vector3 place, Quaternion turn)
+        {
+            var half = Floaters.Size(car.gameObject.GetInstanceID()).Half;
+            var way = turn * Vector3.forward;
+            way.y = 0f;
+            // On its nose: its roof's way is along it too.
+            if (way.sqrMagnitude < 0.04f) way = turn * Vector3.up;
+            way.y = 0f;
+            way.Normalize();
+            return new GuardRules.Lot { X = place.x, Y = place.y, Z = place.z, Fx = way.x, Fz = way.z, Long = half.Z, Wide = half.X };
         }
 
         /// <summary>What still lies in the sea goes back now, seen or not: the game would delete it. Never a boat.</summary>
@@ -806,6 +927,7 @@ namespace Disasters.Water
 
         private static void Move(Record r, Vector3 to)
         {
+            if (r.Car) Floaters.Unweigh(r.At.gameObject.GetInstanceID());
             r.At.SetPositionAndRotation(to, r.Turn);
             Release(r);
             foreach (var body in r.At.GetComponentsInChildren<Rigidbody>())
