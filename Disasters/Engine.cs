@@ -77,6 +77,7 @@ namespace Disasters
                 ObjectCatch.BackupFirstSave(Clock.Now);
                 RandomEvents.Tick(seconds);
                 Sirens.Tick(seconds);
+                Weather.ModSea.OtherWind(Mathf.Clamp01(TornadoSound.Level / 0.35f));
                 NearView.Tick(seconds);
                 WindLitter.Tick(seconds);
                 GroundDust.Tick(seconds);

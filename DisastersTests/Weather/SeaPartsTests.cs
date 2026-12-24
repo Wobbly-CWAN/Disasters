@@ -20,6 +20,7 @@ internal static class SeaPartsTests
         People();
         Carried();
         Things();
+        Sound();
     }
 
     private static void Level()
@@ -276,5 +277,50 @@ internal static class SeaPartsTests
         bool nearest = chosen.Count == 16 && chosen.Contains(101) && chosen.Contains(116) && !chosen.Contains(117);
         bool window = ThingRules.Near(9, 6.5) && ThingRules.Near(4, 6.5) && !ThingRules.Near(10, 6.5) && !ThingRules.Near(3, 6.5);
         _check("B451 loose things: the nearest 16, within 3 m of the surface", nearest && window, $"{chosen.Count} {nearest} {window}");
+    }
+
+    private static void Sound()
+    {
+        var calm = StormMix.Loops(0, 1, 1, false, false, 0);
+        bool rises = true;
+        var was = calm;
+        for (double h = 0.1; h <= 20; h += 0.1)
+        {
+            var now = StormMix.Loops(h, 1, 1, false, false, 0);
+            rises &= now.Wind >= was.Wind && now.Sea >= was.Sea && now.Pitch <= was.Pitch;
+            was = now;
+        }
+        var open = StormMix.Loops(12, 1, 1, false, false, 0);
+        var room = StormMix.Loops(12, 1, 1, true, false, 0);
+        var under = StormMix.Loops(12, 1, 1, false, true, 0);
+        var ducked = StormMix.Loops(12, 1, 1, false, false, 1);
+        _check("B452 silent in calm water, never quieter as the waves grow, quieter inside and under water",
+               calm.Wind == 0 && calm.Sea == 0 && rises && open.Wind == 1 && open.Sea == 1 && was.Pitch == 0.9
+               && room.Wind < open.Wind && room.Sea < open.Sea && under.Wind < room.Wind && under.Pitch == 0.8
+               && Math.Abs(ducked.Wind - 0.15) < 1e-9 && ducked.Sea == 1, $"{open.Wind} {room.Wind} {under.Wind} {ducked.Wind}");
+        _check("B452 near the sea: all water and low is 1, high up is quieter",
+               StormMix.Near(1, 2) == 1 && StormMix.Near(0, 2) == 0 && Math.Abs(StormMix.Near(1, 200) - 0.2) < 1e-9, "");
+
+        var splashes = new System.Collections.Generic.List<double>[2];
+        foreach (int which in new[] { 0, 1 })
+        {
+            var sea = new SeaShape(which == 0 ? 12 : 1, 1);
+            var crests = new Crests(12);
+            splashes[which] = new System.Collections.Generic.List<double>();
+            for (int n = 0; n < 600; n++)
+                for (int i = 0; i < 12; i++)
+                {
+                    double turn = i % 6 * Math.PI / 3, far = i < 6 ? 15 : 40;
+                    sea.At(-900 + far * Math.Cos(turn), -900 + far * Math.Sin(turn), n * 0.1, 20, null, out var water);
+                    if (crests.Step(i, water.White, n * 0.1)) splashes[which].Add(n * 0.1);
+                }
+        }
+        double closest = 60;
+        for (int i = 1; i < splashes[0].Count; i++) closest = Math.Min(closest, splashes[0][i] - splashes[0][i - 1]);
+        _check("B453 a minute at 12 m: 3 to 40 splashes, none within 0.7 s; none at 1 m",
+               splashes[0].Count >= 3 && splashes[0].Count <= 40 && closest >= 0.7 - 1e-9 && splashes[1].Count == 0,
+               $"{splashes[0].Count} and {splashes[1].Count}, {closest:F1} s apart at least");
+        _check("B454 another wind counts for 2 frames after it was last told",
+               StormMix.Other(1, 0) == 1 && StormMix.Other(1, 1) == 1 && StormMix.Other(1, 2) == 0, "");
     }
 }

@@ -31,6 +31,7 @@ namespace Disasters.Weather
         internal static void Bind()
         {
             SeaDepth.Load();
+            WaveBoats.Happened += StormSound.Hit;
             if (SeaDepth.Error != null) WeatherModule.Write.LogWarning("waves: no depth map, so they are as high by the shore: " + SeaDepth.Error);
             if (Tuning.WaveNow > 0) WeatherModule.Write.LogWarning($"waves: wavenow is {Tuning.WaveNow}, so the sea ignores the weather");
             ModWorld.Unloading += _ =>
@@ -67,6 +68,7 @@ namespace Disasters.Weather
                 Drawn = Waves && WaveView.Ready;
                 // Its own try inside: a fault stops the spray only.
                 WaveSpray.Tick(seconds);
+                StormSound.Tick(seconds);
             }
             catch (Exception e)
             {
@@ -117,6 +119,7 @@ namespace Disasters.Weather
             Try(SeaWater.Drop);
             Try(WaveView.Stop);
             Try(WaveSpray.End);
+            Try(StormSound.End);
             Rough.Reset();
             WaveField.Set(0, Tuning.WaveLength);
             _weather = _weatherAt = 0;
