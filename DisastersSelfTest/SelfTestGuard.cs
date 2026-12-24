@@ -1,5 +1,6 @@
 // Mode = coast and jobs run on a PC someone else may be at. The game's keyboard, mouse and gamepads are switched off for the run, the
 // test's own tornado is followed by its id, and a tornado it didn't start, an open menu or a driver out of the seat fail loudly.
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -56,7 +57,12 @@ namespace DisastersSelfTest
             var all = Rewired.ReInput.controllers;
             if (all.Keyboard != null) all.Keyboard.enabled = on;
             if (all.Mouse != null) all.Mouse.enabled = on;
-            foreach (var pad in ModInterop.Items<Rewired.Joystick>(all.Joysticks)) pad.enabled = on;
+            // Game Pass: the game's list can change while it is read, as a local player leaves.
+            try
+            {
+                foreach (var pad in ModInterop.Items<Rewired.Joystick>(all.Joysticks)) pad.enabled = on;
+            }
+            catch (Exception) { }
         }
 
         private IEnumerator GuardWatch()

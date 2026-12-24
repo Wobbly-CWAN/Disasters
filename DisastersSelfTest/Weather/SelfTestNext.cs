@@ -113,7 +113,7 @@ namespace DisastersSelfTest
             // Lightning can knock a driver out.
             w.Set(w.Calm, 1800f);
             Tuning.WaveNow = 2;
-            if (Part("D")) yield return Guard("next D frame time", NewPartsCost(), 110f);
+            if (Part("D")) yield return Guard("next D frame time", NewPartsCost(), 150f);
             Tuning.WaveSwim = 1;
             Tuning.WaveSound = 1;
             Tuning.WaveAnchor = 1;
@@ -130,7 +130,12 @@ namespace DisastersSelfTest
                 var anchored = StartCoroutine(Anchored(moored));
                 var afloat = StartCoroutine(Afloat(moored, floating));
                 if (Part("F")) yield return Guard("next F the motorboat tipping", Tipping(), 560f);
-                else yield return Wait(ShortAnchorsOff + 60f);
+                else
+                {
+                    // An empty boat is held within 120 m of a player, and without the trials' driver the deck is too far.
+                    yield return Move(new Vector3(OpenSea.x + 30f, Surface + 30f, OpenSea.z - 25f));
+                    yield return Wait(ShortAnchorsOff + 60f);
+                }
                 // E measures its own window out before it is stopped, should F have ended early.
                 _watching = false;
                 yield return anchored;
@@ -158,11 +163,11 @@ namespace DisastersSelfTest
             Settings.Active.Value = true;
             yield return Home();
             Unpin();
+            ReportHooks();
             BoatHitsOff();
             GuardOff();
             UnhookLog();
             Overall();
-            ReportHooks();
             Check("next no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             Info($"DATA next: the run took {Time.time - _wavesBegan:F0} s; {Sea.Line()}");
         }
@@ -307,6 +312,7 @@ namespace DisastersSelfTest
             float zero = Mathf.Max(off.Db, again.Db);
             bool metered = off.Windows > 0 && on.Windows > 0 && again.Windows > 0;
             const string both = "next B both loops play, 15 dB over the place without them, within -23 to -17 dB";
+            if (!metered) Check("next B both loops play (the mix can't be metered here)", wind && surf, $"wind {windHow}, sea {surfHow}");
             if (!metered) Skip(both, "the mix was not metered");
             else Check(both, wind && surf && on.Db - zero >= 15f && on.Db >= -23f && on.Db <= -17f,
                        $"wind {windHow}, sea {surfHow}; mix {on.Db:F1} dB, without {off.Db:F1} and {again.Db:F1} dB, peak {Db(on.Peak):F1} dBFS");
@@ -596,19 +602,22 @@ namespace DisastersSelfTest
                 yield return Spawn(address, new Vector3(x + side, Surface + (float)WaveField.Height(x + side, z, Sea.StepTime) + 1f, z), balls, name, asSceneObject: false);
             var eye = Deck + Vector3.up * 3f;
             yield return Pin(eye, new Vector3(x, Surface, z));
-            var medians = new double[4];
-            var p95 = new double[4];
+            // After the two pairs, each part alone, to tell which one a difference comes from.
+            var alone = new[] { "swim", "sound", "anchor" };
+            var medians = new double[4 + alone.Length];
+            var p95 = new double[4 + alone.Length];
             var times = new List<float>();
             string missing = null;
             Uncap(true);
             try
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < medians.Length; i++)
                 {
-                    bool parts = i % 2 == 1;
-                    Tuning.WaveSwim = parts ? 1 : 0;
-                    Tuning.WaveSound = parts ? 1 : 0;
-                    Tuning.WaveAnchor = parts ? 1 : 0;
+                    bool parts = i < 4 && i % 2 == 1;
+                    string one = i < 4 ? null : alone[i - 4];
+                    Tuning.WaveSwim = parts || one == "swim" ? 1 : 0;
+                    Tuning.WaveSound = parts || one == "sound" ? 1 : 0;
+                    Tuning.WaveAnchor = parts || one == "anchor" ? 1 : 0;
                     var c = Living();
                     if (!c) { missing = "the player died"; break; }
                     c.GetRagdollController().Wakeup(true);
@@ -636,7 +645,7 @@ namespace DisastersSelfTest
                     p95[i] = times[(int)(0.95 * (times.Count - 1))];
                     int steps = WaveBoats.Steps - _stepsWas, ran = SeaThings.Steps - thingSteps;
                     double boats = steps > 0 ? (WaveBoats.StepMs - _boatsWas) / steps : 0, loose = ran > 0 ? (SeaThings.StepMs - things) / ran : 0;
-                    Info($"DATA next D {(parts ? "B, the new parts on" : "A, off")}: frame median {medians[i]:F2} ms, p95 {p95[i]:F2} ms, {times.Count} frames; "
+                    Info($"DATA next D {(one != null ? "only " + one : parts ? "B, the new parts on" : "A, off")}: frame median {medians[i]:F2} ms, p95 {p95[i]:F2} ms, {times.Count} frames; "
                          + $"boats {boats:F3} ms a step, loose things {loose:F3} ms a step ({SeaThings.Count} held), {SeaPeople.Count} afloat, {WaveBoats.AtAnchor} at anchor");
                     if (parts && (SeaPeople.Count == 0 || SeaThings.Count == 0 || WaveBoats.AtAnchor == 0))
                         missing = $"a part had nothing to work on: {SeaPeople.Count} afloat, {SeaThings.Count} things, {WaveBoats.AtAnchor} at anchor";
@@ -655,7 +664,7 @@ namespace DisastersSelfTest
             string numbers = $"B {medians[1]:F2} and {medians[3]:F2} ms, A {medians[0]:F2} and {medians[2]:F2} ms, difference {on - off:F2}; "
                              + $"p95 B {p95[1]:F2} and {p95[3]:F2}, A {p95[0]:F2} and {p95[2]:F2}";
             if (missing != null) Skip(cost, missing + "; " + numbers);
-            else if (medians.Any(m => Math.Abs(m - 16.7) < 0.3 || Math.Abs(m - 8.3) < 0.3)) Skip(cost, "the frame rate is capped: " + numbers);
+            else if (medians.Take(4).Any(m => Math.Abs(m - 16.7) < 0.3 || Math.Abs(m - 8.3) < 0.3)) Skip(cost, "the frame rate is capped: " + numbers);
             else Check(cost, on - off <= 0.5, numbers);
             var player = Living();
             if (player) player.GetRagdollController().Wakeup(true);
