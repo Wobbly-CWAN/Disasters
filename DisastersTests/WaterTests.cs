@@ -29,8 +29,19 @@ internal static class WaterTests
         Dry(scan);
         Sorted(scan);
         Edges();
+        Shallow();
         PutBack();
         Timer();
+    }
+
+    // M3: what stands in the surf as the flood begins is kept; only what the game is deleting already is left to it.
+    private static void Shallow()
+    {
+        bool kept = GuardRules.Sort(false, 6.0, Verdict.Car, false) == GuardRules.Care.Guarded
+                    && GuardRules.Sort(false, 4.5, Verdict.Prop, false) == GuardRules.Care.Guarded
+                    && GuardRules.Sort(true, 6.0, Verdict.Car, false) == GuardRules.Care.Left
+                    && GuardRules.Sort(true, 9.0, Verdict.Prop, false) == GuardRules.Care.Left;
+        _check("M3 a car or thing under 6.5 that the game isn't deleting is guarded, one it is deleting stays the game's", kept, "");
     }
 
     // B478: the put-back's order on fakes, from every phase, with a fault in each step in turn.
@@ -88,7 +99,7 @@ internal static class WaterTests
         double held = 0, left = 0;
         // As the game's: the time is taken when the car is deep, and two seconds on it goes. Our step runs in the physics step,
         // the game's check once a frame, after the physics steps of that frame.
-        bool Deleted(bool ours)
+        bool Deleted(bool ours, Func<double, double> deep = null)
         {
             double time = 0, physics = 0, since = 0;
             bool ticking = false;
@@ -106,6 +117,11 @@ internal static class WaterTests
                         since = physics;
                     }
                 }
+                if (deep != null && deep(time) < GuardRules.CarGoes)
+                {
+                    ticking = false;
+                    continue;
+                }
                 if (!ticking)
                 {
                     ticking = true;
@@ -120,6 +136,9 @@ internal static class WaterTests
         bool with = Deleted(true), without = Deleted(false);
         _check("B492 with our step before the game's check no car is deleted in 10 minutes, frames of 5 s among them", !with && without,
                $"with ours at most {held:F2} s on the game's clock; without, deleted {without}");
+        double Surf(double time) => time < 200 ? 0.5 + time / 200 * 34.5 : 35;
+        bool surf = Deleted(true, Surf), bare = Deleted(false, Surf);
+        _check("M3 B492 a car that starts 0.5 m deep and is 35 m deep after 200 s is not deleted", !surf && bare, $"without our step, deleted {bare}");
     }
 
     // Every scanned thing through the guard's rules, with the tornado's verdict from its scripts (B476). The scan has no base

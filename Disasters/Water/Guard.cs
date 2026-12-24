@@ -55,17 +55,17 @@ namespace Disasters.Water
             g.Patch(g.Method(typeof(DynamicObject), "OnEnteredWater", typeof(global::Water), typeof(Collider)),
                     prefix: new HarmonyMethod(typeof(Guard), nameof(Entering)));
 
-        /// <summary>Before the level moves: what is in the sea already is left to the game.</summary>
+        /// <summary>Before the level moves: what the game is deleting already is left to it.</summary>
         internal static void Begin()
         {
             Clear();
             foreach (var loose in Object.FindObjectsOfType<DynamicObject>())
-                if (loose.transform.position.y < GuardRules.Flat) Sunk.Add(loose.gameObject.GetInstanceID());
+                if (loose.inWaterDestroyCoroutine != null) Sunk.Add(loose.gameObject.GetInstanceID());
             Gather();
             foreach (var car in Cars)
             {
                 var movement = car.GetVehicleMovementBase();
-                if (movement && movement.IsInWater() && InSea(movement)) Sunk.Add(car.gameObject.GetInstanceID());
+                if (movement && movement.IsInWater() && InSea(movement) && movement.GetDeepInWater() >= GuardRules.CarGoes) Sunk.Add(car.gameObject.GetInstanceID());
             }
             On = true;
             _next = 0f;

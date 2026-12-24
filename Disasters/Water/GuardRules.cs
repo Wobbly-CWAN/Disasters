@@ -22,8 +22,10 @@ namespace Disasters.Water
             Lost = 4,
         }
 
-        /// <summary>The game's sea level: what lies below it was in the sea before.</summary>
+        /// <summary>The game's sea level.</summary>
         internal const double Flat = 6.5;
+        /// <summary>The game deletes a car from this deep.</summary>
+        internal const float CarGoes = 3f;
         /// <summary>A floating thing this near an unloaded chunk stops.</summary>
         internal const double Edge = 10;
         /// <summary>Loaded this long without it, a thing is lost.</summary>
@@ -40,14 +42,15 @@ namespace Disasters.Water
             internal double Missing;
         }
 
-        /// <param name="sunk">It was already in the sea when the high water began.</param>
+        /// <param name="sunk">The game was already deleting it when the high water began.</param>
         /// <param name="y">Its height.</param>
         /// <param name="verdict">What the tornado's rules make of it.</param>
         /// <param name="jobs">A job owns it.</param>
         internal static Care Sort(bool sunk, double y, Verdict verdict, bool jobs)
         {
-            if (sunk || y < Flat || verdict == Verdict.Player || verdict == Verdict.Traffic) return Care.Left;
-            if (jobs) return Care.Guarded;
+            if (sunk || verdict == Verdict.Player || verdict == Verdict.Traffic) return Care.Left;
+            // Below the flat level but not being deleted, as a car with its wheels in the surf: kept, and never moved by a view.
+            if (jobs || y < Flat) return Care.Guarded;
             // A vehicle someone sits in as it goes under is still a car: left low in the sea it would vanish at the end.
             return verdict == Verdict.Prop || verdict == Verdict.Car || verdict == Verdict.Driven ? Care.Movable : Care.Guarded;
         }
