@@ -76,6 +76,7 @@ internal static partial class Tests
                 DisastersTests.Weather.SeaTests.Run(Check);
                 DisastersTests.Weather.SprayTests.Run(Check);
                 DisastersTests.Weather.TippingTests.Run(Check);
+                DisastersTests.Weather.SeaPartsTests.Run(Check);
             },
         });
         return units;

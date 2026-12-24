@@ -16,7 +16,7 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        private const float DuskTime = 180f, Surface = (float)Sea.Level;
+        private const float DuskTime = 180f, Surface = (float)Sea.Flat;
         private const string SmallFishingBoat = "5c249a081a2d1214bb397963825193ad", FishingBoat = "72dfd91423fb6a649a97ebef218253c9";
         private static readonly Vector3 WaveBeach = new Vector3(1330f, 8f, 625f);
 

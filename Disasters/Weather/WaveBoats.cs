@@ -144,6 +144,11 @@ namespace Disasters.Weather
             long started = Stopwatch.GetTimestamp();
             float now = Time.fixedTime;
             ReadPlayers();
+#if !NET6_0_OR_GREATER
+            // Game Pass moves each boat's own every step.
+            if (_water && _water.transform.position.y != (float)Sea.Level)
+                _water.transform.position = new Vector3(0f, (float)Sea.Level, 0f);
+#endif
             bool gone = false;
             foreach (var boat in Held.Values) gone |= !boat.Vehicle || !boat.Vehicle.gameObject.activeInHierarchy;
             if (gone || take && now >= _nextScan) Scan(now, take);

@@ -7,10 +7,8 @@ using UnityEngine;
 namespace Disasters.Weather
 {
     /// <summary>The waves: how high they are, the boats on them and the picture. A fault here stops the waves only.</summary>
-    internal static class Sea
+    internal static partial class Sea
     {
-        /// <summary>The game's sea level.</summary>
-        internal const double Level = 6.5;
         private const double On = 0.2, Off = 0.1, WeatherEvery = 0.5;
 
         private static readonly SeaStrength Rough = new SeaStrength();
@@ -38,6 +36,7 @@ namespace Disasters.Weather
             ModWorld.Unloading += _ =>
             {
                 End();
+                SetLevel(Flat);
                 WaveView.Forget();
                 _failed = false;
             };
@@ -104,6 +103,7 @@ namespace Disasters.Weather
         /// <summary>Everything as it was. Safe to call twice.</summary>
         internal static void End()
         {
+            SetLevel(Flat);
             if (!_live) return;
             _live = false;
             Waves = false;
@@ -121,6 +121,9 @@ namespace Disasters.Weather
             try { step(); }
             catch (Exception e) { WeatherModule.Write.LogError($"waves: not put back: {e}"); }
         }
+
+        /// <summary>A sea tile, and no pond or pool above or below it.</summary>
+        internal static bool IsSea(Water water) => water && Mathf.Abs(water.transform.position.y - (float)Level) <= 0.5f;
 
         private static double Weather()
         {

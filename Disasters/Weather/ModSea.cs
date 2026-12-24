@@ -7,5 +7,9 @@ namespace Disasters.Weather
     {
         /// <summary>The storm sea's group on the mod's "All worlds" page.</summary>
         internal static void Page(SettingsPage page) => TuningConfig.Page(page);
+
+        /// <summary>The water's height in the world at a place and at a <c>Time.fixedTime</c>, as the boats have it; the
+        /// game's flat level where there are no waves.</summary>
+        internal static double Height(double x, double z, double t) => Sea.Met(x, z, t, Sea.Waves);
     }
 }
