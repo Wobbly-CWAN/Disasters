@@ -9,9 +9,11 @@ Tornados for Wobbly Life's island. They drag you, lift you and throw you, and th
 - Wobbly Life on Steam, game version 1.2, 1.1, 1.0 or 0.9.6.5
 - BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.5.0 or later. CWAN installs both for you.
 
+Version 0.1.2 was tested in the game on 1.2 only. On 1.1, 1.0 and 0.9.6.5 the last test in the game was with 0.1.0; for 0.1.2 we only checked that those versions still have the game code the mod uses.
+
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
-The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). It was tested on game version 1.2 with ModdingToolkit 0.4.9. CWAN lists only the Steam version.
+The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). It was tested on game version 1.2 with ModdingToolkit 0.5.0. CWAN lists only the Steam version.
 
 ## What happens
 
@@ -26,7 +28,7 @@ A normal tornado is about 145 to 325 m tall and throws you from 45 m up at most.
 
 **Driving:** a car or boat with someone in it is pulled less. Keep driving and you can get away. Stop close to the tornado and it takes the car with you in it. A boat gets away only from the edge: near the funnel it goes up, however fast it is, and comes down on the water if it can.
 
-**Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot. A plane whose pilot does nothing usually crashes. You survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
+**Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Don't count on just flying past: the wind can draw a passing plane in. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot. A plane whose pilot does nothing usually crashes. You survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
 
 ## Summon and stop
 
