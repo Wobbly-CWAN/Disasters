@@ -416,6 +416,9 @@ internal static class FloatTests
         // The two ways a car under water is moved, both through the search for room.
         foreach (var head in new[] { "static void MoveOneSunk(", "static void Place(" })
             if (!Method(Guarded(), head).Contains("Dock(r, spot)")) wrong.Add(head + " moves a car without looking for room");
+        string dock = Method(Guarded(), "static bool Dock(");
+        int reach = dock.IndexOf("if (!Reach(r, spot)) return false;", StringComparison.Ordinal);
+        if (reach < 0 || reach > dock.IndexOf("Berths(", StringComparison.Ordinal)) wrong.Add("a home that isn't loaded is passed over");
         _check("B589 a car under water goes only onto free ground, and waits where there is none", wrong.Count == 0,
                string.Join("; ", wrong));
     }

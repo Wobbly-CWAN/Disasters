@@ -877,6 +877,8 @@ namespace Disasters.Water
         // with none: it stays as it is, kept, and is asked about again.
         private static bool Dock(Record r, Vector3 spot)
         {
+            // Not while its own place isn't loaded: the chunk would build it there again, and there would be two.
+            if (!Reach(r, spot)) return false;
             Gather();
             if (_ground == 0) _ground = Disasters.Ground.Solid;
             var taken = new List<GuardRules.Lot>();
