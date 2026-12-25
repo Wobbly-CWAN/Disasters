@@ -33,8 +33,8 @@ namespace Disasters.Weather
         internal readonly ShorePoint[] Place = new ShorePoint[WaveGrid.Points];
         // By point near land or in shallow water: the ground over the sea's level; NoGround elsewhere.
         internal readonly float[] Ground = new float[WaveGrid.Points];
-        /// <summary>The map of the waterline those were worked out with.</summary>
-        internal float[] Waterline;
+        /// <summary>The <see cref="ShoreMap.Version"/> those were worked out with.</summary>
+        internal int Waterline = -1;
         /// <summary>The centre the places, coordinates and patches were worked out for: they depend on the place alone.</summary>
         internal double LaidX = double.NaN, LaidZ = double.NaN, LaidLevel = double.NaN;
         /// <summary>Whether the last fill worked them out again.</summary>
@@ -383,7 +383,7 @@ namespace Disasters.Weather
             sheet.Relaid = cx != sheet.LaidX || cz != sheet.LaidZ;
             if (sheet.Relaid) Laying(sheet, cx, cz);
             double level = look.Level > 0 ? look.Level : Sea.Flat;
-            if (sheet.Relaid || level != sheet.LaidLevel || sheet.Waterline != ShoreMap.Current) Deepen(sheet, level, sheet.Relaid);
+            if (sheet.Relaid || level != sheet.LaidLevel || sheet.Waterline != ShoreMap.Version) Deepen(sheet, level, sheet.Relaid);
             // The ripples' and streaks' patches drift with the wind, slowly enough for every 8th fill.
             if (sheet.Relaid || ++sheet.Drifted >= 8) Drift(sheet, t);
             var chopTurned = sheet.ChopTurned;
@@ -587,7 +587,7 @@ namespace Disasters.Weather
         private static void Deepen(WaveSheet sheet, double level, bool moved)
         {
             sheet.LaidLevel = level;
-            sheet.Waterline = ShoreMap.Current;
+            sheet.Waterline = ShoreMap.Version;
             for (int k = 0; k < Inner; k++)
             {
                 double x = sheet.Wx[k], z = sheet.Wz[k];

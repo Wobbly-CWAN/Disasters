@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Disasters.Water;
@@ -562,6 +563,37 @@ namespace DisastersTests.Weather
             if (pit > 0) wrong.Add($"{pit} of {land} places in inland pits near a waterline");
             _check("B610 the waterline's distance: 0 at sea, rising up a beach, none in the inland pits, built under 8 ms",
                    wrong.Count == 0 && times[times.Count / 2] < 8, string.Join("; ", wrong) + $" median {times[times.Count / 2]:F1} ms");
+            Reused();
+        }
+
+        private static void Reused()
+        {
+            var rnd = new Random(11);
+            var places = new List<(double X, double Z)>();
+            for (int i = 0; i < 1000; i++) places.Add((160 + rnd.NextDouble() * 300 - 150, -745 + rnd.NextDouble() * 300 - 150));
+            for (int i = 0; i < 3; i++) ShoreMap.Build(20 + i);
+            int was = ShoreMap.Version, steps = 0;
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 20; i++)
+            {
+                int before = ShoreMap.Version;
+                ShoreMap.Build(Sea.Flat + 0.2 * i);
+                if (ShoreMap.Version == before + 1) steps++;
+            }
+            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            double level = Sea.Flat + 0.2 * 19;
+            var kept = places.Select(p => ShoreMap.Off(p.X, p.Z)).ToList();
+            // From scratch: with none of the arrays of the builds before.
+            var fields = typeof(ShoreMap);
+            foreach (var name in new[] { "_ground", "_open", "_wet", "_off" })
+                fields.GetField(name, BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, null);
+            Array.Clear((float[][])fields.GetField("Offs", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null), 0, 2);
+            ShoreMap.Build(level);
+            int differ = places.Where((p, i) => ShoreMap.Off(p.X, p.Z) != kept[i]).Count(), near = kept.Count(v => v > 0 && v < ShoreMap.Far);
+            _check("B639 the waterline's map keeps its arrays: 20 builds allocate under 100 KB, one version each, the same as from scratch",
+                   allocated < 100_000 && steps == 20 && ShoreMap.Version == was + 21 && differ == 0 && near > 20,
+                   $"{allocated} bytes, {steps} steps of 20, {differ} of 1000 places differ, {near} on land near the water");
+            ShoreMap.Build(Sea.Flat);
         }
     }
 }

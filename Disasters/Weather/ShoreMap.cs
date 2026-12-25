@@ -12,12 +12,17 @@ namespace Disasters.Weather
         private const int Side = 601, Cap = 40;
         private const double Edge = 1500, Cell = 5, Again = 0.1;
         private const float Straight = 5f, Slant = 7.07f;
+        // Kept from build to build: a flood builds several a second. One build runs at a time, and the bed never changes.
+        private static float[] _ground;
+        private static bool[] _open, _wet;
+        private static readonly float[][] Offs = new float[2][];
         private static volatile float[] _off;
+        private static int _version;
         private static double _built = double.NaN;
         private static int _building;
 
-        /// <summary>The map as it is now, another array after each build; null before the first.</summary>
-        internal static float[] Current => _off;
+        /// <summary>One more after each build; 0 before the first. The arrays take turns, so they can't tell a new map.</summary>
+        internal static int Version => Volatile.Read(ref _version);
 
         /// <summary>A build on a worker if the level has moved since the last one; one at a time.</summary>
         internal static void Want(double level)
@@ -34,17 +39,26 @@ namespace Disasters.Weather
 
         internal static void Build(double level)
         {
-            var ground = new float[Side * Side];
-            var open = new bool[Side * Side];
-            if (!SeaDepth.Points(ground, open))
+            if (_ground == null)
             {
-                Volatile.Write(ref _built, level);
-                return;
+                var heights = new float[Side * Side];
+                var holes = new bool[Side * Side];
+                if (!SeaDepth.Points(heights, holes))
+                {
+                    Volatile.Write(ref _built, level);
+                    return;
+                }
+                _open = holes;
+                _ground = heights;
             }
+            float[] ground = _ground;
+            bool[] open = _open;
             // At the flat level the holes inland hold water too, and their edges get no run-up.
             bool flat = level <= Sea.Flat + 0.05;
-            var off = new float[Side * Side];
-            var wet = new bool[Side * Side];
+            if (Offs[0] == null) (Offs[0], Offs[1], _wet) = (new float[Side * Side], new float[Side * Side], new bool[Side * Side]);
+            // The one that isn't being read, also after a build that failed.
+            var off = ReferenceEquals(Offs[0], _off) ? Offs[1] : Offs[0];
+            var wet = _wet;
             for (int i = 0; i < off.Length; i++)
             {
                 wet[i] = ground[i] < level && (!flat || open[i]);
@@ -85,6 +99,7 @@ namespace Disasters.Weather
                     if (iz < Side - 1) From(i, i + Side + 1, Slant);
                 }
             _off = off;
+            Interlocked.Increment(ref _version);
             Volatile.Write(ref _built, level);
 
             void Beside(int dry, int by)
