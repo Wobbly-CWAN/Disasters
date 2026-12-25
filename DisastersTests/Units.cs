@@ -44,6 +44,7 @@ internal static partial class Tests
         Add("props-super-2", 40, () => PrintCount(B50B51(true, 101, 200)));
         Add("props-rest", 10, () => { B52(); B11B12(); Spin(); });
         Add("event", 15, () => EventTests.Run(Check));
+        Add("timer", 3, () => TimerTests.Run(Check));
         Add("dust", 10, () => DustTests.Run(Check));
         Add("room", 5, () => RoomTests.Run(Check));
         Add("storm", 2, () => StormTests.Run(Check));
