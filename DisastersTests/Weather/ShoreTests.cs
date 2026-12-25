@@ -39,6 +39,7 @@ namespace DisastersTests.Weather
             Inland();
             Calmer();
             Stirred();
+            Deeper();
         }
 
         // The pier beach (1340, 545), slope 0.056, and the steep bank (160, -745).
@@ -78,6 +79,15 @@ namespace DisastersTests.Weather
             _check("B641 the steep bank and the places past the map keep the whole run-up",
                    SeaDepth.Steep(160, -745) == 1 && SeaDepth.Steep(3000, 0) == 1 && SeaDepth.Steep(1340, 545) < 0.6,
                    $"bank {SeaDepth.Steep(160, -745):F3}, flat beach {SeaDepth.Steep(1340, 545):F3}");
+        }
+
+        private static void Deeper()
+        {
+            double storm = SeaColour.Deep(true, 39, 6), high = SeaColour.Deep(true, 39, 12), flat = SeaColour.Deep(true, Sea.Flat, 0.4),
+                   off = SeaColour.Deep(false, 39, 0.4), low = SeaColour.Deep(true, 39, 0.4);
+            _check("B642 the blue is darker only as a raised sea's waves sink: 1 at 6 m of waves and at the flat level, 0.78 at level 39",
+                   storm == 1 && high == 1 && flat == 1 && off == 1 && Math.Abs(low - 0.78) < 1e-9,
+                   $"{storm}, {high}, {flat}, {off}, {low:F3}");
         }
 
         private static void Maps()

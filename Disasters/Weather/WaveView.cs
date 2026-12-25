@@ -533,8 +533,9 @@ namespace Disasters.Weather
             float storm = (float)Sea.Share * Mathf.Clamp01((float)Tuning.WaveDark);
             if (!(storm > 0) || !sea.HasProperty("_WaterColour") || !sea.HasProperty("_EdgeColour") || !sea.HasProperty("_FoamColour")) return;
             // Not _WaterDepth: the shader's opacity comes from it.
-            _block.SetColor("_WaterColour", Color.Lerp(sea.GetColor("_WaterColour"), new Color(0f, 0.30f, 0.64f), storm));
-            _block.SetColor("_EdgeColour", Color.Lerp(sea.GetColor("_EdgeColour"), new Color(0.04f, 0.34f, 0.68f), storm));
+            float deep = (float)SeaColour.Deep(RaisedSea.Up, Sea.Level, Sea.Height);
+            _block.SetColor("_WaterColour", Color.Lerp(sea.GetColor("_WaterColour"), new Color(0f, 0.30f * deep, 0.64f * deep), storm));
+            _block.SetColor("_EdgeColour", Color.Lerp(sea.GetColor("_EdgeColour"), new Color(0.04f * deep, 0.34f * deep, 0.68f * deep), storm));
             var foam = sea.GetColor("_FoamColour");
             float less = 1 - 0.9f * storm;
             _block.SetColor("_FoamColour", new Color(foam.r * less, foam.g * less, foam.b * less, foam.a));
