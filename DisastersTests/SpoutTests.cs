@@ -54,7 +54,7 @@ internal static class SpoutTests
         check("B608 nothing outside 2.4 radii", outside > 100 && changed > 100 && wrong == 0, $"{wrong} of {outside} outside changed, {changed} inside");
         check("B608 what floats and what is asked are one water", apart < 1e-9, $"{apart:E1} m");
 
-        // The added part alone: a still sheet of depth 10 m.
+        // The added part alone, on deep water.
         var one = Stirs.All;
         double top = double.MinValue, bottom = double.MaxValue, foam = 0;
         bool finite = true;
@@ -63,21 +63,21 @@ internal static class SpoutTests
                 for (double when = 0; when < 2.6; when += 0.65)
                 {
                     double y = 0, gx = 0, gz = 0;
-                    double white = Stirs.Apply(one, cx + Math.Sin(a) * d * radius, cz + Math.Cos(a) * d * radius, when, 10, 0, ref y, ref gx, ref gz, out _);
+                    double white = Stirs.Apply(one, cx + Math.Sin(a) * d * radius, cz + Math.Cos(a) * d * radius, when, Disasters.Weather.Sea.Flat, 0, ref y, ref gx, ref gz, out _);
                     finite &= double.IsFinite(y) && double.IsFinite(gx) && double.IsFinite(gz) && double.IsFinite(white);
                     top = Math.Max(top, y);
                     bottom = Math.Min(bottom, y);
                     foam = Math.Max(foam, white);
                 }
         double my = 0, mx = 0, mz = 0;
-        Stirs.Apply(one, cx, cz, 0, 10, 0, ref my, ref mx, ref mz, out _);
+        Stirs.Apply(one, cx, cz, 0, Disasters.Weather.Sea.Flat, 0, ref my, ref mx, ref mz, out _);
         check("B608 a ring of 0.5 to 1.8 m round a dent, white on it, no number lost at the middle",
               top > 0.5 && top < 1.8 && bottom < -0.3 && foam > 0.5 && foam <= 1 && finite && double.IsFinite(my + mx + mz) && my < -0.3,
               $"{bottom:F2} to {top:F2} m, white {foam:F2}, middle {my:F2} m");
 
         // Cells too coarse for the ring: calmed and white, not raised.
         double fy = 0, fgx = 0, fgz = 0;
-        Stirs.Apply(one, cx + 1.15 * radius, cz, 0, 10, 20, ref fy, ref fgx, ref fgz, out _);
+        Stirs.Apply(one, cx + 1.15 * radius, cz, 0, Disasters.Weather.Sea.Flat, 20, ref fy, ref fgx, ref fgz, out _);
         check("B608 a mesh too coarse to draw it is not raised", fy == 0, $"{fy:F3} m at 20 m cells");
 
         // The places are apart, and the last one taken away leaves nothing.

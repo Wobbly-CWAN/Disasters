@@ -63,20 +63,21 @@ namespace Disasters.Weather
         }
 
         /// <summary>Changes a place's height and slope; gives back the white on it, 0 to 1.</summary>
-        /// <param name="depth">The still water's depth there.</param>
+        /// <param name="level">The sea's level; the depth is looked up here, the same for the picture and what floats.</param>
         /// <param name="cell">The mesh's cell there, which can't draw a small ring far off; 0 for the water itself.</param>
         /// <param name="calm">What is left of the waves there.</param>
-        internal static double Apply(One[] all, double x, double z, double t, double depth, double cell, ref double y, ref double gx,
+        internal static double Apply(One[] all, double x, double z, double t, double level, double cell, ref double y, ref double gx,
                                      ref double gz, out double calm)
         {
             calm = 1;
             if (all == null) return 0;
-            double add = 0, ax = 0, az = 0, white = 0;
+            double add = 0, ax = 0, az = 0, white = 0, depth = -1;
             foreach (var s in all)
             {
                 if (!In(s, x, z)) continue;
                 double dx = x - s.X, dz = z - s.Z, d = Math.Sqrt(dx * dx + dz * dz) / s.Radius, a = Math.Atan2(dx, dz);
                 calm *= 1 - 0.65 * s.Strength * (1 - SeaShape.Smooth(0.8, 2.2, d));
+                if (depth < 0) depth = Depth(x, z, level);
                 double high = 0.9 * s.Strength * Math.Min(1.8, s.Radius / 10) * SeaShape.Smooth(0.3, 3, depth);
                 if (cell > 0) high *= SeaShape.Smooth(0.8, 2, s.Radius / cell);
                 if (high > 0)
@@ -95,6 +96,13 @@ namespace Disasters.Weather
             return white;
         }
 
+        // Over a raised sea the roads and floors lie over the map's ground.
+        private static double Depth(double x, double z, double level)
+        {
+            double depth = SeaDepth.At(x, z, level);
+            return level > Sea.Flat ? Math.Max(0, depth - SeaDepth.Paving(x, z)) : depth;
+        }
+
         private static bool Near(One[] all, double x, double z)
         {
             if (all == null || WaveField.Shape.Height <= 0) return false;
@@ -109,7 +117,7 @@ namespace Disasters.Weather
             var all = _all;
             if (!Near(all, x, z)) return y;
             double gx = 0, gz = 0;
-            Apply(all, x, z, t, SeaDepth.At(x, z), 0, ref y, ref gx, ref gz, out _);
+            Apply(all, x, z, t, Sea.Level, 0, ref y, ref gx, ref gz, out _);
             return y;
         }
 
@@ -119,7 +127,7 @@ namespace Disasters.Weather
             var all = _all;
             if (!Near(all, x, z)) return;
             double y = p.Y, gx = p.Gx, gz = p.Gz;
-            Apply(all, x, z, t, SeaDepth.At(x, z), 0, ref y, ref gx, ref gz, out double calm);
+            Apply(all, x, z, t, Sea.Level, 0, ref y, ref gx, ref gz, out double calm);
             p.Y = y;
             p.Gx = gx;
             p.Gz = gz;

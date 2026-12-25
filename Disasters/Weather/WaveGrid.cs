@@ -421,7 +421,7 @@ namespace Disasters.Weather
                             double close_ = 1 - Smooth(ChopFrom, ChopTo, away);
                             Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * ChopStrength(height, depth, ripples, open), ref y, ref gx, ref gz);
                         }
-                        double stirred = stirs == null ? 0 : Stirs.Apply(stirs, wx, wz, t, depth, Step[k], ref y, ref gx, ref gz, out _);
+                        double stirred = stirs == null ? 0 : Stirs.Apply(stirs, wx, wz, t, level, Step[k], ref y, ref gx, ref gz, out _);
                         double edge = Edge[k] * (1 - Smooth(WorldFade, Rim, Math.Max(Math.Abs(wx), Math.Abs(wz))));
                         y *= edge;
                         gx *= edge;
