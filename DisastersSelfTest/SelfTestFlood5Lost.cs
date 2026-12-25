@@ -225,7 +225,8 @@ namespace DisastersSelfTest
                 else Check("H T3 the pickup was never a player's", Wet.Guard.Of(cars[0].Original) is var one && one.Known && !one.Owned,
                            F5State(cars[0].Original));
 
-                yield return F5Wreck(plain ?? pickup, lines);
+                // The pickup: it leaves a wreck. A burned-out scooter, the plain car here, is just destroyed by the game.
+                yield return F5Wreck(pickup, lines);
                 if (slow) yield return F5Slow(lines);
             }
             finally
@@ -278,7 +279,8 @@ namespace DisastersSelfTest
                 .OrderBy(v => (v.transform.position - up).sqrMagnitude).Select(v => v.gameObject).FirstOrDefault();
             if (_f5Wreck) _spawned.Add(_f5Wreck);
             Check(name, said != null && _f5Wreck && Wet.Guard.Of(_f5Wreck).Known,
-                  $"{said ?? "no line"}; wreck {(_f5Wreck ? _f5Wreck.name : "none")}, the car {(car ? "still there" : "gone")}");
+                  $"{said ?? "no line"}; wreck {(_f5Wreck ? _f5Wreck.name : "none")}, the car "
+                  + (car ? $"{car.name} still an object, active {car.activeInHierarchy}, health {F5Health(car)}" : "gone"));
         }
 
         // T5: the game held up in every frame for 4 s.
