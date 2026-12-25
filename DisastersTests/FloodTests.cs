@@ -389,6 +389,9 @@ internal static class FloodTests
 
     private static void SameDigits()
     {
+        // These are about the sea being raisable; the shore's run-up at the flat level is B600's.
+        double shore = Disasters.Weather.Tuning.WaveShore;
+        Disasters.Weather.Tuning.WaveShore = 0;
         var shape = WaveField.Shape;
         WaveField.Set(12, 1);
         var sea = WaveField.Shape;
@@ -417,6 +420,7 @@ internal static class FloodTests
         int to = from < 0 ? -1 : view.IndexOf("private ", from, StringComparison.Ordinal);
         _check("B475 the sea's level is never read in a job", grid.Length > 0 && from > 0 && to > from && !grid.Contains("Sea.Level")
                && !view.Substring(from, to - from).Contains("Sea.Level"), $"{grid.Length} and {to - from} characters read");
+        Disasters.Weather.Tuning.WaveShore = shore;
     }
 
     private static bool Same(double a, double b) => BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);

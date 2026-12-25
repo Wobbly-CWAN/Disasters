@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using Disasters.Water;
 using Disasters.Weather;
 
 namespace DisastersTests.Weather
@@ -16,6 +18,13 @@ namespace DisastersTests.Weather
             SeaDepth.Load();
             Maps();
             Waterline();
+            // The run-up over the flat level's waterline.
+            ShoreMap.Build(Sea.Flat);
+            Unchanged();
+            Moves();
+            Drawn();
+            NoStep();
+            Stops();
         }
 
         private static void Maps()
@@ -29,6 +38,199 @@ namespace DisastersTests.Weather
                    SeaDepth.Ways && SeaDepth.WayError == null && SeaDepth.Way(-200, -200) > 100 && middle > 0.3 && middle < 0.95
                    && SeaDepth.Way(-1400, -1400) < 1 && SeaDepth.Reach(-1400, -1400) == 1 && SeaDepth.Paving(-1400, -1400) == 0,
                    $"{SeaDepth.WayError} way {SeaDepth.Way(-200, -200):F0} m, reach {middle:F2}");
+        }
+
+        private static bool Same(double a, double b) => BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);
+
+        // A Fill's whole output over the beach at x 160, at three moments.
+        private static string Hash(double height)
+        {
+            var sheet = new WaveSheet();
+            var sea = new SeaShape(height, 1);
+            var look = new WaveLook { H = height, Foam = 1, Ripples = 1, Dark = 1, Dt = 0.03, Focal = 935, Eye = new V3(160, 8, -745) };
+            using var all = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            void Add(Array values)
+            {
+                var bytes = new byte[Buffer.ByteLength(values)];
+                Buffer.BlockCopy(values, 0, bytes, 0, bytes.Length);
+                all.AppendData(bytes);
+            }
+            foreach (double t in new[] { 37.2, 38.0, 41.0 })
+            {
+                WaveGrid.Fill(sheet, sea, 160, -745, t, look);
+                Add(sheet.Positions);
+                Add(sheet.Normals);
+                Add(sheet.Uv);
+                Add(sheet.Colours);
+                Add(sheet.White);
+                foreach (var uv in sheet.Uv4) Add(uv);
+                foreach (var opacity in sheet.Alpha) Add(opacity);
+            }
+            return Convert.ToHexString(all.GetHashAndReset())[..16];
+        }
+
+        private static void Unchanged()
+        {
+            double was = Tuning.WaveShore;
+            var rnd = new Random(1);
+            var turned = new double[SeaShape.Turned];
+            int shore = 0, deep = 0, edge = 0;
+            foreach (double by in new[] { 0.0, 1 })
+            {
+                Tuning.WaveShore = by;
+                foreach (double height in new[] { 0.3, 1.5, 12.0 })
+                {
+                    var sea = new SeaShape(height, 1);
+                    for (int i = 0; i < 5000; i++)
+                    {
+                        // Half of them in the shallows round the island, where the two could differ.
+                        double x = rnd.NextDouble() * 2800 - 1400, z = rnd.NextDouble() * 2800 - 1400, t = rnd.NextDouble() * 500;
+                        SeaDepth.Shore(x, z, Sea.Flat, out var place);
+                        double run = by * Math.Min(2, 0.45 * Math.Sqrt(height));
+                        bool untouched = by == 0 || place.Depth > 2.5 * run;
+                        if (!untouched) { edge++; continue; }
+                        if (by > 0) deep++;
+                        sea.At(x, z, t, place.Depth, 1, null, out var old);
+                        sea.At(x, z, t, place, null, out var now);
+                        SeaShape.Turns(t, turned);
+                        int row = i % 30;
+                        double a = sea.Picture(x, z, turned, place.Depth, row, true, out double ax, out double az, out double al);
+                        double b = sea.Picture(x, z, turned, place, row, true, out double bx, out double bz, out double bl, out double share);
+                        if (!Same(old.Y, now.Y) || !Same(old.Gx, now.Gx) || !Same(old.Gz, now.Gz) || !Same(old.Ux, now.Ux) || !Same(old.Uz, now.Uz)
+                            || !Same(old.Uy, now.Uy) || !Same(old.White, now.White) || !Same(sea.HeightAt(x, z, t, place.Depth), sea.HeightAt(x, z, t, place))
+                            || !Same(a, b) || !Same(ax, bx) || !Same(az, bz) || !Same(al, bl) || share != 0) shore++;
+                    }
+                }
+            }
+            _check("B600 waveshore 0, and 1 in water over 2.5 run-ups deep: the same sea to the last bit",
+                   shore == 0 && deep > 1000 && edge > 100, $"{shore} differ; {deep} deep places, {edge} at the shore");
+            // Worked out with the code from before the shoreline (935b476).
+            Tuning.WaveShore = 0;
+            string fills = string.Join(" ", Hash(0.3), Hash(1.5), Hash(12));
+            _check("B600 waveshore 0: a whole Fill over a beach is the same bytes as before", fills == "3AE02DACDE77769C 41719048AF587817 094EA2E28CEE216D",
+                   fills);
+            Tuning.WaveShore = was;
+        }
+
+        // Where the water meets the beach at x 160, going inland along +z.
+        private static double Edge(SeaShape sea, double t)
+        {
+            double z = -800;
+            for (; z < -700; z += 0.25)
+            {
+                SeaDepth.Shore(160, z, Sea.Flat, out var place);
+                if (Sea.Flat + sea.HeightAt(160, z, t, place) <= Sea.Ground(160, z)) break;
+            }
+            return z;
+        }
+
+        // Without the run-up the edge still shifts within a cell of the map, as it always has.
+        private static void Moves()
+        {
+            double was = Tuning.WaveShore;
+            var spread = new double[4];
+            int i = 0;
+            foreach (double by in new[] { 1.0, 0 })
+                foreach (double height in new[] { 1.5, 12 })
+                {
+                    Tuning.WaveShore = by;
+                    var sea = new SeaShape(height, 1);
+                    var at = new List<double>();
+                    for (double t = 0; t < 240; t += 0.2) at.Add(Edge(sea, t));
+                    at.Sort();
+                    spread[i++] = at[at.Count * 95 / 100] - at[at.Count * 5 / 100];
+                }
+            Tuning.WaveShore = was;
+            _check("B601 the edge moves on the beach: over 5 m at 1.5, over 14 at 12; still with waveshore 0",
+                   spread[0] > 5 && spread[1] > 14 && spread[2] < 1.5 && spread[3] < 1.5,
+                   $"{spread[0]:F1} m and {spread[1]:F1} m; without {spread[2]:F2} and {spread[3]:F2}");
+        }
+
+        // Places within 30 m of the waterline, on both sides.
+        private static List<(double X, double Z)> ByShore(int count)
+        {
+            var rnd = new Random(7);
+            var list = new List<(double, double)>();
+            while (list.Count < count)
+            {
+                double x = rnd.NextDouble() * 2900 - 1450, z = rnd.NextDouble() * 2900 - 1450;
+                double off = ShoreMap.Off(x, z);
+                if (off > 0 ? off < 30 : SeaDepth.At(x, z, Sea.Flat) < 3) list.Add((x, z));
+            }
+            return list;
+        }
+
+        private static void Drawn()
+        {
+            var turned = new double[SeaShape.Turned];
+            double off = 0, moved = 0;
+            var places = ByShore(20000);
+            foreach (double height in new[] { 1.5, 12.0 })
+            {
+                var sea = new SeaShape(height, 1);
+                SeaShape.Turns(77.7, turned);
+                foreach (var (x, z) in places)
+                {
+                    SeaDepth.Shore(x, z, Sea.Flat, out var place);
+                    sea.At(x, z, 77.7, place, null, out var water);
+                    double drawn = sea.Picture(x, z, turned, place, 0, true, out _, out _, out _, out _);
+                    off = Math.Max(off, Math.Max(Math.Abs(drawn - water.Y), Math.Abs(sea.HeightAt(x, z, 77.7, place) - water.Y)));
+                    if (place.Depth <= 0) moved = Math.Max(moved, Math.Abs(water.Y));
+                }
+            }
+            _check("B602 the drawn shore is the water that carries, within 1 cm", off < 0.01 && moved > 0.5, $"off {off:E1} m, on land up to {moved:F2} m");
+        }
+
+        // A high sea's own waves step by more than a quarter metre in places, so a step counts only where the shore made it.
+        private static void NoStep()
+        {
+            var sea = new SeaShape(12, 1);
+            double step = 0, over = 0, bad = 0, was = Tuning.WaveShore;
+            var places = ByShore(20000);
+            int n = 0;
+            foreach (var (x, z) in places)
+            {
+                double t = n++ % 97 * 1.3;
+                SeaDepth.Shore(x, z, Sea.Flat, out var here);
+                foreach (var (dx, dz) in new[] { (0.25, 0.0), (0.0, 0.25) })
+                {
+                    SeaDepth.Shore(x + dx, z + dz, Sea.Flat, out var there);
+                    double y = sea.HeightAt(x, z, t, here), other = sea.HeightAt(x + dx, z + dz, t, there);
+                    Tuning.WaveShore = 0;
+                    double without = Math.Abs(sea.HeightAt(x + dx, z + dz, t, there) - sea.HeightAt(x, z, t, here));
+                    Tuning.WaveShore = was;
+                    if (double.IsNaN(other) || double.IsInfinity(other) || double.IsNaN(y)) bad++;
+                    step = Math.Max(step, Math.Abs(other - y));
+                    over = Math.Max(over, Math.Abs(other - y) - Math.Max(0.25, without));
+                }
+            }
+            _check("B603 no step by the shore: none over 0.25 m that the waves don't have without it, never NaN", over < 0.1 && bad == 0,
+                   $"most {step:F3} m, {over:F3} m over the waves' own");
+        }
+
+        private static void Stops()
+        {
+            var sea = new SeaShape(16, 1);
+            var wet = new List<string>();
+            int checks = 0;
+            foreach (double level in new[] { 26, 43.3, 44.5, 49.3, 60 })
+            {
+                Sea.SetLevel(level);
+                ShoreMap.Build(level);
+                foreach (var stop in SafeGround.Stops)
+                {
+                    if (!(stop.Y > level + SafeGround.Over)) continue;
+                    checks++;
+                    SeaDepth.Shore(stop.X, stop.Z, level, out var place);
+                    double most = 0;
+                    for (double t = 0; t < 600; t += 0.2) most = Math.Max(most, sea.HeightAt(stop.X, stop.Z, t, place));
+                    if (level + most > stop.Y) wet.Add($"{level}: stop at {stop.Y} has {level + most:F1}");
+                }
+            }
+            Sea.SetLevel(Sea.Flat);
+            ShoreMap.Build(Sea.Flat);
+            _check("B604 no water over a respawn stop high enough for the level, in 600 s at 16 m", wet.Count == 0 && checks > 20,
+                   string.Join("; ", wet) + $" {checks} checks");
         }
 
         private static void Waterline()

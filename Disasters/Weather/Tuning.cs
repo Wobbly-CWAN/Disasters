@@ -32,6 +32,8 @@ namespace Disasters.Weather
         internal static double WaveFog = 400;
         /// <summary>How much spray a boat throws up when it hits a wave.</summary>
         internal static double WaveBoatSpray = 1;
+        /// <summary>How far waves run up the shore and back; 0: the edge stands still.</summary>
+        internal static double WaveShore = 1;
         /// <summary>The small waves and ripples, the spray and how dark high waves look.</summary>
         internal static double WaveRipples = 1, WaveSpray = 1, WaveDark = 1;
     }

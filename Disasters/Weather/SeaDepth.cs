@@ -113,6 +113,18 @@ namespace Disasters.Weather
             return true;
         }
 
+        /// <summary>All the sea's shape needs of a place at a level. At the flat one the depth is today's; over it, the road
+        /// or square over the bed map is taken off.</summary>
+        internal static void Shore(double x, double z, double level, out ShorePoint s)
+        {
+            s = default;
+            bool raised = level > Sea.Flat;
+            s.Depth = At(x, z, level);
+            if (raised) s.Depth = Math.Max(0, s.Depth - Paving(x, z));
+            s.Open = Open(x, z, level);
+            s.Off = ShoreMap.Off(x, z);
+        }
+
         /// <summary>Metres of water at the sea's level, waves aside; 0 on dry land. Not for a job: see the other.</summary>
         internal static double At(double x, double z) => At(x, z, Sea.Level);
 

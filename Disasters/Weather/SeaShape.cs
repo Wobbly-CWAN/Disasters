@@ -16,7 +16,7 @@ namespace Disasters.Weather
     /// changed once made, so another thread can read it.
     /// <para>In order: the waves, each with a steeper front; sharper crests; the crests run ahead of their feet (the lean);
     /// shallow water.</para></summary>
-    internal sealed class SeaShape
+    internal sealed partial class SeaShape
     {
         internal const int Count = 16;
         internal const double Gravity = 19.62, Lean = 0.6, Skew = 0.35, Sharp = 0.25, Toward = 0, Most = 20;
@@ -221,6 +221,9 @@ namespace Disasters.Weather
             if (c > LeanFrom) h = Sharpen(Rise(x, z - _lean * Leaning(c, out _), t));
             return Shore(h, depth, out _);
         }
+
+        /// <summary>How long <see cref="Turns"/>' array has to be.</summary>
+        internal const int Turned = Count;
 
         /// <summary>For <see cref="Picture(double, double, double[], double, double, out double, out double, out double)"/>:
         /// where each wave is in its round at a time, so that a late clock loses nothing.</summary>

@@ -16,8 +16,14 @@ namespace Disasters.Weather
 
         /// <summary>The water at a place and time, its height over <see cref="Level"/>. Everything that moves in the sea asks here.</summary>
         /// <param name="less">As <see cref="SeaShape.At(double, double, double, double, double, double[], out WavePoint)"/> has it.</param>
-        internal static void At(double x, double z, double t, double[] less, out WavePoint p) =>
-            WaveField.Shape.At(x, z, t, SeaDepth.At(x, z, Level), SeaDepth.Open(x, z, Level), less, out p);
+        internal static void At(double x, double z, double t, double[] less, out WavePoint p)
+        {
+            SeaDepth.Shore(x, z, Level, out var place);
+            WaveField.Shape.At(x, z, t, place, less, out p);
+        }
+
+        /// <summary>The ground at a place, road or square and all.</summary>
+        internal static double Ground(double x, double z) => SeaDepth.Bed(x, z) + SeaDepth.Paving(x, z);
 
         /// <summary>Metres of water, over land a raised sea has covered too; 0 where it is dry.</summary>
         internal static double Depth(double x, double z) => SeaDepth.At(x, z);

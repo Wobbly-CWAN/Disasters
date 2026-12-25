@@ -144,7 +144,7 @@ namespace Disasters.Weather
             bool sitting = interactor && ModInterop.As<ActionEnterExitInteract>(interactor.GetEnteredAction()) != null;
             bool masked = movement.bInWaterMask || hip && Sea.IsDry(hip.position);
             if (!ours || !hip || sitting || !waves && !Floating.ContainsKey(player) || masked || movement.bNoClip
-                || ModPhysics.IsClaimed(player) || Sea.Depth(hip.position.x, hip.position.z) <= 0)
+                || ModPhysics.IsClaimed(player) || Bare(hip.position.x, hip.position.z))
             {
                 Drop(player, !ours ? Left.NotSea : !hip ? Left.NoHip : sitting ? Left.Sitting : !waves && !Floating.ContainsKey(player) ? Left.Still
                     : masked ? Left.Masked : movement.bNoClip ? Left.Noclip : ModPhysics.IsClaimed(player) ? Left.Claimed : Left.NoDepth);
@@ -305,13 +305,17 @@ namespace Disasters.Weather
             }
         }
 
+        // Dry ground that no wave is over. Never by the water's thickness alone: drawn back over wet ground it is still the sea,
+        // and the line that stops the game's drowning must run.
+        private static bool Bare(double x, double z) => Sea.Depth(x, z) <= 0 && Sea.Surface(x, z, Sea.StepTime) <= Sea.Ground(x, z) + 0.05;
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Follow(PlayerCharacterMovement movement)
         {
             var body = movement.fakeDeathBody;
             if (!body) return;
             var at = body.position;
-            if (Sea.Depth(at.x, at.z) <= 0) return;
+            if (Bare(at.x, at.z)) return;
             Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             at.y = (float)PeopleRules.Follow(at.y, Sea.Level + water.Y, water.Uy, Time.fixedDeltaTime);
             body.MovePosition(at);

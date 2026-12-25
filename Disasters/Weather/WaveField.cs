@@ -19,7 +19,11 @@ namespace Disasters.Weather
         }
 
         /// <summary>Metres over the sea's level.</summary>
-        internal static double Height(double x, double z, double t) => _shape.HeightAt(x, z, t, SeaDepth.At(x, z), SeaDepth.Open(x, z, Sea.Level));
+        internal static double Height(double x, double z, double t)
+        {
+            SeaDepth.Shore(x, z, Sea.Level, out var place);
+            return _shape.HeightAt(x, z, t, place);
+        }
 
         /// <summary>For the small waves: less near the shore, where the trough never goes below 0.4 of the depth.</summary>
         /// <param name="open">How open to the sea the place is: see <see cref="SeaDepth.Open"/>.</param>
