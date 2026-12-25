@@ -124,18 +124,28 @@ namespace DisastersSelfTest
                   $"{RandomEvents.Events} events, rest {RandomEvents.Timer.Resting:F0} s");
         }
 
+        private static string OftenPlayers() =>
+            string.Join(", ", Engine.Players(true).Select(p => $"player {p.Place}, tier {Targets.Tier(p)}"))
+            + $", refusal {Engine.Refusal(null, TornadoKind.Super) ?? "none"}";
+
         private IEnumerator OftenSuper()
         {
+            // O1's flood comes indoors too; a tornado needs someone in the open or under a roof.
+            Info($"DATA often before O5: {OftenPlayers()}");
+            var spot = Vector3.zero;
+            yield return OpenSpot(at => spot = at);
+            yield return Stand(spot);
             OftenShares(0, 1, 0);
             RandomEvents.Reset(2);
             RandomEvents.Timer.Due();
             RandomEvents.Off = false;
             var come = new Outcome();
-            yield return Until(() => RandomEvents.Events == 1, 10f, come);
+            // Longer than the 15 s after which a refused one is tried again.
+            yield return Until(() => RandomEvents.Events == 1, 20f, come);
             yield return Wait(3f);
             Check("O5 one supertornado comes, alone",
                   come.Ok && RandomEvents.Events == 1 && Engine.Vortexes.Count == 1 && Engine.Vortexes[0].Vortex.Entry.Plan.Kind == TornadoKind.Super,
-                  $"{RandomEvents.Events} events, {Engine.Vortexes.Count} tornados; {RandomEvents.Debug()}");
+                  $"{RandomEvents.Events} events, {Engine.Vortexes.Count} tornados; {OftenPlayers()}; {RandomEvents.Debug()}");
             Engine.End();
             yield return Frames(3);
         }
