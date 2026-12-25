@@ -13,11 +13,18 @@ namespace Disasters.Weather
         private const int Side = 601;
         private const double Edge = 1500, Cell = 5, Lowest = -25;
         private static ushort[] _bed;
-        private static byte[] _open;
+        private static byte[] _open, _reach, _paving;
+        private static ushort[] _way;
         private static bool _tried;
 
         /// <summary>Why there is no map, or null.</summary>
         internal static string Error { get; private set; }
+
+        /// <summary>Why there is no map of the ways into the streets, or null.</summary>
+        internal static string WayError { get; private set; }
+
+        /// <summary>The map of the ways is there.</summary>
+        internal static bool Ways => _way != null;
 
         /// <summary>Once, on the main thread, before anything asks.</summary>
         internal static void Load()
@@ -41,6 +48,69 @@ namespace Disasters.Weather
                 }
             }
             catch (Exception e) { Error = e.Message; }
+            LoadWays();
+        }
+
+        // Three planes: the path from today's sea round the houses (0.1 m), how much of the sea's waves gets there (x 255), and
+        // the road or square over the bed map (cm).
+        private static void LoadWays()
+        {
+            try
+            {
+                using (var packed = typeof(SeaDepth).Assembly.GetManifestResourceStream("way.bin.gz"))
+                using (var stream = new GZipStream(packed, CompressionMode.Decompress))
+                {
+                    var map = new byte[Side * Side * 4];
+                    for (int at = 0, read; at < map.Length; at += read)
+                        if ((read = stream.Read(map, at, map.Length - at)) == 0) throw new InvalidDataException($"only {at} bytes");
+                    var way = new ushort[Side * Side];
+                    var reach = new byte[Side * Side];
+                    var paving = new byte[Side * Side];
+                    for (int i = 0; i < way.Length; i++) way[i] = (ushort)(map[2 * i] | map[2 * i + 1] << 8);
+                    Array.Copy(map, 2 * way.Length, reach, 0, reach.Length);
+                    Array.Copy(map, 3 * way.Length, paving, 0, paving.Length);
+                    _reach = reach;
+                    _paving = paving;
+                    _way = way;
+                }
+            }
+            catch (Exception e) { WayError = e.Message; }
+        }
+
+        /// <summary>The path from today's sea to a place, round the houses, in metres.</summary>
+        internal static double Way(double x, double z)
+        {
+            var way = _way;
+            if (way == null || !Find(x, z, out int at, out double ax, out double az)) return 0;
+            return ((way[at] * (1 - az) + way[at + 1] * az) * (1 - ax) + (way[at + Side] * (1 - az) + way[at + Side + 1] * az) * ax) / 10;
+        }
+
+        /// <summary>How much of the sea's waves gets to a place, 0 to 1.</summary>
+        internal static double Reach(double x, double z) => Plane(_reach, x, z, 1) / 255;
+
+        /// <summary>Metres of road or square over the bed map at a place.</summary>
+        internal static double Paving(double x, double z) => Plane(_paving, x, z, 0) / 100;
+
+        // past: the plane's share past the map and without one.
+        private static double Plane(byte[] plane, double x, double z, double past)
+        {
+            if (plane == null || !Find(x, z, out int at, out double ax, out double az)) return past * 255;
+            return (plane[at] * (1 - az) + plane[at + 1] * az) * (1 - ax) + (plane[at + Side] * (1 - az) + plane[at + Side + 1] * az) * ax;
+        }
+
+        /// <summary>For <see cref="ShoreMap"/>, by the map's points [ix * 601 + iz]: the ground's height, paving and all, and
+        /// whether the point is all open to the sea. False without a map.</summary>
+        internal static bool Points(float[] ground, bool[] open)
+        {
+            var bed = _bed;
+            if (bed == null) return false;
+            var paving = _paving;
+            for (int i = 0; i < bed.Length; i++)
+            {
+                ground[i] = (float)(bed[i] / 10.0 + Lowest + (paving == null ? 0 : paving[i] / 100.0));
+                open[i] = _open[i] == 255;
+            }
+            return true;
         }
 
         /// <summary>Metres of water at the sea's level, waves aside; 0 on dry land. Not for a job: see the other.</summary>

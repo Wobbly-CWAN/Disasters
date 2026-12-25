@@ -16,6 +16,8 @@
     <EmbeddedResource Include="Sounds/*.ogg" LogicalName="%(Filename)%(Extension)" />
     <!-- The sea's map of the bed. -->
     <EmbeddedResource Include="Weather/Assets/bed.bin.gz" LogicalName="bed.bin.gz" />
+    <!-- The waves' ways into the streets. -->
+    <EmbeddedResource Include="Weather/Assets/way.bin.gz" LogicalName="way.bin.gz" />
     <EmbeddedResource Include="Icons/*.png" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
