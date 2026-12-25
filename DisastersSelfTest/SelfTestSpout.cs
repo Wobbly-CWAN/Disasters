@@ -153,8 +153,12 @@ namespace DisastersSelfTest
             var from = new Point2(sea.x, sea.z);
             var values = TornadoPlan.Natural(LookSeed, TornadoKind.Normal, from, Ground.Terrain, 78).Values();
             values.Speed = 4;
-            var plan = TornadoPlan.FromValues(values, new[] { from, new Point2(inland.x, inland.z) });
-            Engine.Start(plan, plan.PlannedArrival + 5);
+            // It starts this far along its path, so the path begins that far out to sea and the tornado begins at the sea point.
+            double age = values.Arrival + 5;
+            var seaward = Vector3.ProjectOnPlane(sea - inland, Vector3.up).normalized * (float)(age * values.Speed);
+            var lead = new Point2(sea.x + seaward.x, sea.z + seaward.z);
+            var plan = TornadoPlan.FromValues(values, new[] { lead, new Point2(inland.x, inland.z) });
+            Engine.Start(plan, age);
             yield return Wait(2f);
             if (Engine.Vortexes.Count == 0) { Check("spout crossing: the tornado is there", false); yield break; }
             int id = Engine.Vortexes[0].Vortex.Entry.Id;
