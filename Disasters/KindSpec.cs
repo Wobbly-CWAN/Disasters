@@ -5,15 +5,6 @@ namespace Disasters
     /// <summary>Stored and sent as a byte: never renumber.</summary>
     internal enum TornadoKind : byte { Normal = 0, Super = 1 }
 
-    /// <summary>Whether a tornado is a supertornado. Its own random stream, so it changes nothing else about a seed.</summary>
-    internal static class KindRoll
-    {
-        internal const double RandomEventChance = 0.08;
-
-        internal static TornadoKind Pick(uint seed, double chance) =>
-            new Rng(seed ^ 0x2f6e2b1).Next01() < chance ? TornadoKind.Super : TornadoKind.Normal;
-    }
-
     /// <summary>The numbers that make one kind of tornado: size, life, speed and distances. Metres, seconds, degrees.
     /// "Random" is one that comes by itself.</summary>
     internal sealed class KindSpec

@@ -1,5 +1,4 @@
-// Slices 5 and 6 without the game: B36 (when random events come), B37 (how many and what kind), B38 (who, from where and
-// when), the near-view numbers behind B39 to B42, and the flashes.
+// Slices 5 and 6 without the game: B37 (how many), B38 (who, from where and when), the near-view numbers behind B39 to B42, and the flashes.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,101 +11,12 @@ internal static class EventTests
     internal static void Run(Action<string, bool, string> check)
     {
         _check = check;
-        Gaps();
-        Conditions();
-        NaturalStorms();
         Counts();
         Members();
         ReAimed();
         HoldLimit();
         Near();
         Flashes();
-    }
-
-    // Seconds of ticking until the schedule fires, or -1.
-    private static double Until(EventSchedule s, Frequency f, double limit, bool eligible = true, bool busy = false)
-    {
-        for (double t = 1; t <= limit; t++)
-            if (s.Tick(1, f, eligible, busy, false) != EventTrigger.None) return t;
-        return -1;
-    }
-
-    private static void Gaps()
-    {
-        foreach (var f in new[] { Frequency.Rare, Frequency.Sometimes, Frequency.Often })
-        {
-            var s = new EventSchedule(1);
-            var gaps = new List<double>();
-            for (int i = 0; i < 2000; i++)
-            {
-                gaps.Add(Until(s, f, 10000));
-                s.Started();
-            }
-            double average = EventSchedule.AverageGap(f);
-            _check($"B36 {f}: gaps of 0.6 to 1.4 times {average / 60:F0} min",
-                gaps.Min() >= 0.6 * average - 1 && gaps.Max() <= 1.4 * average + 1 && Math.Abs(gaps.Average() - average) < 0.03 * average,
-                $"{gaps.Min():F0} to {gaps.Max():F0} s, mean {gaps.Average():F0}");
-        }
-    }
-
-    private static void Conditions()
-    {
-        _check("B36 none with Off", Until(new EventSchedule(2), Frequency.Off, 20000) < 0, "20000 s");
-        var off = new EventSchedule(2);
-        Until(off, Frequency.Off, 1800);
-        _check("B36 time with Off doesn't count", off.Tick(1, Frequency.Sometimes, true, false, false) == EventTrigger.None, "after 30 min Off");
-        _check("B36 none on a job or the menu", Until(new EventSchedule(2), Frequency.Often, 20000, eligible: false) < 0, "20000 s");
-        _check("B36 none while one is live", Until(new EventSchedule(2), Frequency.Often, 20000, busy: true) < 0, "20000 s");
-
-        // Time on a job doesn't count.
-        var plain = new EventSchedule(3);
-        double whole = Until(plain, Frequency.Sometimes, 10000);
-        var split = new EventSchedule(3);
-        Until(split, Frequency.Sometimes, 300);
-        Until(split, Frequency.Sometimes, 5000, eligible: false);
-        double rest = Until(split, Frequency.Sometimes, 10000);
-        _check("B36 only eligible time counts", Math.Abs(300 + rest - whole) <= 1, $"{300 + rest:F0} against {whole:F0} s");
-
-        var nobody = new EventSchedule(4);
-        Until(nobody, Frequency.Often, 10000);
-        nobody.Nobody();
-        double again = Until(nobody, Frequency.Often, 1000);
-        _check("B36 nobody to head for: again after 60 s", again >= 60 && again <= 61, $"{again:F0} s");
-    }
-
-    // Ticks a natural storm for 40 s; the second it fired on, or -1.
-    private static int Storm(EventSchedule s, bool eligible = true, bool busy = false)
-    {
-        s.Tick(1, Frequency.Sometimes, eligible, busy, false);
-        for (int t = 1; t <= 40; t++)
-            if (s.Tick(1, Frequency.Sometimes, eligible, busy, true) == EventTrigger.NaturalStorm) return t;
-        return -1;
-    }
-
-    private static void NaturalStorms()
-    {
-        int fired = 0;
-        var when = new HashSet<int>();
-        for (uint seed = 1; seed <= 2000; seed++)
-        {
-            int t = Storm(new EventSchedule(seed));
-            if (t < 0) continue;
-            fired++;
-            when.Add(t);
-        }
-        _check("B36 half the natural storms bring one, 20 s in", Math.Abs(fired - 1000) <= 70 && when.SetEquals(new[] { 20 }),
-            $"{fired} of 2000, at {string.Join(",", when)} s");
-        _check("B36 a natural storm brings none on a job or while one is live",
-            Enumerable.Range(1, 200).All(i => Storm(new EventSchedule((uint)i), eligible: false) < 0
-                                              && Storm(new EventSchedule((uint)i), busy: true) < 0), "200 seeds each");
-        int early = 0;
-        for (uint seed = 1; seed <= 200; seed++)
-        {
-            var s = new EventSchedule(seed);
-            s.Started();
-            if (Storm(s) >= 0) early++;
-        }
-        _check("B36 no storm event within 5 min of a random one", early == 0, $"{early} of 200");
     }
 
     private static List<TargetPlayer> Players(int count)
@@ -127,23 +37,7 @@ internal static class EventTests
         _check("B37 capped by the setting",
             Enumerable.Range(1, 500).All(i => RandomEvent.Count((uint)i, 1) == 1 && RandomEvent.Count((uint)i, 2) <= 2), "1 and 2");
 
-        int supers = 0, kept = 0, mixed = 0, off = 0;
-        var players = Players(2);
-        for (uint seed = 1; seed <= 2000; seed++)
-        {
-            bool super = KindRoll.Pick(seed, KindRoll.RandomEventChance) == TornadoKind.Super;
-            if (super) supers++;
-            // Building a path takes a while, so every super and one seed in ten of the rest.
-            if (!super && seed % 10 != 0) continue;
-            var three = RandomEvent.Build(seed, players, 3, true);
-            if (super && three.Count == RandomEvent.Count(seed, 3) && three[0].Plan.Kind == TornadoKind.Super) kept++;
-            if (three.Select(m => m.Plan.Kind).Distinct().Count() > 1) mixed++;
-            if (RandomEvent.Build(seed, players, 3, false).Any(m => m.Plan.Kind == TornadoKind.Super)) off++;
-        }
-        _check("B37 8% supertornados, at any setting", Math.Abs(supers - 160) <= 30, $"{supers} of 2000");
-        _check("B37 a supertornado comes with as many others as any", kept == supers && mixed > 0, $"{kept} of {supers}, {mixed} mixed groups");
-        _check("B37 none with supertornados off", off == 0, $"{off}");
-        _check("B37 nobody to head for: nothing", RandomEvent.Build(1, new List<TargetPlayer>(), 3, true).Count == 0, "no players");
+        _check("B37 nobody to head for: nothing", RandomEvent.Build(1, new List<TargetPlayer>(), 3, TornadoKind.Normal).Count == 0, "no players");
     }
 
     private static void Members()
@@ -155,7 +49,7 @@ internal static class EventTests
             double latest = 0;
             for (uint seed = 1; seed <= 600; seed++)
             {
-                var members = RandomEvent.Build(seed, players, 3, false);
+                var members = RandomEvent.Build(seed, players, 3, TornadoKind.Normal);
                 if (members.Count < 2) continue;
                 groups++;
                 if (members.Select(m => m.Target).Distinct().Count() != Math.Min(count, members.Count)) targets++;
@@ -198,7 +92,7 @@ internal static class EventTests
             }).ToList();
             foreach (bool kept in new[] { true, false })
             {
-                var group = RandomEvent.Build(seed, players, 3, false);
+                var group = RandomEvent.Build(seed, players, 3, TornadoKind.Normal);
                 if (group.Count < 3) { broken++; continue; }
                 var live = group.Select(m => new Neighbour { Plan = m.Plan, Born = m.Delay, Target = m.Target }).ToArray();
                 foreach (int i in Enumerable.Range(0, 3).OrderBy(i => live[i].Born + live[i].Plan.Buildup))

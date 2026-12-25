@@ -46,6 +46,9 @@ namespace Disasters
         private static ModScope _scope;
         private static IEnumerator _loading;
         private static bool _loadFailed;
+
+        /// <summary>No tornado can come: the model didn't load.</summary>
+        internal static bool Broken => _loadFailed;
         private static int _nextId = 1;
         private static uint _nextSeed;
         private static double _nextGate, _nextWaterGate;
@@ -438,7 +441,7 @@ namespace Disasters
         {
             if (Refusal(null) != null) return null;
             uint s = seed ?? NextSeed();
-            var chosen = kind ?? (Settings.Supertornados.Value ? KindRoll.Pick(s, KindRoll.RandomEventChance) : TornadoKind.Normal);
+            var chosen = kind ?? TornadoKind.Normal;
             var targets = Targets.Deal(Players(true), 1, new Rng(s ^ 0x1b873593));
             if (targets.Count == 0) return null;
             var plan = TornadoPlan.Natural(s, chosen, targets[0].Point, Ground.Terrain, height, Points());

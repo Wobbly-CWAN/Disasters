@@ -27,6 +27,7 @@ namespace Disasters
             Instance = this;
             Log.LogInfo($"Disasters on game {GameInfo.Version} ({GameInfo.Flavour})");
             Settings.Bind(this);
+            RandomEvents.Bind(this);
             TuningConfig.Bind(this);
             Log.LogInfo(TuningConfig.Changed());
             DisasterMenu.Bind(this);

@@ -114,7 +114,7 @@ internal static class SirenWarningTests
         var players = new[] { new TargetPlayer { Key = 1, HasPosition = true, Ground = double.NaN } };
         for (uint seed = 1; seed <= 400 && groups < 20; seed++)
         {
-            var members = RandomEvent.Build(seed, players, 5, true);
+            var members = RandomEvent.Build(seed, players, 5, TornadoKind.Normal);
             if (members.Count < 3) continue;
             groups++;
             var list = members.ConvertAll(m => new VortexEntry { Born = m.Delay + 40, Warning = 40, Siren = m.Delay <= 0 });

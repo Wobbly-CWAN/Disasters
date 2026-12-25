@@ -1,8 +1,9 @@
-// How often disasters come, without the game: B650 to B657, B659 and B663.
+// How often disasters come, without the game: B650 to B663.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Disasters;
 
 internal static class TimerTests
@@ -25,6 +26,10 @@ internal static class TimerTests
         Holding();
         Away();
         StartToStart();
+        OldSettings();
+        Page();
+        Kinds();
+        NoStorms();
     }
 
     private static bool Any(DisasterKind _) => true;
@@ -324,5 +329,84 @@ internal static class TimerTests
                 _check($"B663 {pace}, {name}: start to start", ok && quiet >= DisasterTimer.Rest - 1e-6,
                     $"mean {mean / 60:F1} min, least quiet {quiet / 60:F1} min");
             }
+    }
+
+    private static string Source(string name)
+    {
+        using var stream = typeof(TimerTests).Assembly.GetManifestResourceStream(name);
+        return stream == null ? "" : new System.IO.StreamReader(stream).ReadToEnd();
+    }
+
+    private static void OldSettings()
+    {
+        var want = new[]
+        {
+            (Frequency.Off, Pace.Off), (Frequency.Rare, Pace.Sometimes), (Frequency.Sometimes, Pace.Often), (Frequency.Often, Pace.VeryOften),
+        };
+        var wrong = want.Where(w => OldPace.From(w.Item1) != w.Item2).Select(w => $"{w.Item1} -> {OldPace.From(w.Item1)}").ToList();
+        _check("B658 the four old choices map to the new levels", wrong.Count == 0, string.Join(", ", wrong));
+        string source = Source("rule/outside/Settings.cs");
+        int at = source.IndexOf("internal static void CarryOver()", StringComparison.Ordinal);
+        string body = at < 0 ? "" : source.Substring(at);
+        _check("B658 carried over once: asked, then set",
+            Regex.IsMatch(body, @"Carried\.Value \|\|") && body.Contains("Carried.Value = true;") && body.Contains("OldPace.From(Old.Value)")
+            && source.Contains("File.WorldChanged += CarryOver;"), at < 0 ? "no CarryOver" : "");
+    }
+
+    // The string literals of a source, its comment lines aside.
+    private static List<string> Literals(string source) =>
+        Regex.Matches(string.Join("\n", source.Split('\n').Where(l => !l.TrimStart().StartsWith("//"))), "\"(?:[^\"\\\\\n]|\\\\.)*\"")
+            .Select(m => m.Value).ToList();
+
+    private static void Page()
+    {
+        string source = Source("rule/outside/Settings.cs");
+        var sliders = Regex.Matches(source, "page\\.Slider\\(\"Chance of a (\\w+)\"").Select(m => m.Groups[1].Value).ToList();
+        var kinds = Enum.GetNames(typeof(DisasterKind)).Select(n => n.ToLowerInvariant()).ToList();
+        _check("B660 one chance slider per kind", sliders.SequenceEqual(kinds), string.Join(", ", sliders));
+
+        // The note is written in two pieces.
+        string joined = Regex.Replace(source, "\"\\s*\\+\\s*\"", "");
+        bool numbers = joined.Contains($"Often: {DisasterTimer.Average(Pace.Often) / 60:F0} minutes.")
+            && joined.Contains($"Sometimes: {DisasterTimer.Average(Pace.Sometimes) / 3600:F0} hours.")
+            && joined.Contains($"Rare: {DisasterTimer.Average(Pace.Rare) / 3600:F0} hours.")
+            && joined.Contains($"Very rare: {DisasterTimer.Average(Pace.VeryRare) / 3600:F0} hours.")
+            && joined.Contains("Very often: 15 to 20 minutes.")
+            && DisasterTimer.Average(Pace.VeryOften) >= 15 * 60 && DisasterTimer.Average(Pace.VeryOften) <= 20 * 60;
+        _check("B660 the note's times are the timer's", numbers, "");
+        int at = joined.IndexOf("const string floodsHelp", StringComparison.Ordinal);
+        _check("B660 the Floods note names the chance slider",
+            at >= 0 && joined.Substring(at, joined.IndexOf(';', joined.IndexOf("Off:", at)) - at).Contains("Chance of a flood"), "");
+        var odd = Literals(source).Where(l => l.Any(c => c > 126)).ToList();
+        _check("B660 the page's texts are ASCII", odd.Count == 0 && Literals(source).Count > 30, string.Join(" ", odd));
+
+        var assembly = typeof(TimerTests).Assembly;
+        var files = assembly.GetManifestResourceNames()
+            .Where(n => n.EndsWith(".cs") && (n.StartsWith("rule/outside/") && !n.StartsWith("rule/outside/Water/") || n.StartsWith("source/")))
+            .ToList();
+        var named = files.Where(f => Literals(Source(f)).Any(l => l.IndexOf("tsunami", StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+        _check("B660 no text names a tsunami", files.Count > 50 && named.Count == 0, $"{files.Count} sources; {string.Join(", ", named)}");
+    }
+
+    private static void Kinds()
+    {
+        var players = new List<TargetPlayer> { new TargetPlayer { Key = 1, HasPosition = true, Y = 20, Ground = 19 } };
+        int wrong = 0, supers = 0;
+        for (uint seed = 1; seed <= 500; seed++)
+        {
+            var members = RandomEvent.Build(seed, players, 5, TornadoKind.Super);
+            if (members.Count != 1 || members[0].Plan.Kind != TornadoKind.Super) wrong++;
+        }
+        for (uint seed = 1; seed <= 2000; seed++)
+            supers += RandomEvent.Build(seed, players, 3, TornadoKind.Normal).Count(m => m.Plan.Kind == TornadoKind.Super);
+        _check("B661 a supertornado comes alone, and no other kind brings one", wrong == 0 && supers == 0,
+            $"{wrong} of 500 not one super; {supers} supers in 2000 normal events");
+    }
+
+    private static void NoStorms()
+    {
+        string source = Source("rule/outside/RandomEvents.cs");
+        _check("B662 natural storms do nothing to the timer",
+            source.Length > 0 && !source.Contains("IsStorm") && !source.Contains("Storm.Find"), $"{source.Length} characters");
     }
 }

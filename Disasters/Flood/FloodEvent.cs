@@ -43,6 +43,10 @@ namespace Disasters.Flood
         /// <summary>Its warning has the sirens, and from where they start.</summary>
         internal static bool Siren => _siren;
         internal static Vector3 From => _from;
+        /// <summary>How many have begun, ever: one asked for has begun when this has grown.</summary>
+        internal static int Begun { get; private set; }
+        /// <summary>No flood can be held in this world any more.</summary>
+        internal static bool Broken => _failed || HighWater.Failed;
         /// <summary>Why the last summon started nothing, or null.</summary>
         internal static string LastRefusal { get; private set; }
 
@@ -127,6 +131,7 @@ namespace Disasters.Flood
             _siren = Sirens.Free;
             _from = (asked.Presser?.Position ?? Net.LocalPlayers.Select(p => p.Position).FirstOrDefault(p => p.HasValue)) ?? Vector3.zero;
             _run = new FloodRun(plan, asked.Fast);
+            Begun++;
             // The road: planks and crates come from a few decimetres of water in the street.
             HighWater.DebrisFrom = plan.Streets - 0.5;
             _rateAt = Time.fixedTime;

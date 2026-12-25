@@ -32,7 +32,7 @@ internal static partial class Tests
         void Add(string name, int cost, Action run) => units.Add(new Unit { Name = name, Cost = cost, Run = run });
 
         Add("spawn", 20, () => SpawnTests.Run(Check));
-        Add("rolls", 2, () => { Rolls(); B4(); B43(); });
+        Add("rolls", 2, () => { B4(); B43(); });
         Add("catch", 15, () => CatchTests.Run(Check));
         Add("player", 25, () => PlayerTests.Run(Check));
         Add("climb", 15, () => ClimbTests.Run(Check));
@@ -56,7 +56,6 @@ internal static partial class Tests
         Add("backup", 1, () => BackupTests.Run(Check));
         Add("longer", 25, () => LongerTests.Run(Check));
         Add("sound", 2, () => { IconTests.Run(Check); Loudness(); });
-        Add("unchanged", 8, Unchanged);
         Add("flood", 6, () => DisastersTests.FloodTests.Run(Check));
         Add("flood-event", 8, () => DisastersTests.FloodEventTests.Run(Check));
         Add("weather-rule", 1, () => DisastersTests.Weather.RuleTests.Run(Check));
