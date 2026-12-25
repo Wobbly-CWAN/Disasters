@@ -1081,7 +1081,7 @@ namespace DisastersSelfTest
             var settings = UnityEngine.Object.FindObjectsOfType<UIOptionsMenuSettingBase>().Select(r => r.name).ToList();
             string[] wanted =
             {
-                "Disasters on in this world", "Tornados", "How often by themselves", "Most tornados at once", "Supertornados",
+                "Disasters on in this world", "Tornados", "How often disasters come", "Most tornados at once", "Supertornados",
             };
             Check("B138 the world's page has every setting", wanted.All(n => settings.Contains("Row: " + n)), string.Join(" | ", settings));
             yield return Shot("bigger-settings");
