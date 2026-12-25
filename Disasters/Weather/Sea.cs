@@ -10,7 +10,7 @@ namespace Disasters.Weather
     /// <summary>The waves: how high they are, the boats on them and the picture. A fault here stops the waves only.</summary>
     internal static partial class Sea
     {
-        private const double On = 0.2, Off = 0.1, WeatherEvery = 0.5;
+        private const double WeatherEvery = 0.5;
 
         private static readonly SeaStrength Rough = new SeaStrength();
         private static bool _live, _failed, _noRain;
@@ -84,7 +84,7 @@ namespace Disasters.Weather
                 WaveField.Set(Rough.Height, Tuning.WaveLength);
                 if (!allowed && Rough.Height <= 0) { End(); return; }
                 _live = true;
-                Waves = Rough.Height >= (Waves ? Off : On);
+                Waves = SeaStrength.Up(Waves, Rough.Height, Rough.Goal);
                 if (Waves) WaveView.Start(); else WaveView.Stop();
                 Drawn = Waves && WaveView.Ready;
                 // Its own try inside: a fault stops the spray only.

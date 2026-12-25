@@ -441,6 +441,9 @@ namespace Disasters.Weather
             _hid = true;
             _tile.forceRenderingOff = true;
             var at = new Vector3(view.X, _tile.transform.position.y, view.Z);
+            // The game's slow bob while the waves are low, so that the hand-back can't be seen.
+            if (sea.HasProperty("_WaveMovement"))
+                at.y += sea.GetFloat("_WaveMovement") * Mathf.Sin(Time.timeSinceLevelLoad) * (float)(1 - SeaShape.Smooth(0.2, 1, Sea.Height));
             int layer = _tile.gameObject.layer;
             // The game's own material, never written to; its block carries the reflection, and the game's bob is off.
             _tile.GetPropertyBlock(_block);

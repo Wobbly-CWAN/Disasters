@@ -7,6 +7,8 @@ namespace Disasters.Weather
     internal sealed class SeaStrength
     {
         internal const double Most = 3;
+        /// <summary>Waves this high hold boats and are drawn.</summary>
+        private const double On = 0.2, Rest = 0.001;
         // The height follows no faster, so a slider doesn't throw boats; "wavenow" gets there in 10 s at most.
         private const double HeightRate = 1, NowRate = Most / 10;
 
@@ -14,6 +16,8 @@ namespace Disasters.Weather
         internal double Target { get; private set; }
         /// <summary>The waves' height in metres, as really met.</summary>
         internal double Height { get; private set; }
+        /// <summary>The height the sea is on its way to.</summary>
+        internal double Goal { get; private set; }
         private double _asked;
 
         /// <summary>For a flood or a tsunami: the sea is at least this rough. Null takes it back.</summary>
@@ -28,6 +32,10 @@ namespace Disasters.Weather
             return s <= 1 ? calm + (rain - calm) * s : s <= 2 ? rain + (storm - rain) * (s - 1) : storm + (disaster - storm) * (s - 2);
         }
 
+        /// <summary>Drawn from <see cref="On"/> upwards; given back once the sea has come to rest under it.</summary>
+        internal static bool Up(bool was, double height, double goal) =>
+            height >= On || was && !(goal < On && Math.Abs(height - goal) <= Rest);
+
         /// <param name="allowed">Off: the sea goes flat.</param>
         /// <param name="weather">What the weather asks for.</param>
         /// <param name="now">Above 0 replaces the weather.</param>
@@ -37,7 +45,7 @@ namespace Disasters.Weather
         {
             if (!allowed)
             {
-                Strength = Target = 0;
+                Strength = Target = Goal = 0;
                 Height = Towards(Height, 0, HeightRate * seconds);
                 return;
             }
@@ -45,12 +53,13 @@ namespace Disasters.Weather
             double rate = (Target > Strength ? 2 : 1) / time;
             if (now > 0) rate = Math.Max(rate, NowRate);
             Strength = Towards(Strength, Target, rate * seconds);
+            Goal = Math.Min(SeaShape.Most, Metres(Target, calm, rain, storm, disaster) * waves);
             Height = Towards(Height, Math.Min(SeaShape.Most, Metres(Strength, calm, rain, storm, disaster) * waves), HeightRate * seconds);
         }
 
         internal void Reset()
         {
-            Strength = Target = Height = 0;
+            Strength = Target = Height = Goal = 0;
             _asked = 0;
         }
 
