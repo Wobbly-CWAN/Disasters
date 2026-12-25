@@ -2,6 +2,9 @@ using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using ModdingToolkit;
+#if NET6_0_OR_GREATER
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+#endif
 
 namespace Disasters
 {
@@ -14,6 +17,10 @@ namespace Disasters
         /// <summary>A mesh puff's own width; particle size multiplies it.</summary>
         private readonly float _unit = 1f;
         private int _count;
+#if NET6_0_OR_GREATER
+        // The game's own array, kept: ours would be copied whole into a new one every frame.
+        private Il2CppStructArray<ParticleSystem.Particle> _kept;
+#endif
 
         internal int Shown { get; private set; }
         internal ParticleSystem System => _system;
@@ -79,6 +86,18 @@ namespace Disasters
             if (_look.Cutout) { size *= alpha; alpha = 1; }
             colour.a = (float)alpha;
             var p = _particles[_count];
+#if NET6_0_OR_GREATER
+            // The fields themselves: each setter would be a call into the game, and this is all these do.
+            float big = (float)size / _unit;
+            p.m_Position = position;
+            p.m_Velocity = velocity;
+            p.m_StartSize = new Vector3 { x = big, y = big, z = big };
+            p.m_StartColor = new Color32 { r = Byte(colour.r), g = Byte(colour.g), b = Byte(colour.b), a = Byte(colour.a) };
+            p.m_Rotation = new Vector3 { z = (float)turn * Mathf.Deg2Rad };
+            p.m_Flags |= (uint)ParticleSystem.Particle.Flags.Rotation3D;
+            p.m_StartLifetime = 1000f;
+            p.m_Lifetime = 1000f;
+#else
             p.position = position;
             p.velocity = velocity;   // for its direction only: nothing here moves by itself
             p.startSize = (float)size / _unit;
@@ -86,12 +105,24 @@ namespace Disasters
             p.rotation3D = new Vector3(0f, 0f, (float)turn);
             p.startLifetime = 1000f;
             p.remainingLifetime = 1000f;
+#endif
             _particles[_count++] = p;
         }
 
+#if NET6_0_OR_GREATER
+        // As Unity makes a Color32 of a Color, without asking it.
+        private static byte Byte(float share) => (byte)Math.Round(Math.Max(0f, Math.Min(1f, share)) * 255f);
+#endif
+
         internal void Flush()
         {
+#if NET6_0_OR_GREATER
+            if (_kept == null) _kept = new Il2CppStructArray<ParticleSystem.Particle>(_particles.Length);
+            _particles.AsSpan(0, _count).CopyTo(_kept.AsSpan());
+            _system.SetParticles(_kept, _count);
+#else
             _system.SetParticles(_particles, _count);
+#endif
             Shown = _count;
             _count = 0;
         }
