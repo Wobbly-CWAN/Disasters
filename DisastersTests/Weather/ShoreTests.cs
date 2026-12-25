@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Disasters.Water;
 using Disasters.Weather;
 
@@ -25,6 +28,14 @@ namespace DisastersTests.Weather
             Drawn();
             NoStep();
             Stops();
+            // The streets, under a flood over the city.
+            Sea.SetLevel(Flood);
+            ShoreMap.Build(Flood);
+            DrawnInland();
+            Sea.SetLevel(Sea.Flat);
+            Heights();
+            Inland();
+            Calmer();
         }
 
         private static void Maps()
@@ -95,10 +106,10 @@ namespace DisastersTests.Weather
                         SeaShape.Turns(t, turned);
                         int row = i % 30;
                         double a = sea.Picture(x, z, turned, place.Depth, row, true, out double ax, out double az, out double al);
-                        double b = sea.Picture(x, z, turned, place, row, true, out double bx, out double bz, out double bl, out double share);
+                        double b = sea.Picture(x, z, turned, place, row, true, out double bx, out double bz, out double bl, out var washed);
                         if (!Same(old.Y, now.Y) || !Same(old.Gx, now.Gx) || !Same(old.Gz, now.Gz) || !Same(old.Ux, now.Ux) || !Same(old.Uz, now.Uz)
                             || !Same(old.Uy, now.Uy) || !Same(old.White, now.White) || !Same(sea.HeightAt(x, z, t, place.Depth), sea.HeightAt(x, z, t, place))
-                            || !Same(a, b) || !Same(ax, bx) || !Same(az, bz) || !Same(al, bl) || share != 0) shore++;
+                            || !Same(a, b) || !Same(ax, bx) || !Same(az, bz) || !Same(al, bl) || washed.B != 0 || washed.Sea != 1) shore++;
                     }
                 }
             }
@@ -231,6 +242,215 @@ namespace DisastersTests.Weather
             ShoreMap.Build(Sea.Flat);
             _check("B604 no water over a respawn stop high enough for the level, in 600 s at 16 m", wet.Count == 0 && checks > 20,
                    string.Join("; ", wet) + $" {checks} checks");
+        }
+
+        private const double Flood = 43.3;
+
+        // Road points of the city or the village, from the island's scan; null without one.
+        private static List<(double X, double Y, double Z)> Roads(bool city)
+        {
+            string file = Environment.GetEnvironmentVariable("WW_SCAN");
+            if (file == null || !File.Exists(file)) return null;
+            double west = city ? -460 : 230, east = city ? 60 : 600, south = city ? -480 : -60, north = city ? 0 : 290;
+            using var scan = JsonDocument.Parse(File.ReadAllBytes(file));
+            return scan.RootElement.EnumerateArray()
+                .Where(o => !o.GetProperty("scene").GetString().Contains("Special")
+                            && o.GetProperty("hit").EnumerateArray().Any(h => h.GetString() == "RoadNodeBase"))
+                .Select(o => o.GetProperty("pos"))
+                .Select(p => (X: p[0].GetDouble(), Y: p[1].GetDouble(), Z: p[2].GetDouble()))
+                .Where(p => p.X >= west && p.X <= east && p.Z >= south && p.Z <= north
+                            && p.Y - SeaDepth.Bed(p.X, p.Z) > -0.3 && p.Y - SeaDepth.Bed(p.X, p.Z) < 2.5).ToList();
+        }
+
+        private static void Skip(string name) => Console.WriteLine($"SKIP {name}: WW_SCAN names no scan of the island");
+
+        // A place with so much water over its road, under a raised sea.
+        private static ShorePoint Road((double X, double Y, double Z) p, double water)
+        {
+            SeaDepth.Shore(p.X, p.Z, Flood, out var place);
+            place.Depth = water;
+            return place;
+        }
+
+        private static void DrawnInland()
+        {
+            var turned = new double[SeaShape.Turned];
+            var rnd = new Random(11);
+            double off = 0, most = 0;
+            int places = 0, mixed = 0;
+            var sea = new SeaShape(16, 1);
+            var low = new SeaShape(3, 1);
+            SeaShape.Turns(77.7, turned);
+            while (places < 20000)
+            {
+                double x = rnd.NextDouble() * 2400 - 1200, z = rnd.NextDouble() * 2400 - 1200;
+                SeaDepth.Shore(x, z, Flood, out var place);
+                if (place.Open >= 1 || (place.Depth <= 0 && place.Off > 20)) continue;
+                places++;
+                if (place.Open > 0.6) mixed++;
+                var shape = places % 2 == 0 ? sea : low;
+                shape.At(x, z, 77.7, place, null, out var water);
+                double drawn = shape.Picture(x, z, turned, place, 0, true, out _, out _, out _, out _);
+                off = Math.Max(off, Math.Max(Math.Abs(drawn - water.Y), Math.Abs(shape.HeightAt(x, z, 77.7, place) - water.Y)));
+                if (place.Open <= 0.6) most = Math.Max(most, Math.Abs(water.Y));
+            }
+            _check("B602 the drawn street is the water that carries, within 1 cm", SeaDepth.Ways && off < 0.01 && mixed > 100 && most > 1,
+                   $"off {off:E1} m, {mixed} where the two seas mix, street waves to {most:F2} m");
+        }
+
+        // Plan section 1: the street waves' height at road points, 10th, 50th and 90th percentile, at sea 16.
+        private static void Heights()
+        {
+            const string name = "B605 the street waves' height at road points matches the plan's table within 10 %";
+            const string houses = "B605 inside houses no crest is over 0.35 m, the most the sums can give there";
+            var sea = new SeaShape(16, 1);
+            var turned = new double[SeaShape.Turned];
+            var wrong = new List<string>();
+            var got = new List<string>();
+            foreach (bool city in new[] { true, false })
+            {
+                var roads = Roads(city);
+                if (roads == null)
+                {
+                    Skip(name);
+                    break;
+                }
+                double[][] want = city ? new[] { new[] { 0.29, 0.34, 0.37 }, new[] { 0.58, 0.68, 0.75 }, new[] { 1.45, 1.70, 1.86 } }
+                                       : new[] { new[] { 0.33, 0.34, 0.35 }, new[] { 0.66, 0.68, 0.69 }, new[] { 1.65, 1.70, 1.73 } };
+                double[] water = { 0.5, 1, 2.5 };
+                for (int d = 0; d < 3; d++)
+                {
+                    var high = roads.Select(p =>
+                    {
+                        sea.Picture(p.X, p.Z, turned, Road(p, water[d]), 0, true, out _, out _, out _, out var washed);
+                        return washed.High;
+                    }).OrderBy(h => h).ToList();
+                    for (int q = 0; q < 3; q++)
+                    {
+                        double mine = high[high.Count * (1 + 4 * q) / 10];
+                        got.Add($"{mine:F2}");
+                        if (Math.Abs(mine / want[d][q] - 1) > 0.1) wrong.Add($"{(city ? "city" : "village")} {water[d]} m p{10 + 40 * q}: {mine:F2}");
+                    }
+                }
+            }
+            if (got.Count > 0) _check(name, wrong.Count == 0, string.Join("; ", wrong) + " got " + string.Join(" ", got));
+
+            var rnd = new Random(12);
+            double crest = 0;
+            int inside = 0;
+            for (int i = 0; i < 2000000 && inside < 500; i++)
+            {
+                double x = rnd.NextDouble() * 2400 - 1200, z = rnd.NextDouble() * 2400 - 1200;
+                if (SeaDepth.Reach(x, z) > 0.12) continue;
+                SeaDepth.Shore(x, z, Flood, out var place);
+                if (place.Open > 0.6 || place.Depth <= 0.3) continue;
+                inside++;
+                for (double t = 0; t < 60; t += 0.2) crest = Math.Max(crest, sea.HeightAt(x, z, t, place));
+            }
+            if (inside == 0) Console.WriteLine($"SKIP {houses}: no such place found");
+            else _check(houses, crest <= 0.35, $"{crest:F2} m at {inside} places");
+        }
+
+        private static void Inland()
+        {
+            const string name = "B606 the street waves run inland: the crest is later where the way is longer";
+            var roads = Roads(true);
+            if (roads == null)
+            {
+                Skip(name);
+                return;
+            }
+            var sea = new SeaShape(16, 1);
+            int tried = 0, later = 0;
+            for (int i = 0; i < roads.Count && tried < 200; i += Math.Max(1, roads.Count / 600))
+            {
+                var p = roads[i];
+                var here = Road(p, 2.5);
+                double length = Math.Sqrt(here.Wx * here.Wx + here.Wz * here.Wz);
+                if (here.Open > 0.6 || length < 0.5) continue;
+                double x = p.X + 4 * here.Wx / length, z = p.Z + 4 * here.Wz / length;
+                var there = Road((x, p.Y, z), 2.5);
+                if (there.Way - here.Way < 2) continue;
+                tried++;
+                var a = new double[600];
+                var b = new double[600];
+                for (int k = 0; k < 600; k++)
+                {
+                    a[k] = sea.HeightAt(p.X, p.Z, k * 0.1, here);
+                    b[k] = sea.HeightAt(x, z, k * 0.1, there);
+                }
+                // The shift in time that fits the two best.
+                int best = 0;
+                double fits = double.MinValue;
+                for (int lag = -15; lag <= 15; lag++)
+                {
+                    double sum = 0;
+                    for (int k = 20; k < 580; k++) sum += a[k] * b[k + lag];
+                    if (sum > fits) { fits = sum; best = lag; }
+                }
+                if (best > 0) later++;
+            }
+            _check(name, tried >= 100 && later >= tried * 0.95, $"{later} of {tried}");
+        }
+
+        private static void Calmer()
+        {
+            var rnd = new Random(13);
+            var places = new List<(double X, double Z, ShorePoint Place)>();
+            while (places.Count < 200)
+            {
+                double x = rnd.NextDouble() * 500 - 450, z = rnd.NextDouble() * 500 - 480;
+                SeaDepth.Shore(x, z, Flood, out var place);
+                if (place.Open <= 0.6 && place.Depth > 1) places.Add((x, z, place));
+            }
+            double Most(double height)
+            {
+                var sea = new SeaShape(height, 1);
+                double sum = 0;
+                foreach (var (x, z, place) in places)
+                {
+                    double most = 0;
+                    for (double t = 0; t < 60; t += 0.25) most = Math.Max(most, Math.Abs(sea.HeightAt(x, z, t, place)));
+                    sum = Math.Max(sum, most);
+                }
+                return sum;
+            }
+            double last = double.MaxValue;
+            var rose = new List<string>();
+            foreach (double height in new[] { 16.0, 12, 8, 5, 3, 1.5, 0.5, 0.2 })
+            {
+                double now = Most(height);
+                if (now > last + 1e-9) rose.Add($"at {height}");
+                last = now;
+            }
+            _check("B607 as the sea goes down the street waves never rise, and are under 0.05 m at 0.2", rose.Count == 0 && last < 0.05,
+                   string.Join(" ", rose) + $" {last:F3} m at the end");
+
+            double streets = Tuning.WaveStreets, high = Tuning.WaveStreetHigh, deep = Tuning.WaveStreetDeep, held = Tuning.WaveShelter,
+                   shore = Tuning.WaveShore;
+            Tuning.WaveStreets = 2;
+            Tuning.WaveStreetHigh = 5;
+            Tuning.WaveStreetDeep = 1;
+            Tuning.WaveShelter = 0;
+            Tuning.WaveShore = 2;
+            var big = new SeaShape(20, 1);
+            double crest = 0;
+            foreach (var (x, z, place) in places)
+            {
+                var far = place;
+                far.Depth = 8;
+                foreach (var one in new[] { place, far })
+                    for (double t = 0; t < 120; t += 0.2) crest = Math.Max(crest, big.HeightAt(x, z, t, one));
+            }
+            _check("B604 no street crest over 2.2 m with every setting at its most", crest <= 2.2 && crest > 1.5, $"{crest:F3} m");
+            Tuning.WaveStreets = 0;
+            double flat = Most(16);
+            Tuning.WaveStreets = streets;
+            Tuning.WaveStreetHigh = high;
+            Tuning.WaveStreetDeep = deep;
+            Tuning.WaveShelter = held;
+            Tuning.WaveShore = shore;
+            _check("B607 wavestreets 0: the water in the streets is flat", flat == 0, $"{flat:E1} m");
         }
 
         private static void Waterline()

@@ -118,11 +118,25 @@ namespace Disasters.Weather
         internal static void Shore(double x, double z, double level, out ShorePoint s)
         {
             s = default;
+            Refresh(x, z, level, ref s);
+        }
+
+        /// <summary>The same into a point that may hold this place's answer at another level: its way is kept.</summary>
+        internal static void Refresh(double x, double z, double level, ref ShorePoint s)
+        {
             bool raised = level > Sea.Flat;
             s.Depth = At(x, z, level);
-            if (raised) s.Depth = Math.Max(0, s.Depth - Paving(x, z));
+            s.Paving = raised ? Paving(x, z) : 0;
+            if (raised) s.Depth = Math.Max(0, s.Depth - s.Paving);
             s.Open = Open(x, z, level);
             s.Off = ShoreMap.Off(x, z);
+            if (s.Ways || !(s.Open < 1) || _way == null) return;
+            s.Ways = true;
+            s.Way = Way(x, z);
+            s.Reach = Reach(x, z);
+            // How the path grows, not made one long: the chain rule.
+            s.Wx = (Way(x + Cell, z) - Way(x - Cell, z)) / (2 * Cell);
+            s.Wz = (Way(x, z + Cell) - Way(x, z - Cell)) / (2 * Cell);
         }
 
         /// <summary>Metres of water at the sea's level, waves aside; 0 on dry land. Not for a job: see the other.</summary>

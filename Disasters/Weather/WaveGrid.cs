@@ -9,7 +9,7 @@ namespace Disasters.Weather
         internal readonly float[] Positions = new float[WaveGrid.Points * 3], Normals = new float[WaveGrid.Points * 3],
             Uv = new float[WaveGrid.Points * 2];
         // Where each wave is in its round, for the fill.
-        internal readonly double[] Turned = new double[SeaShape.Count], ChopTurned = new double[4];
+        internal readonly double[] Turned = new double[SeaShape.Turned], ChopTurned = new double[4];
         internal readonly byte[] Colours = new byte[WaveGrid.Points * 4];
 
         // The near points only, from here on: by picture (WaveLay's numbers) its coordinates, patches and opacity, set for the
@@ -384,7 +384,7 @@ namespace Disasters.Weather
             sheet.Relaid = cx != sheet.LaidX || cz != sheet.LaidZ;
             if (sheet.Relaid) Laying(sheet, cx, cz);
             double level = look.Level > 0 ? look.Level : Sea.Flat;
-            if (sheet.Relaid || level != sheet.LaidLevel || sheet.Waterline != ShoreMap.Current) Deepen(sheet, level);
+            if (sheet.Relaid || level != sheet.LaidLevel || sheet.Waterline != ShoreMap.Current) Deepen(sheet, level, sheet.Relaid);
             // The ripples' and streaks' patches drift with the wind, slowly enough for every 8th fill.
             if (sheet.Relaid || ++sheet.Drifted >= 8) Drift(sheet, t);
             var chopTurned = sheet.ChopTurned;
@@ -403,9 +403,9 @@ namespace Disasters.Weather
                     {
                         ref readonly var place = ref sheet.Place[k];
                         double depth = place.Depth, open = place.Open, lost;
-                        y = sea.Picture(wx, wz, turned, place, Rows[k], Leans[k], out gx, out gz, out lost, out double shore);
+                        y = sea.Picture(wx, wz, turned, place, Rows[k], Leans[k], out gx, out gz, out lost, out var washed);
                         // What hits a boat, from the big waves alone.
-                        double hits = SeaShape.White(y, gz, height);
+                        double hits = SeaShape.White(y, gz, height) * washed.Sea;
                         if (lost > 1e-6)
                         {
                             double tall = Math.Sqrt(0.35 * lost) * Smooth(200, 500, away);
@@ -416,11 +416,16 @@ namespace Disasters.Weather
                             }
                         }
                         // The crest's measure, -1 in a trough and 1 on a crest, and the big waves' slope.
-                        double cu = height > 0 ? 2 * y / height : 0, bgx = gx, bgz = gz;
+                        double cu = height > 0 ? 2 * y * washed.Sea / height : 0, bgx = gx, bgz = gz;
                         if (k < NearPoints && away < ChopTo && depth > 0.05)
                         {
                             double close_ = 1 - Smooth(ChopFrom, ChopTo, away);
-                            Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * ChopStrength(height, depth, ripples, open), ref y, ref gx, ref gz);
+                            double strength = ChopStrength(height, depth, ripples, open);
+                            // In the streets by their own waves' height.
+                            if (washed.Sea < 1 && height > 0)
+                                strength = washed.Sea * strength + (1 - washed.Sea) * 0.09 * Smooth(0, 3, height) * Math.Min(1, ripples)
+                                           * Math.Min(0.4, 0.3 * washed.High);
+                            Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * strength, ref y, ref gx, ref gz);
                         }
                         double edge = Edge[k] * (1 - Smooth(WorldFade, Rim, Math.Max(Math.Abs(wx), Math.Abs(wz))));
                         y *= edge;
@@ -428,7 +433,7 @@ namespace Disasters.Weather
                         gz *= edge;
                         // Where the run-up lies on the sand.
                         double ground = sheet.Ground[k];
-                        bool over = shore > 0 && depth <= 0.05 && y > ground - 0.3;
+                        bool over = washed.B > 0 && depth <= 0.05 && y > ground - 0.3;
                         // Land has no storm's dark; a flat sea none either.
                         if ((depth > 0.05 || over) && height > 0)
                         {
@@ -442,7 +447,8 @@ namespace Disasters.Weather
                             if (lit > 0) Over_(0.08, 0.47, 0.55, lit, ref r, ref g, ref b, ref alpha);
                             double white = Math.Max(cu > crestAt ? Smooth(crestAt, crestAt + 0.45, cu) * high * look.Foam : 0,
                                                     hits * Math.Max(look.Foam, 0.6));
-                            if (shore > 0 && k < NearPoints) white = Math.Max(white, SeaShape.EdgeWhite(shore, height, y - ground));
+                            if (washed.Sea < 1) white = Math.Max(white, SeaShape.StreetWhite(washed, place, bgx, bgz, look.Foam));
+                            if (washed.B > 0 && k < NearPoints) white = Math.Max(white, SeaShape.EdgeWhite(washed.B, height, y - ground));
                             white = white > 1 ? 1 : white;
                             double up = eye.Y - y, shows = fog.Factor(Math.Sqrt(away * away + up * up));
                             if (k < NearPoints)
@@ -577,15 +583,16 @@ namespace Disasters.Weather
         }
 
         // Every point's place as the sea asks about it, at a level: again only when either or the map of the waterline moved.
-        private static void Deepen(WaveSheet sheet, double level)
+        private static void Deepen(WaveSheet sheet, double level, bool moved)
         {
             sheet.LaidLevel = level;
             sheet.Waterline = ShoreMap.Current;
             for (int k = 0; k < Inner; k++)
             {
                 double x = sheet.Wx[k], z = sheet.Wz[k];
-                SeaDepth.Shore(x, z, level, out var place);
-                sheet.Place[k] = place;
+                if (moved) sheet.Place[k] = default;
+                SeaDepth.Refresh(x, z, level, ref sheet.Place[k]);
+                ref readonly var place = ref sheet.Place[k];
                 sheet.Ground[k] = k < NearPoints && (place.Off < ShoreMap.Far || place.Depth < 5)
                     ? (float)(SeaDepth.Bed(x, z) + SeaDepth.Paving(x, z) - level) : -100;
             }

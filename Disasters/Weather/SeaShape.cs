@@ -223,13 +223,16 @@ namespace Disasters.Weather
         }
 
         /// <summary>How long <see cref="Turns"/>' array has to be.</summary>
-        internal const int Turned = Count;
+        internal const int Turned = Count + Streets;
 
         /// <summary>For <see cref="Picture(double, double, double[], double, double, out double, out double, out double)"/>:
         /// where each wave is in its round at a time, so that a late clock loses nothing.</summary>
         internal static void Turns(double t, double[] into)
         {
             for (int i = 0; i < Count; i++) into[i] = (Phase[i] - Math.IEEERemainder(W[i] * t, Turn)) * (Steps / Turn);
+            // The streets' four after them, in radians.
+            if (into.Length > Count)
+                for (int i = 0; i < Streets; i++) into[Count + i] = StreetPhase[i] - Math.IEEERemainder(StreetW[i] * t, Turn);
         }
 
         internal double Picture(double x, double z, double t, double depth, double step, out double gx, out double gz, out double lost)

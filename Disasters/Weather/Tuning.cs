@@ -34,6 +34,9 @@ namespace Disasters.Weather
         internal static double WaveBoatSpray = 1;
         /// <summary>How far waves run up the shore and back; 0: the edge stands still.</summary>
         internal static double WaveShore = 1;
+        /// <summary>How high waves are in flooded streets (0: flat water there); the highest in open streets in a storm, in
+        /// metres; how high for the water's depth; how much houses hold them back.</summary>
+        internal static double WaveStreets = 1, WaveStreetHigh = 2.4, WaveStreetDeep = 0.8, WaveShelter = 1;
         /// <summary>The small waves and ripples, the spray and how dark high waves look.</summary>
         internal static double WaveRipples = 1, WaveSpray = 1, WaveDark = 1;
     }

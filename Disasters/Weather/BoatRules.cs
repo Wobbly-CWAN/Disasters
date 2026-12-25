@@ -19,6 +19,9 @@ namespace Disasters.Weather
         internal static double Rough(double height, double depth, double open) =>
             SeaShape.Smooth(RoughFrom, RoughFull, height * WaveField.Fade(depth, height, open));
 
+        /// <summary>The same for waves this high where the boat is.</summary>
+        internal static double Felt(double high) => SeaShape.Smooth(RoughFrom, RoughFull, high);
+
         /// <summary>The torque of a boat's weight sitting <paramref name="higher"/> metres further up its own axis. The body's
         /// centre of mass stays where it is, so there is nothing to put back.</summary>
         internal static V3 WeightTurn(V3 up, double mass, double gravity, double higher) =>
