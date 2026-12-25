@@ -94,7 +94,9 @@ namespace Disasters.Weather
                     var body = _near[i] ? _near[i].attachedRigidbody : null;
                     if (!body || body.isKinematic) continue;
                     var at = body.position;
-                    if (Sea.Depth(at.x, at.z) <= 0 || !ThingRules.Near(at.y, Sea.Surface(at.x, at.z, Sea.StepTime))) continue;
+                    // On the sand the run-up reaches past the still water.
+                    if (Sea.Depth(at.x, at.z) <= 0 && (Tuning.WaveShore <= 0 || ShoreMap.Off(at.x, at.z) > 18)
+                        || !ThingRules.Near(at.y, Sea.Surface(at.x, at.z, Sea.StepTime))) continue;
                     var thing = body.GetComponentInParent<DynamicObject>();
                     // Boats are looked after as boats.
                     if (!thing || body.GetComponentInParent<PlayerVehicle>()) continue;
