@@ -43,6 +43,9 @@ namespace Disasters.Weather
         /// <summary>Metres from the level down to the bed; 0 where it is dry.</summary>
         internal static double Depth(double x, double z) => Sea.Depth(x, z);
 
+        /// <summary>The same from what lies on the ground, road and all: 0 on a street that is still dry.</summary>
+        internal static double Water(double x, double z) => Math.Max(0, Sea.Depth(x, z) - SeaDepth.Paving(x, z));
+
         /// <summary>The speed of the waves' water at the surface.</summary>
         internal static V3 Flow(double x, double z)
         {

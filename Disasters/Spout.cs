@@ -9,7 +9,7 @@ namespace Disasters
     internal static class Spout
     {
         private static readonly List<SpoutSource> Sources = new List<SpoutSource>();
-        private static readonly Func<double, double, double> Depth = Weather.ModSea.Depth, Surface = Weather.ModSea.Surface;
+        private static readonly Func<double, double, double> Depth = Weather.ModSea.Water, Surface = Weather.ModSea.Surface;
         private static readonly Func<V3, bool> Lake = Inland;
         private static GameObject _holder;
         private static Puffs _puffs;
