@@ -58,6 +58,8 @@ namespace Disasters
         private static readonly Queue<Point2> RecentStarts = new Queue<Point2>();
         private static int _startsWorld;
 
+        private static StopCalm _calm;
+
         // ------------------------------------------------------------------ the tick
 
         internal static void Tick(float seconds)
@@ -77,6 +79,7 @@ namespace Disasters
                     if (!ObjectCatch.Busy) End();
                 }
                 Storm.Tick();
+                CalmSea();
                 GateHighWater();
                 FloodEvent.Tick();
                 ObjectCatch.BackupFirstSave(Clock.Now);
@@ -94,6 +97,14 @@ namespace Disasters
                 Plugin.Write.LogError($"The tornado stopped after an error: {e}");
                 End();
             }
+        }
+
+        private static void CalmSea()
+        {
+            var hurry = _calm.Step(Clock.Now, Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue) || FloodEvent.StormWanted);
+            if (hurry == null) return;
+            // Our own storm may still be in the sky for a moment; the game's is left to be met.
+            Weather.ModSea.Settle(hurry.Value && Storm.State == StormState.Ours, hurry.Value ? StopCalm.Seconds : 0);
         }
 
         // As Run's own check, also with no tornado live: a raised sea goes down when the mod or the game no longer allows it.
@@ -496,6 +507,7 @@ namespace Disasters
         /// <summary>Ends everything: every tornado and the flood.</summary>
         internal static void StopAll()
         {
+            if (Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue)) _calm.Stopped(Clock.Now);
             StopTornados();
             FloodEvent.Stop(FloodStop.Asked);
             Water.HighWater.StopSoon();

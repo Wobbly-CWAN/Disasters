@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using StopCalm = Disasters.StopCalm;
 using Disasters.Flood;
 using Disasters.Water;
 using Disasters.Weather;
@@ -24,6 +25,7 @@ internal static class BridgeTests
         Grown();
         ByHand();
         StopAll();
+        StopAfterTornado();
         Ignored();
         Wanted();
     }
@@ -58,6 +60,44 @@ internal static class BridgeTests
             said.Add($"{phase}: from {began:F1} m, under 0.2 at {low:F0} s, no colour at {clear:F0} s, {fastest:F2} m/s");
         }
         _check("B634 Stop all calms the waves in 30 s and takes the colour in 45, no faster than 1 m/s", right, string.Join("; ", said));
+    }
+
+    // "Stop all" on a tornado: the storm is gone from the sky at once, the weather the sea has read half a second later.
+    private static void StopAfterTornado()
+    {
+        var said = new List<string>();
+        bool right = true;
+        foreach (bool stopped in new[] { true, false })
+            foreach (double ours in stopped ? new[] { 0.0, 3 } : new[] { 0.0 })
+            {
+                var water = Stormy();
+                var calm = new StopCalm();
+                if (stopped) calm.Stopped(100);
+                double low = -1, clear = -1;
+                for (int i = 1; i <= 50 * 60; i++)
+                {
+                    double t = i * Dt;
+                    if (calm.Step(100 + t, false) is bool hurry) water.Sea.Settle(hurry && t < ours, hurry ? StopCalm.Seconds : 0);
+                    water.Step(t < ours + 0.5 ? 2 : 0);
+                    if (low < 0 && water.Sea.Height < 0.2) low = t;
+                    if (clear < 0 && !water.Colour.Any) clear = t;
+                }
+                right &= stopped ? low >= 0 && low <= 34 && clear >= 0 && clear <= 48 : low < 0;
+                said.Add($"{(stopped ? "stopped" : "by itself")}, sky clear after {ours:F0} s: under 0.2 at {low:F0} s, no colour at {clear:F0} s");
+            }
+        var waits = new StopCalm();
+        waits.Stopped(100);
+        right &= waits.Step(101, false) == true && waits.Step(102, true) == false && waits.Step(103, false) == null;
+        string engine = Outside("Engine.cs");
+        right &= System.Text.RegularExpressions.Regex.IsMatch(engine, @"static void StopAll\(\)\s*\{[^}]*_calm\.Stopped\(")
+                 && engine.Contains("CalmSea();") && engine.Contains("Weather.ModSea.Settle(");
+        _check("B640 Stop all calms the sea after a tornado too; one that ends by itself leaves it the slow way", right, string.Join("; ", said));
+    }
+
+    private static string Outside(string name)
+    {
+        using var stream = typeof(BridgeTests).Assembly.GetManifestResourceStream("rule/outside/" + name);
+        return stream == null ? "" : new System.IO.StreamReader(stream).ReadToEnd();
     }
 
     private static void Ignored()

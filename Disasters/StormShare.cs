@@ -27,6 +27,27 @@ namespace Disasters
         }
     }
 
+    /// <summary>After "Stop all" has stopped a tornado the sea calms as fast as after a stopped flood. Asked again each frame:
+    /// a weather read from just before the sky cleared would end the hurry. One that ends by itself asks nothing.</summary>
+    internal struct StopCalm
+    {
+        /// <summary>The waves calm in the first, their colour is gone within the second.</summary>
+        internal const double Seconds = 30, Lasts = 45;
+        private double _until;
+
+        internal void Stopped(double now) => _until = now + Lasts;
+
+        /// <summary>Null: nothing to ask of the sea. True: ask it to hurry. False, once: hand it back to the weather.</summary>
+        /// <param name="another">A new tornado or a flood wants the storm.</param>
+        internal bool? Step(double now, bool another)
+        {
+            if (_until <= 0) return null;
+            if (now < _until && !another) return true;
+            _until = 0;
+            return false;
+        }
+    }
+
     /// <summary>A flood's storm that was taken away, as by sleeping, is asked for again: a few seconds later, and only so
     /// many times.</summary>
     internal struct StormAgain
