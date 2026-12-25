@@ -251,7 +251,7 @@ namespace Disasters.Weather
             double length = Math.Sqrt(s.Wx * s.Wx + s.Wz * s.Wz);
             if (w.Sea >= 1 || length < 0.05) return 0;
             double front = -(gx * s.Wx + gz * s.Wz) / length;
-            return (1 - w.Sea) * Smooth(0.35, 0.9, w.Street / Math.Max(w.High, 0.01)) * Smooth(0.03, 0.15, front)
+            return (1 - w.Sea) * Smooth(0.05, 0.45, w.Street / Math.Max(w.High, 0.01)) * Smooth(0.02, 0.10, front)
                    * Smooth(0.25, 0.8, w.High) * 0.8 * foam / 1.4;
         }
 

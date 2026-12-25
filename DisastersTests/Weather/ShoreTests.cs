@@ -40,6 +40,7 @@ namespace DisastersTests.Weather
             Calmer();
             Stirred();
             Deeper();
+            Fronts();
         }
 
         // The pier beach (1340, 545), slope 0.056, and the steep bank (160, -745).
@@ -88,6 +89,34 @@ namespace DisastersTests.Weather
             _check("B642 the blue is darker only as a raised sea's waves sink: 1 at 6 m of waves and at the flat level, 0.78 at level 39",
                    storm == 1 && high == 1 && flat == 1 && off == 1 && Math.Abs(low - 0.78) < 1e-9,
                    $"{storm}, {high}, {flat}, {off}, {low:F3}");
+        }
+
+        // The share of the moments and places where a street's front is white, the way from 0 to 200 m.
+        private static double Frontage(double height, double deep)
+        {
+            var sea = new SeaShape(height, 1);
+            var turned = new double[SeaShape.Turned];
+            int white = 0, all = 0;
+            for (double t = 0; t < 200; t += 0.25)
+            {
+                SeaShape.Turns(t, turned);
+                for (double way = 0; way < 200; way += 2)
+                {
+                    var s = new ShorePoint { Depth = deep, Open = 0, Off = 0, Way = way, Reach = 0.7, Wx = 1, Ways = true };
+                    sea.Picture(0, 0, turned, s, 0, true, out double gx, out double gz, out _, out var washed);
+                    if (SeaShape.StreetWhite(washed, s, gx, gz, 1) > 0.2) white++;
+                    all++;
+                }
+            }
+            return (double)white / all;
+        }
+
+        private static void Fronts()
+        {
+            double deep = Frontage(12, 4), shallow = Frontage(12, 1), calm = Frontage(3, 4);
+            _check("B643 the street waves have white fronts: 5 to 10 % at 4 m, 1 to 5 % at 1 m, under 0.5 % in a 3 m sea",
+                   deep >= 0.05 && deep <= 0.10 && shallow >= 0.01 && shallow <= 0.05 && calm < 0.005,
+                   $"{deep:P1}, {shallow:P1}, {calm:P2}");
         }
 
         private static void Maps()
