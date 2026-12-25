@@ -49,6 +49,16 @@ namespace Disasters
         private bool _running, _first, _in, _said, _held;
         private int _next, _tellings, _untold;
 
+        /// <summary>Which of three counts a frame's physics steps go into: 1, 2, or 3 and more; -1 with none.</summary>
+        internal static int StepSlot(long steps) => steps <= 0 ? -1 : (int)Math.Min(steps, 3) - 1;
+
+        /// <summary>What the line says of the picture and the steps: what was drawn twice or far, and how the slow frames ran.
+        /// </summary>
+        internal static string More(double fogEnd, double far, bool? mirror, long one, long two, long three) =>
+            FormattableString.Invariant($", fog end {Metres(fogEnd)}, far plane {Metres(far)}, mirror {(mirror == null ? "unknown" : mirror.Value ? "on" : "off")}, frames with 1/2/3+ steps {one}/{two}/{three}");
+
+        private static string Metres(double m) => m < 0 ? "none" : FormattableString.Invariant($"{m:F0} m");
+
         internal SlowRules(int totals)
         {
             _span = new Frames(totals);

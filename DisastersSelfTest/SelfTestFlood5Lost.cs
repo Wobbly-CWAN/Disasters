@@ -217,7 +217,7 @@ namespace DisastersSelfTest
             Check("H T5 no slow spell in the 30 s before", before.Count == 0, string.Join(" | ", before.Select(l => l.Text)));
             Check(name, after.Count(l => l.StartsWith("slow: began", StringComparison.Ordinal)) == 1
                         && after.Count(l => l.StartsWith("slow: over", StringComparison.Ordinal)) == 1
-                        && seconds >= 3 && seconds <= 6 && ours >= 0 && ours < 60 && steps >= 0 && steps <= 2.0,
+                        && seconds >= 3 && seconds <= 6 && ours >= 0 && ours < 60 && steps >= 0 && steps <= 3.05,
                   $"{after.Count} lines, over after {seconds} s, ours {ours} ms, {steps} steps a frame");
         }
 

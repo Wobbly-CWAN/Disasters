@@ -27,9 +27,15 @@ namespace Disasters.Weather
             Write.LogInfo(TuningConfig.Changed());
             ModConsole.Add(mod, "waves", "waves", call => call.Reply(Sea.Line()));
             Sea.Bind();
+            // After the sea's own, which takes the waves down.
+            ModWorld.Unloading += _ => SeaMirror.Forget();
         }
 
-        internal static void Update() => Sea.Tick(Time.deltaTime);
+        internal static void Update()
+        {
+            Sea.Tick(Time.deltaTime);
+            SeaMirror.Tick();
+        }
 
         internal static void FixedUpdate() => Sea.FixedTick();
 
@@ -37,6 +43,7 @@ namespace Disasters.Weather
         {
             Sea.End();
             RaisedSea.Lower();
+            SeaMirror.Restore();
         }
     }
 }

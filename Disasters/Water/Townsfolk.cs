@@ -13,7 +13,7 @@ namespace Disasters.Water
     /// the hiding and showing here.</remarks>
     internal static class Townsfolk
     {
-        private const float FindEvery = 5f, PuffLasts = 1f, SeenTo = 200f;
+        private const float PuffLasts = 1f, SeenTo = 200f;
         private const int Slices = 25, MostPuffs = 24;
 
         private sealed class Hidden
@@ -26,7 +26,7 @@ namespace Disasters.Water
         private static readonly List<PlayerNPCController> Found = new List<PlayerNPCController>();
         private static readonly Dictionary<int, Hidden> Away = new Dictionary<int, Hidden>();
         private static readonly List<(Vector3 At, float Since)> Clouds = new List<(Vector3, float)>();
-        private static float _findAt;
+        private static readonly SearchRule Searching = new SearchRule();
         private static int _next;
         private static Puffs _puffs;
         private static GameObject _holder;
@@ -35,16 +35,19 @@ namespace Disasters.Water
         /// <summary>For the self-test.</summary>
         internal static bool Hides(PlayerNPCController person) => Away.ContainsKey(person.GetInstanceID());
 
+        /// <summary>A scene was loaded, which may have brought townsfolk.</summary>
+        internal static void Loaded() => Searching.Loaded();
+
         /// <summary>Once a physics step while the sea is raised: a 25th of them is looked at.</summary>
         internal static void Step()
         {
-            if (Time.fixedTime >= _findAt)
+            var due = Searching.Step(Time.fixedTime);
+            if (due != SearchRule.Due.Nothing) _next = 0;
+            if (due == SearchRule.Due.Search)
             {
-                _findAt = Time.fixedTime + FindEvery;
                 long began = Stopwatch.GetTimestamp();
                 Found.Clear();
                 foreach (var person in ModInterop.Items<PlayerNPCController>(Object.FindObjectsOfType<PlayerNPCController>())) Found.Add(person);
-                _next = 0;
                 Cost.Add(Cost.Slot.PeopleSearch, began);
             }
             for (int n = (Found.Count + Slices - 1) / Slices; n > 0 && _next < Found.Count; n--) Look(Found[_next++]);
@@ -89,7 +92,7 @@ namespace Disasters.Water
             Away.Clear();
             Found.Clear();
             Clouds.Clear();
-            _findAt = 0f;
+            Searching.Reset();
             _next = 0;
             if (_holder) Object.Destroy(_holder);
             _holder = null;
