@@ -14,6 +14,9 @@ namespace Disasters.Weather
         /// of its waves gets there, and how the path grows per metre along x and z.</summary>
         internal double Way, Reach, Wx, Wz;
         internal bool Ways;
+        /// <summary>The share of the run-up the ground's slope leaves; 0, as in a point made by hand, counts as 1. Here, and a
+        /// float, it takes no room of its own.</summary>
+        internal float Steep;
     }
 
     /// <summary>What the picture needs besides the height: the shore's share, the open sea's share, and the street's own wave
@@ -44,6 +47,8 @@ namespace Disasters.Weather
             if (!(by > 0) || !(Height > 0)) return false;
             // Never past RunMost, whatever the setting: people who respawn stand higher than that over the water.
             double root = Math.Sqrt(Height), most = Math.Min(RunMost, by * Math.Min(RunMost, RunPer * root));
+            // A flat beach gets a lower run-up: there the full one moves the edge many metres at a jump.
+            if (s.Steep > 0) most *= s.Steep;
             b = s.Depth > 0 ? 1 - Smooth(0, 2.5 * most, s.Depth) : 1;
             if (b <= 0) return false;
             double far = FarPer * root;

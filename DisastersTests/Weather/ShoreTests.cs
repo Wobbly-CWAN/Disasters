@@ -29,6 +29,7 @@ namespace DisastersTests.Weather
             Drawn();
             NoStep();
             Stops();
+            Flat();
             // The streets, under a flood over the city.
             Sea.SetLevel(Flood);
             ShoreMap.Build(Flood);
@@ -38,6 +39,45 @@ namespace DisastersTests.Weather
             Inland();
             Calmer();
             Stirred();
+        }
+
+        // The pier beach (1340, 545), slope 0.056, and the steep bank (160, -745).
+        private static void Flat()
+        {
+            var moved = new double[2];
+            var jumps = new double[2];
+            int i = 0;
+            foreach (double height in new[] { 12.0, 1.5 })
+            {
+                var sea = new SeaShape(height, 1);
+                var at = new List<double>();
+                double last = double.NaN;
+                int over = 0;
+                for (double t = 0; t < 120; t += 0.1)
+                {
+                    // Along (-0.98, 0.20) is inland, so from the far end back: the first wet place is the farthest one the water is at.
+                    double edge = double.NaN;
+                    for (double d = 45; d >= -55; d -= 0.25)
+                    {
+                        double x = 1340 - 0.98 * d, z = 545 + 0.20 * d;
+                        SeaDepth.Shore(x, z, Sea.Flat, out var place);
+                        if (Sea.Flat + sea.HeightAt(x, z, t, place) - Sea.Ground(x, z) > 0.02) { edge = d; break; }
+                    }
+                    if (double.IsNaN(edge)) continue;
+                    if (Math.Abs(edge - last) > 3) over++;
+                    last = edge;
+                    at.Add(edge);
+                }
+                at.Sort();
+                moved[i] = at.Count < 1000 ? double.NaN : at[at.Count * 95 / 100] - at[at.Count * 5 / 100];
+                jumps[i++] = over / 2.0;
+            }
+            _check("B641 a flat beach's edge runs: 9 to 14 m at 12 m of sea, 3 to 6 at 1.5, at most 3 jumps over 3 m a minute at 12",
+                   moved[0] >= 9 && moved[0] <= 14 && moved[1] >= 3 && moved[1] <= 6 && jumps[0] <= 3,
+                   $"{moved[0]:F2} m and {moved[1]:F2} m, jumps a minute {jumps[0]:F1} and {jumps[1]:F1}; steep {SeaDepth.Steep(1340, 545):F2}");
+            _check("B641 the steep bank and the places past the map keep the whole run-up",
+                   SeaDepth.Steep(160, -745) == 1 && SeaDepth.Steep(3000, 0) == 1 && SeaDepth.Steep(1340, 545) < 0.6,
+                   $"bank {SeaDepth.Steep(160, -745):F3}, flat beach {SeaDepth.Steep(1340, 545):F3}");
         }
 
         private static void Maps()

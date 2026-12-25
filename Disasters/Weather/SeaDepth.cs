@@ -12,9 +12,14 @@ namespace Disasters.Weather
         internal const double Outside = 20;
         private const int Side = 601;
         private const double Edge = 1500, Cell = 5, Lowest = -25;
+        // Ground this steep has the whole run-up; flatter has less, down to the least share.
+        private const double FullSlope = 0.15, GentlestRun = 0.35;
+        // In water this deep no run-up reaches: 2.5 of the highest.
+        private const double ShoreDeep = 5;
         private static ushort[] _bed;
         private static byte[] _open, _reach, _paving;
         private static ushort[] _way;
+        private static float[] _steep;
         private static bool _tried;
 
         /// <summary>Why there is no map, or null.</summary>
@@ -43,12 +48,44 @@ namespace Disasters.Weather
                     var open = new byte[Side * Side];
                     for (int i = 0; i < bed.Length; i++) bed[i] = (ushort)(map[2 * i] | map[2 * i + 1] << 8);
                     Array.Copy(map, 2 * bed.Length, open, 0, open.Length);
+                    _steep = Slopes(bed);
                     _open = open;
                     _bed = bed;
                 }
             }
             catch (Exception e) { Error = e.Message; }
             LoadWays();
+        }
+
+        // How steep the ground is for the run-up, a factor per point: the bed's slope over 30 m, 0 at the map's rim, then the
+        // mean over 5 by 5 points.
+        private static float[] Slopes(ushort[] bed)
+        {
+            var slope = new float[Side * Side];
+            for (int x = 3; x < Side - 3; x++)
+                for (int z = 3, at = x * Side + 3; z < Side - 3; z++, at++)
+                {
+                    double dx = bed[at + 3 * Side] - bed[at - 3 * Side], dz = bed[at + 3] - bed[at - 3];
+                    // Tenths of a metre over 30 m.
+                    slope[at] = (float)(Math.Sqrt(dx * dx + dz * dz) / 300);
+                }
+            // Along x, then along z: the same mean over the square.
+            var row = new float[Side * Side];
+            for (int x = 0; x < Side; x++)
+                for (int z = 0; z < Side; z++)
+                {
+                    float sum = 0;
+                    for (int i = -2; i <= 2; i++) sum += slope[Math.Max(0, Math.Min(Side - 1, x + i)) * Side + z];
+                    row[x * Side + z] = sum / 5;
+                }
+            for (int x = 0; x < Side; x++)
+                for (int z = 0; z < Side; z++)
+                {
+                    float sum = 0;
+                    for (int i = -2; i <= 2; i++) sum += row[x * Side + Math.Max(0, Math.Min(Side - 1, z + i))];
+                    slope[x * Side + z] = (float)Math.Max(GentlestRun, Math.Min(1, sum / 5 / FullSlope));
+                }
+            return slope;
         }
 
         // Three planes: the path from today's sea round the houses (0.1 m), how much of the sea's waves gets there (x 255), and
@@ -98,6 +135,14 @@ namespace Disasters.Weather
             return (plane[at] * (1 - az) + plane[at + 1] * az) * (1 - ax) + (plane[at + Side] * (1 - az) + plane[at + Side + 1] * az) * ax;
         }
 
+        /// <summary>The share of the run-up a place's slope leaves; 1 past the map and without one.</summary>
+        internal static double Steep(double x, double z)
+        {
+            var steep = _steep;
+            if (steep == null || !Find(x, z, out int at, out double ax, out double az)) return 1;
+            return (steep[at] * (1 - az) + steep[at + 1] * az) * (1 - ax) + (steep[at + Side] * (1 - az) + steep[at + Side + 1] * az) * ax;
+        }
+
         /// <summary>For <see cref="ShoreMap"/>, by the map's points [ix * 601 + iz]: the ground's height, paving and all, and
         /// whether the point is all open to the sea. False without a map.</summary>
         internal static bool Points(float[] ground, bool[] open)
@@ -130,6 +175,8 @@ namespace Disasters.Weather
             if (raised) s.Depth = Math.Max(0, s.Depth - s.Paving);
             s.Open = Open(x, z, level);
             s.Off = ShoreMap.Off(x, z);
+            // The bed's, so the same at every level; asked only where there can be a shore.
+            if (s.Steep == 0 && s.Depth < ShoreDeep && (s.Depth > 0 || s.Off < ShoreMap.Far)) s.Steep = (float)Steep(x, z);
             if (s.Ways || !(s.Open < 1) || _way == null) return;
             s.Ways = true;
             s.Way = Way(x, z);
