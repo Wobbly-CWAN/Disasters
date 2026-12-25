@@ -86,6 +86,7 @@ namespace Disasters
                 NearView.Tick(seconds);
                 WindLitter.Tick(seconds);
                 GroundDust.Tick(seconds);
+                Spout.Tick(seconds);
                 RefreshMenu();
             }
             catch (Exception e)
@@ -124,6 +125,7 @@ namespace Disasters
                 ObjectCatch.Step(Clock.Now);
                 WindPush.Step(Clock.Now);
                 Bangs.Step();
+                Spout.Step();
             }
             catch (Exception e)
             {
@@ -536,6 +538,7 @@ namespace Disasters
             WindPush.End();
             WindLitter.End();
             GroundDust.End();
+            Spout.End();
             Rooms.End();
             _scope?.End();
             PlayerCatch.ReleaseAll();

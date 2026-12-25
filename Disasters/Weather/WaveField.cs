@@ -22,7 +22,7 @@ namespace Disasters.Weather
         internal static double Height(double x, double z, double t)
         {
             SeaDepth.Shore(x, z, Sea.Level, out var place);
-            return _shape.HeightAt(x, z, t, place);
+            return Stirs.Height(x, z, t, _shape.HeightAt(x, z, t, place));
         }
 
         /// <summary>For the small waves: less near the shore, where the trough never goes below 0.4 of the depth.</summary>

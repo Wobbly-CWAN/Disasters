@@ -390,6 +390,7 @@ namespace Disasters.Weather
             var chopTurned = sheet.ChopTurned;
             ChopTurns(t, chopTurned);
             double wind = Smooth(0.1, 2.5, height), ripples = look.Ripples, crestAt = Crest(look.Foam);
+            var stirs = height > 0 ? Stirs.All : null;
             for (int k = 0; k < Points; k++)
             {
                 double wx, wz, y = 0, gx = 0, gz = 0, r = 0, g = 0, b = 0, alpha = 0, drawn = 0, lace = 0;
@@ -427,6 +428,7 @@ namespace Disasters.Weather
                                            * Math.Min(0.4, 0.3 * washed.High);
                             Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * strength, ref y, ref gx, ref gz);
                         }
+                        double stirred = stirs == null ? 0 : Stirs.Apply(stirs, wx, wz, t, level, Step[k], ref y, ref gx, ref gz, out _);
                         double edge = Edge[k] * (1 - Smooth(WorldFade, Rim, Math.Max(Math.Abs(wx), Math.Abs(wz))));
                         y *= edge;
                         gx *= edge;
@@ -449,7 +451,7 @@ namespace Disasters.Weather
                                                     hits * Math.Max(look.Foam, 0.6));
                             if (washed.Sea < 1) white = Math.Max(white, SeaShape.StreetWhite(washed, place, bgx, bgz, look.Foam));
                             if (washed.B > 0 && k < NearPoints) white = Math.Max(white, SeaShape.EdgeWhite(washed.B, height, y - ground));
-                            white = white > 1 ? 1 : white;
+                            white = Math.Max(white > 1 ? 1 : white, stirred);
                             double up = eye.Y - y, shows = fog.Factor(Math.Sqrt(away * away + up * up));
                             if (k < NearPoints)
                             {

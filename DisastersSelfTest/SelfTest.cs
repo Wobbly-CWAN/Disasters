@@ -103,11 +103,11 @@ namespace DisastersSelfTest
                 }
                 yield break;
             }
-            if (_mode.Value == "storm" || _mode.Value == "events" || _mode.Value == "night" || _mode.Value == "rain" || _mode.Value == "dust" || _mode.Value == "rooms" || _mode.Value == "longer")
+            if (_mode.Value == "storm" || _mode.Value == "events" || _mode.Value == "night" || _mode.Value == "rain" || _mode.Value == "dust" || _mode.Value == "rooms" || _mode.Value == "longer" || _mode.Value == "spout")
             {
                 yield return _mode.Value == "storm" ? StormSection() : _mode.Value == "events" ? EventsSection()
                     : _mode.Value == "rain" ? RainSection() : _mode.Value == "dust" ? DustSection()
-                    : _mode.Value == "rooms" ? RoomsSection() : _mode.Value == "longer" ? LongerSection() : NightSection();
+                    : _mode.Value == "spout" ? SpoutSection() : _mode.Value == "rooms" ? RoomsSection() : _mode.Value == "longer" ? LongerSection() : NightSection();
                 yield break;
             }
             if (_mode.Value == "release" || _mode.Value == "releaseshots")

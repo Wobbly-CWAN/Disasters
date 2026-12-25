@@ -20,6 +20,7 @@ namespace Disasters.Weather
         {
             SeaDepth.Shore(x, z, Level, out var place);
             WaveField.Shape.At(x, z, t, place, less, out p);
+            Stirs.At(x, z, t, ref p);
         }
 
         /// <summary>The ground at a place, road or square and all.</summary>

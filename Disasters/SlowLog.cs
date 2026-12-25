@@ -12,9 +12,12 @@ namespace Disasters
     {
         private static readonly int Own = Enum.GetValues(typeof(Cost.Slot)).Length, Sea = Weather.ModSea.CostSlots;
         private static readonly int Steps = Own + Sea, GameTime = Steps + 1, Scenes = Steps + 2, Collections = Steps + 3;
-        private static readonly long[] Totals = new long[Collections + 1];
+        // Frames with 1, 2 and 3 or more physics steps, from here on.
+        private static readonly int ByStep = Collections + 1;
+        private static readonly long[] Totals = new long[ByStep + 3];
+        private static readonly long[] Frames = new long[3];
         private static readonly SlowRules Rules = new SlowRules(Totals.Length);
-        private static long _steps, _gameTime, _scenes;
+        private static long _steps, _stepsBefore, _gameTime, _scenes;
         private static bool _off;
 
 #if NET6_0_OR_GREATER
@@ -30,12 +33,18 @@ namespace Disasters
 
         internal static void SceneLoaded() => _scenes++;
 
+        /// <summary>For the self-test.</summary>
+        internal static long ScenesLoaded => _scenes;
+
         /// <summary>Every frame, after the mod's own work.</summary>
         internal static void Tick()
         {
             if (_off) return;
             try
             {
+                // Counted also while nothing is timed, so the first frame after has its own steps only.
+                int slot = SlowRules.StepSlot(_steps - _stepsBefore);
+                _stepsBefore = _steps;
                 if (!Settings.ActiveHere || !Application.isFocused)
                 {
                     Rules.Reset();
@@ -48,6 +57,8 @@ namespace Disasters
                 Totals[GameTime] = _gameTime;
                 Totals[Scenes] = _scenes;
                 Totals[Collections] = GC.CollectionCount(0);
+                if (slot >= 0) Frames[slot]++;
+                for (int i = 0; i < Frames.Length; i++) Totals[ByStep + i] = Frames[i];
                 double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
                 // Unscaled: the other is held short on a long frame.
                 var say = Rules.Frame(now, Time.unscaledDeltaTime * 1000.0, Totals);
@@ -58,6 +69,14 @@ namespace Disasters
                 _off = true;
                 Plugin.Write.LogWarning("slow spells aren't logged any more: " + e);
             }
+        }
+
+        // The first player's camera's.
+        private static double FarPlane()
+        {
+            foreach (var view in ModCameras.All)
+                if (view.IsValid && view.Camera) return view.Camera.farClipPlane;
+            return -1;
         }
 
         private static string Name(int slot) => slot < Own ? ((Cost.Slot)slot).ToString() : Weather.ModSea.CostName(slot - Own);
@@ -96,6 +115,8 @@ namespace Disasters
                 $"{Rules.Since(Scenes)} scenes loaded; sea {Weather.ModSea.Level:F1} waves {Weather.ModSea.WaveHeight:F1}, {(run != null ? "flood " + run.Phase : "no flood")}, "));
             line.Append(FormattableString.Invariant(
                 $"{tornados} {(tornados == 1 ? "tornado" : "tornados")}, {Water.Floaters.Count} floating, {Water.Debris.Count} pieces of ours"));
+            line.Append(SlowRules.More(RenderSettings.fog ? RenderSettings.fogEndDistance : -1, FarPlane(), Weather.ModSea.MirrorOn,
+                                       Rules.Since(ByStep), Rules.Since(ByStep + 1), Rules.Since(ByStep + 2)));
             if (Rules.Named > 0) line.Append(FormattableString.Invariant($", {Rules.Named} more spells not told"));
             return line.ToString();
         }

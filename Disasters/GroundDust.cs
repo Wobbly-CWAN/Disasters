@@ -10,7 +10,7 @@ namespace Disasters
     internal static class GroundDust
     {
         private static readonly List<DustSource> Sources = new List<DustSource>();
-        private static readonly List<DustEye> Eyes = new List<DustEye>();
+        internal static readonly List<DustEye> Eyes = new List<DustEye>();
         private static readonly DustField.Probe Probe = Ground.Surface;
         // By local player: 0 to 1, eased, or the dust would blink at every door.
         private static readonly Dictionary<int, float> Indoors = new Dictionary<int, float>();
@@ -91,7 +91,7 @@ namespace Disasters
                 {
                     Id = v.Entry.Id, Foot = t.Foot, Velocity = t.Velocity, Super = t.Super,
                     Drag = v.Entry.Plan.Spec.PullFactor * h * Tuning.Drag, Inner = Math.Max(4, life.Width * h * FlyingPlan.Funnel(0) * 1.15),
-                    Power = v.Age >= -v.Entry.Plan.Buildup ? life.Power : 0, Gust = v.Gusts.Level(v.Age), Breeze = breeze,
+                    Power = v.Age >= -v.Entry.Plan.Buildup ? life.Power : 0, Gust = v.Gusts.Level(v.Age), Breeze = breeze, Wet = Spout.Wet(v.Entry.Id),
                 });
             }
             Eyes.Clear();

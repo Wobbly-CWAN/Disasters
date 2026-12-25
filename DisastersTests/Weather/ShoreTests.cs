@@ -36,6 +36,7 @@ namespace DisastersTests.Weather
             Heights();
             Inland();
             Calmer();
+            Stirred();
         }
 
         private static void Maps()
@@ -296,6 +297,82 @@ namespace DisastersTests.Weather
             }
             _check("B602 the drawn street is the water that carries, within 1 cm", SeaDepth.Ways && off < 0.01 && mixed > 100 && most > 1,
                    $"off {off:E1} m, {mixed} where the two seas mix, street waves to {most:F2} m");
+        }
+
+        // A tornado's ring and dent over a flooded city road, on top of the street waves.
+        private static void Stirred()
+        {
+            (double X, double Z) road = default;
+            for (double x = -400; x <= 0 && road == default; x += 5)
+                for (double z = -420; z <= -60 && road == default; z += 5)
+                    if (SeaDepth.Paving(x, z) > 0.5 && SeaDepth.Reach(x, z) >= 0.5) road = (x, z);
+            var turned = new double[SeaShape.Turned];
+            WaveField.Set(16, 1);
+            double apart = 0, drawn = 0, street = 0, together = 0, rise = 0, dent = 0, outside = 0, dry = 0;
+            int points = 0, dryPlaces = 0;
+            var said = new List<string>();
+            foreach (var (water, radius) in new[] { (1.0, 12.0), (2.5, 20.0), (4.0, 20.0), (4.0, 40.0) })
+            {
+                double level = Sea.Ground(road.X, road.Z) + water;
+                Sea.SetLevel(level);
+                ShoreMap.Build(level);
+                var places = new List<(double X, double Z, double D)>();
+                for (double d = 0; d < 3; d += 0.05)
+                    for (double a = 0; a < 6.28; a += 0.2)
+                        places.Add((road.X + Math.Sin(a) * d * radius, road.Z + Math.Cos(a) * d * radius, d));
+                var still = new double[places.Count];
+                double crest = 0;
+                for (double t = 0; t < 40; t += 1.3)
+                {
+                    Stirs.Clear();
+                    for (int i = 0; i < places.Count; i++) still[i] = WaveField.Height(places[i].X, places[i].Z, t);
+                    Stirs.Set(0, road.X, road.Z, radius, 1, 1);
+                    for (int i = 0; i < places.Count; i++)
+                    {
+                        var (x, z, d) = places[i];
+                        double y = WaveField.Height(x, z, t);
+                        Sea.At(x, z, t, null, out var asked);
+                        apart = Math.Max(apart, Math.Max(Math.Abs(asked.Y - y), Math.Abs(Sea.Surface(x, z, t) - level - y)));
+                        street = Math.Max(street, still[i]);
+                        crest = Math.Max(crest, y);
+                        if (d >= Stirs.Reach) outside = Math.Max(outside, Math.Abs(y - still[i]));
+                        if (water >= 4 && d > 0.9 && d < 1.4) rise = Math.Max(rise, y - still[i]);
+                        if (water >= 4 && d == 0) dent = Math.Min(dent, y - still[i]);
+                        // Where the ground stands over the level, as at a respawn stop, nothing is raised.
+                        if (SeaDepth.At(x, z, level) - SeaDepth.Paving(x, z) <= 0)
+                        {
+                            dryPlaces++;
+                            dry = Math.Max(dry, y - Math.Max(0, still[i]));
+                        }
+                    }
+                }
+                // The picture of the same water, in the finest cells, without chop.
+                var sheet = new WaveSheet();
+                var look = new WaveLook { H = 16, Foam = 1, Ripples = 0, Dark = 1, Dt = 0.03, Focal = 935, Level = level,
+                                          Eye = new V3(road.X, level + 30, road.Z - 20) };
+                WaveGrid.Fill(sheet, WaveField.Shape, road.X, road.Z, 17.7, look);
+                for (int k = 0; k < WaveGrid.NearPoints; k++)
+                {
+                    double x = sheet.Wx[k], z = sheet.Wz[k];
+                    // Inside the finest ring: on its rim a point between two coarse ones is their mean.
+                    if (Math.Abs(x - road.X) > 18 || Math.Abs(z - road.Z) > 18) continue;
+                    points++;
+                    drawn = Math.Max(drawn, Math.Abs(sheet.Positions[k * 3 + 1] - WaveField.Height(x, z, 17.7)));
+                }
+                together = Math.Max(together, crest);
+                said.Add(FormattableString.Invariant($"{water} m, radius {radius}: crest {crest:F2}"));
+                Stirs.Clear();
+            }
+            Sea.SetLevel(Sea.Flat);
+            ShoreMap.Build(Sea.Flat);
+            WaveField.Set(0, 1);
+            _check("B624 in a flooded street a ring rises round a dent, and nothing changes past 2.4 radii",
+                   rise > 0.5 && dent < -0.5 && outside == 0, $"ring +{rise:F2} m, middle {dent:F2} m, outside {outside:E1}");
+            _check("B625 there the height, the answer to boats and people and the drawn water are one, within 1 cm",
+                   apart < 1e-9 && drawn < 0.01 && points > 500, $"asked {apart:E1} m, drawn {drawn:E1} m at {points} points");
+            _check("B626 the street's own waves stay under 2.2 m, and a stir raises nothing where the ground stands over the water",
+                   street <= 2.2 && dry < 1e-9 && dryPlaces > 100,
+                   $"street to {street:F2} m, dry {dry:E1} at {dryPlaces}; with the ring: {string.Join("; ", said)}");
         }
 
         // Plan section 1: the street waves' height at road points, 10th, 50th and 90th percentile, at sea 16.

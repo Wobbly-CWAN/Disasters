@@ -44,6 +44,7 @@ namespace Disasters
         {
             SlowLog.SceneLoaded();
             Water.DryPlaces.Loaded(scene);
+            Water.Townsfolk.Loaded();
         }
 
         private void Update()

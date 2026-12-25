@@ -2,6 +2,9 @@ using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using ModdingToolkit;
+#if NET6_0_OR_GREATER
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+#endif
 
 namespace Disasters
 {
@@ -14,6 +17,10 @@ namespace Disasters
         /// <summary>A mesh puff's own width; particle size multiplies it.</summary>
         private readonly float _unit = 1f;
         private int _count;
+#if NET6_0_OR_GREATER
+        // The game's own array, kept: ours would be copied whole into a new one every frame.
+        private Il2CppStructArray<ParticleSystem.Particle> _kept;
+#endif
 
         internal int Shown { get; private set; }
         internal ParticleSystem System => _system;
@@ -79,6 +86,18 @@ namespace Disasters
             if (_look.Cutout) { size *= alpha; alpha = 1; }
             colour.a = (float)alpha;
             var p = _particles[_count];
+#if NET6_0_OR_GREATER
+            // The fields themselves: each setter would be a call into the game, and this is all these do.
+            float big = (float)size / _unit;
+            p.m_Position = position;
+            p.m_Velocity = velocity;
+            p.m_StartSize = new Vector3 { x = big, y = big, z = big };
+            p.m_StartColor = new Color32 { r = Byte(colour.r), g = Byte(colour.g), b = Byte(colour.b), a = Byte(colour.a) };
+            p.m_Rotation = new Vector3 { z = (float)turn * Mathf.Deg2Rad };
+            p.m_Flags |= (uint)ParticleSystem.Particle.Flags.Rotation3D;
+            p.m_StartLifetime = 1000f;
+            p.m_Lifetime = 1000f;
+#else
             p.position = position;
             p.velocity = velocity;   // for its direction only: nothing here moves by itself
             p.startSize = (float)size / _unit;
@@ -86,12 +105,24 @@ namespace Disasters
             p.rotation3D = new Vector3(0f, 0f, (float)turn);
             p.startLifetime = 1000f;
             p.remainingLifetime = 1000f;
+#endif
             _particles[_count++] = p;
         }
 
+#if NET6_0_OR_GREATER
+        // As Unity makes a Color32 of a Color, without asking it.
+        private static byte Byte(float share) => (byte)Math.Round(Math.Max(0f, Math.Min(1f, share)) * 255f);
+#endif
+
         internal void Flush()
         {
+#if NET6_0_OR_GREATER
+            if (_kept == null) _kept = new Il2CppStructArray<ParticleSystem.Particle>(_particles.Length);
+            _particles.AsSpan(0, _count).CopyTo(_kept.AsSpan());
+            _system.SetParticles(_kept, _count);
+#else
             _system.SetParticles(_particles, _count);
+#endif
             Shown = _count;
             _count = 0;
         }
@@ -180,6 +211,8 @@ namespace Disasters
     {
         private readonly Puffs _dust, _debris;
         private Vector3 _ground;
+        // Over the sea's water: how far the waves hold it off the funnel's foot.
+        private float _swell;
         private bool _settled, _coloured;
         private Color _colour;
         private float _nextLook;
@@ -207,7 +240,10 @@ namespace Disasters
                     if (Ground.Surface(_ground.x, _ground.z, _ground.y + 4, out _, out var under)) _under = under;
                 }
                 _settled = !feeding;
+                float over = Weather.ModSea.Depth(_ground.x, _ground.z) > 0.1 ? (float)Weather.ModSea.Surface(_ground.x, _ground.z) - _ground.y : 0f;
+                _swell = Mathf.MoveTowards(_swell, over, 6f * Time.deltaTime);
             }
+            float floor = _ground.y + _swell;
             // Eased, or it would blink at every kerb.
             var wanted = SkyColours.Of(_under);
             _colour = _coloured ? Color.Lerp(_colour, wanted, 1.5f * Time.deltaTime) : wanted;
@@ -218,14 +254,14 @@ namespace Disasters
             for (int i = 0; i < plan.Dusts; i++)
             {
                 var s = plan.Dust(i, vortex.Age, stopAge);
-                _dust.Add(new Vector3((float)s.X, _ground.y + (float)s.Y, (float)s.Z), s.Size, s.Alpha * fade,
+                _dust.Add(new Vector3((float)s.X, floor + (float)s.Y, (float)s.Z), s.Size, s.Alpha * fade,
                           colour * (float)s.Shade, s.Turn);
             }
             _dust.Flush();
             for (int i = 0; i < plan.Debris; i++)
             {
                 var s = plan.Bit(i, vortex.Age, stopAge);
-                _debris.Add(new Vector3((float)s.X, _ground.y + (float)s.Y, (float)s.Z), s.Size * fade, s.Alpha,
+                _debris.Add(new Vector3((float)s.X, floor + (float)s.Y, (float)s.Z), s.Size * fade, s.Alpha,
                             SkyColours.Debris, s.Turn, true);
             }
             _debris.Flush();
