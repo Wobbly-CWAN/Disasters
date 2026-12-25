@@ -268,8 +268,12 @@ namespace DisastersSelfTest
             yield return F4Summon("HW", FloodSize.Small, 5, started);
             if (!started.Ok) yield break;
             var run = FloodEvent.Run;
-            yield return Until(() => FloodEvent.Run != run || run.Phase >= FloodPhase.High
-                                     || run.Phase >= FloodPhase.Streets && run.Plan.Begins(FloodPhase.High) - run.Age <= 10, 400f, new Outcome());
+            // The storm ends with High, so the flood is run on to 8 s before the water falls.
+            yield return Until(() => FloodEvent.Run != run || run.Phase >= FloodPhase.Climb, 90f, new Outcome());
+            if (FloodEvent.Run == run) run.TestFast = 5;
+            var near = new Outcome();
+            yield return Until(() => FloodEvent.Run != run || run.Plan.Begins(FloodPhase.Fall) - run.Age <= 8, 400f, near);
+            Info($"DATA HW wait for 8 s before the fall: {(near.Ok ? "done" : "LIMIT")} after {near.Seconds:F1} of 400 s, age {run.Age:F0}, phase {run.Phase}");
             if (FloodEvent.Run != run || run.Phase >= FloodPhase.Fall) { Skip("HW the five blocks", "the flood didn't get to high water"); yield break; }
             run.TestFast = 1;
             yield return HwView();

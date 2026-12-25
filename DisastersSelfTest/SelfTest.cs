@@ -28,7 +28,7 @@ namespace DisastersSelfTest
         private const float FogEnd = 120f;
         private static readonly Color FogColor = new Color(0.45f, 0.36f, 0.24f);
 
-        private ConfigEntry<string> _mode, _only, _skip;
+        private ConfigEntry<string> _mode, _only, _skip, _parts;
         private TornadoModel _tornado;
         private bool _loaded;
 
@@ -49,9 +49,10 @@ namespace DisastersSelfTest
 
         protected override IEnumerator WorldChecks()
         {
-            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind, engine or census (slice 1c), look (slices 1c-2 and 2), cost (B54), coast (the outermost beaches, boats and the open sea), catch or saves (slice 4a; saves on a copy of a real save), players (players on foot and shelter), driven (cars with a driver), air (planes and helicopters), airfly (the flown ones many times, with what they hit), several (several tornados with two players in them), indoors (shelter in buildings and caves), storm or events (slice 5), night (slice 6), rain (the storm with a tornado), dust (the dust along the ground, with pictures), rooms (the storm kept out of buildings, with pictures), longer (how tornados end), bigger (the bigger tornados), playtest (the playtest candidate's sections, chosen by Only), fivecost (frame times with five), release (longer, then air), releaseshots (pictures for the release), compat (the short run for every game version), claims (airfly, then what is claimed for other mods), claims-short (airfly with its claims, then B56 three times), waves (the storm sea), flood23 (the flood in the game; Only: F1 to F10), flood4 (the flood as an event; Only: G1, G4, G5, G6; G2, G3 and G7 go with G1), joint (waves, then compat), flood5 (floating things and cars in a flood; Only: H), gpsea (the storm sea, the flood and the sea plane on Game Pass), highwater (frame by frame measuring at a flood's high water, five blocks), shore (the moving shoreline and the waves in flooded streets; Only: SH1 to SH7, ST1 to ST6), bridge (the softer change between the game's water and ours; Only: BR1 to BR6), or all of them in one launch.");
+            _mode = Config.Bind("SelfTest", "Mode", "tornado", "Which run: tornado (spike run A), live (slice 1b), super (slice 1b, a forced supertornado), wind, engine or census (slice 1c), look (slices 1c-2 and 2), cost (B54), coast (the outermost beaches, boats and the open sea), catch or saves (slice 4a; saves on a copy of a real save), players (players on foot and shelter), driven (cars with a driver), air (planes and helicopters), airfly (the flown ones many times, with what they hit), several (several tornados with two players in them), indoors (shelter in buildings and caves), storm or events (slice 5), night (slice 6), rain (the storm with a tornado), dust (the dust along the ground, with pictures), rooms (the storm kept out of buildings, with pictures), longer (how tornados end), bigger (the bigger tornados), playtest (the playtest candidate's sections, chosen by Only), fivecost (frame times with five), release (longer, then air), releaseshots (pictures for the release), compat (the short run for every game version), claims (airfly, then what is claimed for other mods), claims-short (airfly with its claims, then B56 three times), waves (the storm sea), flood23 (the flood in the game; Only: F1 to F10), flood4 (the flood as an event; Only: G1, G4, G5, G6; G2, G3 and G7 go with G1), joint (waves, then compat), flood5 (floating things and cars in a flood; Only: H), gpsea (the storm sea, the flood and the sea plane on Game Pass), highwater (frame by frame measuring at a flood's high water, five blocks), shore (the moving shoreline and the waves in flooded streets; Only: SH1 to SH7, ST1 to ST6), bridge (the softer change between the game's water and ours; Only: BR1 to BR6), round (the parts named by Parts, in one launch), or all of them in one launch.");
             _skip = Config.Bind("SelfTest", "Skip", "", "Mode = claims: airfly leaves the flights out. Mode = all: comma list of runs or tags (seed, free) to leave out (saves, tornado, live, super, wind, engine, census, look, catch, players, indoors, driven, several, storm, stormwind, events, night, rain, dust, rooms, bigger, cost).");
             _only = Config.Bind("SelfTest", "Only", "", "Comma list of check ids (A0 to A11; waves and joint: R10 to R14, P1 to P4, or next for the storm sea's newest parts alone; compat and joint: K1 to K7); empty = all.");
+            _parts = Config.Bind("SelfTest", "Parts", "", "Mode = round: comma list of parts, run in this order: shore, spout, bridge, highwater, shorecost, flood5.");
             _tall = Config.Bind("SelfTest", "Height", 30f, "Tornado height in metres.");
             _height = _tall.Value;
             bool loaded = PluginLoaded("cwan.disasters");
@@ -75,6 +76,11 @@ namespace DisastersSelfTest
             if (_mode.Value == "flood4")
             {
                 yield return Flood4();
+                yield break;
+            }
+            if (_mode.Value == "round")
+            {
+                yield return Round();
                 yield break;
             }
             if (_mode.Value == "shore")

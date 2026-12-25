@@ -37,7 +37,7 @@ namespace DisastersSelfTest
                 w.Set(w.Storm);
                 yield return SetTimeAndWait(DayTime);
                 Disasters.Weather.Tuning.WaveNow = 2;
-                yield return Wait(15f);
+                yield return Wait(25f);
 
                 Vector3 beach = default, sea = default;
                 foreach (var at in SpoutBeaches)

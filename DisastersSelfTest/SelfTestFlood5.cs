@@ -552,7 +552,8 @@ namespace DisastersSelfTest
             yield return Guard("H F stop", F5Stops("H F", run, cars, parked, own, census, blocked: cars.Count > 6 ? cars[6] : null), 240f);
             F5Try("T put back", F5PutBack);
             Check("H no headline says the water reached the streets", !F4Told.Any(t => t.Contains("reached the streets")), string.Join(" | ", F4Told));
-            yield return Guard("H G all afloat", F5AllAfloat(ground, cars, parked, own, census), 320f);
+            if (InRound) Skip("H G all afloat", "left out in round: F covers the put-back");
+            else yield return Guard("H G all afloat", F5AllAfloat(ground, cars, parked, own, census), 320f);
             _f5Watching = false;
             Stamp("done");
         }

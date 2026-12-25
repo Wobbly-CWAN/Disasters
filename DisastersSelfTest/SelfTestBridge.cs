@@ -75,8 +75,8 @@ namespace DisastersSelfTest
                     ("BR1 a storm starts", () => BridgeStarts(w), 500f),
                     ("BR2 the storm ends", () => BridgeEnds(w), 500f),
                     ("BR3 a flood", () => BridgeFlood(w), 900f),
-                    ("BR4 stop all, the street", () => BridgeStop(w, false), 500f),
-                    ("BR5 stop all, the beach", () => BridgeStop(w, true), 500f),
+                    // One flood for both: it can be stopped only once, so two players watch it, one at each place.
+                    ("BR4+BR5 stop all, street and beach", () => BridgeStop(w), 500f),
                     ("BR6 tunnel", BridgeTunnel, 250f),
                 };
                 foreach (var row in rows)
@@ -87,7 +87,7 @@ namespace DisastersSelfTest
                     F23Cap(false);
                     Disasters.Weather.Tuning.WaveNow = 0;
                     FloodEvent.Stop(FloodStop.Asked);
-                    yield return Until(() => !FloodEvent.Live, 60f, new Outcome());
+                    yield return BridgeAwait($"{row.Name}: no flood", () => !FloodEvent.Live, 60f, () => $"flood {FloodEvent.Live}");
                     if (Wet.HighWater.On) Wet.HighWater.End(true);
                     Sky.Off = true;
                 }
@@ -105,6 +105,20 @@ namespace DisastersSelfTest
 
         private static string BridgeLine(float began) =>
             $"height {Sea.Height:F2}, share {Sea.Share:F2}, level {ModSea.Level:F1}, {Time.time - began:F1} s, drawn {Sea.Drawn}";
+
+        // A wait with its limit; what it saw last is logged either way.
+        private IEnumerator BridgeAwait(string what, Func<bool> done, float limit, Func<string> last, Outcome result = null)
+        {
+            var outcome = result ?? new Outcome();
+            yield return Until(done, limit, outcome);
+            string seen;
+            try { seen = last(); }
+            catch (Exception e) { seen = e.Message; }
+            Info($"DATA bridge wait {what}: {(outcome.Ok ? "done" : "LIMIT")} after {outcome.Seconds:F1} of {limit:F0} s, last {seen}");
+        }
+
+        private static string FloodLine(FloodRun run) =>
+            FloodEvent.Run == run ? $"age {run.Age:F0}, {run.Phase}, level {ModSea.Level:F1}, sky {Sky.State}" : "no flood";
 
         // One picture with its line, from a camera already pinned.
         private IEnumerator BridgeShot(string name, float began)
@@ -129,7 +143,10 @@ namespace DisastersSelfTest
             _bridgeCalm = 0f;
             w.Set(w.Calm, 3000f);
             var calm = new Outcome();
-            yield return Until(() => !Sea.Drawn, 240f, calm);
+            // A sea left by the parts before is hurried down: nothing is measured or photographed yet.
+            if (Sea.Drawn) ModSea.Settle(true, 20);
+            yield return BridgeAwait("BR1 the calm sea", () => !Sea.Drawn, 240f, () => BridgeLine(Time.time), calm);
+            ModSea.Settle(false, 0);
             Check("BR1 the calm sea is the game's", calm.Ok, BridgeLine(Time.time));
             yield return Pin(BridgeSea, BridgeSeaLook);
             yield return Wait(2f);
@@ -140,7 +157,7 @@ namespace DisastersSelfTest
             float began = Time.time;
             foreach (int second in new[] { 0, 30, 60, 75, 90, 105, 120 })
             {
-                yield return Until(() => Time.time - began >= second, 60f, new Outcome());
+                yield return BridgeAwait($"BR1 {second} s", () => Time.time - began >= second, 60f, () => BridgeLine(began));
                 yield return BridgeShot($"start-{second:000}", began);
             }
         }
@@ -150,22 +167,22 @@ namespace DisastersSelfTest
             // A settled storm, also when the row before was left out.
             w.Set(w.Storm, 3000f);
             var grown = new Outcome();
-            yield return Until(() => Sea.Share > 0.999 && Sea.Height > 11.5, 200f, grown);
+            yield return BridgeAwait("BR2 the grown storm", () => Sea.Share > 0.999 && Sea.Height > 11.5, 200f, () => BridgeLine(Time.time), grown);
             if (!grown.Ok) { Check("BR2 the storm's sea is there", false, BridgeLine(Time.time)); yield break; }
             yield return Pin(BridgeSea, BridgeSeaLook);
             w.Set(w.Calm, 3000f);
             float began = Time.time;
             foreach (int second in new[] { 0, 30, 60, 90, 120, 150 })
             {
-                yield return Until(() => Time.time - began >= second, 60f, new Outcome());
+                yield return BridgeAwait($"BR2 {second} s", () => Time.time - began >= second, 60f, () => BridgeLine(began));
                 yield return BridgeShot($"end-{second:000}", began);
             }
             var last = new Outcome();
-            yield return Until(() => !Sea.Drawn || Sea.Share <= 0 && Sea.Height < 0.5, 60f, last);
+            yield return BridgeAwait("BR2 nearly calm", () => !Sea.Drawn || Sea.Share <= 0 && Sea.Height < 0.5, 60f, () => BridgeLine(began), last);
             if (Sea.Drawn) yield return BridgeShot("end-before-handback", began);
             else Skip("BR2 the frame before the hand-back", "given back already");
             var given = new Outcome();
-            yield return Until(() => !Sea.Drawn, 60f, given);
+            yield return BridgeAwait("BR2 the hand-back", () => !Sea.Drawn, 60f, () => BridgeLine(began), given);
             float back = Time.time - began;
             yield return BridgeShot("end-after-handback", began);
             Check("BR2 our sea is given back within 190 s of the storm's end", given.Ok && back <= 190f, $"{back:F0} s, {BridgeLine(began)}");
@@ -178,7 +195,7 @@ namespace DisastersSelfTest
             yield return BridgeShot("end-180", began);
         }
 
-        // A small flood from clear weather, at x2 until just before High.
+        // A small flood from clear weather, run on at this pace.
         private IEnumerator BridgeSummon(Weathers w, double fast, Outcome started)
         {
             w.Set(w.Calm, 3000f);
@@ -189,48 +206,71 @@ namespace DisastersSelfTest
             if (started.Ok) FloodEvent.Run.TestFast = fast;
         }
 
+        // Fast while nothing is photographed, and at its own pace for the last 11 s before this age.
+        private IEnumerator BridgeAge(FloodRun run, double age)
+        {
+            if (FloodEvent.Run != run) yield break;
+            if (age - run.Age > 11)
+            {
+                run.TestFast = 5;
+                yield return BridgeAwait($"age {age - 11:F0}", () => FloodEvent.Run != run || run.Age >= age - 11, 200f, () => FloodLine(run));
+            }
+            run.TestFast = 1;
+            yield return BridgeAwait($"age {age:F0}", () => FloodEvent.Run != run || run.Age >= age, 60f, () => FloodLine(run));
+        }
+
+        // The same, for the age at which the plan has the water down at this level.
+        private IEnumerator BridgeFallTo(FloodRun run, double level)
+        {
+            if (FloodEvent.Run != run) yield break;
+            double age = run.Age;
+            while (age < run.Age + 600 && run.Plan.LevelAt(age) > level) age += 0.25;
+            yield return BridgeAge(run, age);
+            yield return BridgeAwait($"level {level:F1}", () => FloodEvent.Run != run || ModSea.Level <= level, 200f, () => FloodLine(run));
+        }
+
         // Fast while the level is well over, then at its own pace: no picture within 10 s of a fast step's end.
         private IEnumerator BridgeLevel(FloodRun run, double level, double margin)
         {
             run.TestFast = 5;
-            yield return Until(() => FloodEvent.Run != run || ModSea.Level <= level + margin, 200f, new Outcome());
+            yield return BridgeAwait($"level {level + margin:F1}", () => FloodEvent.Run != run || ModSea.Level <= level + margin, 200f, () => FloodLine(run));
             run.TestFast = 1;
-            yield return Until(() => FloodEvent.Run != run || ModSea.Level <= level, 200f, new Outcome());
+            yield return BridgeAwait($"level {level:F1}", () => FloodEvent.Run != run || ModSea.Level <= level, 200f, () => FloodLine(run));
         }
 
         private IEnumerator BridgeFlood(Weathers w)
         {
             var started = new Outcome();
-            yield return BridgeSummon(w, 2, started);
+            yield return BridgeSummon(w, 5, started);
             if (!started.Ok) yield break;
             var run = FloodEvent.Run;
             float began = Time.time;
             double high = run.Plan.Begins(FloodPhase.High);
-            yield return Until(() => FloodEvent.Run != run || run.Age >= high - 20, 300f, new Outcome());
+            yield return BridgeAwait("BR3 20 s before High", () => FloodEvent.Run != run || run.Age >= high - 20, 300f, () => FloodLine(run));
             run.TestFast = 1;
             yield return Pin(BridgeStreet, BridgeStreetLook);
             yield return F23Frames("BR3", "streets", 6f);
             float streets = _f23Median;
             F23Cap(false);
-            yield return Until(() => FloodEvent.Run != run || run.Phase >= FloodPhase.High, 60f, new Outcome());
-            foreach (int second in new[] { 5, 45 })
-            {
-                yield return Until(() => FloodEvent.Run != run || run.Age >= high + second, 60f, new Outcome());
-                yield return BridgeShot($"street-high-{second:00}", began);
-            }
+            yield return BridgeAwait("BR3 High", () => FloodEvent.Run != run || run.Phase >= FloodPhase.High, 60f, () => FloodLine(run));
+            yield return BridgeAge(run, high + 5);
+            yield return BridgeShot("street-high-05", began);
+            yield return BridgeAge(run, high + 45);
+            yield return BridgeShot("street-high-45", began);
             yield return F23Frames("BR3", "high water", 6f);
             F23Cap(false);
             Check("BR3 the frame at High is no dearer than in the streets", _f23Median <= streets,
                   $"median {_f23Median:F2} against {streets:F2} ms, focused {Application.isFocused}");
-            yield return Until(() => FloodEvent.Run != run || run.Age >= high + 85, 60f, new Outcome());
+            yield return BridgeAge(run, high + 85);
             yield return BridgeShot("street-high-85", began);
-            yield return Until(() => FloodEvent.Run != run || run.Phase >= FloodPhase.Fall && Sky.State == StormState.None, 60f, new Outcome());
+            yield return BridgeAwait("BR3 the storm over", () => FloodEvent.Run != run || run.Phase >= FloodPhase.Fall && Sky.State == StormState.None,
+                                     60f, () => FloodLine(run));
             yield return Wait(12f);
             yield return BridgeShot("street-first-sun", began);
             if (FloodEvent.Run != run) { Check("BR3 the flood is still on for the street's pictures", false, BridgeLine(began)); yield break; }
             for (double level = Math.Floor(ModSea.Level * 2 - 1) / 2; level >= 38.5; level -= 0.5)
             {
-                yield return BridgeLevel(run, level, 0.3);
+                yield return BridgeFallTo(run, level);
                 yield return BridgeShot($"street-{level * 10:000}", began);
             }
 
@@ -255,50 +295,78 @@ namespace DisastersSelfTest
                 yield return Both($"{level}m");
                 run.TestFast = 1;
             }
-            run.TestFast = 5;
-            yield return Until(() => FloodEvent.Run != run || ModSea.Level <= Sea.Flat + 0.05, 200f, new Outcome());
-            if (FloodEvent.Run == run) run.TestFast = 1;
+            yield return BridgeFallTo(run, Sea.Flat + 0.05);
             float flat = Time.time;
             foreach (int second in new[] { 0, 30, 60, 100 })
             {
-                yield return Until(() => Time.time - flat >= second, 60f, new Outcome());
+                yield return BridgeAwait($"BR3 flat + {second} s", () => Time.time - flat >= second, 60f, () => BridgeLine(began));
                 yield return Both($"flat-{second:000}");
             }
         }
 
-        private IEnumerator BridgeStop(Weathers w, bool beach)
+        // Each of two players has an eye of their own, so one picture shows both places.
+        private IEnumerator BridgePinTwo(Vector3 eye, Vector3 look, Vector3 eye2, Vector3 look2)
         {
-            var started = new Outcome();
-            yield return BridgeSummon(w, 2, started);
-            if (!started.Ok) yield break;
-            var run = FloodEvent.Run;
-            yield return Until(() => FloodEvent.Run != run || run.Phase >= FloodPhase.High, 300f, new Outcome());
-            run.TestFast = 1;
-            Vector3 eye = BridgeStreet, look = BridgeStreetLook;
-            if (beach)
+            var pcs = LocalPcs();
+            var views = new[] { (eye, look), (eye2, look2) };
+            for (int i = 0; i < pcs.Count && i < 2; i++)
             {
-                var inland = Inland(BridgeBeach);
-                eye = BridgeBeach + inland * 9f + Vector3.Cross(Vector3.up, inland) * 16f;
-                eye.y = (float)ModSea.Level + 7f;
-                look = new Vector3(BridgeBeach.x, (float)ModSea.Level - 6f, BridgeBeach.z);
-                yield return Teleport(new Vector3(BridgeBeach.x, (float)ModSea.Level + 1f, BridgeBeach.z));
+                if (!_focus[i])
+                {
+                    _focus[i] = new GameObject("DisastersSelfTest camera focus " + i);
+                    _focus[i].AddComponent<CameraFocusLookAt>();
+                }
+                _focus[i].transform.SetPositionAndRotation(views[i].Item1, Quaternion.LookRotation(views[i].Item2 - views[i].Item1, Vector3.up));
+                pcs[i].SetOwnerCameraFocus(_focus[i].GetComponent<CameraFocusLookAt>());
+                pcs[i].SetAllUIVisible(false);
             }
-            yield return Wait(5f);
-            yield return Pin(eye, look);
-            string place = beach ? "beach" : "street";
+            yield return Frames(3);
+        }
+
+        // Stop all at the top of a small flood: the street for the first player, the beach for a second one.
+        private IEnumerator BridgeStop(Weathers w)
+        {
+            yield return Teleport(F23Street);
+            var join = new Outcome();
+            yield return JoinLocalPlayer(join);
+            if (!join.Ok) Skip("BR5 stop all, the beach", join.Detail ?? "the second player didn't join");
+            var started = new Outcome();
+            yield return BridgeSummon(w, 5, started);
+            if (!started.Ok) { yield return DropJoinedPlayers(); yield break; }
+            var run = FloodEvent.Run;
+            yield return BridgeAwait("BR4 High", () => FloodEvent.Run != run || run.Phase >= FloodPhase.High, 300f, () => FloodLine(run));
+            run.TestFast = 1;
+
+            var inland = Inland(BridgeBeach);
+            var eye = BridgeBeach + inland * 9f + Vector3.Cross(Vector3.up, inland) * 16f;
+            eye.y = (float)ModSea.Level + 7f;
+            var look = new Vector3(BridgeBeach.x, (float)ModSea.Level - 6f, BridgeBeach.z);
+            bool two = join.Ok && Character(1);
+            if (two) Teleport(Character(1), new Vector3(BridgeBeach.x, (float)ModSea.Level + 1f, BridgeBeach.z));
+            yield return Wait(10f);
+            if (two && !Disasters.Ground.Terrain(look.x, look.z, out _))
+            {
+                two = false;
+                Skip("BR5 stop all, the beach", "no terrain loaded at the beach");
+            }
+            if (two) yield return BridgePinTwo(BridgeStreet, BridgeStreetLook, eye, look);
+            else yield return Pin(BridgeStreet, BridgeStreetLook);
+            string place = two ? "street-beach" : "street";
             float began = Time.time;
             Engine.StopAll();
             foreach (int second in new[] { 0, 5, 10, 15, 30 })
             {
-                yield return Until(() => Time.time - began >= second, 30f, new Outcome());
+                yield return BridgeAwait($"BR4 {second} s", () => Time.time - began >= second, 30f, () => BridgeLine(began));
                 yield return BridgeShot($"stop-{place}-{second:00}", began);
             }
-            yield return Until(() => Time.time - began >= 32, 30f, new Outcome());
+            yield return BridgeAwait("BR4 32 s", () => Time.time - began >= 32, 30f, () => BridgeLine(began));
             Check($"BR stop all, {place}: the waves are calm at 32 s", Sea.Height < 0.2, BridgeLine(began));
-            yield return Until(() => Time.time - began >= 40, 30f, new Outcome());
+            yield return BridgeAwait("BR4 40 s", () => Time.time - began >= 40, 30f, () => BridgeLine(began));
             yield return BridgeShot($"stop-{place}-40", began);
-            yield return Until(() => Time.time - began >= 45, 30f, new Outcome());
+            yield return BridgeAwait("BR4 45 s", () => Time.time - began >= 45, 30f, () => BridgeLine(began));
             Check($"BR stop all, {place}: the colour is gone at 45 s", Sea.Share <= 0, BridgeLine(began));
+            Unpin();
+            yield return DropJoinedPlayers();
         }
 
         // Outside a sea tunnel's mouth and the first frame inside it, at 12 m of waves.
@@ -308,7 +376,7 @@ namespace DisastersSelfTest
             yield return Teleport(new Vector3(eye.x, (float)Sea.Flat + 8f, eye.z));
             Disasters.Weather.Tuning.WaveNow = 2;
             var grown = new Outcome();
-            yield return Until(() => Sea.Share > 0.999 && Sea.Height > 11.5, 120f, grown);
+            yield return BridgeAwait("BR6 the grown sea", () => Sea.Share > 0.999 && Sea.Height > 11.5, 120f, () => BridgeLine(Time.time), grown);
             if (!grown.Ok) { Check("BR6 the storm's sea is there", false, BridgeLine(Time.time)); yield break; }
             float began = Time.time;
             // Above the waves, looking into the mouth.

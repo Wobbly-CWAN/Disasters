@@ -26,6 +26,8 @@ namespace DisastersSelfTest
         private static readonly Vector3 ShoreDocks = new Vector3(-729.71f, 12.64f, -536.91f);
         private static readonly Vector3 ShoreShop = new Vector3(-289f, 42.5f, -164f), ShoreShopDoor = new Vector3(-288.5f, 42.4f, -167.8f);
         private const double ShoreRain = 1.5, ShoreStorm = 12, ShoreDisaster = 16;
+        // The water's colour takes this long to follow a height set by hand.
+        private const float ShoreColour = 10f;
 
         private Action _shoreBack;
         private readonly List<Tracked> _shoreCars = new List<Tracked>();
@@ -42,7 +44,8 @@ namespace DisastersSelfTest
             CleanSpawned();
         }
 
-        private IEnumerator ShoreSection()
+        // The rows to run by their ids; null runs all.
+        private IEnumerator ShoreSection(params string[] only)
         {
             var ready = new Outcome();
             yield return SkyReady(ready);
@@ -95,6 +98,7 @@ namespace DisastersSelfTest
                 };
                 foreach (var row in rows)
                 {
+                    if (only != null && only.Length > 0 && !only.Contains(row.Name.Split(' ')[0])) continue;
                     yield return Guard(row.Name, row.Run(), row.Limit);
                     Disasters.Weather.Tuning.WaveShore = 1;
                     Disasters.Weather.Tuning.WaveStreets = 1;
@@ -233,6 +237,8 @@ namespace DisastersSelfTest
             foreach (var (strength, metres, shore) in new[] { (1.0, ShoreRain, 1.0), (2.0, ShoreStorm, 1.0), (1.0, ShoreRain, 0.0), (2.0, ShoreStorm, 0.0) })
             {
                 string row = $"SH {name} sea {metres} waveshore {shore}";
+                // In the joint run the old sea's edge is left to the pictures.
+                if (shore == 0 && InRound) { Info($"DATA shore {row}: left out in round"); continue; }
                 Disasters.Weather.Tuning.WaveShore = shore;
                 var steady = new Outcome();
                 yield return ShoreSea(strength, metres, steady);
@@ -277,6 +283,7 @@ namespace DisastersSelfTest
             {
                 Disasters.Weather.Tuning.WaveShore = shore;
                 yield return ShoreSea(strength, metres);
+                yield return Wait(ShoreColour);
                 yield return ShoreShots($"{name}-{metres:F0}m-waveshore{shore:F0}", edge, 0, 1, 2);
             }
         }
@@ -303,6 +310,7 @@ namespace DisastersSelfTest
             eye.y = (float)Sea.Flat + 9f;
             yield return Pin(eye, new Vector3(water.x, (float)Sea.Flat, water.z));
             yield return ShoreSea(2, ShoreStorm);
+            yield return Wait(ShoreColour);
             yield return ShoreShots("quay-12m", t => Sea.Surface(water.x, water.z, t), 0, 2);
         }
 
@@ -355,7 +363,7 @@ namespace DisastersSelfTest
             yield return ShoreCosts("waveshore", v => Disasters.Weather.Tuning.WaveShore = v);
         }
 
-        // Off and on, ten seconds each, without vsync or cap. Go when the worker's fill and the median frame cost at most 0.5 ms
+        // Off, on, on, off, six seconds each after three of settling, without vsync or cap; the pairs' means are compared. Go when the worker's fill and the median frame cost at most 0.5 ms
         // more. Times of a busy PC or an unfocused window say nothing.
         private IEnumerator ShoreCosts(string name, Action<double> set)
         {
@@ -363,9 +371,10 @@ namespace DisastersSelfTest
             _cap = Application.targetFrameRate;
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = -1;
-            var seen = new (double Median, double P95, double Fill, int Fills)[2];
-            for (int on = 0; on < 2; on++)
+            var runs = new (double Median, double P95, double Fill, int Fills)[4];
+            for (int i = 0; i < 4; i++)
             {
+                int on = i == 1 || i == 2 ? 1 : 0;
                 set(on);
                 yield return Wait(3f);
                 WaveView.ResetTimes();
@@ -373,7 +382,7 @@ namespace DisastersSelfTest
                 var before = Enumerable.Range(0, ModSea.CostSlots).Select(ModSea.CostEver).ToArray();
                 float fixedBegan = Time.fixedTime;
                 var times = new List<float>();
-                float until = Time.realtimeSinceStartup + 10f;
+                float until = Time.realtimeSinceStartup + 6f;
                 while (Time.realtimeSinceStartup < until)
                 {
                     yield return null;
@@ -385,12 +394,14 @@ namespace DisastersSelfTest
                 double steps = Math.Max(1, (Time.fixedTime - fixedBegan) / Time.fixedDeltaTime);
                 var physics = new[] { SeaCost.Slot.SeaPeople, SeaCost.Slot.SeaClimb, SeaCost.Slot.SeaThings, SeaCost.Slot.WaveBoats };
                 double step = physics.Sum(s => ModSea.CostEver((int)s) - before[(int)s]) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / steps;
-                seen[on] = (times[times.Count / 2], times[(int)(0.95 * (times.Count - 1))], fill, fills);
-                Info($"DATA shore cost {name} {on}: frame median {seen[on].Median:F2} ms, p95 {seen[on].P95:F2}, worker fill {fill:F2} ms over {fills}, " +
+                runs[i] = (times[times.Count / 2], times[(int)(0.95 * (times.Count - 1))], fill, fills);
+                Info($"DATA shore cost {name} {on} (row {i}): frame median {runs[i].Median:F2} ms, p95 {runs[i].P95:F2}, worker fill {fill:F2} ms over {fills}, " +
                      $"upload {upload:F3} ms, sea's physics {step:F3} ms a step, focused {Application.isFocused}; {SeaCost.Line()}");
             }
             set(1);
             RestoreFrameRate();
+            var seen = new[] { (a: 0, b: 3), (a: 1, b: 2) }.Select(p => (Median: (runs[p.a].Median + runs[p.b].Median) / 2,
+                Fill: (runs[p.a].Fill + runs[p.b].Fill) / 2, Fills: Math.Min(runs[p.a].Fills, runs[p.b].Fills))).ToArray();
             if (seen[0].Fills == 0 || seen[1].Fills == 0)
                 Skip($"SH cost of {name}", $"no fills to time: {seen[0].Fills} off, {seen[1].Fills} on");
             else
@@ -437,6 +448,7 @@ namespace DisastersSelfTest
             Info($"DATA shore street {name} at {road:F1}, reach {SeaDepth.Reach(road.x, road.z):F2}, way {SeaDepth.Way(road.x, road.z):F0} m, runs to {way:F2}");
             var up = new Outcome();
             yield return ShoreSea(3, ShoreDisaster);
+            yield return Wait(ShoreColour);
             foreach (double water in open ? new[] { 1.0, 4.0 } : new[] { 4.0 })
             {
                 yield return ShoreRaise(road.y + water, up);
@@ -556,6 +568,7 @@ namespace DisastersSelfTest
             var outward = Vector3.ProjectOnPlane(ShoreShopDoor - ShoreShop, Vector3.up).normalized;
             var outside = ShoreShop + outward * 12f;
             yield return ShoreSea(3, ShoreDisaster);
+            yield return Wait(ShoreColour);
             var up = new Outcome();
             foreach (var (name, level) in new[] { ("under", floor.point.y - 0.2), ("over", floor.point.y + 1.0) })
             {
