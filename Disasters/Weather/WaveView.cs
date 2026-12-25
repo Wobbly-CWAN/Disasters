@@ -346,10 +346,16 @@ namespace Disasters.Weather
             {
                 var game = ModInterop.As<GameplayCamera>(camera.GameCamera);
                 int body = game ? game.gameObject.GetInstanceID() : 0;
-                // Caves and the city tunnel keep the tile's own cut-out.
-                if (!Sea.Drawn || !_tile || camera.InAmbientTrigger || camera.Camera && Sea.IsDry(camera.Camera.transform.position))
+                if (!Sea.Drawn || !_tile || camera.Camera && Sea.IsDry(camera.Camera.transform.position))
                 {
                     Dried.Remove(body);
+                    return;
+                }
+                // Caves and the city tunnel keep the tile's own cut-out, in our colour.
+                if (camera.InAmbientTrigger)
+                {
+                    Dried.Remove(body);
+                    if (camera.Camera && Sea.Share > 0) Flat(camera.Camera);
                     return;
                 }
                 long began = Stopwatch.GetTimestamp();
@@ -439,9 +445,7 @@ namespace Disasters.Weather
             var sea = _tile.sharedMaterial;
             // A camera whose after-hook never came would otherwise leave our own "hidden" to be remembered as the tile's.
             Restore();
-            _was = _tile.forceRenderingOff;
-            _hid = true;
-            _tile.forceRenderingOff = true;
+            Hide();
             var at = new Vector3(view.X, _tile.transform.position.y, view.Z);
             // The game's slow bob while the waves are low, so that the hand-back can't be seen.
             if (sea.HasProperty("_WaveMovement"))
@@ -451,19 +455,7 @@ namespace Disasters.Weather
             _tile.GetPropertyBlock(_block);
             _block.SetFloat("_WaveMovement", 0f);
             Darken(sea);
-            if (_probe)
-            {
-                try
-                {
-                    var texture = Mirrored(camera);
-                    if (texture) _block.SetTexture("_PlanarReflectionsTex", texture);
-                }
-                catch (MissingFieldException e)
-                {
-                    _probe = null;
-                    NoTexture(e.Message);
-                }
-            }
+            Mirror(camera);
             _block.SetFloat("_PlanarReflectionsVisible", _block.GetFloat("_PlanarReflectionsVisible")
                 * (float)WaveGrid.Reflection(Sea.Height, camera.transform.position.y - Sea.Level));
             if (DepthFirst && _depth)
@@ -482,6 +474,43 @@ namespace Disasters.Weather
             Upload();
             DrawLayers(view, at + Vector3.up * Over, layer, camera, sea.renderQueue);
             Draws++;
+        }
+
+        // The game's own mesh, its hole over the tunnel and all, drawn where the tile is. The waves' bob stays the game's.
+        private static void Flat(Camera camera)
+        {
+            Restore();
+            var filter = _tile.GetComponent<MeshFilter>();
+            var mesh = filter ? filter.sharedMesh : null;
+            if (!mesh) return;
+            Hide();
+            var sea = _tile.sharedMaterial;
+            _tile.GetPropertyBlock(_block);
+            Darken(sea);
+            Mirror(camera);
+            Submit(mesh, _tile.localToWorldMatrix, sea, _tile.gameObject.layer, camera, _block);
+        }
+
+        private static void Hide()
+        {
+            _was = _tile.forceRenderingOff;
+            _hid = true;
+            _tile.forceRenderingOff = true;
+        }
+
+        private static void Mirror(Camera camera)
+        {
+            if (!_probe) return;
+            try
+            {
+                var texture = Mirrored(camera);
+                if (texture) _block.SetTexture("_PlanarReflectionsTex", texture);
+            }
+            catch (MissingFieldException e)
+            {
+                _probe = null;
+                NoTexture(e.Message);
+            }
         }
 
 #if NET6_0_OR_GREATER
@@ -625,10 +654,13 @@ namespace Disasters.Weather
         }
 
         // Lit and sorted as the tile is, without shadows either way.
-        private static void Submit(Mesh mesh, Vector3 at, Material material, int layer, Camera camera, MaterialPropertyBlock block)
+        private static void Submit(Mesh mesh, Vector3 at, Material material, int layer, Camera camera, MaterialPropertyBlock block) =>
+            Submit(mesh, Matrix4x4.TRS(at, Quaternion.identity, Vector3.one), material, layer, camera, block);
+
+        private static void Submit(Mesh mesh, Matrix4x4 where, Material material, int layer, Camera camera, MaterialPropertyBlock block)
         {
             var probes = _tile.lightProbeUsage == LightProbeUsage.UseProxyVolume ? LightProbeUsage.BlendProbes : _tile.lightProbeUsage;
-            Graphics.DrawMesh(mesh, Matrix4x4.TRS(at, Quaternion.identity, Vector3.one), material, layer, camera, 0, block,
+            Graphics.DrawMesh(mesh, where, material, layer, camera, 0, block,
                               ShadowCastingMode.Off, false, _tile.probeAnchor ? _tile.probeAnchor : _tile.transform, probes);
         }
 
