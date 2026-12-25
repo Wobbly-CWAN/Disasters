@@ -89,7 +89,8 @@ namespace DisastersSelfTest
             bRightArmGrab = true;
         }
 
-        private IEnumerator Flood5()
+        // The settings, the weather and the log hooks of a flood5 run; RestoreFlood5 takes them back.
+        private IEnumerator F5Setup()
         {
             yield return Wait(5f);
             Settings.Active.Value = true;
@@ -122,6 +123,11 @@ namespace DisastersSelfTest
             var sky = ReadWeathers();
             if (sky != null) sky.Set(sky.Calm, 3000f);
             HookLog(null);
+        }
+
+        private IEnumerator Flood5()
+        {
+            yield return F5Setup();
             _f23Dice = new HashSet<string> { "CandyCane(Clone)" };
             _f23Made.Clear();
             _f23Car = _f23Bag = _f23Barrel = _f23Parked = _f23Stray = null;
@@ -907,6 +913,11 @@ namespace DisastersSelfTest
                 yield return Wait(2f);
                 lies = own.Now.transform.position;
             }
+            // Whose home the own car takes where it lies: those stand beside theirs.
+            Wet.GuardRules.Lot Home(Tracked car) => Wet.Guard.LotOf(car.Now.transform, parked[car], car.Now.transform.rotation);
+            List<Tracked> Barred() => lies == null || !own.Now ? new List<Tracked>() : cars.Where(c => c != own && c.Now
+                && Wet.GuardRules.Meets(Home(c), Wet.Guard.LotOf(own.Now.transform, own.Now.transform.position, own.Now.transform.rotation))).ToList();
+            Info($"DATA {id} the own car is on the homes of: {string.Join(", ", Barred().Select(c => c.Name))}");
             var said = new List<string>();
             EventHandler<BepInEx.Logging.LogEventArgs> hear = (_, e) =>
             {
@@ -973,15 +984,31 @@ namespace DisastersSelfTest
             yield return F5Wait("nothing waits by the street", () => Wet.Guard.WaitsNear(F23Street, 100f) == 0, 45f,
                                 () => $"{Wet.Guard.WaitsNear(F23Street, 100f)} near of {Wet.Guard.Waits}");
             Plugin.Write.LogEvent -= hear;
+            // Again, now that the cars stand upright.
+            var barred = Barred();
+            bool Besides(Tracked car)
+            {
+                var home = Home(car);
+                return Enumerable.Range(0, 8).Select(i => Wet.GuardRules.Beside(home, i))
+                    .Any(p => (car.Now.transform.position - new Vector3((float)p.X, parked[car].y, (float)p.Z)).magnitude <= 0.5f);
+            }
             var off = new List<string>();
             foreach (var car in cars)
             {
                 if (!car.Now) { off.Add(car.Name + " gone"); continue; }
                 float far = (car.Now.transform.position - parked[car]).magnitude, tilt = Vector3.Angle(car.Now.transform.up, Vector3.up);
                 Info($"DATA {id} {car.Name}{(car == own ? " (own)" : "")}: {far:F2} m from its place, tilt {tilt:F0}");
-                if (car != own && (lies == null || car != blocked) && far > 0.5f) off.Add($"{car.Name} {far:F1} m");
+                if (car == own) continue;
+                if (!barred.Contains(car))
+                {
+                    if (far > 0.5f) off.Add($"{car.Name} {far:F1} m");
+                }
+                else if (!Besides(car)) off.Add($"{car.Name} {far:F1} m, not at a place beside its own");
             }
-            Check(id + " cars are back within 0.5 m", cars.Count > 0 && off.Count == 0, string.Join(", ", off));
+            int stood = said.Count(t => t.Contains("stands beside its place"));
+            if (stood != barred.Count) off.Add($"{stood} 'stands beside its place' lines for {barred.Count} cars");
+            Check(id + " cars are back within 0.5 m", cars.Count > 0 && off.Count == 0,
+                  $"beside their place: {(barred.Count == 0 ? "none" : string.Join(", ", barred.Select(c => c.Name)))}; {string.Join(", ", off)}");
             var changed = cars.Where(c => c.Now && _f5Com.ContainsKey(c)
                     && (Vector3.Angle(c.Now.transform.up, Vector3.up) >= 5f || (c.Now.GetComponent<Rigidbody>().centerOfMass - _f5Com[c]).magnitude > 0.01f))
                 .Select(c => $"{c.Name} tilt {Vector3.Angle(c.Now.transform.up, Vector3.up):F0}, weight at {c.Now.GetComponent<Rigidbody>().centerOfMass:F2} for {_f5Com[c]:F2}").ToList();
@@ -998,10 +1025,11 @@ namespace DisastersSelfTest
                     Check(id + " the own car stays and car 6 stands beside its place", moved < 0.3f && mine < 5f && away > 1f && its < 5f && told,
                           $"own moved {moved:F2} m, tilt {mine:F0}; car 6 {away:F1} m from home, tilt {its:F0}; {string.Join(" | ", said)}");
                 }
-                // Both home again: the second flood takes where they stand as their start.
+                // All home again: the second flood takes where they stand as their start.
                 if (own.Now) F5Put(own.Now, parked[own] + Vector3.up * 0.1f);
                 yield return Wait(1f);
-                if (blocked.Now) F5Put(blocked.Now, parked[blocked] + Vector3.up * 0.1f);
+                foreach (var car in barred.Union(new[] { blocked }))
+                    if (car.Now) F5Put(car.Now, parked[car] + Vector3.up * 0.1f);
                 yield return Wait(3f);
             }
             Check(id + " the own car is there", own != null && own.Now && own.Now.activeInHierarchy && own.Now.transform.position.y >= F23Flat, "");

@@ -40,6 +40,7 @@ internal static class FloatTests
         NoBounce();
         Kept();
         Lot();
+        LostCars();
         Order();
         SunkCars();
         StaysOver();
@@ -381,6 +382,33 @@ internal static class FloatTests
         if (!(GuardRules.Beside(home, 0).X > home.X && GuardRules.Beside(home, 1).X < home.X && GuardRules.Beside(home, 2).Z > home.Z
               && GuardRules.Beside(home, 7).Z < GuardRules.Beside(home, 3).Z)) wrong.Add("right, left, ahead, behind, then twice as far");
         _check("B585 a car's home against the own car on it, and the 8 places beside it", wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    // ------------------------------------------------------------------ B664 to B666: the self-test's own cars
+
+    private static void LostCars()
+    {
+        var lost = Source("selftest.SelfTestFlood5Lost.cs") ?? "";
+        string part = Method(lost, "private IEnumerator F5Lost("), wreck = Method(lost, "private IEnumerator F5Wreck("),
+               drop = Method(lost, "private IEnumerator F5Drop(");
+        int woken = drop.IndexOf("WakeNear(", StringComparison.Ordinal), held = drop.IndexOf("AddNotAllowedOptimizationHandle(", StringComparison.Ordinal);
+        int known = part.IndexOf(".Known", StringComparison.Ordinal), hit = part.IndexOf("ServerDamage(10)", StringComparison.Ordinal);
+        _check("B664 the self-test's cars in the sea are freed until the guard has them, and only then hit",
+               part.Contains("F5Drop(") && wreck.Contains("F5Drop(") && !Regex.IsMatch(part + wreck, @"\bSpawn\(")
+               && woken >= 0 && held > woken && known >= 0 && hit > known && part.Contains("FloatTier = 3"),
+               $"woken at {woken}, held at {held}, known at {known}, hit at {hit}");
+
+        // The numbers of the run: the own car where the test puts it, the homes of cars 4 to 7.
+        GuardRules.Lot At(double x, double z) => new GuardRules.Lot { X = x, Y = 39.5, Z = z, Fx = 0, Fz = 1, Long = 2.97, Wide = 1.41 };
+        var own = At(-281.0, -212.4);
+        _check("B665 the own car takes the homes of cars 5 and 6, not those of 4 and 7",
+               GuardRules.Meets(own, At(-280.6, -214.5)) && GuardRules.Meets(own, At(-281.0, -208.2))
+               && !GuardRules.Meets(own, At(-288.4, -211.2)) && !GuardRules.Meets(own, At(-276.9, -213.1)), "");
+
+        var stops = Method(Source("selftest.SelfTestFlood5.cs") ?? "", "private IEnumerator F5Stops(");
+        _check("B666 the self-test counts every car whose home the own car takes, and puts each home again",
+               Regex.IsMatch(stops, @"Barred\(\) =>[^;]*Meets\(") && Regex.IsMatch(stops, @"var barred = Barred\(\);")
+               && Regex.IsMatch(stops, @"foreach \(var car in barred\b[^\n]*\n[^\n]*F5Put\(car\.Now, parked\[car\]"), $"F5Stops {stops.Length} characters");
     }
 
     private static string Guarded() => Regex.Replace(Source("rule.outside.Water.Guard.cs"), @"//[^\n]*", "");
