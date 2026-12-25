@@ -325,9 +325,11 @@ namespace DisastersSelfTest
             var run = FloodEvent.Run;
             Check("H the flood starts", asked && run != null, FloodEvent.LastRefusal ?? "");
             if (run == null) yield break;
+            // The warning runs at the clock's own pace: TestFast only counts from the climb on.
+            yield return F5Wait("climb", () => run.Phase >= FloodPhase.Climb, 70f, () => FloodEvent.Debug());
             run.TestFast = 20;
             var high = new Outcome();
-            yield return F5Wait("high", () => run.Phase >= FloodPhase.High, 60f, () => FloodEvent.Debug(), high);
+            yield return F5Wait("high", () => run.Phase >= FloodPhase.High, 30f, () => FloodEvent.Debug(), high);
             run.TestFast = 0;
             Check("H tcars the flood is at its high level", high.Ok, $"level {ModSea.Level:F2}");
             if (!high.Ok) yield break;
