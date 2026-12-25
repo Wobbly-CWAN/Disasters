@@ -19,7 +19,8 @@ namespace DisastersSelfTest
     {
         private static readonly Vector3[] SpoutBeaches = { new Vector3(1340f, 0f, 545f), new Vector3(160f, 0f, -745f) };
 
-        private IEnumerator SpoutSection()
+        // Close: only the normal tornado at sea from 60 m with its spray.
+        private IEnumerator SpoutSection(bool close = false)
         {
             var ready = new Outcome();
             yield return SkyReady(ready);
@@ -54,18 +55,22 @@ namespace DisastersSelfTest
                     yield return Teleport(beach);
                     _view = Vector3.ProjectOnPlane(sea - beach, Vector3.up).normalized;
                     _stage = sea;
-                    foreach (var (height, distance) in new[] { (78.0, 60f), (78.0, 150f), (440.0, 200f) })
+                    if (close) yield return SpoutAt("spout-sea-78m-at60-spout1", 78, 60f, 1);
+                    else foreach (var (height, distance) in new[] { (78.0, 60f), (78.0, 150f), (440.0, 200f) })
                     {
                         foreach (double spout in height > 200 ? new[] { 1.0 } : new[] { 0.0, 1.0 })
                             yield return SpoutAt($"spout-sea-{height:F0}m-at{distance:F0}-spout{spout:F0}", height, distance, spout);
                     }
-                    yield return SetTimeAndWait(NightTime);
-                    yield return Wait(5f);
-                    yield return SpoutAt("spout-sea-night", 78, 80f, 1);
-                    yield return SetTimeAndWait(DayTime);
-                    yield return SpoutCrossing(beach, sea);
+                    if (!close)
+                    {
+                        yield return SetTimeAndWait(NightTime);
+                        yield return Wait(5f);
+                        yield return SpoutAt("spout-sea-night", 78, 80f, 1);
+                        yield return SetTimeAndWait(DayTime);
+                        yield return SpoutCrossing(beach, sea);
+                    }
                 }
-                yield return SpoutStreet();
+                if (!close) yield return SpoutStreet();
                 Check("spout no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             }
             finally
@@ -118,7 +123,7 @@ namespace DisastersSelfTest
                       $"{Spout.Shown} puffs, {Spout.Cover:F2} pictures, wet {Spout.Wet(Engine.Vortexes[0].Vortex.Entry.Id):F2}, waves {Sea.Waves}");
             else
                 Check($"{name}: none at spout 0", Spout.Shown == 0, $"{Spout.Shown} puffs");
-            yield return Shot(name);
+            yield return PinnedShot(name);
             yield return SpoutTimes(name);
         }
 
@@ -168,7 +173,7 @@ namespace DisastersSelfTest
                 var found = new Outcome();
                 yield return Until(() => moment.Now(Spout.Wet(id)), 60f, found);
                 Check($"spout crossing: a moment on the {moment.Name}", found.Ok, $"wet {Spout.Wet(id):F2}");
-                if (found.Ok) yield return Shot("spout-crossing-" + moment.Name);
+                if (found.Ok) yield return PinnedShot("spout-crossing-" + moment.Name);
             }
             yield return Wait(3f);
             if (Spout.Wet(id) < 0.01) Check("spout crossing: nothing left over land", Spout.Shown == 0, $"{Spout.Shown} puffs");

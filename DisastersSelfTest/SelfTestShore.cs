@@ -59,12 +59,14 @@ namespace DisastersSelfTest
             var floating = Settings.Floating.Value;
             var traffic = Object.FindObjectOfType<TrafficManager>();
             bool? cars = traffic ? traffic.bTrafficEnabled : (bool?)null;
+            double lean = Disasters.Tuning.FloatLean;
             _shoreBack = () =>
             {
                 (Disasters.Weather.Tuning.Waves, Disasters.Weather.Tuning.WaveNow, Disasters.Weather.Tuning.WaveShore,
                  Disasters.Weather.Tuning.WaveStreets) = tuning;
                 Settings.FloodSwim.Value = swim;
                 Settings.Floating.Value = floating;
+                Disasters.Tuning.FloatLean = lean;
                 if (traffic && cars.HasValue) traffic.bTrafficEnabled = cars.Value;
             };
             HookLog(null);
@@ -95,6 +97,7 @@ namespace DisastersSelfTest
                     ("ST4 cost of wavestreets", ShoreCostStreet, 200f),
                     ("ST5 shop", ShoreInShop, 200f),
                     ("ST6 after the storm", () => ShoreCalm(w), 300f),
+                    ("ST7 last metre in the sun", () => ShoreLastMetre(w), 150f),
                 };
                 foreach (var row in rows)
                 {
@@ -102,6 +105,7 @@ namespace DisastersSelfTest
                     yield return Guard(row.Name, row.Run(), row.Limit);
                     Disasters.Weather.Tuning.WaveShore = 1;
                     Disasters.Weather.Tuning.WaveStreets = 1;
+                    Disasters.Tuning.FloatLean = lean;
                     w.Set(w.Storm, 3000f);
                     Unpin();
                     RestoreFrameRate();
@@ -222,7 +226,7 @@ namespace DisastersSelfTest
                 var moment = moments[i];
                 yield return ShoreAwait($"{name} {names[i]}", () => Time.time >= moment.Time - 0.02, 30f, () => $"time {Time.time:F2} of {moment.Time:F2}");
                 Info($"DATA shore {name}-{names[i]}: {moment.Value:F2} at {moment.Time:F2}, taken at {Time.time:F2} with {measure(Time.time):F2}, sea {Sea.Height:F2}, level {Sea.Level:F2}");
-                yield return Shot($"shore-{name}-{names[i]}");
+                yield return PinnedShot($"shore-{name}-{names[i]}");
             }
         }
 
@@ -281,6 +285,7 @@ namespace DisastersSelfTest
             Func<double, double> edge = t => ShoreEdge(beach, inland, t);
             foreach (var (strength, metres, shore) in new[] { (1.0, ShoreRain, 1.0), (2.0, ShoreStorm, 1.0), (2.0, ShoreStorm, 0.0) })
             {
+                if (_startRun && shore == 0) continue;
                 Disasters.Weather.Tuning.WaveShore = shore;
                 yield return ShoreSea(strength, metres);
                 yield return Wait(ShoreColour);
@@ -449,7 +454,7 @@ namespace DisastersSelfTest
             var up = new Outcome();
             yield return ShoreSea(3, ShoreDisaster);
             yield return Wait(ShoreColour);
-            foreach (double water in open ? new[] { 1.0, 4.0 } : new[] { 4.0 })
+            foreach (double water in open && !_startRun ? new[] { 1.0, 4.0 } : new[] { 4.0 })
             {
                 yield return ShoreRaise(road.y + water, up);
                 if (!up.Ok) { Check($"ST street {name}: {water} m over the road", false, $"level {Sea.Level:F2}"); continue; }
@@ -506,6 +511,8 @@ namespace DisastersSelfTest
             yield return Wait(3f);
             yield return ShoreSea(3, ShoreDisaster);
             var up = new Outcome();
+            // A car on its roof floats high and isn't "not following": none goes over in this row. Put back after each row.
+            Disasters.Tuning.FloatLean = 0;
             yield return ShoreRaise(road.y + 4, up);
             if (!up.Ok) { Check("ST riding: 4 m over the road", false, $"level {Sea.Level:F2}"); yield break; }
             var alive = new Outcome();
@@ -529,7 +536,8 @@ namespace DisastersSelfTest
                 if (floats()) vehicle.Add(car);
                 if (i % 10 == 0)
                     Info($"DATA shore riding {i}: player {(character ? character.GetPlayerPosition().ToString("F1") : "none")}, " +
-                         $"crate {(crate != null && crate.Root ? crate.Root.transform.position.ToString("F1") : "none")}, car {(car ? car.position.ToString("F1") : "none")}");
+                         $"crate {(crate != null && crate.Root ? crate.Root.transform.position.ToString("F1") : "none")}, car {(car ? car.position.ToString("F1") : "none")}, " +
+                         $"car's up.y {(car ? car.transform.up.y.ToString("F2") : "none")}");
                 yield return Wait(0.4f);
             }
             person.Judge("ST the player rides the street's water");
@@ -577,6 +585,25 @@ namespace DisastersSelfTest
                 yield return Pin(floor.point + Vector3.up * 1.6f - outward * 2f, floor.point + outward * 6f + Vector3.up * 0.8f);
                 yield return ShoreShots("shop-" + name, t => Sea.Surface(outside.x, outside.z, t), 0);
             }
+        }
+
+        // A flood about to leave the street, in the sun: small waves on a raised sea, which keeps the storm's blue.
+        private IEnumerator ShoreLastMetre(Weathers w)
+        {
+            yield return Teleport(F23Street);
+            if (!ShoreRoad(true, out var road)) { Skip("ST last metre", "no road in the map of the streets"); yield break; }
+            w.Set(w.Calm, 3000f);
+            Disasters.Weather.Tuning.WaveNow = 0.4;
+            var up = new Outcome();
+            yield return ShoreRaise(road.y + 0.6, up);
+            if (!up.Ok) { Check("ST last metre: 0.6 m over the road", false, $"level {Sea.Level:F2}"); yield break; }
+            yield return Wait(ShoreColour + 8f);
+            var eye = road + ShoreWay(road) * 14f;
+            eye.y = (float)Sea.Level + 3f;
+            yield return Pin(eye, new Vector3(road.x, (float)Sea.Level, road.z));
+            Check("ST last metre: the storm's colour on small waves", Sea.Share > 0.9 && Sea.Height < 1,
+                  $"level {Sea.Level:F2}, height {Sea.Height:F2}, share {Sea.Share:F2}, blue x {SeaColour.Deep(RaisedSea.Up, Sea.Level, Sea.Height):F2}");
+            yield return PinnedShot("shore-last-metre");
         }
 
         // The storm over: two minutes on, the same open street is calmer.

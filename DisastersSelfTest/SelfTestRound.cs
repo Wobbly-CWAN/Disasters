@@ -17,14 +17,47 @@ namespace DisastersSelfTest
     {
         private bool InRound => _mode.Value == "round";
 
+        // Rows that the start test shares with the longer parts take fewer pictures in it.
+        private bool _startRun;
+
+        // Flat beach, street waves at 4 m, the last metre in the sun, a normal tornado close up, Stop all; the save before
+        // and after.
+        private IEnumerator StartSection()
+        {
+            var copies = new Dictionary<string, string>();
+            yield return Snapshot("start a", copies);
+            yield return Wait(8f);
+            yield return Snapshot("start b", copies);
+            _startRun = true;
+            try
+            {
+                yield return Guard("start shore", ShoreSection("SH4", "ST1", "ST7"), 500f);
+                yield return Guard("start spout", SpoutSection(true), 200f);
+                yield return Guard("start stop all", BridgeSection("BR4+BR5"), 500f);
+            }
+            finally { _startRun = false; }
+            yield return Snapshot("start c", copies);
+            if (copies.Count < 3 || copies.Values.Any(v => v == null)) { Check("start: three copies of the save", false); yield break; }
+            var control = SaveDiff.Folders(copies["start a"], copies["start b"]);
+            var changed = SaveDiff.Folders(copies["start b"], copies["start c"]);
+            foreach (var one in control) Info($"DATA start control {one.Key} {one.Value}");
+            foreach (var one in changed) Info($"DATA start after {one.Key} {one.Value}");
+            var bad = SaveDiff.Unexplained(changed, control);
+            foreach (var one in bad.Take(20)) Info($"DATA start UNEXPLAINED {one}");
+            Check("start: the save differs only by its clocks and weather", bad.Count == 0,
+                  bad.Count == 0 ? $"{changed.Count} changes, all ordinary" : string.Join("; ", bad.Take(6)));
+        }
+
         private IEnumerator Round()
         {
             var all = new Dictionary<string, (Func<IEnumerator> Run, float Limit)>
             {
-                { "shore", (() => ShoreSection("SH1", "SH3", "SH5", "SH6", "ST1", "ST2", "ST3", "ST5"), 1300f) },
-                { "spout", (SpoutSection, 600f) },
+                // The short start test before a playtest: what the last round of fixes changed.
+                { "start", (() => StartSection(), 900f) },
+                { "shore", (() => ShoreSection("SH1", "SH4", "SH5", "SH6", "ST1", "ST2", "ST3", "ST5"), 1300f) },
+                { "spout", (() => SpoutSection(), 600f) },
                 // About 19 minutes by the sums of its waits: the limit must not cut its last rows.
-                { "bridge", (BridgeSection, 1400f) },
+                { "bridge", (() => BridgeSection(), 1400f) },
                 { "highwater", (HighWaterRun, 1100f) },
                 { "shorecost", (() => ShoreSection("SH7"), 300f) },
                 { "flood5", (Flood5, 1500f) },

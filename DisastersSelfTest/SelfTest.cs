@@ -574,8 +574,22 @@ namespace DisastersSelfTest
         }
 
         // Player pictures: the camera is pinned with a bare CameraFocusLookAt, as GraphicsOverhaul's test does it.
+        private Vector3 _pinEye, _pinLook;
+
+        // A picture from where the camera was last pinned, pinned again right before: it has gone back to the player in some.
+        private IEnumerator PinnedShot(string name)
+        {
+            yield return Pin(_pinEye, _pinLook);
+            float off = 0f;
+            foreach (var c in ModCameras.All) off = Mathf.Max(off, (c.Camera.transform.position - _pinEye).magnitude);
+            Check($"{name}: the camera is where it was put", off <= 0.5f, $"{off:F2} m off");
+            yield return Shot(name);
+        }
+
         private IEnumerator Pin(Vector3 eye, Vector3 look)
         {
+            _pinEye = eye;
+            _pinLook = look;
             var pcs = LocalPcs();
             for (int i = 0; i < pcs.Count && i < _focus.Length; i++)
             {

@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using Disasters;
 using Disasters.Flood;
 using Disasters.Weather;
@@ -36,7 +37,7 @@ namespace DisastersSelfTest
             Unpin();
         }
 
-        private IEnumerator BridgeSection()
+        private IEnumerator BridgeSection(params string[] only)
         {
             var ready = new Outcome();
             yield return SkyReady(ready);
@@ -76,11 +77,12 @@ namespace DisastersSelfTest
                     ("BR2 the storm ends", () => BridgeEnds(w), 500f),
                     ("BR3 a flood", () => BridgeFlood(w), 900f),
                     // One flood for both: it can be stopped only once, so two players watch it, one at each place.
-                    ("BR4+BR5 stop all, street and beach", () => BridgeStop(w), 500f),
+                    ("BR4+BR5 stop all, street and beach", () => BridgeStop(w, !_startRun), 500f),
                     ("BR6 tunnel", BridgeTunnel, 250f),
                 };
                 foreach (var row in rows)
                 {
+                    if (only.Length > 0 && !only.Contains(row.Name.Split(' ')[0])) continue;
                     if (SkipSection(row.Name) is string why) { Skip(row.Name, why); continue; }
                     yield return Guard(row.Name, row.Run(), row.Limit);
                     Unpin();
@@ -324,12 +326,12 @@ namespace DisastersSelfTest
         }
 
         // Stop all at the top of a small flood: the street for the first player, the beach for a second one.
-        private IEnumerator BridgeStop(Weathers w)
+        private IEnumerator BridgeStop(Weathers w, bool beach)
         {
             yield return Teleport(F23Street);
             var join = new Outcome();
-            yield return JoinLocalPlayer(join);
-            if (!join.Ok) Skip("BR5 stop all, the beach", join.Detail ?? "the second player didn't join");
+            if (beach) yield return JoinLocalPlayer(join);
+            if (beach && !join.Ok) Skip("BR5 stop all, the beach", join.Detail ?? "the second player didn't join");
             var started = new Outcome();
             yield return BridgeSummon(w, 5, started);
             if (!started.Ok) { yield return DropJoinedPlayers(); yield break; }
@@ -341,7 +343,7 @@ namespace DisastersSelfTest
             var eye = BridgeBeach + inland * 9f + Vector3.Cross(Vector3.up, inland) * 16f;
             eye.y = (float)ModSea.Level + 7f;
             var look = new Vector3(BridgeBeach.x, (float)ModSea.Level - 6f, BridgeBeach.z);
-            bool two = join.Ok && Character(1);
+            bool two = beach && join.Ok && Character(1);
             if (two) Teleport(Character(1), new Vector3(BridgeBeach.x, (float)ModSea.Level + 1f, BridgeBeach.z));
             yield return Wait(10f);
             if (two && !Disasters.Ground.Terrain(look.x, look.z, out _))
@@ -361,6 +363,8 @@ namespace DisastersSelfTest
             }
             yield return BridgeAwait("BR4 32 s", () => Time.time - began >= 32, 30f, () => BridgeLine(began));
             Check($"BR stop all, {place}: the waves are calm at 32 s", Sea.Height < 0.2, BridgeLine(began));
+            // The KnightSword that the game takes back with the storm is none.
+            Check($"BR stop all, {place}: nothing is told lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
             yield return BridgeAwait("BR4 40 s", () => Time.time - began >= 40, 30f, () => BridgeLine(began));
             yield return BridgeShot($"stop-{place}-40", began);
             yield return BridgeAwait("BR4 45 s", () => Time.time - began >= 45, 30f, () => BridgeLine(began));
