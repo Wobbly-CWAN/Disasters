@@ -46,6 +46,14 @@ namespace Disasters.Weather
             return BoatRules.Flow(water, 0, WaveField.Shape.Height, WaveField.Shape.CrestSpeed, 0);
         }
 
+        /// <summary>The water turns at a place: calmer, with a ring round a dent (<see cref="Stirs"/>). Places 0 to 3, in each
+        /// physics step; no strength takes one away.</summary>
+        internal static void Stir(int place, double x, double z, double radius, double strength, double spin) =>
+            Stirs.Set(place, x, z, radius, strength, spin);
+
+        /// <summary>No place is stirred any more; safe twice.</summary>
+        internal static void Still() => Stirs.Clear();
+
         /// <summary>One question to the sea at a place, as of this physics step.</summary>
         /// <param name="y">The body's middle, for the flow's fading with depth.</param>
         internal static Meeting Meet(double x, double y, double z, double speedZ)

@@ -180,6 +180,8 @@ namespace Disasters
     {
         private readonly Puffs _dust, _debris;
         private Vector3 _ground;
+        // Over the sea's water: how far the waves hold it off the funnel's foot.
+        private float _swell;
         private bool _settled, _coloured;
         private Color _colour;
         private float _nextLook;
@@ -207,7 +209,10 @@ namespace Disasters
                     if (Ground.Surface(_ground.x, _ground.z, _ground.y + 4, out _, out var under)) _under = under;
                 }
                 _settled = !feeding;
+                float over = Weather.ModSea.Depth(_ground.x, _ground.z) > 0.1 ? (float)Weather.ModSea.Surface(_ground.x, _ground.z) - _ground.y : 0f;
+                _swell = Mathf.MoveTowards(_swell, over, 6f * Time.deltaTime);
             }
+            float floor = _ground.y + _swell;
             // Eased, or it would blink at every kerb.
             var wanted = SkyColours.Of(_under);
             _colour = _coloured ? Color.Lerp(_colour, wanted, 1.5f * Time.deltaTime) : wanted;
@@ -218,14 +223,14 @@ namespace Disasters
             for (int i = 0; i < plan.Dusts; i++)
             {
                 var s = plan.Dust(i, vortex.Age, stopAge);
-                _dust.Add(new Vector3((float)s.X, _ground.y + (float)s.Y, (float)s.Z), s.Size, s.Alpha * fade,
+                _dust.Add(new Vector3((float)s.X, floor + (float)s.Y, (float)s.Z), s.Size, s.Alpha * fade,
                           colour * (float)s.Shade, s.Turn);
             }
             _dust.Flush();
             for (int i = 0; i < plan.Debris; i++)
             {
                 var s = plan.Bit(i, vortex.Age, stopAge);
-                _debris.Add(new Vector3((float)s.X, _ground.y + (float)s.Y, (float)s.Z), s.Size * fade, s.Alpha,
+                _debris.Add(new Vector3((float)s.X, floor + (float)s.Y, (float)s.Z), s.Size * fade, s.Alpha,
                             SkyColours.Debris, s.Turn, true);
             }
             _debris.Flush();
