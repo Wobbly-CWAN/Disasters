@@ -127,7 +127,7 @@ namespace Disasters.Weather
             sea = Smooth(LandFrom, 1, s.Open);
             high = runSea = runStreet = b = 0;
             if (!(Height > 0)) return;
-            double d = s.Depth, held = Math.Pow(s.Reach, Tuning.WaveShelter),
+            double d = s.Depth, held = Tuning.WaveShelter == 1 ? s.Reach : Math.Pow(s.Reach, Tuning.WaveShelter),
                    free = Tuning.WaveStreets * Tuning.WaveStreetHigh * Math.Min(1.25, Height / 12) * held;
             high = Math.Min(free, Tuning.WaveStreetDeep * d * Math.Sqrt(held));
             double by = Tuning.WaveShore, root = Math.Sqrt(Height);
