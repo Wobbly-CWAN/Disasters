@@ -58,7 +58,22 @@ If a button is greyed out, the text under it says why. It works anywhere on the 
 
 In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`.
 
-Tornados also come by themselves, in free roam and during many jobs.
+Tornados also come by themselves, in free roam and during many jobs. So do supertornados and floods, floods never during a job (in the next release).
+
+## How often they come
+
+One timer for all disasters. "How often disasters come" sets the average play time from the start of one to the start of the next; the real time is random, from about a third of it to not quite twice. When one is due, the three chance sliders decide which: a higher number comes up more often than a lower one, and they don't change how often disasters come.
+
+| Level | Average |
+|---|---|
+| Very often | 15 to 20 minutes |
+| Often (default) | 45 minutes |
+| Sometimes | 2 hours |
+| Rare | 8 hours |
+| Very rare | 36 hours |
+| Off | only when you summon one |
+
+Only play time counts: on the island, not in the pause menu or options, and not after 5 minutes without anyone moving. After a disaster there are 5 quiet minutes, and after loading a world 2. The time is kept for each world.
 
 ## Tornados during jobs
 
@@ -79,11 +94,14 @@ Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
 | Setting | Default | What it does |
 |---|---|---|
 | Disasters on in this world | on | Off: the mod does nothing in this world |
+| How often disasters come | Often | Off, Very rare, Rare, Sometimes, Often or Very often, see above |
+| Chance of a tornado | 1 | 0 to 1. 0: never by itself, but its button still works |
+| Chance of a supertornado | 0.1 | As above. A supertornado comes alone |
+| Chance of a flood | 0.3 | As above |
 | Tornados | on | Off: no tornados, not even from the buttons |
-| How often by themselves | Sometimes | Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. Off: only when you summon one |
 | Tornados during jobs | on | Off: none come during a job, and a summoned one takes only traffic and players |
 | Most tornados at once | 5 | 1 to 5, supertornados included |
-| Supertornados | on | The supertornado button, and now and then one by itself |
+| Supertornados | on | Off: no supertornados, not even from the button |
 | Air raid sirens | on | Off: the warning comes without sirens |
 
 ## Fine-tuning

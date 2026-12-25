@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- One setting, "How often disasters come", for tornados, supertornados and floods together: Off, Very rare, Rare, Sometimes, Often (the default, about every 45 minutes of play) or Very often (every 15 to 20). Floods can now come by themselves.
+- A slider each for how likely a tornado, a supertornado and a flood are. A supertornado now comes alone.
+- With the default settings tornados come a little over half as often as before; choose Very often for more. An old choice of your own is carried over: Often becomes Very often, Sometimes becomes Often, Rare becomes Sometimes.
+- The time waited is kept for each world. The pause menu and standing still for 5 minutes don't count.
+- A natural storm no longer brings a tornado of its own.
 - A storm sea: rain and the game's storms raise waves round the island, and clear weather lets them calm down. A tornado's storm raises them too. Boats climb, roll and can tip over; heavy ones feel short waves less, and an empty boat that lies upside down turns up again. In calm water boats handle as in the unmodded game.
 - A high sea looks like one: dark fronts, white breaking tops, lines of foam, spray and a longer view through the storm's fog.
 - A tornado takes a boat out of the waves' hands while it has it.
