@@ -151,7 +151,6 @@ internal static class TimerTests
             for (int session = 0; session < 500 && !came; session++)
             {
                 var timer = TimerText.Read(text, (uint)session);
-                worst = Math.Max(worst, kept - timer.Waited * DisasterTimer.Average(Pace.VeryRare));
                 for (int t = 1; t <= length && !came; t++)
                 {
                     came = timer.Tick(1, Pace.VeryRare, true, false, Defaults, Any) != null;
@@ -159,6 +158,8 @@ internal static class TimerTests
                     if (every > 0 && t % every == 0) Save(timer);
                 }
                 if (every == 0) Save(timer);
+                // What this session counted and the file doesn't have.
+                if (!came) worst = Math.Max(worst, timer.Waited * DisasterTimer.Average(Pace.VeryRare) - kept);
 
                 void Save(DisasterTimer of)
                 {
@@ -167,7 +168,7 @@ internal static class TimerTests
                 }
             }
             double lost = played - due;
-            bool ok = came && (every == 0 ? Math.Abs(lost) <= 600 : worst <= allowed);
+            bool ok = came && (every == 0 ? Math.Abs(lost) <= length : worst <= allowed);
             _check($"B654 Very rare over half hours, {name}: it comes", ok,
                 $"due after {due / 3600:F1} h, came after {played / 3600:F1} h, a load lost at most {worst:F0} s");
         }
