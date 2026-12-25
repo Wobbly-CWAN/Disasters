@@ -45,6 +45,11 @@ namespace Disasters.Water
             internal bool Full;
             /// <summary>No scene file brings it back.</summary>
             internal bool Spawned;
+            /// <summary>A KnightSword still fixed in its stone: the game takes it back itself when a storm ends.</summary>
+            internal bool Stone;
+            /// <summary>When it was last there, and whether its body was kinematic then.</summary>
+            internal float SeenAt;
+            internal bool Kinematic;
             /// <summary>Since it was last there: it was seen switched off, and whether its chunk was loaded when first missed.
             /// </summary>
             internal bool Off;
@@ -347,6 +352,9 @@ namespace Disasters.Water
             record.Spawned = Spawned(record.Owner);
             record.Main = top.GetComponentInChildren<Rigidbody>();
             record.Stilled.Clear();
+            record.SeenAt = Time.fixedTime;
+            record.Kinematic = record.Main && record.Main.isKinematic;
+            record.Stone = loose && loose.GetComponent<KnightSword>() && record.Kinematic && !Touched(loose);
             ByObject[top.GetInstanceID()] = record;
             record.Replaced?.Dispose();
             record.Replaced = record.Owner
@@ -590,6 +598,10 @@ namespace Disasters.Water
             {
                 Found(r);
                 r.Last = r.At.position;
+                r.SeenAt = Time.fixedTime;
+                r.Kinematic = r.Main && r.Main.isKinematic;
+                // Once it has been free it is a thing like any other.
+                r.Stone &= r.Kinematic;
                 r.Off = false;
                 r.PlaceLoaded = null;
                 r.Roots = -1;
@@ -622,6 +634,11 @@ namespace Disasters.Water
                             Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} left with its chunk, as without a flood");
                             return Drop(r);
                         case GuardRules.Why.Lost:
+                            if (r.Stone && !r.Facts.Owned && !r.Facts.Thrown)
+                            {
+                                Plugin.Write.LogInfo($"high water: '{r.Name}' went back into its stone with the storm, as without a flood");
+                                return Drop(r);
+                            }
                             if (!Fell(r)) GiveUp(r);
                             return Drop(r);
                         default:
@@ -659,7 +676,8 @@ namespace Disasters.Water
             Lost++;
             Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} is lost: last at {r.Last.ToString("F0")}, "
                                     + $"scene {r.Scene}, spawned {r.Spawned}, place loaded {r.PlaceLoaded ?? Loaded(r.Last)}, "
-                                    + $"kept {r.WasAllowed != null}, player's {r.Facts.Owned}");
+                                    + $"kept {r.WasAllowed != null}, player's {r.Facts.Owned}, "
+                                    + $"{Time.fixedTime - r.SeenAt:F1} s since last there, {Storm.Now()}, kinematic {r.Kinematic}");
         }
 
         private static bool Drop(Record r)

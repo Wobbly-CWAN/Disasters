@@ -47,6 +47,13 @@ namespace Disasters
         internal static WeatherSystem Find() =>
             _weather ? _weather : _weather = Object.FindObjectOfType<WeatherSystem>();
 
+        /// <summary>The weather now, for a log line.</summary>
+        internal static string Now()
+        {
+            var weather = Find();
+            return weather ? $"storm weather {weather.IsStorm()} ({State})" : "no weather";
+        }
+
         /// <summary>Asked for, and waiting for the warning to get to the rain.</summary>
         internal static bool Pending { get; private set; }
 
