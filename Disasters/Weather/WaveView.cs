@@ -106,7 +106,9 @@ namespace Disasters.Weather
         private static volatile Exception _pictureError;
         private static bool _drawingPictures;
         private static int _uploaded, _uploadedIn = -1;
-        private static float _ripplesSince;
+        // When each of the sea's pictures came, for their fading in.
+        private const float FadeIn = 8f;
+        private static float _ripplesSince, _linesSince, _streaksSince;
         private static MaterialPropertyBlock _block;
         private static MeshRenderer _tile;
         private static bool _searched, _hid, _was;
@@ -496,10 +498,10 @@ namespace Disasters.Weather
         private static T[] Hand<T>(T[] ours, T[] kept) => kept;
 #endif
 
-        // High waves' water is darker. In the block only, which is read afresh from the tile every frame.
+        // The storm's water is darker. In the block only, which is read afresh from the tile every frame.
         private static void Darken(Material sea)
         {
-            float storm = (float)WaveGrid.Storm(Sea.Height, Tuning.WaveDark);
+            float storm = (float)Sea.Share * Mathf.Clamp01((float)Tuning.WaveDark);
             if (!(storm > 0) || !sea.HasProperty("_WaterColour") || !sea.HasProperty("_EdgeColour") || !sea.HasProperty("_FoamColour")) return;
             // Not _WaterDepth: the shader's opacity comes from it.
             _block.SetColor("_WaterColour", Color.Lerp(sea.GetColor("_WaterColour"), new Color(0f, 0.30f, 0.64f), storm));
@@ -578,8 +580,8 @@ namespace Disasters.Weather
         {
             if (!_lace) return;
             double height = Sea.Height;
-            float ramp = _uploaded < PictureCount ? 0 : Mathf.Clamp01(Time.unscaledTime - _ripplesSince);
-            if (ramp > 0 && height > 0.1)
+            float ramp = _uploaded < PictureCount ? 0 : Faded(_ripplesSince);
+            if (ramp > 0 && (height > 0.1 || Kept() > 0))
                 for (int set = 0; set < 2; set++)
                 {
                     double turns = Sea.PictureTime * WavePictures.RippleFrames / WavePictures.RippleLoop[set];
@@ -597,9 +599,14 @@ namespace Disasters.Weather
                 }
             if (_uploaded > StreaksAt)
                 Layer(view.Layers[WaveLay.Streak], _streaks, queue + 4,
-                      (float)(SeaShape.Smooth(2, 8, height) * 0.55 * Tuning.WaveFoam), at, layer, camera);
-            if (_uploaded > LinesAt) Layer(view.Layers[WaveLay.Lace], _lace, queue + 5, 1, at, layer, camera);
+                      (float)(SeaShape.Smooth(2, 8, height) * 0.55 * Tuning.WaveFoam) * Faded(_streaksSince), at, layer, camera);
+            if (_uploaded > LinesAt) Layer(view.Layers[WaveLay.Lace], _lace, queue + 5, Faded(_linesSince), at, layer, camera);
         }
+
+        private static float Faded(float since) => Mathf.Clamp01((Time.unscaledTime - since) / FadeIn);
+
+        // Soft ripples stay on a raised sea after the storm, so that flooded streets aren't glass.
+        private static double Kept() => 0.5 * SeaColour.Hold(RaisedSea.Up, Sea.Level);
 
         private static void Layer(Skin sheet, Material material, int queue, float strength, Vector3 at, int layer, Camera camera)
         {
@@ -649,7 +656,7 @@ namespace Disasters.Weather
             if (!Fogs.TryGetValue(camera.GetInstanceID(), out var fog)) fog = Fog();
             var look = new WaveLook
             {
-                Level = Sea.Level, H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark,
+                Level = Sea.Level, H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark, Keep = Kept(),
                 Focal = camera.pixelHeight / (2 * Math.Tan(camera.fieldOfView * Math.PI / 360)),
                 Dt = Mathf.Min(LongestGap, (float)Sea.PictureTime - view.Filled), Eye = new V3(eye.x, eye.y - Sea.Level, eye.z), Dry = dry, Fog = fog,
             };
@@ -772,8 +779,16 @@ namespace Disasters.Weather
             Pixels[slot] = null;
             _uploaded = slot + 1;
             PictureBytes += bytes;
-            if (slot == LinesAt) _lace.mainTexture = texture;
-            if (slot == StreaksAt) _streaks.mainTexture = texture;
+            if (slot == LinesAt)
+            {
+                _lace.mainTexture = texture;
+                _linesSince = Time.unscaledTime;
+            }
+            if (slot == StreaksAt)
+            {
+                _streaks.mainTexture = texture;
+                _streaksSince = Time.unscaledTime;
+            }
             if (_uploaded == PictureCount) _ripplesSince = Time.unscaledTime;
             double ms = (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
             PictureMs += ms;

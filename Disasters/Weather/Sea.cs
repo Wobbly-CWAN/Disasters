@@ -13,6 +13,7 @@ namespace Disasters.Weather
         private const double WeatherEvery = 0.5;
 
         private static readonly SeaStrength Rough = new SeaStrength();
+        private static readonly SeaColour Colour = new SeaColour();
         private static bool _live, _failed, _noRain;
         private static double _weatherAt, _weather;
 
@@ -40,6 +41,8 @@ namespace Disasters.Weather
         /// <summary>The waves, and with them who floats on them, stopped after an error.</summary>
         internal static bool Failed => _failed;
         internal static double Strength => Rough.Strength;
+        /// <summary>How far the water has the storm's colour.</summary>
+        internal static double Share => Colour.Share;
         /// <summary>We draw the sea this frame.</summary>
         internal static bool Drawn { get; private set; }
         /// <summary>High enough to hold boats and draw.</summary>
@@ -73,7 +76,7 @@ namespace Disasters.Weather
             try
             {
                 bool allowed = Allowed;
-                if (!allowed && Rough.Height <= 0) { End(); return; }
+                if (!allowed && Rough.Height <= 0 && !Colour.Any) { End(); return; }
                 if (allowed && Time.unscaledTimeAsDouble >= _weatherAt)
                 {
                     _weatherAt = Time.unscaledTimeAsDouble + WeatherEvery;
@@ -82,11 +85,14 @@ namespace Disasters.Weather
                 Rough.Tick(seconds, allowed, _weather, Tuning.WaveNow, Tuning.WaveTime, Tuning.Waves,
                            Tuning.WaveCalm, Tuning.WaveRain, Tuning.WaveStorm, Tuning.WaveDisaster);
                 WaveField.Set(Rough.Height, Tuning.WaveLength);
-                if (!allowed && Rough.Height <= 0) { End(); return; }
+                Colour.Tick(seconds, allowed, Rough.Height, SeaColour.Hold(RaisedSea.Up, Level), Tuning.WaveNow > 0, false);
+                if (!allowed && Rough.Height <= 0 && !Colour.Any) { End(); return; }
                 _live = true;
                 Waves = SeaStrength.Up(Waves, Rough.Height, Rough.Goal);
-                if (Waves) WaveView.Start(); else WaveView.Stop();
-                Drawn = Waves && WaveView.Ready;
+                // The colour outlasts the waves, so the picture is drawn as long as either is there.
+                bool look = Waves || Colour.Any;
+                if (look) WaveView.Start(); else WaveView.Stop();
+                Drawn = look && WaveView.Ready;
                 // Its own try inside: a fault stops the spray only.
                 long began = Stopwatch.GetTimestamp();
                 WaveSpray.Tick(seconds);
@@ -169,6 +175,7 @@ namespace Disasters.Weather
             Try(WaveSpray.End);
             Try(StormSound.End);
             Rough.Reset();
+            Colour.Reset();
             WaveField.Set(0, Tuning.WaveLength);
             _weather = _weatherAt = 0;
             Drawn = false;
@@ -207,9 +214,9 @@ namespace Disasters.Weather
             var weather = GameSky.Find();
             var data = weather ? weather.GetCurrentWeatherData() : null;
             var c = CultureInfo.InvariantCulture;
-            return string.Format(c, "waves: strength {0:F2}, target {1:F2}, {2:F2} m, weather {3}, {4} boats held, {9} at anchor, {10} people afloat, {11} things, {5} floats not on ours, job {6:F2} ms, {7} draws{8}",
+            return string.Format(c, "waves: strength {0:F2}, target {1:F2}, {2:F2} m, colour {12:F2}, weather {3}, {4} boats held, {9} at anchor, {10} people afloat, {11} things, {5} floats not on ours, job {6:F2} ms, {7} draws{8}",
                 Rough.Strength, Rough.Target, Rough.Height, data != null && data.data ? data.data.title : "none",
-                WaveBoats.Count, WaveBoats.NotOurs(), WaveView.MeanJobMs, WaveView.Draws, _failed ? ", stopped after an error" : "", WaveBoats.AtAnchor, SeaPeople.Count, SeaThings.Count);
+                WaveBoats.Count, WaveBoats.NotOurs(), WaveView.MeanJobMs, WaveView.Draws, _failed ? ", stopped after an error" : "", WaveBoats.AtAnchor, SeaPeople.Count, SeaThings.Count, Share);
         }
     }
 }

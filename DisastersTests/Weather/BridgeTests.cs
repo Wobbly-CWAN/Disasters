@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Disasters.Flood;
 using Disasters.Weather;
 
 namespace DisastersTests.Weather;
 
 /// <summary>The softer change between the game's water and ours (plan-water-bridge-f1), without the game: when our sea is
-/// given back.</summary>
+/// given back and how long the water keeps the storm's colour.</summary>
 internal static class BridgeTests
 {
     private const double Dt = 0.02;
@@ -16,6 +17,151 @@ internal static class BridgeTests
     {
         _check = check;
         HandBack();
+        Start();
+        End();
+        Flood();
+        Grown();
+        ByHand();
+    }
+
+    // The sea's two clocks together, as Sea.Tick runs them.
+    private sealed class Water
+    {
+        internal readonly SeaStrength Sea = new SeaStrength();
+        internal readonly SeaColour Colour = new SeaColour();
+
+        internal double Share => Colour.Share;
+
+        internal void Step(double weather, double now = 0, bool allowed = true, double? raised = null, double dt = Dt)
+        {
+            Sea.Tick(dt, allowed, weather, now, Tuning.WaveTime, 1, Tuning.WaveCalm, Tuning.WaveRain, Tuning.WaveStorm, Tuning.WaveDisaster);
+            Colour.Tick(dt, allowed, Sea.Height, SeaColour.Hold(raised.HasValue, raised ?? 6.5), now > 0, false);
+        }
+
+        internal void Run(double seconds, double weather, double now = 0, bool allowed = true)
+        {
+            for (int i = (int)Math.Round(seconds / Dt); i > 0; i--) Step(weather, now, allowed);
+        }
+    }
+
+    // A storm that has run until the sea and its colour are settled.
+    private static Water Stormy()
+    {
+        var water = new Water();
+        water.Run(200, 2);
+        return water;
+    }
+
+    private static void Start()
+    {
+        var water = new Water();
+        var at = new double[131];
+        for (int second = 1; second <= 130; second++)
+        {
+            water.Run(1, 2);
+            at[second] = water.Share;
+        }
+        double step = Enumerable.Range(5, 126).Max(i => at[i] - at[i - 5]);
+        _check("B631 as a storm starts the colour comes slowly, about half at 75 s and all of it at 125 s",
+               at[45] < 0.05 && at[75] >= 0.4 && at[75] <= 0.6 && at[125] >= 1 - 1e-9 && step <= 0.15,
+               $"{at[45]:F2} at 45 s, {at[60]:F2} at 60, {at[75]:F2} at 75, {at[90]:F2} at 90, {at[125]:F2} at 125; most in 5 s {step:F2}");
+    }
+
+    private static void End()
+    {
+        var water = Stormy();
+        var at = new double[176];
+        for (int second = 1; second <= 175; second++)
+        {
+            water.Run(1, 0);
+            at[second] = water.Share;
+        }
+        _check("B632 after a storm the colour stays long and is gone at 175 s",
+               at[60] > 0.7 && at[90] >= 0.4 && at[90] <= 0.65 && at[175] <= 0,
+               $"{at[60]:F2} at 60 s, {at[90]:F2} at 90, {at[120]:F2} at 120, {at[175]:F2} at 175");
+    }
+
+    private static void Flood()
+    {
+        const double step = 0.1;
+        var wrong = new List<string>();
+        int runs = 0;
+        double least = 1;
+        foreach (double length in new[] { 0.5, 1.0, 2.0 })
+            foreach (var size in new[] { FloodSize.Small, FloodSize.Medium, FloodSize.Big })
+                for (uint seed = 1; seed <= 20; seed++, runs++)
+                {
+                    var plan = new FloodPlan(seed, size, length);
+                    var water = new Water();
+                    double high = plan.Begins(FloodPhase.High), mine = 1, low = double.NaN;
+                    for (double age = 0; age < plan.Begins(FloodPhase.After); age += step)
+                    {
+                        double level = plan.LevelAt(age);
+                        water.Step(age < high ? 2 : 0, raised: level, dt: step);
+                        if (age < high) continue;
+                        if (level < 20) { low = level; break; }
+                        mine = Math.Min(mine, water.Share);
+                    }
+                    least = Math.Min(least, mine);
+                    if (mine < 1 - 1e-9) wrong.Add($"{size} {seed} x{length}: down to {mine:F2}");
+                    else if (double.IsNaN(low)) wrong.Add($"{size} {seed} x{length}: never under 20 m");
+                }
+        _check("B633 a flood's water has all of the colour from High until it is under 20 m", wrong.Count == 0,
+               wrong.Count == 0 ? $"{runs} floods, least {least:F2}" : string.Join("; ", wrong.Take(3)) + $"; {wrong.Count} of {runs}");
+    }
+
+    // The mesh of one fill, with its colours and every layer's opacity.
+    private static List<byte[]> Filled(double height, double keep)
+    {
+        var sheet = new WaveSheet();
+        WaveGrid.Fill(sheet, new SeaShape(height, 1), -940, -960, 3, new WaveLook
+        {
+            H = height, Dt = Dt, Foam = 1.4, Ripples = 1, Dark = 1, Keep = keep, Focal = 935, Eye = new V3(-940, 8, -960), Fog = new WaveFog(),
+        });
+        var all = new List<byte[]> { (byte[])sheet.Colours.Clone() };
+        all.AddRange(sheet.Alpha.Select(a => (byte[])a.Clone()));
+        foreach (var floats in new[] { sheet.Positions, sheet.Normals, sheet.Uv })
+        {
+            var bytes = new byte[floats.Length * 4];
+            Buffer.BlockCopy(floats, 0, bytes, 0, bytes.Length);
+            all.Add(bytes);
+        }
+        return all;
+    }
+
+    // The ripples' and streaks' opacity, over all four layers.
+    private static long Layered(List<byte[]> mesh) => mesh.Skip(1).Take(4).Sum(a => a.Sum(b => (long)b));
+
+    private static void Grown()
+    {
+        SeaDepth.Load();
+        var said = new List<string>();
+        bool right = true;
+        foreach (var (height, strength) in new[] { (10.0, 1.81), (12.0, 2.0), (16.0, 3.0) })
+        {
+            var water = new Water();
+            water.Run(100, 0, now: strength);
+            bool same = Filled(height, 0).Zip(Filled(height, 0.5)).All(p => p.First.SequenceEqual(p.Second));
+            right &= water.Sea.Height >= height - 0.05 && water.Share == 1 && same;
+            said.Add($"{water.Sea.Height:F1} m: colour {water.Share:F3}, the mesh {(same ? "the same" : "differs")}");
+        }
+        long none = Layered(Filled(0.1, 0)), soft = Layered(Filled(0.1, 0.5));
+        _check("B635 a grown storm looks as before, and a low raised sea keeps soft ripples", right && soft > none,
+               string.Join(", ", said) + $"; layers at 0.1 m {none} without, {soft} with");
+    }
+
+    private static void ByHand()
+    {
+        var water = new Water();
+        water.Run(20, 0, now: 3);
+        double up = water.Share;
+        water.Run(20, 0, now: 1);
+        double down = water.Share, want = SeaShape.Smooth(0, 1, (water.Sea.Height - 0.5) / 9.5);
+        var off = Stormy();
+        off.Run(15, 2, allowed: false);
+        _check("B637 a height set by hand and the mod switched off take the colour along within 20 s and 15 s",
+               up == 1 && Math.Abs(down - want) < 1e-6 && down < 0.05 && off.Sea.Height <= 0 && !off.Colour.Any,
+               $"wavenow 3 after 20 s {up:F2}, then 1 after 20 s {down:F3} at {water.Sea.Height:F1} m; off: {off.Sea.Height:F1} m, {off.Share:F2}");
     }
 
     private static void Tick(SeaStrength s, double weather, double now = 0, bool allowed = true, double calm = 0.1) =>

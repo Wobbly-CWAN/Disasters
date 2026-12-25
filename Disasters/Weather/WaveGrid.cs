@@ -67,6 +67,8 @@ namespace Disasters.Weather
         /// <summary>The sea's level as the job was made; 0 for the flat one.</summary>
         internal double Level;
         internal double Ripples, Foam, Dark;
+        /// <summary>The least wind the ripples have, 0 to 1, however low the sea.</summary>
+        internal double Keep;
         /// <summary>The camera's height in pixels over twice the tangent of half its view.</summary>
         internal double Focal;
         /// <summary>Seconds since this camera's last fill.</summary>
@@ -98,9 +100,6 @@ namespace Disasters.Weather
         private const double CrestAt = 0.85;
         /// <summary>The lowest crest that gets a white top at this wavefoam: lower than <see cref="CrestAt"/> over 1.</summary>
         internal static double Crest(double foam) => Math.Max(0.45, Math.Min(CrestAt, CrestAt - 0.4 * (foam - 1)));
-
-        /// <summary>0 to 1: how far the water takes the storm's darker colours.</summary>
-        internal static double Storm(double height, double dark) => Smooth(4, 10, height) * Clamp01(dark);
 
         /// <summary>Where the fog ends over a stormy sea: farther than the game's, never nearer, and well inside the far plane.</summary>
         internal static double FogEnd(double game, double height, double want, double far)
@@ -389,7 +388,7 @@ namespace Disasters.Weather
             if (sheet.Relaid || ++sheet.Drifted >= 8) Drift(sheet, t);
             var chopTurned = sheet.ChopTurned;
             ChopTurns(t, chopTurned);
-            double wind = Smooth(0.1, 2.5, height), ripples = look.Ripples, crestAt = Crest(look.Foam);
+            double wind = Math.Max(Smooth(0.1, 2.5, height), look.Keep), ripples = look.Ripples, crestAt = Crest(look.Foam);
             var stirs = height > 0 ? Stirs.All : null;
             for (int k = 0; k < Points; k++)
             {
