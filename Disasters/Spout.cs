@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using UnityEngine;
 
 namespace Disasters
@@ -19,13 +20,25 @@ namespace Disasters
         internal static int Shown => _puffs?.Shown ?? 0;
         internal static double Cover => _field?.Cover ?? 0;
         internal static SpoutField Field => _field;
+        /// <summary>The main thread's time, all frames together.</summary>
+        internal static double Ms { get; private set; }
+        internal static int Frames { get; private set; }
+
+        internal static void ResetTimes() => (Ms, Frames) = (0, 0);
 
         internal static double Wet(int id) => _field?.Wet(id) ?? 0;
 
         internal static void Tick(float seconds)
         {
             if (_broken) return;
-            try { Show(seconds); }
+            try
+            {
+                long from = Stopwatch.GetTimestamp();
+                Show(seconds);
+                if (_field == null) return;
+                Ms += (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
+                Frames++;
+            }
             catch (Exception e) { Fail(e); }
         }
 
