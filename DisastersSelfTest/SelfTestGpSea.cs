@@ -457,7 +457,7 @@ namespace DisastersSelfTest
             ResetCost();
             Disasters.Cost.Reset();
             int gcs = Edition.Collections();
-            yield return F23Frames("gpsea 5", "high water", 8f);
+            yield return HighFrames("gpsea 5", "high water", 8f);
             F23Cap(false);
             Info($"DATA gpsea 5 high water parts: {Disasters.Cost.Line()}{SeaCost.Line()}collections {Edition.Collections() - gcs}");
             GpUploads("5 high water");
