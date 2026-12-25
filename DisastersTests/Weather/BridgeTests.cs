@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Disasters.Flood;
+using Disasters.Water;
 using Disasters.Weather;
 
 namespace DisastersTests.Weather;
@@ -22,6 +23,77 @@ internal static class BridgeTests
         Flood();
         Grown();
         ByHand();
+        StopAll();
+        Ignored();
+        Wanted();
+    }
+
+    private static void StopAll()
+    {
+        var said = new List<string>();
+        bool right = true;
+        foreach (var phase in new[] { FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High })
+        {
+            var plan = new FloodPlan(7, FloodSize.Medium, 1);
+            var water = new Water();
+            double at = phase == FloodPhase.High ? plan.Begins(phase) + 5 : (plan.Begins(phase) + plan.Begins(phase + 1)) / 2;
+            for (double age = 0; age < at; age += Dt)
+            {
+                water.Sea.Settle(age >= plan.Begins(FloodPhase.High), 0);
+                water.Step(2, raised: plan.LevelAt(age));
+            }
+            double from = plan.LevelAt(at), was = water.Sea.Height, began = was, fastest = 0, low = -1, clear = -1;
+            for (int i = 1; i <= 50 * 60; i++)
+            {
+                double t = i * Dt;
+                // As the flood asks each physics step; the sky may still be stormy.
+                water.Sea.Settle(true, 30);
+                water.Step(2, raised: t < 30 ? PutBackRules.Eased(from, t / 30) : (double?)null);
+                fastest = Math.Max(fastest, Math.Abs(water.Sea.Height - was) / Dt);
+                was = water.Sea.Height;
+                if (low < 0 && was < 0.2) low = t;
+                if (clear < 0 && !water.Colour.Any) clear = t;
+            }
+            right &= low >= 0 && low <= 32 && clear >= 0 && clear <= 45 && fastest <= 1 + 1e-9;
+            said.Add($"{phase}: from {began:F1} m, under 0.2 at {low:F0} s, no colour at {clear:F0} s, {fastest:F2} m/s");
+        }
+        _check("B634 Stop all calms the waves in 30 s and takes the colour in 45, no faster than 1 m/s", right, string.Join("; ", said));
+    }
+
+    private static void Ignored()
+    {
+        var water = Stormy();
+        water.Sea.Settle(true, 0);
+        water.Run(178, 2);
+        double before = water.Sea.Strength;
+        water.Run(3, 2);
+        double after = water.Sea.Strength;
+        water.Sea.Settle(false, 0);
+        water.Run(45, 2);
+        _check("B636 a storm that is ignored lets the sea calm in 180 s, and counts again afterwards",
+               before > 0 && after <= 0 && water.Sea.Strength > 0.9, $"{before:F3} at 178 s, {after:F3} at 181; {water.Sea.Strength:F2} 45 s after");
+    }
+
+    private static void Wanted()
+    {
+        var wrong = new List<string>();
+        var seen = new List<FloodPhase>();
+        var run = new FloodRun(new FloodPlan(3, FloodSize.Small, 1), 1);
+        while (run.Phase != FloodPhase.After)
+        {
+            run.Step(0.5);
+            if (!seen.Contains(run.Phase)) seen.Add(run.Phase);
+            if (run.StormWanted != (run.Phase <= FloodPhase.High)) wrong.Add($"{run.Phase} at {run.Age:F0} s");
+        }
+        foreach (var phase in seen.Where(p => p != FloodPhase.After))
+        {
+            var stopped = new FloodRun(new FloodPlan(3, FloodSize.Small, 1), 1);
+            while (stopped.Phase < phase) stopped.Step(0.5);
+            stopped.Stop(FloodStop.Asked);
+            if (stopped.StormWanted || stopped.WarningLevel > 0) wrong.Add($"still wanted stopped in {phase}");
+        }
+        _check("B638 a flood wants its storm from the warning through High, not in the fall and not once stopped",
+               wrong.Count == 0 && seen.Count == 6, wrong.Count == 0 ? string.Join(" ", seen) : string.Join("; ", wrong.Take(3)));
     }
 
     // The sea's two clocks together, as Sea.Tick runs them.
@@ -35,7 +107,7 @@ internal static class BridgeTests
         internal void Step(double weather, double now = 0, bool allowed = true, double? raised = null, double dt = Dt)
         {
             Sea.Tick(dt, allowed, weather, now, Tuning.WaveTime, 1, Tuning.WaveCalm, Tuning.WaveRain, Tuning.WaveStorm, Tuning.WaveDisaster);
-            Colour.Tick(dt, allowed, Sea.Height, SeaColour.Hold(raised.HasValue, raised ?? 6.5), now > 0, false);
+            Colour.Tick(dt, allowed, Sea.Height, SeaColour.Hold(raised.HasValue, raised ?? 6.5), now > 0, Sea.Hurried);
         }
 
         internal void Run(double seconds, double weather, double now = 0, bool allowed = true)
@@ -97,7 +169,9 @@ internal static class BridgeTests
                     for (double age = 0; age < plan.Begins(FloodPhase.After); age += step)
                     {
                         double level = plan.LevelAt(age);
-                        water.Step(age < high ? 2 : 0, raised: level, dt: step);
+                        // The storm stays in the sky through High, and the flood has the sea ignore it from then.
+                        water.Sea.Settle(age >= high, 0);
+                        water.Step(age < plan.Begins(FloodPhase.Fall) ? 2 : 0, raised: level, dt: step);
                         if (age < high) continue;
                         if (level < 20) { low = level; break; }
                         mine = Math.Min(mine, water.Share);

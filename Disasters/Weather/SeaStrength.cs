@@ -18,10 +18,21 @@ namespace Disasters.Weather
         internal double Height { get; private set; }
         /// <summary>The height the sea is on its way to.</summary>
         internal double Goal { get; private set; }
-        private double _asked;
+        private double _asked, _quick;
+        private bool _ignore;
+        /// <summary>Asked to calm in a hurry, and not there yet.</summary>
+        internal bool Hurried => _quick > 0;
 
         /// <summary>For a flood or a tsunami: the sea is at least this rough. Null takes it back.</summary>
         internal void Ask(double? strength) => _asked = strength ?? 0;
+
+        /// <param name="ignoreWeather">The weather counts as calm.</param>
+        /// <param name="seconds">Above 0: it calms in that time; 0 leaves a hurry already asked for.</param>
+        internal void Settle(bool ignoreWeather, double seconds)
+        {
+            _ignore = ignoreWeather;
+            if (seconds > 0) _quick = seconds;
+        }
 
         /// <summary>What the game's weather asks for. <paramref name="rain"/>: 0 none, 1 light, 2 heavy.</summary>
         internal static double FromWeather(bool storm, int rain) => storm ? 2 : rain == 2 ? 1.5 : rain == 1 ? 1 : 0;
@@ -49,9 +60,12 @@ namespace Disasters.Weather
                 Height = Towards(Height, 0, HeightRate * seconds);
                 return;
             }
-            Target = Math.Min(Most, now > 0 ? now : Math.Max(weather, _asked));
+            Target = Math.Min(Most, now > 0 ? now : Math.Max(_ignore ? 0 : weather, _asked));
             double rate = (Target > Strength ? 2 : 1) / time;
             if (now > 0) rate = Math.Max(rate, NowRate);
+            // Two is from a storm to calm.
+            if (Target < Strength && _quick > 0) rate = Math.Max(rate, 2 / _quick);
+            if (Target >= Strength) _quick = 0;
             Strength = Towards(Strength, Target, rate * seconds);
             Goal = Math.Min(SeaShape.Most, Metres(Target, calm, rain, storm, disaster) * waves);
             Height = Towards(Height, Math.Min(SeaShape.Most, Metres(Strength, calm, rain, storm, disaster) * waves), HeightRate * seconds);
@@ -60,7 +74,8 @@ namespace Disasters.Weather
         internal void Reset()
         {
             Strength = Target = Height = Goal = 0;
-            _asked = 0;
+            _asked = _quick = 0;
+            _ignore = false;
         }
 
         private static double Towards(double from, double to, double step) =>

@@ -282,7 +282,7 @@ internal static class FloodEventTests
                                 if (run.Step(step))
                                 {
                                     entered.Add(run.Phase);
-                                    if (run.StormWanted != (run.Phase < FloodPhase.High)) wrong.Add($"{what}: storm in {run.Phase}");
+                                    if (run.StormWanted != (run.Phase <= FloodPhase.High)) wrong.Add($"{what}: storm in {run.Phase}");
                                 }
                                 // The level still to come is looked at twice a second.
                                 if (i % (int)(0.5 / Math.Max(step, 0.1) + 1) != 0) continue;

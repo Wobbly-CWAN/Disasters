@@ -20,6 +20,10 @@ namespace Disasters.Weather
         /// <summary>A storm's waves whatever the weather, 0 to 2; null for the weather's own.</summary>
         internal static void Ask(double? strength) => Sea.Ask(strength);
 
+        /// <summary>The storm in the sky is the caller's own and no longer moves the sea; over 0 seconds: it calms in that
+        /// time.</summary>
+        internal static void Settle(bool ignoreWeather, double seconds) => Sea.Settle(ignoreWeather, seconds);
+
         /// <summary>The whole sea to this height, -1.5 to 60; in the physics step. False if the game's sea tiles aren't there.
         /// </summary>
         internal static bool Raise(double level) => RaisedSea.Raise(level);

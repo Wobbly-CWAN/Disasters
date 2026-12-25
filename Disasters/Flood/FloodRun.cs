@@ -45,7 +45,7 @@ namespace Disasters.Flood
             return true;
         }
 
-        internal bool StormWanted => Stopped == FloodStop.None && Phase <= FloodPhase.Streets;
+        internal bool StormWanted => Stopped == FloodStop.None && Phase <= FloodPhase.High;
 
         internal bool Warned => Stopped == FloodStop.None && Phase == FloodPhase.Warning;
 

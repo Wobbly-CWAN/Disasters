@@ -70,6 +70,9 @@ namespace Disasters.Weather
         /// <summary>For a storm asked for by someone; see <see cref="SeaStrength.Ask"/>.</summary>
         internal static void Ask(double? strength) => Rough.Ask(strength);
 
+        /// <summary>See <see cref="SeaStrength.Settle"/>.</summary>
+        internal static void Settle(bool ignoreWeather, double seconds) => Rough.Settle(ignoreWeather, seconds);
+
         internal static void Tick(float seconds)
         {
             if (_failed) { End(); return; }
@@ -85,7 +88,7 @@ namespace Disasters.Weather
                 Rough.Tick(seconds, allowed, _weather, Tuning.WaveNow, Tuning.WaveTime, Tuning.Waves,
                            Tuning.WaveCalm, Tuning.WaveRain, Tuning.WaveStorm, Tuning.WaveDisaster);
                 WaveField.Set(Rough.Height, Tuning.WaveLength);
-                Colour.Tick(seconds, allowed, Rough.Height, SeaColour.Hold(RaisedSea.Up, Level), Tuning.WaveNow > 0, false);
+                Colour.Tick(seconds, allowed, Rough.Height, SeaColour.Hold(RaisedSea.Up, Level), Tuning.WaveNow > 0, Rough.Hurried);
                 if (!allowed && Rough.Height <= 0 && !Colour.Any) { End(); return; }
                 _live = true;
                 Waves = SeaStrength.Up(Waves, Rough.Height, Rough.Goal);

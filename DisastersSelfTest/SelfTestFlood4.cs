@@ -368,9 +368,10 @@ namespace DisastersSelfTest
             float over = Time.realtimeSinceStartup;
             Check("G1 the phases come in order", phases.SequenceEqual(new[] { FloodPhase.Warning, FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High,
                   FloodPhase.Fall, FloodPhase.After }), string.Join(" ", phases));
-            var want = new[] { FloodTexts.Fall, FloodTexts.Over };
+            var want = new[] { FloodTexts.Over };
             Check("G1 no headline says the water reached the streets", !F4Told.Any(t => t.Contains("reached the streets")), string.Join(" | ", F4Told));
-            Check("G1 the headlines are told", want.All(F4Told.Contains) && F4Told.Any(t => t == FloodTexts.High || t == FloodTexts.HighInStorm)
+            Check("G1 the headlines are told", want.All(F4Told.Contains) && F4Told.Any(t => t == FloodTexts.High)
+                  && F4Told.Any(t => t == FloodTexts.Fall || t == FloodTexts.FallInStorm)
                   && F4Told.Any(t => t == FloodTexts.WarningSirens || t == FloodTexts.WarningQuiet), string.Join(" | ", F4Told));
             Check("G1 the peak is 43.3 to 44.5", highest > 43.1 && highest < 44.7, $"highest {highest:F2}, planned {plan.Peak:F2}");
             Check("G1 high water is off within 120 s of the end", after > 0f && !Wet.HighWater.On && over - after <= 122f, $"{over - after:F0} s");

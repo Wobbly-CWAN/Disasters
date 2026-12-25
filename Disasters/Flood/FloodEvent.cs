@@ -39,7 +39,7 @@ namespace Disasters.Flood
         internal static bool Warned => _run != null && _run.Warned;
         internal static double WarningLevel => _run?.WarningLevel ?? 0;
         /// <summary>Seconds it still wants the storm.</summary>
-        internal static double StormNeeded => StormWanted ? _run.Plan.Begins(FloodPhase.High) - _run.Age : 0;
+        internal static double StormNeeded => StormWanted ? _run.Plan.Begins(FloodPhase.Fall) - _run.Age : 0;
         /// <summary>Its warning has the sirens, and from where they start.</summary>
         internal static bool Siren => _siren;
         internal static Vector3 From => _from;
@@ -165,6 +165,10 @@ namespace Disasters.Flood
                 }
                 if (HighWater.Failed) Stop(FloodStop.Error);
                 if (_run.Step(Time.fixedDeltaTime)) Entered(_run.Phase);
+                // Our own storm stays in the sky through High, and alone would hold the sea up.
+                bool stopped = _run.Stopped != FloodStop.None;
+                bool tornado = Engine.Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue);
+                Weather.ModSea.Settle((stopped || _run.Phase >= FloodPhase.High) && Storm.State == StormState.Ours && !tornado, stopped ? 30 : 0);
                 if (_run.Stopped == FloodStop.None && _run.Phase < FloodPhase.After) HighWater.Level(_run.Plan.LevelAt(_run.Age));
                 float past = Time.fixedTime - _rateAt;
                 if (past >= 1f)
@@ -192,10 +196,12 @@ namespace Disasters.Flood
             {
                 case FloodPhase.High:
                     Weather.ModSea.Ask(null);
-                    All(Engine.Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue) ? FloodTexts.HighInStorm : FloodTexts.High);
+                    All(FloodTexts.High);
                     break;
                 case FloodPhase.Fall:
-                    All(FloodTexts.Fall);
+                    // Read before the storm is released: with a tornado out or the game's own storm it isn't over.
+                    All(Engine.Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue) || Storm.State == StormState.Borrowed
+                        ? FloodTexts.FallInStorm : FloodTexts.Fall);
                     break;
                 case FloodPhase.After:
                     _afterAt = Time.fixedTime;
@@ -271,6 +277,7 @@ namespace Disasters.Flood
         {
             if (_run == null) return;
             Try(() => Weather.ModSea.Ask(null));
+            Try(() => Weather.ModSea.Settle(false, 0));
             Try(() => Weather.ModSea.Swim = null);
             Try(Tired.Clear);
             Try(Townsfolk.Back);
