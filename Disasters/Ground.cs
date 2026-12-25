@@ -37,6 +37,13 @@ namespace Disasters
         internal static double Level(double x, double z) =>
             Footing.On(Terrain(x, z, out var h) ? h : Island.Height(x, z), Water(x, z));
 
+        /// <summary>Inland water is what something there stands on. On land this is one look for its box and no more.</summary>
+        internal static bool Lake(double x, double z)
+        {
+            double water = Water(x, z);
+            return !double.IsNaN(water) && Level(x, z) == water;
+        }
+
         private const float NewTileEvery = 1f;
         private static readonly HashSet<int> Tiles = new HashSet<int>();
         private static float _nextTile;
