@@ -337,7 +337,7 @@ namespace DisastersSelfTest
                 {
                     framed = true;
                     run.TestFast = 0;
-                    Check("G1 the storm is over at high water", Sky.State == StormState.None && !F4Storming(_f4Sky), $"{Sky.State}");
+                    Check("G1 the storm lasts through high water", Sky.State == StormState.Ours && F4Storming(_f4Sky), $"{Sky.State}");
                     yield return HighFrames("G7", "the flood's high water", 5f);
                     F23Cap(false);
                     Check("G7 the flood costs at most 0.5 ms a frame over the storm sea alone", _f23Median - _f4Before <= 0.5f,
@@ -350,6 +350,7 @@ namespace DisastersSelfTest
                 {
                     fell = true;
                     run.TestFast = 0;
+                    Check("G1 the storm is over once the water falls", Sky.State == StormState.None && !F4Storming(_f4Sky), $"{Sky.State}");
                     yield return F4Street("4falling");
                     run.TestFast = 5;
                     continue;

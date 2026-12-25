@@ -186,7 +186,7 @@ internal static class FloodEventTests
                         was = wanted;
                     }
                     double tornadoEnds = tornado ? born + plan.Buildup + breaks : 0;
-                    double floodEnds = sea ? flood.Begins(FloodPhase.High) : 0;
+                    double floodEnds = sea ? flood.Begins(FloodPhase.Fall) : 0;
                     double end = Math.Max(tornadoEnds, floodEnds);
                     string what = $"tornado {tornado} at {born:F0}, flood {sea}";
                     // A tornado that waits to form wants it from the start.
@@ -197,9 +197,9 @@ internal static class FloodEventTests
 
         var none = new List<VortexEntry>();
         var alone = new FloodRun(flood, 1);
-        _check("B493 a flood alone is wanted while its storm is pending, for as long as to High",
+        _check("B493 a flood alone is wanted while its storm is pending, for as long as to the fall",
                StormShare.Wanted(none, 0, alone.StormWanted) && alone.WarningLevel < Warning.RainFrom
-               && Math.Abs(StormShare.Needed(none, 0, flood.Begins(FloodPhase.High)) - flood.Begins(FloodPhase.High)) < 1e-9, "");
+               && Math.Abs(StormShare.Needed(none, 0, flood.Begins(FloodPhase.Fall)) - flood.Begins(FloodPhase.Fall)) < 1e-9, "");
         var stopped = new List<VortexEntry> { new VortexEntry { Born = 0, Plan = plan, EndedAt = 1 } };
         _check("B493 weather taken away: a stopped tornado wants it no more", !StormShare.Wanted(stopped, 2, false), "");
 
