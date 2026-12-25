@@ -89,23 +89,24 @@ namespace Disasters.Weather
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool Enabled() => ((WobblyPlanarReflectionProbe)_probe).bReflectionsEnabled;
 
-        /// <summary>The player's Reflections setting, unless we hold the mirror off; null if it can't be read.</summary>
+        /// <summary>The player's Reflections setting, which every probe holds, unless we hold the mirror off; null if it can't be
+        /// read.</summary>
         internal static bool? On
         {
             get
             {
                 if (Off) return false;
-                try { return Setting(); }
+                try { return _probe ? Enabled() : AnyEnabled(); }
                 catch (Exception) { return null; }
             }
         }
 
+        // For the line only, before there were any waves.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static bool? Setting()
+        private static bool? AnyEnabled()
         {
-            var saves = SaveGameManager.Instance;
-            var data = saves ? saves.GetGraphicsData() : null;
-            return data == null ? (bool?)null : data.bReflections;
+            var any = UnityEngine.Object.FindObjectOfType<WobblyPlanarReflectionProbe>();
+            return any ? any.bReflectionsEnabled : (bool?)null;
         }
     }
 
