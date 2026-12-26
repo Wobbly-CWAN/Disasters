@@ -149,6 +149,7 @@ namespace DisastersSelfTest
 
         private IEnumerator F4Shot(string name, Vector3 eye, Vector3 look)
         {
+            for (float t = Time.time; !Ground.Terrain(look.x, look.z, out _) && Time.time - t < 20f;) yield return null;
             if (!Ground.Terrain(look.x, look.z, out _)) { Skip("G picture " + name, $"no terrain loaded at {look:F0}"); yield break; }
             yield return Pin(eye, look);
             yield return Wait(1f);

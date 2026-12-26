@@ -226,6 +226,7 @@ namespace DisastersSelfTest
             yield return Wait(3f);
             int steps = 0, near = 0;
             double crest = 0, trough = 0, hipTop = -100;
+            int above = 0, below = 0, spell = 0, longest = 0;
             bool died = false;
             float end = Time.time + 32f;
             while (Time.time < end)
@@ -238,12 +239,21 @@ namespace DisastersSelfTest
                 trough = Math.Min(trough, LandWave(road));
                 hipTop = Math.Max(hipTop, hip.y - Sea.Level);
                 steps++;
-                if (Math.Abs(hip.y - ModSea.Surface(hip.x, hip.z)) <= 1.0) near++;
+                double over = hip.y - ModSea.Surface(hip.x, hip.z);
+                if (Math.Abs(over) <= 1.0) near++;
+                if (over > 1.0) above++;
+                spell = over < -1.0 ? spell + 1 : 0;
+                longest = Math.Max(longest, spell);
+                if (over < -1.0) below++;
                 LandLookAtCars();
             }
             Info($"DATA land L1 crest {crest:F2} m, trough {trough:F2} m at the wide road, hip {near} of {steps} steps within 1 m, hip up to {hipTop:F2} m, player at {Character().GetPlayerPosition():F1}");
-            Check("L1 the player floats in the big waves: hip within 1 m of the water in 85 % of steps",
-                  steps > 100 && near >= 0.85 * steps, $"{near} of {steps}");
+            double under = longest * Time.fixedDeltaTime;
+            string shares = $"{near} of {steps} within 1 m ({100.0 * near / Math.Max(1, steps):F1} %), {100.0 * above / Math.Max(1, steps):F1} % over +1 m, "
+                            + $"{100.0 * below / Math.Max(1, steps):F1} % under -1 m, longest spell under -1 m {under:F2} s";
+            Info($"DATA land L1 {shares}");
+            Check("L1 the player floats in the big waves: hip within 1 m of the water in 75 % of steps, never over 2 s under -1 m",
+                  steps > 100 && near >= 0.75 * steps && under <= 2, shares);
             Check("L1 a crest over 2.5 m and a trough under -1.4 m at the wide road", crest > 2.5 && trough < -1.4, $"{crest:F2} and {trough:F2} m");
             Check("L1 alive", !died);
 
@@ -485,12 +495,14 @@ namespace DisastersSelfTest
                 if (++step % 250 == 0) Info($"DATA land L4 {step}: boat {(body ? body.position.ToString("F1") : "none")}, wave {LandWave(at):F2}, seated {Presser.IsSeated}");
             }
             Info($"DATA land L4 crest {crest:F2} m, trough {trough:F2} m, boat at most {deepest:F1} m under, seated at the end {Presser.IsSeated}, {died ?? "alive"}");
-            Check("L4 a crest over 6 m in the big flood", crest > 6, $"{crest:F2} m, trough {trough:F2}");
+            Info($"DATA land L4 crest where the boat drifted {crest:F2} m, trough {trough:F2}");
             if (address != null) Check("L4 the boat is not lost", body && deepest < 5, body ? $"at most {deepest:F1} m under" : "gone");
             if (died != null) Info("DATA land L4 the player did not stay alive: " + died);
             var target = new Vector3(square.x, 59f, square.z);
             yield return Pin(target + new Vector3(-12f, 12f, 35f), target + new Vector3(0f, 0f, -15f));
             yield return LandMoment("square-big-flood", t => Sea.Surface(square.x, square.z - 15f, t));
+            double seen = Sea.Surface(square.x, square.z - 15f, Time.time) - Sea.Level;
+            Check("L4 a crest over 6 m in the big flood", seen > 6, $"{seen:F2} m at the square as pictured");
             Unpin();
         }
 

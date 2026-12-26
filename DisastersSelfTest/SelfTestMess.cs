@@ -298,6 +298,8 @@ namespace DisastersSelfTest
                         var at = street + way * (i % 12 * 4f - 22f) + side * (i / 12 * 4f - 8f);
                         if (MessLayer(at) != "Terrain" && Wet.Dirt.Put(at)) Info($"DATA M picture 3-stain-asphalt: a stain put at {at:F1}");
                     }
+                // A stain just put takes 4 s to grow.
+                yield return Wait(4.5f);
                 yield return MessStain("3-stain-asphalt", ByNear().Where(Paved).ToList());
                 // Places of our own for the other pictures: the pavement by a kerb, clear of the crates, and in a house's shade.
                 var sun = RenderSettings.sun;
@@ -389,15 +391,20 @@ namespace DisastersSelfTest
                 bool ownStays = own.Original.transform.up.y > 0.7f && ownAt.y >= 6.5f;
                 Disasters.Tuning.Clean = 20;
                 var gone = new Outcome();
-                bool Cleared() => Wet.Dirt.Count == 0 && Wet.Bits.Count == 0 && crates.All(c => !c.Root || !c.Root.activeInHierarchy) && Wet.Guard.DueCount == 0;
+                // A due thing whose place or home is in an unloaded part is the game's to hold: told, not failed.
+                bool Cleared() => Wet.Dirt.Count == 0 && Wet.Bits.Count == 0 && crates.All(c => !c.Root || !c.Root.activeInHierarchy)
+                                  && Wet.Guard.DueLines().All(d => !d.Loaded);
                 yield return Until(Cleared, 25f, gone);
                 bool Home(Tracked one, Vector3 home) =>
                     one.Original && Vector3.Distance(one.Original.transform.position, home) <= 0.3f;
                 float ownMoved = Vector3.Distance(own.Original.transform.position, ownAt);
+                var still = Wet.Guard.DueLines();
+                foreach (var one in still) Info($"DATA M6 still due{(one.Loaded ? "" : " (unloaded)")}: {one.Line}");
                 Check("M6 away: no stain, paper or crate is left, the parked car and the barrel are home, the own car stays",
                       gone.Ok && Home(parked, parkedHome) && parked.Original.transform.up.y > 0.7f && Home(loose, looseHome)
                       && (!ownStays || ownMoved <= 0.3f),
-                      $"after {gone.Seconds:F1} s: {MessLeft()}, parked {Vector3.Distance(parked.Original.transform.position, parkedHome):F2} m off, "
+                      $"after {gone.Seconds:F1} s: {MessLeft()}, {still.Count(d => d.Loaded)} due in loaded parts "
+                      + $"({still.FirstOrDefault(d => d.Loaded).Line}), parked {Vector3.Distance(parked.Original.transform.position, parkedHome):F2} m off, "
                       + $"barrel {Vector3.Distance(loose.Original.transform.position, looseHome):F2} m, own {ownMoved:F2} m (dry and upright {ownStays})");
                 Disasters.Tuning.Clean = 1;
                 yield return MessPicture("8-street-clean", eye, centre);

@@ -22,6 +22,25 @@ namespace Disasters.Water
         private const float Moved = 0.3f, Upright = 0.7f;
         private const double Early = 25, Soon = 10, EarlyFor = 5, SoonFor = 1;
 
+        /// <summary>Why a due thing stays, in the order it is asked.</summary>
+        internal enum Hold { NotDry, Held, AtHome, Unloaded, Doubled, HomeNotDry, NearPlayer, InView, NotClearLong, NoRoom }
+
+        private static readonly string[] Holds =
+        {
+            "not dry long enough", "held", "at home", "part not loaded", "doubled", "home not dry long enough", "near a player",
+            "in view", "not clear long enough", "no room",
+        };
+
+        /// <summary>The first that holds, or null. What comes after it isn't asked.</summary>
+        internal static Hold? First(Func<Hold, bool> holds)
+        {
+            for (var hold = Hold.NotDry; hold <= Hold.NoRoom; hold++)
+                if (holds(hold)) return hold;
+            return null;
+        }
+
+        internal static string Said(Hold? hold) => hold == null ? "nothing, it goes at its turn" : Holds[(int)hold.Value];
+
         private static readonly int[] PerTurn = { 10, 2, 1, 1, 4, 1 };
 
         internal static int Most(MessKind kind) => PerTurn[(int)kind];

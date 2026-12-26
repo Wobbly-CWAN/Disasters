@@ -167,6 +167,8 @@ namespace DisastersSelfTest
                 jobs = ClimbGrid("waves");
                 jobs.Add(new ClimbJob { Set = "hang", Box = 1, By = "hang", Moment = 4 });
                 jobs.Add(new ClimbJob { Set = "hang", Box = 1, By = "hang", Moment = 4, Side = -1 });
+                jobs.Add(new ClimbJob { Set = "held", Box = 1, By = "hang", Moment = 4 });
+                jobs.Add(new ClimbJob { Set = "held", Box = 1, By = "hang", Moment = 4, Side = -1 });
                 yield return ClimbRun("waves", jobs, players);
 
                 yield return DropJoinedPlayers();
@@ -290,7 +292,18 @@ namespace DisastersSelfTest
                 {
                     var body = character.GetPlayerBody();
                     var edge = new Vector3(x, top - 0.05f, box.z - job.Side * Half);
-                    foreach (var (hand, side) in new[] { (body.GetLeftHand(), -0.25f), (body.GetRightHand(), 0.25f) })
+                    // Back to the edge first: the body may have drifted anywhere, and a joint over a distance flings it.
+                    character.SetPlayerPositionAndRotation(new Vector3(x, (float)Sea.Surface(x, z, Sea.StepTime), z), Quaternion.Euler(0f, keys.Heading, 0f), true);
+                    for (float t = Time.time; Time.time - t < 0.2f;) yield return null;
+                    var reach = new[] { (body.GetLeftHand(), -0.25f), (body.GetRightHand(), 0.25f) };
+                    float off = reach.Max(h => Vector3.Distance(h.Item1.transform.position, edge + Vector3.right * h.Item2 * job.Side));
+                    if (off > 0.6f)
+                    {
+                        Skip($"climbout {job.Set} {job.By}{(job.Set == "held" ? " held" : "")} side {job.Side}", $"a hand {off:F2} m from its place, not forced");
+                        ClimbLetGo(local, keys);
+                        yield break;
+                    }
+                    foreach (var (hand, side) in reach)
                     {
                         var at = edge + Vector3.right * side * job.Side;
                         var ledge = HangOn(job.Box);
@@ -305,6 +318,25 @@ namespace DisastersSelfTest
                 }
                 held += $"hanging, limp {!ragdoll.IsActiveRagdoll()}, hands {Holding(character)}";
                 Info($"DATA climbout hang: {held}, hip {hip.position.y - top:F2} from the top");
+                if (job.Set == "held")
+                {
+                    string row = $"climbout hang held side {job.Side}: the hip never over 15 m/s in 10 s of 3 m waves";
+                    if (ragdoll.IsActiveRagdoll()) Skip(row, "never went limp: " + held);
+                    else
+                    {
+                        float fastest = 0f, highest = hip.position.y - top;
+                        for (float t = Time.fixedTime; Character(local) && !character.IsDead() && Time.fixedTime - t < 10f;)
+                        {
+                            yield return null;
+                            fastest = Math.Max(fastest, hip.velocity.magnitude);
+                            highest = Math.Max(highest, hip.position.y - top);
+                        }
+                        Check(row, fastest <= 15f, $"{fastest:F1} m/s at most, up to {highest:F1} m over the top, {held}"
+                                                   + (fastest > 15f ? ": a mod fault, stop and report" : ""));
+                    }
+                    ClimbLetGo(local, keys);
+                    yield break;
+                }
                 if (ragdoll.IsActiveRagdoll()) { job.Why = "never went limp: " + held; ClimbDone(job, local, keys); yield break; }
                 for (float t = Time.time; Time.time - t < 2.2f;) yield return null;
             }
@@ -377,12 +409,17 @@ namespace DisastersSelfTest
             return $"{(left ? left.name : "-")}/{(right ? right.name : "-")}";
         }
 
-        private void ClimbDone(ClimbJob job, int local, Keys keys)
+        private void ClimbLetGo(int local, Keys keys)
         {
             if (keys.Jump || keys.Grab) _climbHeld[local] = Time.time;
             keys.Stick = 0;
             keys.Jump = keys.Grab = false;
             keys.Pitch = 0;
+        }
+
+        private void ClimbDone(ClimbJob job, int local, Keys keys)
+        {
+            ClimbLetGo(local, keys);
             job.Done = true;
             _climbDone.Add(job);
             string top = job.Box < 0 ? "open" : ClimbTops[job.Box].ToString("0.00");
@@ -405,12 +442,20 @@ namespace DisastersSelfTest
             }
         }
 
-        private IEnumerator ClimbProp()
+        // With no flood on the game deletes a loose thing after 6 s in deep water.
+        private IEnumerator ClimbBarrel()
         {
             var made = new List<Tracked>();
             yield return Spawn(Barrel, new Vector3(OpenSea.x, (float)Sea.Level + 0.5f, OpenSea.z - 20f), made, "a floating prop", asSceneObject: false);
-            if (made.Count == 0) yield break;
-            _climbProp = made[0].Original;
+            _climbProp = made.Count > 0 ? made[0].Original : null;
+            var loose = _climbProp ? _climbProp.GetComponentInChildren<DynamicObject>() : null;
+            if (loose) loose.SetOverrideDestroyInWater(true);
+        }
+
+        private IEnumerator ClimbProp()
+        {
+            yield return ClimbBarrel();
+            if (!_climbProp) yield break;
             var keys = KeysOf(0);
             int done = 0, falseStarts = 0, offered = 0, kept = 0, outs = 0, tries = 0;
             foreach (int box in new[] { -1, -1, -1, 1, 1, 1 })
@@ -426,6 +471,7 @@ namespace DisastersSelfTest
                 IntoWater(character, at.x, at.z);
                 character.GetRagdollController().Wakeup(true);
                 keys.Grab = true;
+                if (!_climbProp) yield return ClimbBarrel();
                 var body = _climbProp ? _climbProp.GetComponentInChildren<Rigidbody>() : null;
                 if (!body) { Check("climbout prop: still there", false); yield break; }
                 body.position = body.transform.position = at + new Vector3(0, 0.2f, 0.7f);

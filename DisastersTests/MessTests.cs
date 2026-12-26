@@ -31,7 +31,24 @@ internal static partial class MessTests
         PickedUp();
         Flags();
         PutBack();
+        Reasons();
         Wired();
+    }
+
+    private static void Reasons()
+    {
+        var wrong = new List<string>();
+        var said = new[] { "not dry long enough", "held", "at home", "part not loaded", "doubled", "home not dry long enough",
+                           "near a player", "in view", "not clear long enough", "no room" };
+        for (int i = 0; i < said.Length; i++)
+        {
+            // It and everything after it holds: it is the one named, and nothing after it is asked.
+            int asked = 0;
+            var got = MessRules.First(h => { asked++; return (int)h >= i; });
+            if (MessRules.Said(got) != said[i] || asked != i + 1) wrong.Add($"{said[i]}: got {MessRules.Said(got)}, asked {asked}");
+        }
+        if (MessRules.First(_ => false) != null) wrong.Add("a reason with nothing holding");
+        _check("B906 why a due thing stays: each reason, the first in order", wrong.Count == 0, string.Join("; ", wrong));
     }
 
     private static void Clock()

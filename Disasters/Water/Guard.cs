@@ -55,6 +55,10 @@ namespace Disasters.Water
             /// <summary>When it was last there, and whether its body was kinematic then.</summary>
             internal float SeenAt;
             internal bool Kinematic;
+            /// <summary>For the log of a loss: when it was first remembered, and whether the game swapped it for a copy.
+            /// </summary>
+            internal float Since;
+            internal bool Swapped;
             /// <summary>Since it was last there: it was seen switched off, and whether its chunk was loaded when first missed.
             /// </summary>
             internal bool Off;
@@ -300,7 +304,7 @@ namespace Disasters.Water
                 WasOverride = loose && loose.bOverrideDestoryInWater,
             };
             record.Facts.Owned = car && (car.IsPersonalVehicle() || Candidates.Occupied(car) || Driven.Contains(id)) || Touched(loose);
-            record.LookedAt = Time.fixedTime;
+            record.LookedAt = record.Since = Time.fixedTime;
             Records.Add(record);
             Take(record, loose, car);
             return record;
@@ -406,6 +410,7 @@ namespace Disasters.Water
             // The new object may not know who had the old one in their hands.
             record.Facts.Owned |= Touched(record.Loose);
             Take(record, loose, car);
+            record.Swapped = true;
             if (loose) loose.SetOverrideDestroyInWater(true);
         }
 
@@ -686,7 +691,28 @@ namespace Disasters.Water
             Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} is lost: last at {r.Last.ToString("F0")}, "
                                     + $"scene {r.Scene}, spawned {r.Spawned}, place loaded {r.PlaceLoaded ?? Loaded(r.Last)}, "
                                     + $"kept {r.WasAllowed != null}, player's {r.Facts.Owned}, "
-                                    + $"{Time.fixedTime - r.SeenAt:F1} s since last there, {Storm.Now()}, kinematic {r.Kinematic}");
+                                    + $"{Time.fixedTime - r.SeenAt:F1} s since last there, {Storm.Now()}, kinematic {r.Kinematic}, "
+                                    + $"{Time.fixedTime - r.Since:F1} s after it was remembered, {(r.Last - r.Start).magnitude:F1} m from its start, "
+                                    + $"replaced {r.Swapped}, owner {(r.Owner ? "alive" : "gone")}, near: {Namesakes(r)}");
+        }
+
+        // Up to three things by where it was last seen whose name begins with its own: a copy the game made would be one.
+        private static string Namesakes(Record r)
+        {
+            try
+            {
+                string name = r.Name.Replace("(Clone)", "");
+                var found = new List<string>();
+                foreach (var one in Object.FindObjectsOfType<DynamicObject>())
+                {
+                    float away = (one.transform.position - r.Last).magnitude;
+                    if (away > 5f || !one.name.StartsWith(name, StringComparison.Ordinal)) continue;
+                    found.Add($"'{one.name}' {away:F1} m");
+                    if (found.Count == 3) break;
+                }
+                return found.Count == 0 ? "none" : string.Join(", ", found);
+            }
+            catch (Exception e) { return e.GetType().Name; }
         }
 
         private static bool Drop(Record r)
@@ -912,8 +938,58 @@ namespace Disasters.Water
             // The cheap ones first: a spot costs rays, and doubled an overlap.
             if (!r.Due || !r.Present) return false;
             var rules = Mess.Rules(r.At.position.y);
-            if (!MessRules.Ready(rules, r.ClearFor) || Held(r) || !Displaced(r, out spot) || !Loaded(spot) || Doubled(r)) return false;
-            return Mess.Rules(spot.y).May && ClearBoth(r, spot, rules.Near);
+            if (!MessRules.Ready(rules, r.ClearFor)) return false;
+            var at = default(Vector3);
+            bool ready = Refusal(r, rules, ref at) == null;
+            spot = at;
+            return ready;
+        }
+
+        // What keeps a due thing from going now, apart from the time it has to be clear. Asked in MessRules.Hold's order.
+        private static MessRules.Hold? Refusal(Record r, MessRules.Wait rules, ref Vector3 spot)
+        {
+            var at = spot;
+            // Rays: asked once for both of its reasons.
+            bool? clear = null;
+            var first = MessRules.First(hold =>
+            {
+                switch (hold)
+                {
+                    case MessRules.Hold.NotDry: return !rules.May;
+                    case MessRules.Hold.Held: return Held(r);
+                    case MessRules.Hold.AtHome: return !Displaced(r, out at);
+                    case MessRules.Hold.Unloaded: return !Loaded(at);
+                    case MessRules.Hold.Doubled: return Doubled(r);
+                    case MessRules.Hold.HomeNotDry: return !Mess.Rules(at.y).May;
+                    case MessRules.Hold.NearPlayer:
+                        return !(clear ??= ClearBoth(r, at, rules.Near)) && Math.Min(Floaters.Distance(r.At.position), Floaters.Distance(at)) < rules.Near;
+                    // Only asked when no player is near.
+                    case MessRules.Hold.InView: return !(clear ??= ClearBoth(r, at, rules.Near));
+                    default: return false;
+                }
+            });
+            spot = at;
+            return first;
+        }
+
+        /// <summary>For the self-test: each due thing, where it is and belongs, and the first thing that keeps it.
+        /// <c>Loaded</c>: its place and its home are both in a loaded part.</summary>
+        internal static List<(string Line, bool Loaded)> DueLines()
+        {
+            var lines = new List<(string, bool)>();
+            foreach (var r in Listed)
+            {
+                if (!r.Due || !r.Present) continue;
+                var at = r.At.position;
+                var home = Spot(r);
+                var rules = Mess.Rules(at.y);
+                var spot = default(Vector3);
+                var hold = Refusal(r, rules, ref spot)
+                           ?? (!MessRules.Ready(rules, r.ClearFor) ? MessRules.Hold.NotClearLong
+                               : r.Car && (r.Tried > 0 || r.Full) ? MessRules.Hold.NoRoom : (MessRules.Hold?)null);
+                lines.Add(($"'{r.Name}' at {at.ToString("F1")}, home {home.ToString("F1")}: {MessRules.Said(hold)}", Loaded(at) && Loaded(home)));
+            }
+            return lines;
         }
 
         /// <summary>The clean-up's turn: up to so many due things or cars go home.</summary>
