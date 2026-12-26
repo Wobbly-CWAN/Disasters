@@ -53,7 +53,7 @@ namespace Disasters
             long began = Stopwatch.GetTimestamp();
             Engine.Tick(Time.deltaTime);
             Weather.WeatherModule.Update();
-            Water.Mess.Frame(Time.deltaTime);
+            Water.Mess.Frame();
             Cost.Add(Cost.Slot.Frame, began);
             SlowLog.Tick();
         }

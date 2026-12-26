@@ -14,7 +14,7 @@ namespace Disasters.Water
         private static bool _stopped, _failed;
 
         /// <summary>Stains, paper, debris, wrecks or things due home are left.</summary>
-        internal static bool Any => !_failed && (Debris.Any || WetTraffic.Wrecks > 0 || Guard.DueCount > 0);
+        internal static bool Any => !_failed && (Dirt.Count > 0 || Debris.Any || WetTraffic.Wrecks > 0 || Guard.DueCount > 0);
 
         /// <summary>For the self-test.</summary>
         internal static LevelClock Clock => Levels;
@@ -28,6 +28,7 @@ namespace Disasters.Water
             _stopped = false;
             _flatAt = -1f;
             _nextLook = _nextTurn = 0f;
+            Dirt.Begin(seed);
         }
 
         /// <summary>A physics step of the high water, and after it while something is left.</summary>
@@ -49,9 +50,11 @@ namespace Disasters.Water
                 _nextLook = now + (float)MessRules.Look;
                 Floaters.ReadPlayers();
                 WetTraffic.LookWrecks();
+                Dirt.Look();
                 if (HighWater.Flattened) Guard.LookDue();
                 if (_stopped) Sweep(now);
             }
+            if (!_stopped) Dirt.Lay();
             if (!_stopped && now >= _nextTurn)
             {
                 _nextTurn = now + (float)(MessRules.Every / Tuning.Clean);
@@ -64,6 +67,7 @@ namespace Disasters.Water
         {
             switch (kind)
             {
+                case MessKind.Dirt: return Dirt.Clean(most);
                 case MessKind.Debris: return Debris.CleanOne() ? 1 : 0;
                 case MessKind.Wreck: return WetTraffic.CleanOne() ? 1 : 0;
                 case MessKind.Thing: return HighWater.Flattened ? Guard.CleanSome(false, most) : 0;
@@ -86,19 +90,26 @@ namespace Disasters.Water
             if (!HighWater.Flattened) return;
             if (_flatAt < 0f) _flatAt = now;
             bool all = now - _flatAt >= MessRules.StoppedAfter;
+            Dirt.FadeAll();
             WetTraffic.Sweep(all);
             // With high water on, its put-back moves them all.
             if (!HighWater.On && Guard.DueCount > 0) Guard.SendDue(all);
         }
 
         /// <summary>Every frame.</summary>
-        internal static void Frame(float seconds)
+        internal static void Frame()
         {
+            if (_failed) return;
+            long began = Stopwatch.GetTimestamp();
+            try { Dirt.Frame(); }
+            catch (Exception e) { Fail(e); }
+            Cost.Add(Cost.Slot.Mess, began);
         }
 
         /// <summary>All forgotten: the world goes, the game quits or something failed.</summary>
         internal static void Clear()
         {
+            Dirt.Clear();
             WetTraffic.Forget();
             Levels.Begin();
             _stopped = _failed = false;
