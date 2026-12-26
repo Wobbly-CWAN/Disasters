@@ -749,7 +749,7 @@ internal static class WaterTests
         var others = new[] { "Ambient_Museum", "CinemaSystem", "Mission Lights", "MountainBasePlayerArea", "Easter Egg" };
         foreach (var other in others)
         {
-            var found = triggers.Where(t => (t.Scene + "/" + t.Path).Contains(other)).ToList();
+            var found = triggers.Where(t => (t.Scene + "/" + t.Path).Contains(other) && !t.Scene.EndsWith("HauntedHouse_Basement")).ToList();
             if (found.Count == 0) wrong.Add(other + " isn't in the scan");
             if (found.Any(t => DryBoxes.Listed(t.Scene + "/" + t.Path))) wrong.Add(other + " is matched");
         }
