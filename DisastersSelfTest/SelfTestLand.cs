@@ -305,7 +305,9 @@ namespace DisastersSelfTest
                 double usual = over.OrderBy(v => v).ElementAt(over.Count / 2);
                 int near = over.Count(v => Math.Abs(v - usual) <= 1.2);
                 Check($"L2 the {name} is not lost", step - over.Count < 50, $"seen in {over.Count} of {step} steps");
-                Check($"L2 the {name} stays under 7 m/s", fast < 7, $"{fast:F1} m/s");
+                // The owner's big waves on land: mostly up and down, and no harder than the open sea's 13.4 m/s in the offline sim.
+                Info($"DATA land L2 {name} fastest {fast:F1} m/s");
+                Check($"L2 the {name} stays under the open sea's 13.4 m/s", fast <= 13.4, $"{fast:F1} m/s");
                 Check($"L2 the {name} is within 1.2 m of the water 80 % of the time", near >= 0.8 * over.Count,
                       $"{near} of {over.Count} about its usual {usual:F2} m");
             }
