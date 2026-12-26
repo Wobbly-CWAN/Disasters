@@ -64,6 +64,7 @@ namespace DisastersSelfTest
                 { "often", (() => OftenSection(), 240f) },
                 { "tcars", (LostSection, 600f) },
                 { "fplayer", (() => FloodPlayer(), 300f) },
+                { "summon", (() => SummonSection(), 900f) },
             };
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();

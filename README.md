@@ -52,7 +52,26 @@ Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Dis
 
 - **Summon tornado**
 - **Summon supertornado**
-- **Stop all** ends every tornado over a few seconds.
+- **Summon flood**
+- **Stop all** ends every tornado over a few seconds, and a flood over about half a minute.
+
+Each summon button opens a page. **Start** is its first row, so two presses summon one as before. The rows under it set up this one summon, with left and right:
+
+| Page | Rows |
+|---|---|
+| Tornado, supertornado | Size; How many (up to "Most tornados at once"); Stays (at least how long) |
+| Flood | How high; Waves (Low, Normal, Huge); Water rises (Slow, Normal, Fast); Stays high (1.5 to 10 minutes) |
+
+A flood is named by the place it reaches:
+
+| Height | What goes under |
+|---|---|
+| Beach (small) | The resort and the docks. The city stays dry |
+| City (medium) | Over the first floors in the city. The village goes under |
+| Farm (big) | Up to the farm. Only towers stick out |
+| Random | Mostly City, sometimes Farm, never only the beach |
+
+Your picks stay until you close the game, **Back to normal** clears them, and each player in split screen has their own. They don't change the world's settings, or the disasters that come by themselves.
 
 If a button is greyed out, the text under it says why. It works anywhere on the island and the sea round it, but not in a cave or a closed room.
 
@@ -103,6 +122,7 @@ Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
 | Most tornados at once | 5 | 1 to 5, supertornados included |
 | Supertornados | on | Off: no supertornados, not even from the button |
 | Air raid sirens | on | Off: the warning comes without sirens |
+| Flood size | Random | Random, Beach (small), City (medium) or Farm (big), see above |
 
 ## Fine-tuning
 

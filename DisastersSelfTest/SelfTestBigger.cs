@@ -186,6 +186,9 @@ namespace DisastersSelfTest
             if (shot != null) yield return Shot(shot);
             KitProbe.Press(Presser, label);
             yield return Wait(0.3f);
+            // A greyed summon row opens no page, so there is no Start then.
+            KitProbe.Press(Presser, "Start");
+            yield return Wait(0.3f);
             if (ModMenu.IsOpen(Presser)) ModMenu.Close(Presser);
         }
 
