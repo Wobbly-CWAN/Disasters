@@ -461,7 +461,6 @@ namespace Disasters
                 : $"{what} is forming {side}";
             if (came > 1)
                 text = (sirens ? "Sirens! " : "") + $"{came} {(plan.Kind == TornadoKind.Super ? "supertornados" : "tornados")} are coming, the first {from}";
-            if (PlayerCatch.Protected) text += ". " + PlayerCatch.ProtectedText;
             ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter, text);
         }
 
@@ -694,7 +693,7 @@ namespace Disasters
             if (Clock.Now < _nextRefresh) return;
             _nextRefresh = Clock.Now + 0.5;
             string refusal = Refusal(null) + "|" + Refusal(null, TornadoKind.Super) + "|" + FloodEvent.Refusal(null) + "|" + FloodEvent.Live
-                + "|" + PlayerCatch.Protected + "|" + FloodEvent.GoesOn;
+                + "|" + FloodEvent.GoesOn;
             // Stop all is greyed by the phase, the summon buttons by their refusals.
             if (Phase == _shownPhase && refusal == _refusal) return;
             _shownPhase = Phase;

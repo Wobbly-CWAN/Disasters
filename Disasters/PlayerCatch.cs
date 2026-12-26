@@ -23,25 +23,17 @@ namespace Disasters
             /// <summary>A super had them in the air: until then, or until they are down, their fall is held back.</summary>
             internal double FallUntil;
             internal ModClaim Claim;
+            /// <summary>We hold them limp, as their knockout was refused.</summary>
+            internal bool Limp;
+            internal LimpRules Lies;
+            internal RagdollController Ragdoll;
+            /// <summary>For the self-test: how often they went limp, and when they last got up.</summary>
+            internal int Limps;
+            internal double UpAt = -1;
         }
-
-        /// <summary>The Cheats Menu's "No knockouts" keeps tornados off the players here.</summary>
-        internal static bool Protected => NoKnockout.On(Engine.Clock.Now);
-        /// <summary>What the player is told then, after a button's help or a tornado's message.</summary>
-        internal const string ProtectedText = "\"No knockouts\" is on, so it can't move you";
 
         /// <summary>For the self-test: how many pick-ups and throws were logged.</summary>
         internal static int Picked, Threw;
-
-        internal static readonly NoKnockoutRule NoKnockout =
-            new NoKnockoutRule(CheatsRules, message => Plugin.Write.LogInfo(message));
-
-        private static Type CheatsRules()
-        {
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-                if (assembly.GetName().Name == "CheatsMenu") return assembly.GetType("CheatsMenu.Rules", true);
-            return null;
-        }
 
         internal static readonly Dictionary<uint, Local> Entries = new Dictionary<uint, Local>();
         private static readonly List<Pulling> Running = new List<Pulling>();
@@ -52,13 +44,13 @@ namespace Disasters
         // Players an error was about: left alone until everyone is let go.
         private static readonly HashSet<uint> Bad = new HashSet<uint>();
 
-        /// <summary>Someone is in the air, or still falling from a super.</summary>
+        /// <summary>Someone is in the air, limp by our hold, or still falling from a super.</summary>
         internal static bool Busy
         {
             get
             {
                 foreach (var one in Entries.Values)
-                    if (one.State.State == PlayerState.Lifted || one.FallUntil > 0) return true;
+                    if (one.State.State == PlayerState.Lifted || one.Limp || one.FallUntil > 0) return true;
                 return false;
             }
         }
@@ -112,6 +104,7 @@ namespace Disasters
         private static void Drop(uint id)
         {
             if (!Entries.TryGetValue(id, out var local)) return;
+            Rise(local);
             Claims.Close(ref local.Claim);
             Entries.Remove(id);
         }
@@ -147,9 +140,8 @@ namespace Disasters
                 Dead = player.IsDead == true,
                 InCutscene = player.InCutscene == true,
                 Locked = IsLocked(ragdoll),
-                KnockedOut = ragdoll.IsKnockedout(),
+                KnockedOut = ragdoll.IsKnockedout() || local.Limp,
                 Grounded = movement && movement.IsGrounded(),
-                NoKnockout = NoKnockout.On(now),
                 Moving = movement && movement.bPlayerMoved,
                 Claimed = Claims.Foreign(hip, out _),
                 Afloat = Weather.ModSea.Swims(player),
@@ -157,8 +149,9 @@ namespace Disasters
             var move = PlayerRules.Step(local.State, facts, Running, now, () =>
             {
                 ragdoll.Knockout();
-                return ragdoll.IsKnockedout();
+                return ragdoll.IsKnockedout() || GoLimp(id, local, character, ragdoll);
             });
+            if (local.Limp) Lie(id, local, facts, hip, ragdoll, now);
             if (move.Skipped && !local.State.Told)
             {
                 local.State.Told = true;
@@ -225,6 +218,67 @@ namespace Disasters
             Push(character, Unity(a), ForceMode.Acceleration);
         }
 
+        // Where the knockout is refused, the game's own ragdoll key does the throw: no knockout, and no knockout time.
+        private static bool GoLimp(uint id, Local local, PlayerCharacter character, RagdollController ragdoll)
+        {
+            bool stands = ragdoll.IsActiveRagdoll();
+            // The game's own short pause after a change: tried again shortly.
+            if (stands && Time.time - ragdoll.GetTimeSinceWakeup() < 0.5f) return false;
+            // An old game can't say that it has their pose locked, so one who already lies there is left alone.
+            if (!stands && !_asks) return false;
+            ragdoll.Ragdoll();
+            if (ragdoll.IsActiveRagdoll()) return false;
+            local.Limp = true;
+            local.Limps++;
+            local.Lies = new LimpRules();
+            local.Ragdoll = ragdoll;
+            // A knockout opens their hands; this doesn't, and they would hang on to what they hold.
+            var body = character.GetPlayerBody();
+            if (body)
+            {
+                var left = body.GetLeftHand();
+                var right = body.GetRightHand();
+                if (left) left.ForceUngrab();
+                if (right) right.ForceUngrab();
+            }
+            Plugin.Write.LogInfo($"player {id} can't be knocked out: held limp instead");
+            return true;
+        }
+
+        private static void Lie(uint id, Local local, PlayerFacts facts, Rigidbody hip, RagdollController ragdoll, double now)
+        {
+            var velocity = hip.velocity;
+            bool down = LimpRules.Down(facts.Afloat, Physics.Raycast(hip.position, Vector3.down, LimpRules.Reach, Ground.Solid, QueryTriggerInteraction.Ignore),
+                                       velocity.y, velocity.magnitude);
+            switch (local.Lies.Step(local.State.State, facts, ragdoll.IsKnockedout(), down, now))
+            {
+                // Asked again every step, which starts the game's wait anew: the key can't end it meanwhile.
+                case LimpDo.Hold:
+                    ragdoll.Ragdoll();
+                    break;
+                case LimpDo.Rise:
+                    Rise(local);
+                    local.UpAt = now;
+                    Plugin.Write.LogInfo($"player {id} gets up");
+                    break;
+                default:
+                    local.Limp = false;
+                    break;
+            }
+        }
+
+        // Up at once, without the game's wait. A locked pose (dead, asleep) stays the game's.
+        private static void Rise(Local local)
+        {
+            if (!local.Limp) return;
+            local.Limp = false;
+            try
+            {
+                if (local.Ragdoll && !local.Ragdoll.IsKnockedout()) local.Ragdoll.Wakeup(true);
+            }
+            catch (Exception e) { Plugin.Write.LogError($"a player wasn't helped up: {e}"); }
+        }
+
         // The game has no fall damage, but from a super's height a body could go through the ground.
         private static void Soften(Local local, PlayerController controller, PlayerCharacter character, Rigidbody hip, double now)
         {
@@ -252,7 +306,7 @@ namespace Disasters
             body.velocity = v;
         }
 
-        // Game 0.9.6.5 can't be asked; there a Knockout() it refuses counts as "No knockout". Kept out of line, so that only
+        // Game 0.9.6.5 can't be asked; there a locked pose shows only in a refused knockout. Kept out of line, so that only
         // the asking fails to compile there.
         private static bool _asks = true;
 
@@ -306,7 +360,11 @@ namespace Disasters
 
         internal static void ReleaseAll()
         {
-            foreach (var local in Entries.Values) Claims.Close(ref local.Claim);
+            foreach (var local in Entries.Values)
+            {
+                Rise(local);
+                Claims.Close(ref local.Claim);
+            }
             Entries.Clear();
             Bad.Clear();
         }

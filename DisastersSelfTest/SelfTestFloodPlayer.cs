@@ -32,10 +32,8 @@ namespace DisastersSelfTest
             var lines = new List<string>();
             EventHandler<LogEventArgs> hear = (_, e) => lines.Add(e.Data?.ToString() ?? "");
             Plugin.Write.LogEvent += hear;
-            _cheats = PlayerCatch.NoKnockout.Rules;
             try
             {
-                PlayerCatch.NoKnockout.Rules = () => null;
                 yield return FloodPlayerRows(lines);
                 Check("fplayer no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             }
@@ -113,16 +111,13 @@ namespace DisastersSelfTest
                   $"lifted after {fp3.Lifted:F2} s, highest {fp3.Top:F1} m against {fp1.Top:F1} m on land, thrown at {fp3.Thrown:F1} m over the foot, {fp3.Seen}");
 
             yield return Afloat(near);
-            PlayerCatch.NoKnockout.Rules = () => typeof(TestCheats);
-            int before = lines.Count;
+            Check("FP4 the knockout patch applies", RefuseKnockouts(), _noKnockout.Error);
             var fp4 = new Drag();
             var from = Hip();
             Engine.Start(plan, lead);
-            yield return Watching(3f, () => fp4.Seen.Look(id, 0, from));
-            var said = lines.Skip(before).Where(l => l.Contains("leaves player")).ToList();
-            Check("FP4 with No knockouts: no lift, no push, and one line says why",
-                  fp4.Seen.Lifts == 0 && fp4.Seen.Pushes == 0 && said.Count == 1 && said[0].Contains("alone: \"No knockouts\" is on"),
-                  $"{fp4.Seen}, {said.Count} lines: {string.Join(" | ", said)}");
+            yield return Watching(8f, () => fp4.Seen.Look(id, 0, from), () => fp4.Seen.Throws > 0);
+            Check("FP4 with No knockouts, swimming: lifted and thrown, never knocked out",
+                  fp4.Seen.Lifts > 0 && fp4.Seen.Throws > 0 && !fp4.Seen.Knocked, fp4.Seen.ToString());
             yield return RowDone();
         }
 

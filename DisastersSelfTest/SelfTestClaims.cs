@@ -297,13 +297,10 @@ namespace DisastersSelfTest
                   $"car claimed {_drivenClaims}, released still falling {_drivenAloft}, player claims {_playerClaims - players}, of them seated {_seatedClaims}");
             yield return Claimless("B80");
 
-            // Loose things in the street may be taken meanwhile: it is the player who must not be.
             players = _playerClaims;
             yield return Guard("B18 no knockout", KnockoutBlocked(), 90f);
             yield return PlayerDone();
-            yield return Guard("B18 no knockout rule, from afar", RuleFromAfar(), 120f);
-            yield return PlayerDone();
-            Check("CL B18 no knockout: the player is never claimed", _playerClaims == players, $"{_playerClaims - players} claims");
+            Check("CL B18 no knockout: claimed in the air like anyone", _playerClaims > players, $"{_playerClaims - players} claims");
             yield return Claimless("B18");
 
             players = _playerClaims;

@@ -34,6 +34,7 @@ internal static partial class Tests
         if (args.Length == 0) WarmRules();
         if (Environment.GetEnvironmentVariable("LONGER") != null) 
         {
+            FairplayTests.Run(Check);
             LongerTests.Run(Check);
             foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super }) { Kind = kind; B1B2(); Summoned(); B5(); }
             return _failed;

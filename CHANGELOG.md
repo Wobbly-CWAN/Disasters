@@ -7,7 +7,8 @@
 - People in the water swim: a front crawl when moving, treading water when still, a breaststroke under water, slower when tired. As fast as before. Off with the fine-tuning `swimpose`.
 - Each summon button opens a page: how high, how big, how many, how long. Floods are named by the place they reach; Farm floods are 3 m higher, and a saved "Small" is now City (medium).
 - A tornado pulls swimmers in too, also when they hold still.
-- When the Cheats Menu's No knockouts keeps tornados off you, the summon buttons and the message say so.
+- The Cheats Menu's No knockouts no longer keeps tornados off you or your vehicle. You are thrown without being knocked out, and get up as soon as you land.
+- A car, plane or helicopter loses its drive while it floats or is under water, and has it again half a second after it is out. Boats and sea planes are as before.
 - One setting, "How often disasters come", for tornados, supertornados and floods together: Off, Very rare, Rare, Sometimes, Often (the default, about every 45 minutes of play) or Very often (every 15 to 20). Floods can now come by themselves.
 - A slider each for how likely a tornado, a supertornado and a flood are. A supertornado now comes alone.
 - With the default settings tornados come a little over half as often as before; choose Very often for more. An old choice of your own is carried over: Often becomes Very often, Sometimes becomes Often, Rare becomes Sometimes.

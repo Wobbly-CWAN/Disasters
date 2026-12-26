@@ -36,8 +36,6 @@ namespace Disasters
         /// <summary>A delivery job wants it delivered; it lies in or on a vehicle.</summary>
         internal bool Goods, InVehicle;
         internal bool Grabbed, SceneChangeAllowed = true;
-        /// <summary>The Cheats Menu's "No knockout" is on.</summary>
-        internal bool NoKnockout;
         /// <summary>A joint of its own to the world, a fixed body or another object; a joint on another thing holding it;
         /// a player's hand holding it.</summary>
         internal bool JointOut, JointIn, HeldByPlayer;
@@ -205,7 +203,7 @@ namespace Disasters
                 {
                     if (f.Job == JobKind.Alone) return Verdict.Job;
                     if (f.Locked) return Verdict.Locked;
-                    return f.NoKnockout ? Verdict.Occupied : Verdict.Driven;
+                    return Verdict.Driven;
                 }
                 if (f.Locked) return Verdict.Locked;
                 if (f.Traffic) return Verdict.Traffic;

@@ -107,6 +107,9 @@ namespace Disasters.Water
         /// <summary>The car is in our hands.</summary>
         internal static bool Has(PlayerVehicle car) => car && Cars.ContainsKey(car.gameObject.GetInstanceID());
 
+        /// <summary>We hold some of it up.</summary>
+        internal static bool Carries(int id) => Held.TryGetValue(id, out var thing) && thing.Share > 0;
+
         /// <summary>For the self-test.</summary>
         internal static int CarCount => Cars.Count;
 
@@ -506,7 +509,7 @@ namespace Disasters.Water
 
         /// <summary>The box round a body's solid colliders in its own space, in metres, and its centre of mass there.</summary>
         /// <param name="car">Boxes and meshes only, no wheels.</param>
-        private static bool Measure(Rigidbody body, bool car, out Floating floating)
+        internal static bool Measure(Rigidbody body, bool car, out Floating floating)
         {
             floating = default;
             var at = body.position;
