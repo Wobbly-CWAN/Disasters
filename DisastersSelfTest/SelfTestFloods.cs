@@ -127,7 +127,7 @@ namespace DisastersSelfTest
                 var text = e.Data?.ToString() ?? "";
                 if (text.StartsWith("hanging:", StringComparison.Ordinal)) Info("DATA floods keeper " + text);
                 if (text.StartsWith("high water: '", StringComparison.Ordinal)) _floodsSaid.Add(text);
-                if (e.Level <= LogLevel.Error || text.Contains("is lost") || text.StartsWith("high water: begun", StringComparison.Ordinal)) lines.Add(text);
+                if (e.Level <= LogLevel.Error || text.StartsWith("high water: begun", StringComparison.Ordinal)) lines.Add(text);
             };
             var ears = ModPatches.Group(this, "floods ears", g => g.Patch(
                 typeof(ModNotify).GetMethods().First(m => m.Name == "Show"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(F4Ears))));
@@ -336,8 +336,8 @@ namespace DisastersSelfTest
             Info($"DATA floods A4 parked {Home(parked, parkedHome)}, barrel {Home(barrel, barrelHome)}");
             foreach (var line in _floodsSaid.Where(l => names.Any(n => l.Contains($"'{n}'")))) Info("DATA floods A4 " + line);
             var bad = lines.Where(l => !l.StartsWith("high water: begun", StringComparison.Ordinal)).ToList();
-            Check("floods A4 nothing lost, nobody hidden, traffic back, no error",
-                  lost == 0 && Wet.Guard.Lost == 0 && bad.Count == 0 && Wet.Townsfolk.Count == 0 && !Wet.WetTraffic.Stopped,
+            Check("floods A4 few props lost, nobody hidden, traffic back, no error",
+                  lost <= 5 && FewLost() && bad.Count == 0 && Wet.Townsfolk.Count == 0 && !Wet.WetTraffic.Stopped,
                   $"lost {lost}, {Wet.Townsfolk.Count} hidden, traffic held {Wet.WetTraffic.Stopped}, {bad.Count} lines {bad.FirstOrDefault()}");
             Check("floods A4 the wait for a natural disaster is as before", Math.Abs((RandomEvents.Timer?.Waited ?? 0) - waited) < 1e-6,
                   $"{waited:F4} then {RandomEvents.Timer?.Waited:F4}");

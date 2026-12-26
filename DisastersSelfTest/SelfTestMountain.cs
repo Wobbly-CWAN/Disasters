@@ -115,7 +115,7 @@ namespace DisastersSelfTest
             var over = new Outcome();
             yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 120f, over);
             Check("top the flood is over", over.Ok, $"{over.Seconds:F0} s, {Wet.Guard.Waits} still wait");
-            Check("top nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
+            Check("top few props are lost", FewLost(), $"{Wet.Guard.Lost} lost");
         }
 
         // The dead body of one row must not be what the next row looks at.
@@ -166,23 +166,24 @@ namespace DisastersSelfTest
 
             yield return MountainCellars();
 
-            // M6: drowned in the city, back in the snow village.
+            // M6: drowned over the city, back in the snow village. Never by way of the street: he drowns there at once, and the
+            // game's wait is 2 s and half the depth (90 s from down there).
             yield return MountainAlive("M6");
-            yield return Teleport(City);
             Settings.FloodSwim.Value = 10;
             var spot = new Vector3(City.x, (float)ModSea.Level - 0.5f, City.z);
             F4Stand(spot);
             var died = new Outcome();
             yield return Until(() => Character().IsDead(), 60f, died);
             // Sooner than that he was dead or dying before the row began.
-            Check("M6 a swimmer drowns", died.Ok && died.Seconds >= 5, $"{died.Seconds:F0} s");
+            Check("M6 a swimmer drowns", died.Ok && died.Seconds >= 5, $"{died.Seconds:F0} s, at {Character().GetPlayerPosition():F1}");
             Settings.FloodSwim.Value = 0;
             var back = new Outcome();
             yield return Until(() => Character() && !Character().IsDead() && Vector3.Distance(Character().GetPlayerPosition(), spot) > 20f, 60f, back);
             yield return Wait(5f);
             var here = Character().GetPlayerPosition();
             float near = Mathf.Min(Vector3.Distance(here, SnowStop), Vector3.Distance(here, OtherSnowStop));
-            Check("M6 and comes back in the snow village", back.Ok && near < 40f && here.y > ModSea.Level && !Wading(), $"at {here:F1}, {near:F0} m from a stop");
+            Check("M6 and comes back in the snow village", back.Ok && near < 40f && here.y > ModSea.Level && !Wading(),
+                  $"after {back.Seconds:F0} s, at {here:F1}, {near:F0} m from a stop");
         }
 
         private static bool MountainBerth(Vector3 at)
@@ -400,7 +401,7 @@ namespace DisastersSelfTest
             yield return Teleport(City);
             yield return Wait(10f);
             Info($"DATA mountain in the city before: {before}; after: {Standing()}");
-            Check("M8 nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
+            Check("M8 few props are lost", FewLost(), $"{Wet.Guard.Lost} lost");
             yield return Snapshot("mountain c", copies);
             if (copies.Count < 3 || copies.Values.Any(v => v == null)) { Check("M8 three copies of the save", false); yield break; }
             var control = SaveDiff.Folders(copies["mountain a"], copies["mountain b"]);

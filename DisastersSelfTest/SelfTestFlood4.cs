@@ -206,7 +206,7 @@ namespace DisastersSelfTest
             F23Flatness(id);
             F23Count(id, _f4Counted, skip: _f23Parked);
             F23Own(id);
-            Check($"{id} the guard says nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
+            Check($"{id} the guard says few props are lost", FewLost(), $"{Wet.Guard.Lost} lost");
         }
 
         // The settings, as the button and the flood go by them.

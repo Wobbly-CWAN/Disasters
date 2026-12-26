@@ -151,7 +151,7 @@ namespace DisastersSelfTest
             yield return Until(() => !Wet.HighWater.On, 130f, off);
             Check("J2 high water is off and the sea is flat", off.Ok && Math.Abs(ModSea.Level - F23Flat) < 0.01, $"level {ModSea.Level:F2}");
             Check("J2 the weather is back", Sky.State == StormState.None && !F4Storming(_f4Sky), $"{Sky.State}");
-            Check("J2 the guard says nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
+            Check("J2 the guard says few props are lost", FewLost(), $"{Wet.Guard.Lost} lost");
             foreach (var one in made)
             {
                 var behaviour = one.Original ? one.Original.GetComponent<HawkNetworking.HawkNetworkBehaviour>() : null;

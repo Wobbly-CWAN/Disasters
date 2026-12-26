@@ -353,7 +353,7 @@ namespace DisastersSelfTest
             Unpin();
             Check("H tcars the flood is over", done.Ok, FloodEvent.Debug());
             F5Try("T put back", F5PutBack);
-            Check("H tcars the guard says nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost, {Wet.Guard.Waits} wait");
+            Check("H tcars the guard says few props are lost", FewLost(), $"{Wet.Guard.Lost} lost, {Wet.Guard.Waits} wait");
             Check("H tcars no exception of the mod's or the test's", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? "");
         }
 

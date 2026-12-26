@@ -1034,7 +1034,7 @@ namespace DisastersSelfTest
             }
             Check(id + " the own car is there", own != null && own.Now && own.Now.activeInHierarchy && own.Now.transform.position.y >= F23Flat, "");
             F23Count(id, census, F23Flat, ignorePlace: own?.Now, swaps: true);
-            Check(id + " the guard says nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
+            Check(id + " the guard says few props are lost", FewLost(), $"{Wet.Guard.Lost} lost");
             Info($"DATA {id} {Wet.Guard.Waits} things still wait");
         }
 

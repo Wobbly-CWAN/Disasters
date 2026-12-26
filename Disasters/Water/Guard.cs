@@ -123,6 +123,8 @@ namespace Disasters.Water
         /// <summary>How many things still wait for their flags.</summary>
         internal static int Waits => Waiting.Count;
         internal static int Lost { get; private set; }
+        /// <summary>Those of them a player had. For the self-test.</summary>
+        internal static int LostOwn { get; private set; }
 
         /// <summary>A thing or car that may float.</summary>
         internal struct Candidate
@@ -248,7 +250,7 @@ namespace Disasters.Water
             PutOut.Clear();
             Gone.Clear();
             _turn = 0;
-            Lost = 0;
+            Lost = LostOwn = 0;
             ResetWaiting();
         }
 
@@ -718,6 +720,7 @@ namespace Disasters.Water
         private static void GiveUp(Record r)
         {
             Lost++;
+            if (r.Facts.Owned) LostOwn++;
             Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} is lost: path {r.Path}, last at {r.Last.ToString("F0")}, "
                                     + $"scene {r.Scene}, spawned {r.Spawned}, place loaded {r.PlaceLoaded ?? Loaded(r.Last)}, "
                                     + $"kept {r.WasAllowed != null}, player's {r.Facts.Owned}, "

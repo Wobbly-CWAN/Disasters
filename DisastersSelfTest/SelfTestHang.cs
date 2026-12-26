@@ -16,6 +16,9 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
+        // D144: a few lost props are the game's to bring back; a player's own never.
+        private static bool FewLost(int since = 0) => Wet.Guard.Lost - since <= 5 && Wet.Guard.LostOwn == 0;
+
         private const double HangLevel = 45, HangSpeed = 0.17;
         private static readonly Vector3 HangRoof = new Vector3(-17f, 52.5f, -498f);
 
