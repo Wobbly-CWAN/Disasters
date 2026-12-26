@@ -198,6 +198,7 @@ namespace DisastersSelfTest
             var done = new Outcome();
             yield return Until(() => !Wet.HighWater.On, 30f, done);
             Check($"{id} high water is off", done.Ok, $"after {done.Seconds:F1} s");
+            yield return Tidy(id);
             yield return Teleport(F23Street);
             yield return Wait(3f);
             Info($"DATA {id} waiting for their chunk, driver or rest: {Wet.Guard.Waits}");

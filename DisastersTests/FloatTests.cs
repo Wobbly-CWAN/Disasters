@@ -418,10 +418,11 @@ internal static class FloatTests
 
     private static void Order()
     {
-        var back = Method(Guarded(), "internal static bool MoveBack(");
-        var each = Regex.Match(back, @"PutBackRules\.Each\(Records,[\s\S]*?Failed\);").Value;
+        var back = Method(Guarded(), "private static bool Homewards(");
+        var each = Regex.Match(back, @"PutBackRules\.Each\(list,[\s\S]*?Failed\);").Value;
         _check("B586 the put-back moves no car while it goes through the records, and leaves one put beside",
-               each.Length > 0 && !Regex.IsMatch(each, @"\bMove\(") && each.Contains("r.Put") && Guarded().Contains("r.Put = true"), "");
+               each.Length > 0 && !Regex.IsMatch(each, @"\bMove\(") && each.Contains("r.Put") && Guarded().Contains("r.Put = true")
+               && Guarded().Contains("Homewards(Records,"), "");
     }
 
     private static void SunkCars()
@@ -495,7 +496,7 @@ internal static class FloatTests
         foreach (var head in new[] { "static void Look(", "static void Begin(", "static void Forget(" })
             if (!Regex.IsMatch(Method(floaters, head), @"Unweigh(All)?\(")) wrong.Add(head);
         if (!Method(guard, "static void Move(Record r").Contains("Floaters.Unweigh(")) wrong.Add("Guard.Move");
-        if (!high.Contains("Floaters.UnweighAll()")) wrong.Add("HighWater");
+        if (!high.Contains("Floaters.UnweighAll(Guard.IsDue)")) wrong.Add("HighWater");
         foreach (var head in new[] { "static void Release(", "static void LetGo(", "static void ReleaseAll(" })
             if (Method(floaters, head).Length == 0 || Method(floaters, head).Contains("Unweigh")) wrong.Add("in " + head);
         if (!floaters.Contains("floating.Up = car ? new V3(0, 1, 0)")) wrong.Add("a car's up isn't fixed");

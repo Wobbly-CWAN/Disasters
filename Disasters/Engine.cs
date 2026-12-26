@@ -113,7 +113,7 @@ namespace Disasters
         // As Run's own check, also with no tornado live: a raised sea goes down when the mod or the game no longer allows it.
         private static void GateHighWater()
         {
-            if ((!Water.HighWater.On && !FloodEvent.Live) || Clock.Now < _nextWaterGate) return;
+            if ((!Water.HighWater.On && !FloodEvent.Live && !Water.Mess.Any) || Clock.Now < _nextWaterGate) return;
             _nextWaterGate = Clock.Now + 1;
             bool online = !OnlineGate.Allows(out _);
             if (!online && Settings.ActiveHere) return;

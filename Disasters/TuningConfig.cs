@@ -46,6 +46,8 @@ namespace Disasters
             Hidden(mod, "floodtier", -1f, -1f, 3f, "How many things float in a flood: 0 to 3, or -1 by the frame times.", v => Tuning.FloatTier = v);
             Hidden(mod, "floodcurrent", 1f, 0f, 3f, "How strong the flood's current is.", v => Tuning.FloatCurrent = v);
             Hidden(mod, "floodlean", 1f, 0f, 1f, "How far floating cars lean and topple.", v => Tuning.FloatLean = v);
+            Hidden(mod, "floodmess", 1f, 0f, 2f, "How many stains and how much paper a flood leaves.", v => Tuning.Mess = v);
+            Hidden(mod, "floodclean", 1f, 0.2f, 20f, "How much faster what a flood leaves is cleaned up.", v => Tuning.Clean = v);
             ModSettings.AddPage(mod, "Disasters", page =>
             {
                 page.Header("Fine-tuning");

@@ -155,9 +155,11 @@ namespace Disasters.Water
             if (Held.TryGetValue(id, out var thing)) thing.F.Com = new V3(one.Old.x, one.Old.y, one.Old.z);
         }
 
-        internal static void UnweighAll()
+        /// <param name="keep">Those it says true for stay as they lie.</param>
+        internal static void UnweighAll(Func<int, bool> keep = null)
         {
-            foreach (int id in new List<int>(Weighed.Keys)) Unweigh(id);
+            foreach (int id in new List<int>(Weighed.Keys))
+                if (keep == null || !keep(id)) Unweigh(id);
         }
 
         internal static void Begin(uint seed)
@@ -329,6 +331,7 @@ namespace Disasters.Water
                 Weather.ModSea.WakeNear(one.Car);
                 one.Car.AddNotAllowedOptimizationHandle(_handle);
                 one.Car.SetIsOptimized(false);
+                if (one.Traffic) WetTraffic.Floated(one.Car);
             }
             catch (Exception e)
             {

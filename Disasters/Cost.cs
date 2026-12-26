@@ -7,7 +7,7 @@ namespace Disasters
     /// <summary>What the mod's parts take of the main thread, for the self-test and the slow spells' line.</summary>
     internal static class Cost
     {
-        internal enum Slot { HighWater, LookRound, Find, PeopleSearch, TrafficLook, Floaters, Debris, Frame, Step }
+        internal enum Slot { HighWater, LookRound, Find, PeopleSearch, TrafficLook, Floaters, Debris, Mess, Frame, Step }
 
         private static readonly int Slots = Enum.GetValues(typeof(Slot)).Length;
         private static readonly long[] Total = new long[Slots], Worst = new long[Slots];
@@ -31,6 +31,9 @@ namespace Disasters
         internal static (double Ms, int Calls) Of(Slot slot) => (Total[(int)slot] * 1000.0 / Stopwatch.Frequency, Calls[(int)slot]);
 
         internal static long EverOf(int slot) => Ever[slot];
+
+        /// <summary>A part's longest call, ms, since the last <see cref="Reset"/>. For the self-test.</summary>
+        internal static double WorstOf(Slot slot) => Worst[(int)slot] * 1000.0 / Stopwatch.Frequency;
 
         internal static void Reset()
         {

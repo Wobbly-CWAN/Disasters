@@ -41,6 +41,11 @@ namespace Disasters.Water
             internal int Placed;
             /// <summary>A car put beside its taken place, or left where it lies: the put-back is done with it.</summary>
             internal bool Put;
+            /// <summary>It is to go home once nobody sees it; its flags wait for that. How long it has been clear, the last
+            /// look, and the turns a car didn't move.</summary>
+            internal bool Due, Sent;
+            internal float ClearFor, ClearAt;
+            internal int Tried;
             /// <summary>A sunk car with no free place, told of once.</summary>
             internal bool Full;
             /// <summary>No scene file brings it back.</summary>
@@ -184,6 +189,9 @@ namespace Disasters.Water
                 r.Calm = 0f;
                 r.Placed = 0;
                 r.Put = r.Full = false;
+                r.Due = false;
+                r.ClearFor = r.ClearAt = 0f;
+                r.Tried = 0;
                 r.InGone = false;
                 r.LookedAt = Time.fixedTime;
                 if (r.Loose) r.Loose.SetOverrideDestroyInWater(true);
@@ -767,12 +775,16 @@ namespace Disasters.Water
         /// upright. A boat is never moved.</summary>
         /// <param name="atOnce">Also what a camera sees.</param>
         /// <returns>False while something waits to be out of view.</returns>
-        internal static bool MoveBack(bool atOnce)
+        internal static bool MoveBack(bool atOnce) =>
+            Homewards(Records, (r, spot) => atOnce || !(Seen(r.At.position) || Seen(spot)));
+
+        // Those it says go are moved; the others are still to go, and take their room from no one else.
+        private static bool Homewards(IList<Record> list, Func<Record, Vector3, bool> goes)
         {
             bool all = true;
             Going.Clear();
             Later.Clear();
-            PutBackRules.Each(Records, r =>
+            PutBackRules.Each(list, r =>
             {
                 if (r.Care != GuardRules.Care.Movable || !r.Present || r.Put) return;
                 if (Held(r))
@@ -780,14 +792,10 @@ namespace Disasters.Water
                     if (r.Car) Floaters.Unweigh(r.At.gameObject.GetInstanceID());
                     return;
                 }
-                var at = r.At.position;
-                // A player's stays where they have it: their car on its wheels and dry, what they carried somewhere dry.
-                if (r.Facts.Owned && at.y >= GuardRules.Low(r.Car) && (r.Loose || r.At.up.y > Upright)) return;
-                var spot = Spot(r);
                 // Where its chunk isn't loaded it would be deleted: it stays where it lies.
-                if ((at - spot).magnitude < Moved || !Loaded(spot) || Doubled(r)) return;
-                if (!atOnce && (Seen(at) || Seen(spot))) { all = false; Later.Add((r, spot)); }
-                else Going.Add((r, spot));
+                if (!Displaced(r, out var spot) || !Loaded(spot) || Doubled(r)) return;
+                if (goes(r, spot)) Going.Add((r, spot));
+                else { all = false; Later.Add((r, spot)); }
             }, Failed);
             // Things first: they take no room.
             PutBackRules.Each(Going, one => { if (!one.R.Car) Move(one.R, one.Spot); }, (one, e) => Failed(one.R, e));
@@ -796,6 +804,200 @@ namespace Disasters.Water
             try { if (!Park()) all = false; }
             catch (Exception e) { Tell("parking", e); }
             return all;
+        }
+
+        // Not where it belongs. A player's stays where they have it: their car on its wheels and dry, what they carried
+        // somewhere dry. Not asked here: held, loaded, doubled, seen.
+        private static bool Displaced(Record r, out Vector3 spot)
+        {
+            spot = default;
+            if (r.Care != GuardRules.Care.Movable || !r.Present || r.Put) return false;
+            var at = r.At.position;
+            bool car = !r.Loose, dry = at.y >= GuardRules.Low(r.Car);
+            double up = r.At.up.y;
+            if (!MessRules.Displaced(true, true, false, r.Facts.Owned, dry, car, up, double.MaxValue)) return false;
+            spot = Spot(r);
+            return MessRules.Displaced(true, true, false, r.Facts.Owned, dry, car, up, (at - spot).magnitude);
+        }
+
+        // ------------------------------------------------------------------ cleaning up: home, a few at a time and unseen
+
+        private static readonly List<Record> Chosen = new List<Record>(), Clearing = new List<Record>();
+        private static int _dueTurn;
+
+        // The high water's list while it lasts, the waiting list after it.
+        private static List<Record> Listed => On ? Records : Waiting;
+
+        /// <summary>How many things are due home.</summary>
+        internal static int DueCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (var r in Listed)
+                    if (r.Due && r.Present) count++;
+                return count;
+            }
+        }
+
+        /// <summary>The object is due home. For its weight: a car on its side would roll upright in view.</summary>
+        internal static bool IsDue(int id)
+        {
+            foreach (var r in Listed)
+                if (r.Due && r.At && r.At.gameObject.GetInstanceID() == id) return true;
+            return false;
+        }
+
+        /// <summary>Something isn't at home yet, seen or not.</summary>
+        internal static bool AnyDisplaced()
+        {
+            foreach (var r in Listed)
+                if (r.Placed < MessRules.Moves && Displaced(r, out _)) return true;
+            return false;
+        }
+
+        /// <summary>A few in each look: who has taken one in hand, what is due home, and how long it has been clear.</summary>
+        internal static void LookDue()
+        {
+            var list = Listed;
+            for (int n = 0; n < MessRules.Due && n < list.Count; n++)
+            {
+                _dueTurn = (_dueTurn + 1) % list.Count;
+                var r = list[_dueTurn];
+                try { LookDue(r); }
+                catch (Exception e) { Failed(r, e); }
+            }
+        }
+
+        private static void LookDue(Record r)
+        {
+            if (!r.Present)
+            {
+                r.Due = false;
+                return;
+            }
+            // What a player picks up or drives off in is theirs from then on.
+            if (InHands(r))
+            {
+                r.Facts.Owned = true;
+                if (r.Car) Floaters.Unweigh(r.At.gameObject.GetInstanceID());
+            }
+            var spot = default(Vector3);
+            r.Due = !Doubled(r) && r.Placed < MessRules.Moves && Displaced(r, out spot);
+            bool clear = r.Due && !Held(r) && Loaded(spot) && ClearBoth(r, spot, Mess.Rules(r.At.position.y).Near);
+            MessRules.Looked(ref r.ClearFor, ref r.ClearAt, Time.fixedTime, clear);
+        }
+
+        // Its place and its home.
+        private static bool ClearBoth(Record r, Vector3 spot, float near)
+        {
+            var (radius, tall) = MessRules.Size(r.Car ? MessKind.Car : MessKind.Thing);
+            return Views.Clear(r.At.position, radius, tall, near) && Views.Clear(spot, radius, tall, near);
+        }
+
+        // Asked again right before it is taken.
+        private static bool Ready(Record r, out Vector3 spot)
+        {
+            spot = default;
+            if (!r.Due || !r.Present || Held(r) || !Displaced(r, out spot) || !Loaded(spot) || Doubled(r)) return false;
+            var rules = Mess.Rules(r.At.position.y);
+            return MessRules.Ready(rules, r.ClearFor) && Mess.Rules(spot.y).May && ClearBoth(r, spot, rules.Near);
+        }
+
+        /// <summary>The clean-up's turn: up to so many due things or cars go home.</summary>
+        /// <returns>How many moved.</returns>
+        internal static int CleanSome(bool cars, int most)
+        {
+            var list = Listed;
+            if (!On) Gather();
+            Chosen.Clear();
+            Clearing.Clear();
+            foreach (var r in list)
+            {
+                if ((bool)r.Car != cars || !Ready(r, out _)) continue;
+                Clearing.Add(r);
+                if (Chosen.Count < most) Chosen.Add(r);
+            }
+            if (Chosen.Count == 0) return 0;
+            int moved = Send(list, Chosen);
+            if (!cars) return moved;
+            bool all = false;
+            foreach (var r in Chosen) all |= MessRules.Stuck(ref r.Tried, r.Sent);
+            // Two cars on each other's places move together or never.
+            if (all) moved += Send(list, Clearing);
+            return moved;
+        }
+
+        private static int Send(List<Record> list, List<Record> go)
+        {
+            foreach (var r in go) r.Sent = false;
+            Homewards(list, (r, spot) => go.Contains(r));
+            int moved = 0;
+            foreach (var r in go)
+            {
+                // Also one left where it lies, with its home taken: that is the end of it.
+                if (!r.Sent && !r.Put) continue;
+                r.Sent = true;
+                Arrived(r);
+                moved++;
+            }
+            return moved;
+        }
+
+        private static void Arrived(Record r)
+        {
+            r.Due = false;
+            r.Calm = 0f;
+            r.Placed++;
+            r.ClearFor = r.ClearAt = 0f;
+        }
+
+        /// <summary>For the self-test: a loose thing as the high water leaves it, away from its home, on the waiting list.
+        /// </summary>
+        internal static bool LeftDue(DynamicObject loose, Vector3 to)
+        {
+            if (On || ByObject.ContainsKey(loose.gameObject.GetInstanceID())) return false;
+            var r = Remember(loose, null);
+            if (r == null) return false;
+            Records.Remove(r);
+            ByObject.Remove(loose.gameObject.GetInstanceID());
+            Waiting.Add(r);
+            r.At.position = to;
+            r.Due = Displaced(r, out _);
+            return r.Due;
+        }
+
+        /// <summary>"Stop all" with only this left: the due ones nobody sees, or whatever waits, seen or not.</summary>
+        internal static void SendDue(bool all)
+        {
+            if (On) return;
+            Gather();
+            foreach (var r in Waiting) r.Sent = false;
+            Homewards(Waiting, (r, spot) =>
+            {
+                if (all) return true;
+                var (radius, tall) = MessRules.Size(r.Car ? MessKind.Car : MessKind.Thing);
+                return r.Due && Views.Unseen(r.At.position, radius, tall) && Views.Unseen(spot, radius, tall);
+            });
+            foreach (var r in Waiting)
+                if (r.Sent) Arrived(r);
+                else if (all) r.Due = false;
+        }
+
+        /// <summary>No more cleaning up: flags go back as for any waiting thing, and things stay where they lie.</summary>
+        internal static void NoMoreDue()
+        {
+            NoMoreDue(Records);
+            NoMoreDue(Waiting);
+        }
+
+        private static void NoMoreDue(List<Record> list)
+        {
+            foreach (var r in list)
+            {
+                if (r.Due && r.Car && r.At) Floaters.Unweigh(r.At.gameObject.GetInstanceID());
+                r.Due = false;
+            }
         }
 
         // Cars go home only where there is room, and nothing is ever moved to make it.
@@ -984,6 +1186,7 @@ namespace Disasters.Water
 
         private static void Move(Record r, Vector3 to)
         {
+            r.Sent = true;
             if (r.Car) Floaters.Unweigh(r.At.gameObject.GetInstanceID());
             r.At.SetPositionAndRotation(to, r.Turn);
             Release(r);
@@ -1015,13 +1218,16 @@ namespace Disasters.Water
 
         /// <summary>High water is over: what is there goes on the waiting list, and what is safe already gets its flags back at
         /// once.</summary>
-        internal static void GiveBack()
+        /// <param name="atOnce">Nothing is left for later: "Stop all", or the game is closing.</param>
+        internal static void GiveBack(bool atOnce)
         {
             On = false;
             ResetWaiting();
             foreach (var r in Records)
                 if (r.Present)
                 {
+                    r.Due = !atOnce && Displaced(r, out _);
+                    r.ClearFor = r.ClearAt = 0f;
                     r.Calm = 0f;
                     r.Placed = 0;
                     Waiting.Add(r);
@@ -1037,7 +1243,8 @@ namespace Disasters.Water
             Cars.Clear();
             Gone.Clear();
             WorkOff();
-            Plugin.Write.LogInfo($"high water: over; {Waiting.Count} things wait for their chunk, their driver or to lie still");
+            int due = DueCount;
+            Plugin.Write.LogInfo($"high water: over; {Waiting.Count - due} things wait for their chunk, their driver or to lie still, {due} are due home");
         }
 
         private static void WorkOff()
@@ -1046,10 +1253,11 @@ namespace Disasters.Water
             PutBackRules.Each(Waiting, Work, Failed);
             if (Waiting.Count == 0)
                 Plugin.Write.LogInfo($"high water: nothing waits any more: {_back} given back, {_kept} kept, {_went} gone");
-            else if (!_toldWaiting && Time.fixedTime - _waitingSince >= LongWait)
+            else if (!_toldWaiting && Time.fixedTime - _waitingSince >= LongWait && Waiting.Exists(r => !r.Due))
             {
                 _toldWaiting = true;
-                PutBackRules.Each(Waiting.GetRange(0, Math.Min(5, Waiting.Count)), TellWaiting, Failed);
+                var others = Waiting.FindAll(r => !r.Due);
+                PutBackRules.Each(others.GetRange(0, Math.Min(5, others.Count)), TellWaiting, Failed);
             }
         }
 
@@ -1103,7 +1311,7 @@ namespace Disasters.Water
                 Release(r);
                 r.Calm = 0f;
             }
-            switch (GuardRules.Ready(loaded, Held(r), r.Boat, r.Car, at.y, r.Calm))
+            switch (MessRules.Flags(GuardRules.Ready(loaded, Held(r), r.Boat, r.Car, at.y, r.Calm), r.Due))
             {
                 case GuardRules.Give.Place:
                     Place(r);

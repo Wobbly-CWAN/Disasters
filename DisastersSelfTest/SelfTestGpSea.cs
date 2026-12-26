@@ -404,6 +404,7 @@ namespace DisastersSelfTest
             var off = new Outcome();
             yield return Until(() => !Wet.HighWater.On, 125f, off);
             Check("gpsea 5 high water is off", off.Ok, $"after {off.Seconds:F0} s more");
+            yield return Tidy("gpsea 5");
             yield return Teleport(F23Street);
             F23Flatness("gpsea 5");
             GpTiles("after");
