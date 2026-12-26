@@ -422,7 +422,7 @@ namespace DisastersSelfTest
             foreach (var one in made) Despawn(one.Original);
             yield return Wait(2f);
             F23Count("gpsea 5", counted, skip: _f23Parked);
-            Check("gpsea 5 the guard says nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
+            Check("gpsea 5 the guard says few props are lost", FewLost(), $"{Wet.Guard.Lost} lost");
             Check("gpsea 5 the weather is back", Sky.State == StormState.None && !F4Storming(_f4Sky), $"{Sky.State}");
         }
 

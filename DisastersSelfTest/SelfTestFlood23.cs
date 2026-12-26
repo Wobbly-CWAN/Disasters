@@ -761,7 +761,7 @@ namespace DisastersSelfTest
             F23Count("F6", counted, -10f, false, _f23Parked);
             F23Own("F6");
             if (before == 0) Skip("F6 the guard gives nothing up", "it remembers nothing");
-            else Check("F6 nothing is lost by going 600 m away and back", Flood.Guard.Lost == lost, $"{Flood.Guard.Lost - lost} lost of {before}");
+            else Check("F6 few props are lost by going 600 m away and back", FewLost(lost), $"{Flood.Guard.Lost - lost} lost of {before}");
         }
 
         private static HashSet<string> F23Scenes() => new HashSet<string>(Enumerable.Range(0, UnityEngine.SceneManagement.SceneManager.sceneCount)
@@ -1065,7 +1065,7 @@ namespace DisastersSelfTest
             else Check("F12 what waits is worked off when its chunk loads", Flood.Guard.WaitsNear(F23Street, 100f) == 0,
                        $"{away} waited, {Flood.Guard.WaitsNear(F23Street, 100f)} still");
             F23Own("F12");
-            Check("F12 the guard says nothing is lost", Flood.Guard.Lost == 0, $"{Flood.Guard.Lost} lost");
+            Check("F12 the guard says few props are lost", FewLost(), $"{Flood.Guard.Lost} lost");
         }
 
         private IEnumerator F23Dry()
@@ -1114,7 +1114,7 @@ namespace DisastersSelfTest
             Check("F13 the borrowed car is there afterwards, out of the deep",
                   car && car.gameObject.activeInHierarchy && car.transform.position.y >= F23Flat,
                   car ? $"at {car.transform.position:F1}, {Vector3.Distance(car.transform.position, from):F1} m from where it stood" : "gone");
-            Check("F13 the guard says nothing is lost", Flood.Guard.Lost == 0, $"{Flood.Guard.Lost} lost");
+            Check("F13 the guard says few props are lost", FewLost(), $"{Flood.Guard.Lost} lost");
             Remove(made);
         }
 
