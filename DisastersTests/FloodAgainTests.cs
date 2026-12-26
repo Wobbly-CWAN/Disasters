@@ -33,6 +33,23 @@ internal static class FloodAgainTests
         Timer();
         Shared();
         Fits();
+        Kept();
+    }
+
+    // B865: boats let go and floating stay free for as long as the sea moves; the 17th hanging one must not wait for that.
+    private static void Kept()
+    {
+        double calm = 0;
+        bool stays = HangRules.Settled(true, 10, 0, true, ref calm, 0.2, 5, 30, true, true) == HangRules.End.No;
+        calm = 0;
+        bool lies = HangRules.Settled(true, 10, 0, true, ref calm, 0.2, 2, 30, true, false) == HangRules.End.Free;
+        bool floats = HangRules.Floats(true, true) && !HangRules.Floats(false, true) && !HangRules.Floats(true, false);
+        bool room = !HangRules.Room(16, 0) && HangRules.Room(16, 1) && HangRules.Room(40, 25) && !HangRules.Room(20, 4);
+        string keeper = Outside("Water/Hanging.cs");
+        bool used = keeper.Contains("!HangRules.Room(Down.Count, AfloatCount)")
+                    && keeper.Contains("item.Afloat = HangRules.Floats(bottom - support <= HangRules.Gap, onWater);");
+        _check("B865 a freed thing that floats or lies still no longer counts among the 16 falling", stays && lies && floats && room && used,
+               $"floating kept {stays}, lying given back {lies}, floats {floats}, room {room}, used {used}");
     }
 
     // B857
