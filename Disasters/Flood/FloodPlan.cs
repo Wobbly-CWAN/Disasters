@@ -2,8 +2,9 @@ using System;
 
 namespace Disasters.Flood
 {
-    // Stored by name in the world's settings. Small is only what Random draws, and the console's.
-    internal enum FloodSize { Random, Small, Medium, Big, Beach }
+    // Stored by name in the world's settings. Small is only what Random draws, and the console's. Mountain is only ever asked for,
+    // from the summon page or the console: Random never draws it and the world's settings don't offer it.
+    internal enum FloodSize { Random, Small, Medium, Big, Beach, Mountain }
 
     internal enum FloodPhase { Warning, Climb, Streets, High, Fall, After }
 
@@ -22,7 +23,9 @@ namespace Disasters.Flood
     /// <summary>One flood without the game: the sea's level as a function of the seed and the age in seconds alone.</summary>
     internal sealed class FloodPlan
     {
-        internal const double Flat = 6.5, Highest = 63, CityStreets = 39.3, BeachStreets = 11.5, MostSpeed = 0.4;
+        internal const double Flat = 6.5, Highest = 225, CityStreets = 39.3, BeachStreets = 11.5, MostSpeed = 0.4;
+        /// <summary>A mountain flood's own limit: at 0.4 m/s it would rise for 20 minutes.</summary>
+        internal const double MountainSpeed = 1;
         internal const double Warning = 60, High = 90, After = 300;
         /// <summary>Taking over from a sea that goes down: its warning, the fastest it lowers, how far over the new peak it may
         /// stay, how long it brakes and the shortest rise.</summary>
@@ -59,8 +62,9 @@ namespace Disasters.Flood
             double draw = rng.Next01();
             Size = size != FloodSize.Random ? size : draw < 0.6 ? FloodSize.Small : draw < 0.85 ? FloodSize.Medium : FloodSize.Big;
             // A beach one stays under the village's lowest street (21.3). Every other is over the city's streets (39.3 to 40);
-            // a small one stays 3 m under the stop at 48.4, a medium one under 52.5, a big one under 66.3.
-            Peak = Math.Min(Highest, Size == FloodSize.Big ? rng.Range(61, 63) : Size == FloodSize.Medium ? rng.Range(47.5, 49.3)
+            // a small one stays 3 m under the stop at 48.4, a medium one under 52.5, a big one under 66.3, a
+            // mountain one under the snow village's at 228.9 and 247.3.
+            Peak = Math.Min(Highest, Size == FloodSize.Mountain ? rng.Range(224, Highest) : Size == FloodSize.Big ? rng.Range(61, 63) : Size == FloodSize.Medium ? rng.Range(47.5, 49.3)
                             : Size == FloodSize.Beach ? rng.Range(18, 19.5) : rng.Range(43.3, 44.5));
             Streets = Size == FloodSize.Beach ? BeachStreets : CityStreets;
             _phase1 = rng.Range(0, 2 * Math.PI);
@@ -68,6 +72,7 @@ namespace Disasters.Flood
 
             length = Math.Max(0.5, Math.Min(2, length));
             double climb = Size == FloodSize.Beach ? BeachClimb : Climb, under = Streets - 1;
+            double most = Size == FloodSize.Mountain ? MountainSpeed : MostSpeed;
             if (from is FloodStart start)
             {
                 _moving = true;
@@ -92,21 +97,21 @@ namespace Disasters.Flood
                     _base = turn;
                     _foot = Math.Max(Streets, turn);
                     _climb = turn >= Streets ? 0
-                        : Math.Max(climb * length * (Streets - turn) / (Streets - Flat - Creep), (Streets - turn) / MostSpeed);
+                        : Math.Max(climb * length * (Streets - turn) / (Streets - Flat - Creep), (Streets - turn) / most);
                     _surging = Math.Max(LeastRise, (Rise - climb) * length * (Peak - _foot) / (Peak - Streets));
-                    while ((Peak - _foot) * (1 + Surge) * (1 + Push) / Surged(_surging) > MostSpeed) _surging += 1;
+                    while ((Peak - _foot) * (1 + Surge) * (1 + Push) / Surged(_surging) > most) _surging += 1;
                     _whole = Surged(_surging);
                 }
             }
             else
             {
-                _climb = Math.Max(climb * length, (Streets - Flat - Creep) / MostSpeed);
+                _climb = Math.Max(climb * length, (Streets - Flat - Creep) / most);
                 _surging = (Rise - climb) * length;
-                while ((Peak - Streets) * (1 + Surge) * (1 + Push) / Surged(_surging) > MostSpeed) _surging += 1;
+                while ((Peak - Streets) * (1 + Surge) * (1 + Push) / Surged(_surging) > most) _surging += 1;
                 _whole = Surged(_surging);
             }
-            _down = Math.Max(FallToStreets * length, (Peak - under) / MostSpeed);
-            _out = Math.Max(FallToFlat * length, (under - Flat) / MostSpeed);
+            _down = Math.Max(FallToStreets * length, (Peak - under) / most);
+            _out = Math.Max(FallToFlat * length, (under - Flat) / most);
         }
 
         private FloodPlan(FloodPlan of, double at, double takes)
