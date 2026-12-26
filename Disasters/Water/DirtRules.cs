@@ -7,16 +7,30 @@ namespace Disasters.Water
     /// and the cell gives the stain, so every player sees the same ones.</summary>
     internal static class DirtRules
     {
-        internal const double Cell = 7, Used = 0.3, Smallest = 1.5, Largest = 3, Again = 0.6;
+        internal const double Cell = 7, Used = 0.3, Smallest = 1.4, Largest = 2.8, Again = 0.6;
+        /// <summary>A stain is so much longer than wide, at most.</summary>
+        internal const double Stretched = 1.6;
         /// <summary>Full up to so far from the nearest player, none from there on.</summary>
         internal const double Full = 60, Gone = 80;
         /// <summary>No beaches, only what was well under, and nothing new so long after it is dry.</summary>
         internal const double Beach = 7.5, Under = 0.3, Clear = 0.02, DryUnder = 180, Covered = 0.3;
         internal const double In = 4;
-        internal const int Points = 17;
-        private const int Round = 8;
-        private const double Inner = 0.55;
-        private const double Red = 0.50, Green = 0.36, Blue = 0.22;
+        /// <summary>A stain's points: the middle, a ring of <see cref="Mid"/> at about 60 %, a rim of <see cref="Rim"/>, then
+        /// the splashes, each a middle and three round it. 120 stains make 6000 vertices.</summary>
+        internal const int Mid = 11, Rim = 2 * Mid, Main = 1 + Mid + Rim, Splashes = 4, PerSplash = 4, Points = Main + Splashes * PerSplash;
+        internal const int Shapes = 4;
+        // Dried mud: the darker wet brown and the lighter dry one.
+        private const double WetRed = 0.36, WetGreen = 0.24, WetBlue = 0.14, DryRed = 0.62, DryGreen = 0.48, DryBlue = 0.32;
+
+        /// <summary>One of the prepared shapes, round 0 with a radius of about 1.</summary>
+        internal sealed class Outline
+        {
+            internal readonly double[] U = new double[Points], V = new double[Points];
+            internal readonly float[] Alpha = new float[Points], Tone = new float[Points];
+            internal int Splashes;
+        }
+
+        internal static readonly Outline[] Prepared = Prepare();
 
         internal struct Patch
         {
@@ -27,7 +41,7 @@ namespace Disasters.Water
         /// <summary>The cells within <see cref="Gone"/> of one, the nearest first.</summary>
         internal static readonly (int X, int Z)[] Offsets = Table();
 
-        /// <summary>24 triangles of the 17 points: the middle, a ring of 8 and a rim of 8, all facing up.</summary>
+        /// <summary>The triangles of a stain's points, all facing up.</summary>
         internal static readonly int[] Triangles = Faces();
 
         private static (int, int)[] Table()
@@ -48,12 +62,92 @@ namespace Disasters.Water
         private static int[] Faces()
         {
             var faces = new List<int>();
-            for (int i = 0; i < Round; i++)
+            for (int j = 0; j < Mid; j++)
             {
-                int j = (i + 1) % Round, a = 1 + i, b = 1 + j, c = 1 + Round + i, d = 1 + Round + j;
-                faces.AddRange(new[] { 0, a, b, a, c, d, a, d, b });
+                int a = 1 + j, b = 1 + (j + 1) % Mid;
+                int c = 1 + Mid + 2 * j, d = c + 1, e = 1 + Mid + (2 * j + 2) % Rim;
+                faces.AddRange(new[] { 0, a, b, a, c, d, a, d, b, b, d, e });
+            }
+            for (int s = 0; s < Splashes; s++)
+            {
+                int m = Main + s * PerSplash;
+                faces.AddRange(new[] { m, m + 1, m + 2, m, m + 2, m + 3, m, m + 3, m + 1 });
             }
             return faces.ToArray();
+        }
+
+        // Smooth noise round a circle, -1 to 1: so many values, eased from one to the next.
+        private static double Noise(double[] knots, double share)
+        {
+            double at = share * knots.Length;
+            int i = (int)Math.Floor(at);
+            double t = at - i;
+            t = t * t * (3 - 2 * t);
+            int n = knots.Length;
+            return knots[(i % n + n) % n] * (1 - t) + knots[((i + 1) % n + n) % n] * t;
+        }
+
+        private static double[] Knots(Rng rng, int count)
+        {
+            var knots = new double[count];
+            for (int i = 0; i < count; i++) knots[i] = rng.Range(-1, 1);
+            return knots;
+        }
+
+        private static Outline[] Prepare()
+        {
+            var all = new Outline[Shapes];
+            for (int n = 0; n < Shapes; n++)
+            {
+                var rng = new Rng(0x51a1u + 977u * (uint)n);
+                var shape = all[n] = new Outline { Splashes = 2 + n % 3 };
+                double[] wide = Knots(rng, 5), fine = Knots(rng, 11), shade = Knots(rng, 6), thick = Knots(rng, 4);
+                var radius = new double[Rim];
+                var angle = new double[Rim];
+                void Put(int p, double turn, double far, double alpha, double tone)
+                {
+                    shape.U[p] = Math.Sin(turn) * far;
+                    shape.V[p] = Math.Cos(turn) * far;
+                    shape.Alpha[p] = (float)alpha;
+                    shape.Tone[p] = (float)Math.Max(0, Math.Min(1, tone));
+                }
+                Put(0, 0, 0, 0.92, 0.2);
+                for (int i = 0; i < Rim; i++)
+                {
+                    angle[i] = (i + rng.Range(-0.2, 0.2)) * 2 * Math.PI / Rim;
+                    // Up to 30 % off: two octaves, and a little of each point's own.
+                    radius[i] = 1 + 0.19 * Noise(wide, (double)i / Rim) + 0.08 * Noise(fine, (double)i / Rim) + rng.Range(-0.03, 0.03);
+                    // Never as far out as a neighbour: that would be a piece of a circle.
+                    while (i > 0 && Math.Abs(radius[i] - radius[i - 1]) < 0.01 || i == Rim - 1 && Math.Abs(radius[i] - radius[0]) < 0.01)
+                        radius[i] -= 0.013;
+                    Put(1 + Mid + i, angle[i], radius[i], 0, 0.5 + 0.5 * Noise(shade, (double)i / Rim));
+                }
+                for (int j = 0; j < Mid; j++)
+                    // Where the middle ring lies, the fade's width: uneven.
+                    Put(1 + j, angle[2 * j], radius[2 * j] * rng.Range(0.48, 0.72),
+                        0.75 + 0.18 * Noise(thick, (double)j / Mid) + rng.Range(-0.05, 0.05),
+                        0.5 + 0.4 * Noise(shade, (double)j / Mid + 0.3) + rng.Range(-0.2, 0.2));
+                for (int s = 0; s < shape.Splashes; s++)
+                {
+                    double turn = (s + rng.Range(0.1, 0.9)) * 2 * Math.PI / shape.Splashes;
+                    int near = (int)Math.Round(turn / (2 * Math.PI) * Rim) % Rim;
+                    double far = radius[near] * rng.Range(1.3, 1.55), size = rng.Range(0.14, 0.24), tone = rng.Range(0, 0.6);
+                    double u = Math.Sin(turn) * far, v = Math.Cos(turn) * far, first = rng.Range(0, 2 * Math.PI);
+                    int m = Main + s * PerSplash;
+                    shape.U[m] = u;
+                    shape.V[m] = v;
+                    shape.Alpha[m] = (float)rng.Range(0.65, 0.85);
+                    shape.Tone[m] = (float)tone;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        double round = first + (k + rng.Range(-0.15, 0.15)) * 2 * Math.PI / 3, out1 = size * rng.Range(0.7, 1.3);
+                        shape.U[m + 1 + k] = u + Math.Sin(round) * out1;
+                        shape.V[m + 1 + k] = v + Math.Cos(round) * out1;
+                        shape.Tone[m + 1 + k] = (float)tone;
+                    }
+                }
+            }
+            return all;
         }
 
         internal static int CellOf(double at) => (int)Math.Floor(at / Cell);
@@ -83,38 +177,41 @@ namespace Disasters.Water
         internal static bool May(double y, double highest, double level, double dryFor) =>
             y >= Beach && y < highest - Under && level <= y - Clear && dryFor < DryUnder;
 
-        /// <summary>The 17 points round the middle, flat, and each one's shade.</summary>
-        internal static void Shape(in Patch patch, double scale, double[] x, double[] z, float[] tone)
+        /// <summary>The prepared shape a stain takes.</summary>
+        internal static Outline Of(uint shape) => Prepared[shape % Shapes];
+
+        /// <summary>A stain's long side over its short one.</summary>
+        internal static double Stretch(uint shape) => 1 + (Stretched - 1) * ((shape >> 8) % 1000) / 999.0;
+
+        /// <summary>A stain's points on the flat: its shape, stretched, sized and turned.</summary>
+        internal static Outline Shape(in Patch patch, double scale, double[] x, double[] z)
         {
-            var rng = new Rng(patch.Shape);
-            x[0] = patch.X;
-            z[0] = patch.Z;
-            tone[0] = 1f;
-            for (int i = 0; i < Round; i++)
+            var shape = Of(patch.Shape);
+            double wide = Math.Sqrt(Stretch(patch.Shape)), sin = Math.Sin(patch.Turn), cos = Math.Cos(patch.Turn);
+            for (int i = 0; i < Points; i++)
             {
-                double turn = patch.Turn + i * 2 * Math.PI / Round, sin = Math.Sin(turn), cos = Math.Cos(turn);
-                double inner = Inner * patch.R * scale, rim = patch.R * scale * rng.Range(0.7, 1.2);
-                x[1 + i] = patch.X + sin * inner;
-                z[1 + i] = patch.Z + cos * inner;
-                tone[1 + i] = (float)rng.Range(0.85, 1.15);
-                x[1 + Round + i] = patch.X + sin * rim;
-                z[1 + Round + i] = patch.Z + cos * rim;
-                tone[1 + Round + i] = 1f;
+                double u = shape.U[i] * wide * patch.R * scale, v = shape.V[i] / wide * patch.R * scale;
+                x[i] = patch.X + u * cos + v * sin;
+                z[i] = patch.Z - u * sin + v * cos;
             }
+            return shape;
         }
 
         /// <summary>A point's colour: it multiplies the ground, so white leaves it as it is.</summary>
-        /// <param name="share">0 none of it, 1 all of it.</param>
-        internal static void Colour(int point, float tone, double share, out byte r, out byte g, out byte b)
+        /// <param name="alpha">How thick the mud is here, 0 none.</param>
+        /// <param name="tone">0 the wet brown, 1 the dry one.</param>
+        /// <param name="share">0 none of the stain, 1 all of it.</param>
+        internal static void Colour(float alpha, float tone, double share, out byte r, out byte g, out byte b)
         {
-            if (point > Round || share <= 0)
+            double much = alpha * Math.Min(1, share);
+            if (much <= 0)
             {
                 r = g = b = 255;
                 return;
             }
-            r = One(Red * tone, share);
-            g = One(Green * tone, share);
-            b = One(Blue * tone, share);
+            r = One(WetRed + (DryRed - WetRed) * tone, much);
+            g = One(WetGreen + (DryGreen - WetGreen) * tone, much);
+            b = One(WetBlue + (DryBlue - WetBlue) * tone, much);
         }
 
         private static byte One(double colour, double share) =>

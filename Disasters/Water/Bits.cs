@@ -49,6 +49,9 @@ namespace Disasters.Water
 
         internal static void Begin() => _faded = false;
 
+        /// <summary>At a flood's start: the look made before the first paper needs it.</summary>
+        internal static void Warm() => Made();
+
         /// <summary>A physics step: new ones while the water rises, and each as the water moves it.</summary>
         /// <param name="come">The water has come far enough for new ones.</param>
         internal static void Step(bool come)

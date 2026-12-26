@@ -899,9 +899,11 @@ namespace Disasters.Water
         private static bool Ready(Record r, out Vector3 spot)
         {
             spot = default;
-            if (!r.Due || !r.Present || Held(r) || !Displaced(r, out spot) || !Loaded(spot) || Doubled(r)) return false;
+            // The cheap ones first: a spot costs rays, and doubled an overlap.
+            if (!r.Due || !r.Present) return false;
             var rules = Mess.Rules(r.At.position.y);
-            return MessRules.Ready(rules, r.ClearFor) && Mess.Rules(spot.y).May && ClearBoth(r, spot, rules.Near);
+            if (!MessRules.Ready(rules, r.ClearFor) || Held(r) || !Displaced(r, out spot) || !Loaded(spot) || Doubled(r)) return false;
+            return Mess.Rules(spot.y).May && ClearBoth(r, spot, rules.Near);
         }
 
         /// <summary>The clean-up's turn: up to so many due things or cars go home.</summary>
@@ -909,7 +911,6 @@ namespace Disasters.Water
         internal static int CleanSome(bool cars, int most)
         {
             var list = Listed;
-            if (!On) Gather();
             Chosen.Clear();
             Clearing.Clear();
             foreach (var r in list)
@@ -919,6 +920,8 @@ namespace Disasters.Water
                 if (Chosen.Count < most) Chosen.Add(r);
             }
             if (Chosen.Count == 0) return 0;
+            // Where the cars are now, for their room.
+            if (!On) Gather();
             int moved = Send(list, Chosen);
             if (!cars) return moved;
             bool all = false;
