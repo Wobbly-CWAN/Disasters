@@ -65,6 +65,17 @@ namespace Disasters.Weather
         /// <param name="stick">The speed the game gives the stick.</param>
         internal static V3 Stroke(double share, V3 flow, V3 stick) => (flow.Flat - stick.Flat * Slowed) * share;
 
+        /// <summary>A leaning swimmer's hip points down and ahead, and the game moves them along it: what to add to the hip's
+        /// speed so that they are as fast as upright.</summary>
+        /// <param name="flat">The stick along the hip's forward and right laid flat.</param>
+        /// <param name="led">The same along them as they are.</param>
+        /// <param name="speed">The game's speed multiplier.</param>
+        internal static V3 Upright(V3 flat, V3 led, double speed) => (flat.Flat - led.Flat) * speed;
+
+        /// <summary>The speed a limb meets the water with while the pose moves it: the swimmer's mean, by the pose's weight,
+        /// or arms and legs would row them along.</summary>
+        internal static V3 Limb(V3 own, V3 mean, double weight) => own + (mean - own) * weight;
+
         /// <summary>Whether a place in a boat's own space is within the box no water gets into.</summary>
         /// <param name="low">The hull's lowest corner.</param>
         /// <param name="high">The other, at the hull's highest point.</param>

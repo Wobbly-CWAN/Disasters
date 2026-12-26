@@ -36,6 +36,7 @@ internal static partial class Tests
         Add("catch", 15, () => CatchTests.Run(Check));
         Add("player", 25, () => PlayerTests.Run(Check));
         Add("climb", 15, () => ClimbTests.Run(Check));
+        Add("swim", 3, () => SwimTests.Run(Check));
         Add("flying", 20, () => FlyingTests.Run(Check));
         Add("b49", 3, B49);
         Add("props-normal", 32, () => B50B51Checks(false, B50B51(false, 1, 200)));
