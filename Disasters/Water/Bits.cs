@@ -89,8 +89,22 @@ namespace Disasters.Water
                     BitRules.Float(ref bit, drift.X, drift.Z, now, seconds);
                     if (BitRules.Looks(one.Index, _step) && !Look(one, come)) { Remove(i); continue; }
                 }
+                bool lay = bit.Lies;
                 BitRules.Settle(ref bit, now);
+                // Its floor was asked up to a few steps ago: asked again where it comes to rest.
+                if (!lay && bit.Lies) Lay(ref bit, now);
             }
+        }
+
+        // 3 cm over the floor under it, and on a slope it goes.
+        private static void Lay(ref BitRules.Bit bit, float now)
+        {
+            if (!Physics.Raycast(new Vector3((float)bit.X, (float)bit.Floor + 0.5f, (float)bit.Z), Vector3.down, out var floor, Deep,
+                                 Ground.Solid, QueryTriggerInteraction.Ignore)) return;
+            bit.Floor = floor.point.y;
+            bit.Normal = floor.normal.y;
+            bit.Y = bit.Floor + BitRules.Rest;
+            bit.Going = bit.Normal < BitRules.Flat ? now : 0f;
         }
 
         // Its floor, a wall on the way, and whether anyone is near enough to care. False: it goes.

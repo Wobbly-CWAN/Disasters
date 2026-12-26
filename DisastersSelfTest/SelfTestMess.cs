@@ -56,6 +56,21 @@ namespace DisastersSelfTest
         private static string MessLeft() =>
             $"{Wet.Dirt.Count} stains, {Wet.Bits.Count} bits, {Wet.Debris.Count} debris, {Wet.WetTraffic.Wrecks} wrecks, {Wet.Guard.DueCount} due";
 
+        // Of places round each target, the one from which most of them are seen with nothing solid between.
+        private static (Vector3 Eye, Vector3 Look, int Seen) MessEye(IReadOnlyList<Vector3> targets)
+        {
+            var best = (Eye: targets[0] + new Vector3(0f, 9f, -12f), Look: targets[0], Seen: 0);
+            foreach (var look in targets)
+                for (int turn = 0; turn < 16; turn++)
+                {
+                    var eye = look + Quaternion.Euler(0f, turn * 22.5f, 0f) * Vector3.forward * 12f + Vector3.up * 8f;
+                    int seen = targets.Count(t => Vector3.Angle(t - eye, look - eye) < 22f
+                        && !Physics.Linecast(eye, t + Vector3.up * 0.4f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore));
+                    if (seen > best.Seen) best = (eye, look, seen);
+                }
+            return best;
+        }
+
         private IEnumerator MessPicture(string name, Vector3 eye, Vector3 look)
         {
             yield return Pin(eye, look);
@@ -147,18 +162,19 @@ namespace DisastersSelfTest
                 yield return MessPicture("7-paper-from-roof", _f4Roof + Vector3.up * 2f, street);
 
                 // The camera on the street from before the sea is flat: nothing there moves while it is watched.
-                var eye = new Vector3(street.x - 4f, feet + 9f, street.z - 16f);
+                var (eye, centre, sees) = MessEye(new[] { street, street + way * 8f, street - way * 10f, street - side * 4f, street + side * 3f });
+                Info($"DATA M camera at {eye:F1} looks at {centre:F1}, sees {sees} of 5 street places");
                 FloodRun.AfterAtMost = 10;
                 run.TestFast = 20;
                 var half = new Outcome();
                 yield return F5Wait("half dry", () => ModSea.Level <= feet + 0.15f, 25f, () => FloodEvent.Debug(), half);
                 run.TestFast = 0;
-                yield return MessPicture("1-half-dry", eye, street);
+                yield return MessPicture("1-half-dry", eye, centre);
                 run.TestFast = 20;
                 var flat = new Outcome();
                 yield return F5Wait("flat", () => FloodEvent.Run == null || FloodEvent.Run.Phase >= FloodPhase.After, 30f, () => FloodEvent.Debug(), flat);
                 float flatAt = Time.time;
-                yield return Pin(eye, street);
+                yield return Pin(eye, centre);
 
                 // M4
                 var over = new Outcome();
@@ -198,15 +214,18 @@ namespace DisastersSelfTest
                 var up = lying.Where(b => !Physics.Raycast(b.At + Vector3.up * 0.5f, Vector3.down, out var hit, 1.5f, Disasters.Ground.Solid,
                                                             QueryTriggerInteraction.Ignore) || Math.Abs(b.At.y - hit.point.y) > 0.05f).ToList();
                 Check("M2 after the fall every paper left lies within 5 cm of the floor", lying.Count > 0 && up.Count == 0,
-                      $"{lying.Count} left, {up.Count} off, {string.Join("; ", up.Take(3).Select(b => $"{b.At:F1} lies {b.Lies}"))}");
+                      $"{lying.Count} left, {up.Count} off, " + string.Join("; ", up.Take(3).Select(b => Physics.Raycast(b.At + Vector3.up * 0.5f, Vector3.down, out var h, 3f,
+                          Disasters.Ground.Solid, QueryTriggerInteraction.Ignore) ? $"{b.At:F2} floor {b.Floor:F2} lies {b.Lies}, under it {h.point.y:F2} {h.collider.name}" : $"{b.At:F2} nothing under it")));
 
                 // Pictures of what it looks like, before anything goes.
-                yield return MessPicture("2-street-dry", eye, street);
+                yield return MessPicture("2-street-dry", eye, centre);
                 var byNear = Wet.Dirt.All.OrderBy(s => Vector3.Distance(s.Middle, street)).Select(s => s.Middle).ToList();
-                foreach (var (name, layer) in new[] { ("3-stain-asphalt", "Road"), ("4-stain-grass", "Terrain") })
+                // A street's collider is on the road's layer or one of the world's.
+                foreach (var (name, paved) in new[] { ("3-stain-asphalt", true), ("4-stain-grass", false) })
                 {
-                    var found = byNear.Where(m => MessLayer(m) == layer).Take(1).ToList();
-                    if (found.Count == 0) { Info($"DATA M picture {name}: no stain on {layer}"); continue; }
+                    var found = byNear.Where(m => paved ? MessLayer(m) != "Terrain" && Math.Abs(m.y - feet) < 0.5f : MessLayer(m) == "Terrain").Take(1).ToList();
+                    if (found.Count == 0) { Info($"DATA M picture {name}: no such stain"); continue; }
+                    Info($"DATA M picture {name}: layer {MessLayer(found[0])}");
                     yield return MessPicture(name, found[0] + new Vector3(1.4f, 1.4f, 0f), found[0]);
                 }
                 var kerbs = byNear.Where(m => Enumerable.Range(0, 8).Any(i =>
@@ -224,7 +243,11 @@ namespace DisastersSelfTest
                 else Info($"DATA M picture 6-shadow: no stain in shadow, sun {(bool)sun}");
 
                 // M3
-                yield return Pin(eye, street);
+                var solid = crates.Where(c => c.Root && c.Root.activeInHierarchy).Select(c => c.Root.transform.position)
+                    .Concat(new[] { own.Original.transform.position, parked.Original.transform.position }).ToList();
+                var at3 = MessEye(solid);
+                Info($"DATA M3 camera at {at3.Eye:F1} looks at {at3.Look:F1}, sees {at3.Seen} of {solid.Count}");
+                yield return Pin(at3.Eye, at3.Look);
                 yield return Wait(1f);
                 var watched = crates.Where(c => c.Root && c.Root.activeInHierarchy && MessInView(c.Root.transform.position))
                     .Select(c => c.Root.transform).Concat(new[] { own.Original.transform, parked.Original.transform }.Where(t => MessInView(t.position)))
@@ -279,7 +302,7 @@ namespace DisastersSelfTest
                       $"after {gone.Seconds:F1} s: {MessLeft()}, parked {Vector3.Distance(parked.Original.transform.position, parkedHome):F2} m off, "
                       + $"barrel {Vector3.Distance(loose.Original.transform.position, looseHome):F2} m, own {ownMoved:F2} m (dry and upright {ownStays})");
                 Disasters.Tuning.Clean = 1;
-                yield return MessPicture("8-street-clean", eye, street);
+                yield return MessPicture("8-street-clean", eye, centre);
 
                 // M7
                 yield return Pin(eye, street);
