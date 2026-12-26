@@ -71,7 +71,8 @@ namespace DisastersSelfTest
             foreach (var one in control) Info($"DATA K7 control {one.Key} {one.Value}");
             foreach (var one in changed) Info($"DATA K7 after {one.Key} {one.Value}");
             if (handOut != null) DropHandOut(changed, handOut);
-            var bad = SaveDiff.Unexplained(changed, control);
+            // A flood ran before (K8, or the waves of Mode = next): the weather it leaves is ordinary.
+            var bad = SaveDiff.Unexplained(changed, control, true);
             foreach (var one in bad) Info($"DATA K7 UNEXPLAINED {one}");
             Check("K7 the save is unchanged apart from normal play", bad.Count == 0,
                   bad.Count == 0 ? $"{changed.Count} changes, all ordinary" : string.Join("; ", bad.Take(8)));

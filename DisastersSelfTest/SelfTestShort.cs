@@ -44,7 +44,11 @@ namespace DisastersSelfTest
                 Check($"{id} the flood is summoned", run != null && run.Plan.Size == FloodSize.Beach, FloodEvent.LastRefusal ?? run?.Plan.Size.ToString());
                 if (run == null) yield break;
                 // In compat a tornado came first; in gpshort the flood is the world's first disaster.
-                Check($"{id} the world is backed up once the flood has started", ObjectCatch.BackedUp);
+                // A world with no save yet has nothing to copy: the mod's log says so, and copies its first save.
+                bool unsaved = BackupRule.NeverSaved(SaveGameManager.InstanceExists ? SaveGameManager.InstanceRaw.GetFullSavePath() : null,
+                                                     ModWorld.SaveSlot);
+                Check($"{id} the world is backed up once the flood has started", ObjectCatch.BackedUp || unsaved,
+                      $"backed up {ObjectCatch.BackedUp}, never saved {unsaved}");
                 run.TestWarn = 8;
                 run.TestFast = 5;
                 var high = new Outcome();
