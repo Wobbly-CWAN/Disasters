@@ -21,6 +21,68 @@ internal static class SummonTests
         Beach();
         Waves();
         Stops();
+        Longer();
+        Several();
+    }
+
+
+    private static void Longer()
+    {
+        var wrong = new List<string>();
+        int plans = 0;
+        double shortest = double.MaxValue;
+        foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
+            foreach (double stay in new double[] { 180, 300, 600 })
+                for (uint seed = 1; seed <= 500; seed++)
+                {
+                    var at = new Point2((int)(seed % 37) * 20 - 360, (int)(seed % 53) * 20 - 500);
+                    var own = TornadoPlan.Summon(seed * 7919, kind, at, seed * 37 % 360);
+                    var plan = TornadoPlan.Summon(seed * 7919, kind, at, seed * 37 % 360, stay: stay);
+                    plans++;
+                    string what = $"{kind} {stay} {seed}";
+                    shortest = Math.Min(shortest, plan.Life - stay);
+                    if (plan.Life < stay) wrong.Add($"{what}: lives {plan.Life:F0} s");
+                    var end = plan.Path.At(plan.Path.OutAge);
+                    if (!(plan.Path.OutAge < double.MaxValue) || double.IsNaN(end.X)) wrong.Add($"{what}: never leaves");
+                    // All that was drawn besides how long it stays.
+                    if (plan.Height != own.Height || plan.Miss != own.Miss || plan.Side != own.Side || plan.Buildup != own.Buildup
+                        || plan.BreathePeriod != own.BreathePeriod || plan.Path.Speed != own.Path.Speed || plan.Dissipation != own.Dissipation)
+                        wrong.Add($"{what}: a draw changed");
+                }
+        _check("B789 a stay of 180, 300 and 600 s: it lives that long, its path leaves the map, the other draws are the same",
+               wrong.Count == 0, wrong.Count == 0 ? $"{plans} plans, {shortest:F0} s over at the least" : $"{wrong.Count}: {string.Join("; ", wrong.Take(4))}");
+    }
+
+    // As Engine.Summon's loop does it: each starts away from those before and arrives at its own time.
+    private static void Several()
+    {
+        var wrong = new List<string>();
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        double closest = double.MaxValue;
+        foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
+            for (uint run = 1; run <= 20; run++)
+            {
+                var at = new Point2((int)(run * 31 % 400) - 200, (int)(run * 17 % 400) - 200);
+                var avoid = new List<Point2>();
+                var heights = new List<double>();
+                var arrivals = new List<double>();
+                for (uint i = 0; i < 5; i++)
+                {
+                    var plan = TornadoPlan.Summon(run * 100 + i * 2654435761u, kind, at, run * 37 % 360, null, null, null,
+                                                  new[] { at }, avoid.ToArray(), arrivals.ToArray(), heights.ToArray());
+                    if (avoid.Count > 0)
+                    {
+                        double near = avoid.Min(p => p.DistanceTo(plan.Path.Start));
+                        closest = Math.Min(closest, near);
+                        if (near < 1) wrong.Add($"{kind} {run}: two start at one place");
+                    }
+                    avoid.Add(plan.Path.Start);
+                    heights.Add(plan.Height);
+                    arrivals.Add(plan.Buildup + plan.Path.ArrivalAge);
+                }
+            }
+        _check("B790 5 summons in a row, as the loop does: each start a place of its own",
+               wrong.Count == 0, $"{string.Join("; ", wrong.Take(3))} nearest two {closest:F0} m apart; {time.Elapsed.TotalMilliseconds / 200:F1} ms each");
     }
 
     private static void Floods()
@@ -48,6 +110,8 @@ internal static class SummonTests
                     if (t >= high && t <= fall && level < plan.Peak - 0.16) wrong.Add($"{what}: {level:F2} at {t}, not held");
                     before = level;
                 }
+                // No step from the top into the fall.
+                if (Math.Abs(plan.LevelAt(fall - 1e-6) - plan.LevelAt(fall)) > 0.001) wrong.Add($"{what}: a step at the fall");
             }
         _check("B780 2,000 seeds, all sizes, lengths and stays: from 6.5 and back, the peak in its range, held for the stay",
                wrong.Count == 0, string.Join("; ", wrong.Take(4)));
