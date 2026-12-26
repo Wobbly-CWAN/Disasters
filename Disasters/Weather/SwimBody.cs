@@ -48,9 +48,9 @@ namespace Disasters.Weather
                                   Rigidbody hip, bool swimming)
         {
             if (_off) return;
+            // The pose is only looks: no failure of it may reach the sea's step, which would stop the whole sea.
             try { Feed(player, character, movement, ragdoll, hip, swimming); }
-            catch (MissingFieldException e) { Lack(e); }
-            catch (MissingMethodException e) { Lack(e); }
+            catch (Exception e) { Fail(e); }
         }
 
         /// <summary>After everybody's step: those not fed in it blend out.</summary>
@@ -58,8 +58,7 @@ namespace Disasters.Weather
         {
             if (Bodies.Count == 0) return;
             try { Rest(); }
-            catch (MissingFieldException e) { Lack(e); }
-            catch (MissingMethodException e) { Lack(e); }
+            catch (Exception e) { Fail(e); }
         }
 
         /// <summary>At once: the game's springs and pose are back.</summary>
@@ -67,9 +66,7 @@ namespace Disasters.Weather
         {
             if (!Bodies.TryGetValue(player, out var body)) return;
             Bodies.Remove(player);
-            try { Restore(body); }
-            catch (MissingFieldException e) { Lack(e); }
-            catch (MissingMethodException e) { Lack(e); }
+            Restore(body);
         }
 
         internal static void Prune(Predicate<ModPlayer> here)
@@ -87,11 +84,16 @@ namespace Disasters.Weather
             Done.Clear();
         }
 
-        private static void Lack(Exception e)
+        // Off for the session, said once, and every swimmer's springs given back as far as they can be.
+        private static void Fail(Exception e)
         {
+            if (_off) return;
             _off = true;
+            foreach (var body in Bodies.Values) Restore(body);
             Bodies.Clear();
-            WeatherModule.Write.LogWarning("waves: no swim animation on this game version: " + e.Message);
+            WeatherModule.Write.LogWarning(e is MissingFieldException || e is MissingMethodException
+                ? "waves: no swim animation on this game version: " + e.Message
+                : "waves: the swim animation is off after an error: " + e);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -103,6 +105,7 @@ namespace Disasters.Weather
             if (body != null && body.Character != id)
             {
                 Drop(player);
+                if (_off) return;
                 body = null;
             }
             // Knocked out: at once, no blend.
@@ -223,16 +226,20 @@ namespace Disasters.Weather
         private static double Own(double from, RagdollHandJoint hand, double dt) =>
             Free(hand) ? Math.Min(1, from + dt / SwimState.Blend) : Math.Max(0, from - dt / SwimState.Blend);
 
-        // The upper arm and the elbow after it. A spring the game has turned off (grabbed by another) stays off.
+        // The upper arm and the elbow after it.
         private static void Springs(RagdollAnimTarget[] parts, SwimJoint arm, bool ours)
         {
-            for (int i = (int)arm; i <= (int)arm + 1; i++)
-            {
-                var part = parts[i];
-                if (!part || !part.bTargeting) continue;
-                if (ours) { if (part.previousSetDrive != ArmDrive) part.StartTargeting(ArmDrive, false); }
-                else if (part.previousSetDrive == ArmDrive) part.StartTargeting();
-            }
+            for (int i = (int)arm; i <= (int)arm + 1; i++) Spring(parts[i], ours);
+        }
+
+        // A spring the game has turned off (grabbed by another) stays off.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Spring(RagdollAnimTarget part, bool ours)
+        {
+            if (!part || !part.bTargeting) return;
+            if (ours) { if (part.previousSetDrive != ArmDrive) part.StartTargeting(ArmDrive, false); }
+            // What StartTargeting() does, without its nullable argument, which Game Pass can't pass (Il2CppInterop #240).
+            else if (part.previousSetDrive == ArmDrive) part.StartTargeting(part.defaultDrive, false);
         }
 
         private static SwimInput Read(ModPlayer player, Body body, bool holding)
@@ -269,11 +276,15 @@ namespace Disasters.Weather
             };
         }
 
+        // Never throws: each of the arms' four joints is tried by itself.
         private static void Restore(Body body)
         {
             if (body.Parts == null || !body.Player) return;
-            Springs(body.Parts, SwimJoint.ArmL, false);
-            Springs(body.Parts, SwimJoint.ArmR, false);
+            for (int i = (int)SwimJoint.ArmL; i <= (int)SwimJoint.ElbowR; i++)
+            {
+                try { Spring(body.Parts[i], false); }
+                catch (Exception e) { Fail(e); }
+            }
         }
     }
 }
