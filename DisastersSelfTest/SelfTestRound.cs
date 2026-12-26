@@ -69,6 +69,7 @@ namespace DisastersSelfTest
                 { "summon", (() => SummonSection(), 900f) },
                 { "mess", (MessSection, 300f) },
                 { "hang", (() => Hang(), 420f) },
+                { "swim", (() => SwimSection(), 600f) },
             };
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();
