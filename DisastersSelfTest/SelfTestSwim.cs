@@ -1,6 +1,6 @@
 // The swim animation (Mode = round, part "swim"; plan-swim section 8): speed and depth as without it, the arms' springs, a
 // hand that holds, a knockout, the shallows, waveswim 0 and big waves, and rows of pictures for an Opus to judge
-// (DisastersSelfTest-shots: swim-side-0..7, swim-behind-0..7, swim-tread-0..3, swim-tired-0..3, swim-under-0..3).
+// (DisastersSelfTest-shots: swim-side-0..7, swim-behind-0..7, swim-tread-0..7, swim-tired-0..7, swim-under-0..7).
 // The rules are B830 to B839.
 using System;
 using System.Collections;
@@ -201,12 +201,12 @@ namespace DisastersSelfTest
                 }
                 Check("SW3 treading drifts within 0.1 m/s of floating without it", Mathf.Abs(still[1].Speed - still[0].Speed) <= 0.1f,
                       $"{still[0].Speed:F2} without, {still[1].Speed:F2} m/s with");
-                yield return SwimFrames("swim-tread", 4, false, true, 0.9f);
+                yield return SwimFrames("swim-tread", 8, false, true, 0.9f);
 
                 // Tired, then under water with just enough lift to stay there.
                 ModSea.Weary = _ => 1;
                 yield return SwimStart(open, 0f, 1f, 2f);
-                yield return SwimFrames("swim-tired", 4, false, false, 0.9f);
+                yield return SwimFrames("swim-tired", 8, false, false, 0.9f);
                 ModSea.Weary = weary;
                 yield return SwimStart(open, 0f, 1f, 0.5f);
                 ModSea.Swim = _ => 0.74;
@@ -215,7 +215,7 @@ namespace DisastersSelfTest
                 foreach (var (body, at) in down) { body.position = body.transform.position = at; body.velocity = Vector3.zero; }
                 yield return Wait(0.4f);
                 Info($"DATA swim under: neck {Over(character.GetPlayerCharacterMovement().head.transform.position):F2} m from the surface");
-                yield return SwimFrames("swim-under", 4, false, false, 0.2f);
+                yield return SwimFrames("swim-under", 8, false, false, 0.2f);
                 ModSea.Swim = lift;
 
                 // One hand on a floating barrel.
