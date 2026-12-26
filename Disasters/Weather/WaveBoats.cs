@@ -810,6 +810,12 @@ namespace Disasters.Weather
             Sat[player] = vehicle.GetInstanceID();
         }
 
+        /// <summary>Our hold of this one, if any.</summary>
+        internal static void LetGo(PlayerVehicle vehicle)
+        {
+            if (vehicle && Held.TryGetValue(vehicle.GetInstanceID(), out var boat)) Release(boat);
+        }
+
         private static void Release(Boat boat)
         {
             Held.Remove(boat.Id);

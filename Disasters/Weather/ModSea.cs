@@ -96,6 +96,9 @@ namespace Disasters.Weather
         /// <summary>Turns a parked vehicle's colliders on.</summary>
         internal static void WakeNear(PlayerVehicle vehicle) => VehicleWake.WakeNear(vehicle);
 
+        /// <summary>The waves' hold of the vehicle goes.</summary>
+        internal static void LetGo(PlayerVehicle vehicle) => WaveBoats.LetGo(vehicle);
+
         /// <summary>A mission or a shop holds the vehicle still.</summary>
         internal static bool Locked(PlayerVehicle vehicle) => VehicleWake.Locked(vehicle);
 

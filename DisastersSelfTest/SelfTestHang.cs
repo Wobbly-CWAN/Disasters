@@ -279,7 +279,32 @@ namespace DisastersSelfTest
         {
             Engine.StopAll();
             yield return HangWatch("H3", 35);
-            Check("hang H3 after Stop all nothing hangs over 5 s", HangAll().All(b => b.Longest <= 5), HangTold(HangAll()));
+            // 5 s stuck before a boat nobody sees is put back, and the looks come a second apart.
+            Check("hang H3 after Stop all nothing hangs over 8 s", HangAll().All(b => b.Longest <= 8), HangTold(HangAll()));
+            yield return HangUnseen();
+        }
+
+        // H6: a tug held 40 m up by something no letting go undoes, with the player away and looking the other way. A made
+        // one has no home: it is set down on what is below.
+        private IEnumerator HangUnseen()
+        {
+            var tug = _hangBoats.FirstOrDefault(b => b.Name == "tug" && b.Body);
+            if (tug == null) { Skip("hang H6", "no tug"); yield break; }
+            var eye = Character().GetPlayerPosition() + Vector3.up * 3f;
+            var away = eye - tug.Body.position;
+            away.y = 0f;
+            yield return Pin(eye, eye + away.normalized * 20f);
+            var body = tug.Body;
+            body.isKinematic = true;
+            tug.Made.transform.position += Vector3.up * 40f;
+            var high = tug.Made.transform.position;
+            yield return HangWatch("H6", 14);
+            float off = body ? HangFlat(body.position, high) : -1f;
+            Check("hang H6 a tug nobody sees that stays up is put down on what is below after 5 s",
+                  body && tug.Longest >= 5 && tug.Longest <= 9 && tug.Over <= 1.5 && tug.Made.transform.up.y > 0.9f,
+                  $"{HangFlat(eye, high):F0} m from the player, {off:F1} m aside of where it hung; {HangTold(new[] { tug })}");
+            if (body) body.isKinematic = false;
+            Unpin();
         }
 
         /// <summary>H4, H5 and the end, with the sea flat.</summary>

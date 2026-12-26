@@ -15,6 +15,29 @@ namespace Disasters.Water
 
         internal enum End { No, Pin, Free }
 
+        /// <summary>A boat this far over what is under it for so long, and not moving this much between two looks, is put back.
+        /// </summary>
+        internal const double StuckGap = 3, StuckFor = 5, StuckMoved = 0.5;
+
+        /// <param name="taken">Someone is aboard or has it, a tornado, another mod or the traffic too.</param>
+        /// <param name="moved">Metres since the last look.</param>
+        internal static bool Stuck(double bottom, double support, double speed, double moved, bool taken) =>
+            !taken && speed < StillSpeed && moved < StuckMoved && bottom - support > StuckGap;
+
+        /// <summary>True once it has been stuck for <see cref="StuckFor"/> seconds without a break.</summary>
+        /// <param name="since">When it was first found stuck, under 0 while it isn't.</param>
+        internal static bool StuckLong(ref double since, bool stuck, double now)
+        {
+            if (!stuck) since = -1;
+            else if (since < 0) since = now;
+            return stuck && now - since >= StuckFor - 1e-9;
+        }
+
+        /// <summary>Whether it goes home, or else straight down. Only the world's own that no player has had has a home, and it
+        /// is sent there once.</summary>
+        internal static bool GoesHome(bool worldsOwn, bool playersOwn, bool homeLoaded, bool homeFree, bool sent) =>
+            worldsOwn && !playersOwn && homeLoaded && homeFree && !sent;
+
         /// <summary>A freed thing that is down on the water. It stays free until the sea is flat, but it isn't falling any
         /// more. One that lies still on anything else is given back instead (<see cref="Settled"/>).</summary>
         internal static bool Floats(bool supported, bool onWater) => supported && onWater;

@@ -845,6 +845,18 @@ internal static class WaterTests
 
         _check("B900 an exhibit: the world's own that hangs is; a made one isn't, nor the world's own afloat",
                HangRules.Exhibit(true, true) && !HangRules.Exhibit(false, true) && !HangRules.Exhibit(true, false), "");
+        bool Stuck(double over, double speed = 0, double moved = 0, bool taken = false) =>
+            HangRules.Stuck(10 + over, 10, speed, moved, taken);
+        _check("B910 stuck: over 3 m and still; not at 3 m, moving, shifted or taken",
+               Stuck(3.1) && Stuck(42.8) && !Stuck(3) && !Stuck(10, 0.3) && !Stuck(10, 0, 0.6) && !Stuck(10, 0, 0, true), "");
+        double since = -1;
+        bool At(bool stuck, double now) => HangRules.StuckLong(ref since, stuck, now);
+        _check("B911 put back only after 5 s stuck without a break",
+               !At(true, 100) && !At(true, 104.9) && At(true, 105) && !At(false, 106) && !At(true, 107) && !At(true, 111) && At(true, 112), "");
+        _check("B912 home only for the world's own that no player had, loaded, free and not sent before",
+               HangRules.GoesHome(true, false, true, true, false) && !HangRules.GoesHome(false, false, true, true, false)
+               && !HangRules.GoesHome(true, true, true, true, false) && !HangRules.GoesHome(true, false, false, true, false)
+               && !HangRules.GoesHome(true, false, true, false, false) && !HangRules.GoesHome(true, false, true, true, true), "");
         bool Far(double over, bool onWater) => HangRules.Hangs(false, true, false, 10 + over, 10, 0, false, onWater);
         _check("B901 not loaded: over water 2.1 m hangs and 1.9 doesn't, over land 6.1 does and 5.9 doesn't",
                Far(2.1, true) && !Far(1.9, true) && Far(6.1, false) && !Far(5.9, false), "");

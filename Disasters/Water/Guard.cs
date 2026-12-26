@@ -1316,19 +1316,25 @@ namespace Disasters.Water
         {
             r.Sent = true;
             if (r.Car) Floaters.Unweigh(r.At.gameObject.GetInstanceID());
-            r.At.SetPositionAndRotation(to, r.Turn);
             Release(r);
-            foreach (var body in r.At.GetComponentsInChildren<Rigidbody>())
-            {
-                if (body.isKinematic) continue;
-                body.velocity = Vector3.zero;
-                body.angularVelocity = Vector3.zero;
-            }
+            Set(r.At, to, r.Turn);
             var stop = GuardRules.NearStop(r.Start.x, r.Start.z);
             if (r.Facts.Owned && to.x == (float)stop.X && to.z == (float)stop.Z)
                 Plugin.Write.LogInfo($"high water: '{r.Name}', a player's, was put by the bus stop at {to.ToString("F0")}");
             // Nothing loaded there to stand on: held until it is.
             if (!Loaded(to)) Still(r);
+        }
+
+        /// <summary>Put there and at rest.</summary>
+        internal static void Set(Transform at, Vector3 to, Quaternion turn)
+        {
+            at.SetPositionAndRotation(to, turn);
+            foreach (var body in at.GetComponentsInChildren<Rigidbody>())
+            {
+                if (body.isKinematic) continue;
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
         }
 
         private static bool Seen(Vector3 at)

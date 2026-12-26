@@ -29,6 +29,12 @@ namespace Disasters.Water
             internal double Hung, Calm, RefusedUntil;
             internal float Since, Looked, Unlock;
             internal int Frame;
+            /// <summary>Where it was first watched, and the sea then; whether that was on the water.</summary>
+            internal Vector3 Home, Was;
+            internal Quaternion HomeTurn;
+            internal double HomeLevel, Stuck = -1;
+            internal bool HomeWet, Sent, Owned, Put;
+            internal float Checked;
 
             internal bool There => Owner && Main && Owner.gameObject.activeInHierarchy;
         }
@@ -69,6 +75,12 @@ namespace Disasters.Water
                 Id = id, Owner = owner, Vehicle = vehicle, Main = main, Looked = Time.fixedTime,
                 Boat = Floats(vehicle), First = true,
             };
+            var at = owner.gameObject.transform;
+            item.Home = at.position;
+            item.HomeTurn = at.rotation;
+            item.Was = main.position;
+            item.HomeLevel = Weather.ModSea.Level;
+            item.HomeWet = Weather.ModSea.Depth(item.Home.x, item.Home.z) > 0.1;
             Items[id] = item;
             All.Add(item);
         }
@@ -117,7 +129,7 @@ namespace Disasters.Water
         /// <summary>The sea is raised anew: what hangs is told of again.</summary>
         internal static void NewWater()
         {
-            foreach (var item in All) item.Told = false;
+            foreach (var item in All) item.Told = item.Put = false;
         }
 
         internal static void Step()
@@ -134,10 +146,13 @@ namespace Disasters.Water
                     var item = All[at];
                     if (!item.There)
                     {
-                        Forget(item);
+                        // A boat only switched off is remembered, or it would be taken for one built hanging.
+                        if (Kept(item)) at++;
+                        else Forget(item);
                         continue;
                     }
                     Look(item);
+                    Unstick(item);
                     at++;
                 }
                 _turn = at;
@@ -173,11 +188,18 @@ namespace Disasters.Water
             All.Remove(item);
         }
 
+        private static bool Kept(Item item)
+        {
+            item.Stuck = -1;
+            return item.Boat && item.Owner && item.Main;
+        }
+
         private static void Fall(Item item)
         {
             if (!item.There)
             {
-                Forget(item);
+                if (Kept(item)) GiveBack(item, HangRules.End.Free);
+                else Forget(item);
                 return;
             }
             float now = Time.fixedTime;
@@ -262,6 +284,101 @@ namespace Disasters.Water
                 Plugin.Write.LogInfo($"hanging: '{item.Owner.name}' hung {bottom - support:F0} m up at ({position.x:F0}, {position.y:F0}, {position.z:F0}), held by {by}: let go");
             }
             Loosen(item);
+        }
+
+        // A boat that stays up whatever was let go: put back where nobody is near or looking.
+        private static void Unstick(Item item)
+        {
+            float now = Time.fixedTime;
+            if (!item.Boat || !item.Vehicle || item.First || now - item.Checked < 1f) return;
+            item.Checked = now;
+            item.Owned |= Occupied(item);
+            var position = item.Main.position;
+            double moved = (position - item.Was).magnitude;
+            item.Was = position;
+            double speed = item.Main.velocity.magnitude;
+            bool taken = item.Carried || Busy(item) || ObjectCatch.Carrying(item.Vehicle) || Candidates.TrafficDriver(item.Vehicle);
+            // What moves or is taken costs no ray.
+            bool still = HangRules.Stuck(double.MaxValue, 0, speed, moved, taken);
+            double bottom = 0, support = 0;
+            bool loaded = Guard.Loaded(position);
+            if (still && !Support(item, loaded, out bottom, out support, out _, out _)) still = false;
+            if (!HangRules.StuckLong(ref item.Stuck, still && HangRules.Stuck(bottom, support, speed, moved, taken), now)) return;
+            // Nothing in reach of the rays: the ground map says what is below.
+            if (support <= bottom + Under - Far + 0.01) support = Math.Min(bottom, Mapped(position.x, position.z));
+            PutBack(item, position, bottom, support);
+        }
+
+        private static double Mapped(double x, double z)
+        {
+            double ground = Math.Max(Island.Height(x, z), Weather.ModSea.Bed(x, z) + Weather.ModSea.Paving(x, z));
+            double water = Weather.ModSea.Depth(x, z) > 0.1 ? Weather.ModSea.Level : double.NaN;
+            return HangRules.Highest(ground, water, double.NaN);
+        }
+
+        private static void PutBack(Item item, Vector3 position, double bottom, double support)
+        {
+            var owner = item.Owner;
+            var at = owner.gameObject.transform;
+            bool players = item.Owned || item.Vehicle.IsPersonalVehicle() || Guard.Of(owner.gameObject).Owned;
+            bool home = HangRules.GoesHome(!Guard.Spawned(owner), players, Guard.Loaded(item.Home), Free(item), item.Sent);
+            var to = position + Vector3.down * (float)(bottom - support);
+            if (home) to = item.Home + Vector3.up * (float)(item.HomeWet ? Weather.ModSea.Level - item.HomeLevel : 0);
+            // The clean-up's own "nobody is looking", of where it is and where it goes.
+            Floaters.ReadPlayers();
+            var (radius, tall) = MessRules.Size(MessKind.Car);
+            float near = Mess.Rules(position.y).Near;
+            if (!Views.Clear(position, radius, tall, near) || !Views.Clear(to, radius, tall, near)) return;
+            Loosen(item);
+            Weather.ModSea.LetGo(item.Vehicle);
+            Floaters.Unweigh(owner.gameObject.GetInstanceID());
+            if (home) Guard.Set(at, to, item.HomeTurn);
+            else
+            {
+                // Upright first, then down by where its lowest point is then.
+                Guard.Set(at, at.position, Quaternion.Euler(0f, at.eulerAngles.y, 0f));
+                Physics.SyncTransforms();
+                if (Box(owner, out var box)) at.position += Vector3.up * (float)(support + 0.1 - box.min.y);
+            }
+            Physics.SyncTransforms();
+            item.Sent |= home;
+            item.Stuck = -1;
+            item.Was = item.Main.position;
+            var now = at.position;
+            GiveBack(item, Guard.Loaded(now) ? HangRules.End.Free : HangRules.End.Pin);
+            if (item.Put) return;
+            item.Put = true;
+            Plugin.Write.LogInfo($"hanging: '{owner.name}' hung {bottom - support:F0} m up at ({position.x:F0}, {position.y:F0}, {position.z:F0}), "
+                                 + $"nobody near or looking: {(home ? "put back home" : "set down")} at ({now.x:F0}, {now.y:F0}, {now.z:F0})");
+        }
+
+        // No other vehicle stands at its home.
+        private static bool Free(Item item)
+        {
+            var manager = UnitySingleton<VehicleManager>.GetRawInstance();
+            if (!manager) return true;
+            foreach (var other in ModInterop.Items<PlayerVehicle>(manager.GetVehicles()))
+            {
+                if (!other || other == item.Vehicle || !other.gameObject.activeInHierarchy) continue;
+                var at = other.transform.position;
+                if (Mathf.Abs(at.x - item.Home.x) <= Beside && Mathf.Abs(at.z - item.Home.z) <= Beside && Mathf.Abs(at.y - item.Home.y) <= Below)
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool Box(WorldDynamicObject owner, out Bounds box)
+        {
+            bool any = false;
+            box = default;
+            foreach (var part in owner.GetComponentsInChildren<Collider>())
+            {
+                if (!part.enabled || part.isTrigger) continue;
+                if (any) box.Encapsulate(part.bounds);
+                else box = part.bounds;
+                any = true;
+            }
+            return any;
         }
 
         private static bool Busy(Item item)
@@ -350,16 +467,7 @@ namespace Disasters.Water
         {
             bottom = support = rest = 0;
             onWater = false;
-            bool any = false;
-            Bounds box = default;
-            foreach (var part in item.Owner.GetComponentsInChildren<Collider>())
-            {
-                if (!part.enabled || part.isTrigger) continue;
-                if (any) box.Encapsulate(part.bounds);
-                else box = part.bounds;
-                any = true;
-            }
-            if (!any) return false;
+            if (!Box(item.Owner, out var box)) return false;
             bottom = box.min.y;
             var middle = box.center;
             double x = middle.x, z = middle.z;
