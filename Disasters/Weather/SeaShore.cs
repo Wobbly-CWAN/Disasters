@@ -25,10 +25,11 @@ namespace Disasters.Weather
     }
 
     /// <summary>What the picture needs besides the height: the shore's share, the open sea's share, and the street's own wave
-    /// and the highest it may be.</summary>
+    /// and the highest there is over land. <see cref="Full"/> is how much of the sea's force is here, <see cref="Breaks"/> how
+    /// far the big waves break over land.</summary>
     internal struct Washed
     {
-        internal double B, Sea, Street, High;
+        internal double B, Sea, Street, High, Full, Breaks;
     }
 
     // The moving shoreline: the water at the sea's edge runs up and draws back with the waves. And over flooded land the sea's
@@ -117,7 +118,7 @@ namespace Disasters.Weather
         internal double Picture(double x, double z, double[] turned, in ShorePoint s, int row, bool leans, out double gx,
                                 out double gz, out double lost, out Washed washed, double step = 0)
         {
-            washed = new Washed { Sea = 1 };
+            washed = new Washed { Sea = 1, Full = 1 };
             if (s.Open < 1)
                 return s.Ways ? Drawn4(x, z, turned, s, row, leans, step, out gx, out gz, out lost, out washed)
                               : Picture(x, z, turned, s.Depth, s.Open, row, leans, out gx, out gz, out lost);
@@ -253,10 +254,11 @@ namespace Disasters.Weather
                               out double gz, out double lost, out Washed washed)
         {
             gx = gz = lost = 0;
-            washed = new Washed { Sea = 1 };
+            washed = new Washed { Sea = 1, Full = 1 };
             if (Height <= 0) return 0;
             Shares(s, out double sea, out double high, out double swell, out double runSea, out double runLand, out double b);
             washed.Sea = sea;
+            washed.Full = sea;
             bool deep = s.Depth > Dry;
             if (!deep && sea * runSea + (1 - sea) * runLand <= NoRun) return 0;
             double h = Raw(x, z, turned, row, leans, out double hx, out double hz);
@@ -281,7 +283,15 @@ namespace Disasters.Weather
             washed.B = b;
             washed.Street = w.Small;
             washed.High = Math.Max(high, Math.Min(big * Height, 0.8 * s.Depth));
-            return (sea * y + (1 - sea) * (w.Big + w.Small)) * (1 - b) + (sea * runSea + (1 - sea) * runLand) * wash * b;
+            washed.Full = sea + (1 - sea) * swell * w.Calm * Smooth(8, 16, s.Depth);
+            double up = (sea * y + (1 - sea) * (w.Big + w.Small)) * (1 - b) + (sea * runSea + (1 - sea) * runLand) * wash * b;
+            // A big wave too high for the water it is in breaks on its way up.
+            if (deep)
+            {
+                double most = Tuning.WaveLandDeep * s.Depth;
+                washed.Breaks = (1 - sea) * w.Calm * Smooth(0.8, 1.8, big * Height / most) * Smooth(0, 0.6, up / most);
+            }
+            return up;
         }
 
         /// <summary>How hard the waves are on a boat at a place, 0 to 1: see <see cref="BoatRules.Rough"/>.</summary>
@@ -296,6 +306,12 @@ namespace Disasters.Weather
             return BoatRules.Felt(Height * sea * WaveField.Fade(s.Depth, Height, s.Open) + (1 - sea) * crest * calm);
         }
 
+        /// <summary>The white on the front of a big wave that breaks over land; for the picture only.</summary>
+        /// <param name="bgx">The big waves' slope, with <paramref name="bgz"/>.</param>
+        /// <param name="foam">The foam setting.</param>
+        internal static double LandWhite(in Washed w, double bgx, double bgz, double foam) =>
+            w.Breaks * Smooth(0.08, 0.30, -bgz) * 0.9 * foam / 1.4;
+
         /// <summary>The white on the front of a street's crest; for the picture only, boats are not hit by it.</summary>
         /// <param name="gx">The water's slope, with <paramref name="gz"/>.</param>
         /// <param name="foam">The foam setting.</param>
@@ -305,7 +321,7 @@ namespace Disasters.Weather
             if (w.Sea >= 1 || length < 0.05) return 0;
             double front = -(gx * s.Wx + gz * s.Wz) / length;
             return (1 - w.Sea) * Smooth(0.05, 0.45, w.Street / Math.Max(w.High, 0.01)) * Smooth(0.02, 0.10, front)
-                   * Smooth(0.25, 0.8, w.High) * 0.8 * foam / 1.4;
+                   * Smooth(0.25, 0.8, w.High) * (1 - w.Breaks) * 0.8 * foam / 1.4;
         }
 
         /// <summary>The white at the water's edge: where a high sea's run-up is thin over the sand.</summary>

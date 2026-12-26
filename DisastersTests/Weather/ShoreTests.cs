@@ -103,9 +103,10 @@ namespace DisastersTests.Weather
                 SeaShape.Turns(t, turned);
                 for (double way = 0; way < 200; way += 2)
                 {
-                    var s = new ShorePoint { Depth = deep, Open = 0, Off = 0, Way = way, Reach = 0.7, Wx = 1, Ways = true };
+                    var s = new ShorePoint { Depth = deep, Open = 0, Off = 0, Way = way, Reach = 0.7, Wx = 1, Ways = true, Level = 44, Swell = 0.7 };
                     sea.Picture(0, 0, turned, s, 0, true, out double gx, out double gz, out _, out var washed);
-                    if (SeaShape.StreetWhite(washed, s, gx, gz, 1) > 0.2) white++;
+                    // The big waves alone don't change along the way, so their slope is the whole one along z.
+                    if (Math.Max(SeaShape.LandWhite(washed, gx, gz, 1), SeaShape.StreetWhite(washed, s, gx, gz, 1)) > 0.2) white++;
                     all++;
                 }
             }
@@ -519,7 +520,7 @@ namespace DisastersTests.Weather
         private static void Heights()
         {
             const string name = "B605 the street waves' height at road points matches the plan's table within 10 %";
-            const string houses = "B605 inside houses no crest is over 0.35 m, the most the sums can give there";
+            const string houses = "B605 under a roof no crest reaches, none inside is over 0.35 m";
             var sea = new SeaShape(16, 1);
             var turned = new double[SeaShape.Turned];
             var wrong = new List<string>();
@@ -558,9 +559,8 @@ namespace DisastersTests.Weather
             for (int i = 0; i < 2000000 && inside < 500; i++)
             {
                 double x = rnd.NextDouble() * 2400 - 1200, z = rnd.NextDouble() * 2400 - 1200;
-                if (SeaDepth.Reach(x, z) > 0.12) continue;
                 SeaDepth.Shore(x, z, Flood, out var place);
-                if (place.Open > 0.6 || place.Depth <= 0.3) continue;
+                if (place.Open > 0.6 || place.Depth <= 0.3 || place.House < 0.6 || place.Top < Flood + 0.8 * place.Depth + 1.5) continue;
                 inside++;
                 for (double t = 0; t < 60; t += 0.2) crest = Math.Max(crest, sea.HeightAt(x, z, t, place));
             }
@@ -650,6 +650,9 @@ namespace DisastersTests.Weather
             Tuning.WaveStreetDeep = 1;
             Tuning.WaveShelter = 0;
             Tuning.WaveShore = 2;
+            double land = Tuning.WaveLand, landDeep = Tuning.WaveLandDeep, over = 0;
+            Tuning.WaveLand = 1.5;
+            Tuning.WaveLandDeep = 1;
             var big = new SeaShape(20, 1);
             double crest = 0;
             foreach (var (x, z, place) in places)
@@ -657,9 +660,17 @@ namespace DisastersTests.Weather
                 var far = place;
                 far.Depth = 8;
                 foreach (var one in new[] { place, far })
-                    for (double t = 0; t < 120; t += 0.2) crest = Math.Max(crest, big.HeightAt(x, z, t, one));
+                    for (double t = 0; t < 120; t += 0.2)
+                    {
+                        double y = big.HeightAt(x, z, t, one), d = one.Depth;
+                        crest = Math.Max(crest, y);
+                        over = Math.Max(over, y - (d + Math.Min(0.3 * d, 1.2) + (d < 3 ? 2 : 0)));
+                    }
             }
-            _check("B604 no street crest over 2.2 m with every setting at its most", crest <= 2.2 && crest > 1.5, $"{crest:F3} m");
+            Tuning.WaveLand = land;
+            Tuning.WaveLandDeep = landDeep;
+            _check("B604 no crest over the depth + min(0.3 depth, 1.2), in shallow water + 2 m, with every setting at its most",
+                   over <= 1e-9 && crest > 1.5, $"crest {crest:F3} m, over the cap by {over:F3} m");
             Tuning.WaveStreets = 0;
             double flat = Most(16);
             Tuning.WaveStreets = streets;
