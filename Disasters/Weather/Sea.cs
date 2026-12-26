@@ -55,6 +55,7 @@ namespace Disasters.Weather
             SeaDepth.Load();
             ShoreMap.Want(Sea.Flat);
             if (SeaDepth.WayError != null) WeatherModule.Write.LogWarning("waves: no map of the streets, so their waves are as before: " + SeaDepth.WayError);
+            if (SeaDepth.RoofError != null) WeatherModule.Write.LogWarning("waves: no map of the roofs, so houses hold nothing back: " + SeaDepth.RoofError);
             WaveBoats.Happened += StormSound.Hit;
             if (SeaDepth.Error != null) WeatherModule.Write.LogWarning("waves: no depth map, so they are as high by the shore: " + SeaDepth.Error);
             if (Tuning.WaveNow > 0) WeatherModule.Write.LogWarning($"waves: wavenow is {Tuning.WaveNow}, so the sea ignores the weather");

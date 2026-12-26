@@ -16,6 +16,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../Disasters/Weather/Assets/bed.bin.gz" LogicalName="bed.bin.gz" />
     <EmbeddedResource Include="../Disasters/Weather/Assets/way.bin.gz" LogicalName="way.bin.gz" />
+    <EmbeddedResource Include="../Disasters/Weather/Assets/roof.bin.gz" LogicalName="roof.bin.gz" />
     <!-- The depth map before the bed's, which the bed has to give at the flat level. -->
     <EmbeddedResource Include="Weather/depth-1.2.bin.gz" LogicalName="depth-1.2.bin.gz" />
     <!-- The sources the weather's one-way rule is checked in. -->

@@ -21,6 +21,7 @@ namespace DisastersTests.Weather
             _check = check;
             SeaDepth.Load();
             Maps();
+            Roofs();
             Waterline();
             // The run-up over the flat level's waterline.
             ShoreMap.Build(Sea.Flat);
@@ -130,6 +131,65 @@ namespace DisastersTests.Weather
                    SeaDepth.Ways && SeaDepth.WayError == null && SeaDepth.Way(-200, -200) > 100 && middle > 0.3 && middle < 0.95
                    && SeaDepth.Way(-1400, -1400) < 1 && SeaDepth.Reach(-1400, -1400) == 1 && SeaDepth.Paving(-1400, -1400) == 0,
                    $"{SeaDepth.WayError} way {SeaDepth.Way(-200, -200):F0} m, reach {middle:F2}");
+        }
+
+        // The road places of plan-land-waves section 1: wide road, narrow street, square, village road, farm field; and what
+        // land.py reads of roof.npz there.
+        private static void Roofs()
+        {
+            var places = new[] { (28.0, -292.0), (-108.0, -139.0), (-157.0, -225.0), (470.0, -1.0), (785.0, 545.0) };
+            double[] swell = { 0.9028, 0.7255, 0.7220, 0.6989, 0.6307 };
+            double off = 0;
+            var got = new List<string>();
+            for (int i = 0; i < places.Length; i++)
+            {
+                var (x, z) = places[i];
+                got.Add($"{SeaDepth.Swell(x, z):F3}");
+                off = Math.Max(off, Math.Abs(SeaDepth.Swell(x, z) - swell[i]));
+            }
+            int planes = 0, roofs = 0, open = 0, shut = 0;
+            using (var packed = typeof(SeaDepth).Assembly.GetManifestResourceStream("roof.bin.gz"))
+            using (var stream = new System.IO.Compression.GZipStream(packed, System.IO.Compression.CompressionMode.Decompress))
+            using (var all = new MemoryStream())
+            {
+                stream.CopyTo(all);
+                planes = (int)(all.Length / (601 * 601));
+                var bytes = all.ToArray();
+                for (int i = 601 * 601; i < 2 * 601 * 601; i++)
+                    if (bytes[i] != 0) roofs++;
+            }
+            for (double x = -1500; x <= 1500; x += 5)
+                for (double z = -1500; z <= 1500; z += 5)
+                    if (SeaDepth.Open(x, z) == 1 && SeaDepth.Bed(x, z) < Sea.Flat)
+                    {
+                        open++;
+                        if (SeaDepth.Swell(x, z) < 1) shut++;
+                    }
+            _check("B760 the map of the roofs: 3 planes, roofs in it, all of the sea's waves over today's sea, and land.py's values",
+                   SeaDepth.RoofError == null && planes == 3 && roofs > 1000 && open > 100000 && shut == 0 && off <= 1.0 / 255,
+                   $"{SeaDepth.RoofError} {planes} planes, {roofs} roof points, {shut} of {open} sea points under 1, off {off:F4} at {string.Join(" ", got)}");
+
+            var rnd = new Random(14);
+            double share = 0, top = 0;
+            int under = 0, lines = 0;
+            while (lines < 1000)
+            {
+                double x = rnd.NextDouble() * 400 - 400, z = rnd.NextDouble() * 400 - 440, a = rnd.NextDouble() * 6.28;
+                SeaDepth.House(x, z, out double last, out double height);
+                lines++;
+                for (int k = 1; k <= 200; k++)
+                {
+                    SeaDepth.House(x + Math.Sin(a) * k * 0.1, z + Math.Cos(a) * k * 0.1, out double s, out double y);
+                    share = Math.Max(share, Math.Abs(s - last));
+                    // The top means nothing where next to no roof is.
+                    if (last > 0.1 && s > 0.1) top = Math.Max(top, Math.Abs(y - height));
+                    if (s > 0.5) under++;
+                    last = s;
+                    height = y;
+                }
+            }
+            _check("B761 a house's share and top change with the place without a step", share <= 0.06 && top <= 6 && under > 1000,
+                   $"share by {share:F3}, top by {top:F2} m in 0.1 m, {under} points under roofs");
         }
 
         private static bool Same(double a, double b) => BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);

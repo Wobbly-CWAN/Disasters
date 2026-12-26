@@ -14,6 +14,11 @@ namespace Disasters.Weather
         /// of its waves gets there, and how the path grows per metre along x and z.</summary>
         internal double Way, Reach, Wx, Wz;
         internal bool Ways;
+        /// <summary>The still water's height at this place, y.</summary>
+        internal double Level;
+        /// <summary>With <see cref="Ways"/>: how much of the sea's big waves comes here, houses aside; how high the houses round
+        /// about stand, y, 0 for none; how much of the place is under a roof, and that roof's top, y.</summary>
+        internal double Swell, Shade, House, Top;
         /// <summary>The share of the run-up the ground's slope leaves; 0, as in a point made by hand, counts as 1. Here, and a
         /// float, it takes no room of its own.</summary>
         internal float Steep;
