@@ -9,8 +9,9 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
 namespace Disasters.Water
 {
-    /// <summary>Brown stains where the water stood: one mesh that multiplies the ground's colour, so light, shadow and night
-    /// stay the ground's own, and stains that overlap can't fight.</summary>
+    /// <summary>Brown stains where the water stood: one opaque, lit mesh, wet brown in the middle and dry round it, so dried
+    /// mud can be lighter than the ground. A stain appears, fades and goes by its size. Without the lit shader, one that
+    /// multiplies the ground's colour.</summary>
     internal static class Dirt
     {
         // Both tiers' most, times the most of the hidden number.
@@ -40,15 +41,19 @@ namespace Disasters.Water
         private static readonly Vector3[] Found = new Vector3[DirtRules.Points];
         private static readonly List<int> Cursors = new List<int>();
 
-        private static Vector3[] _vertices;
+        private static readonly Vector3[] FoundNormals = new Vector3[DirtRules.Points];
+
+        // The points as found, what is drawn of them, and their normals. The colours only without the lit shader.
+        private static Vector3[] _full, _vertices, _normals;
         private static Color32[] _colours;
 #if NET6_0_OR_GREATER
-        private static Il2CppStructArray<Vector3> _keptVertices;
+        private static Il2CppStructArray<Vector3> _keptVertices, _keptNormals;
         private static Il2CppStructArray<Color32> _keptColours;
 #endif
         private static GameObject _holder;
         private static Mesh _mesh;
-        private static Material _material;
+        private static Material _material, _dry;
+        private static bool _lit;
         private static uint _seed;
         private static int _player, _turn;
         private static float _nextUpload;
@@ -64,7 +69,7 @@ namespace Disasters.Water
                 foreach (var stain in Stains)
                 {
                     var points = new Vector3[DirtRules.Points];
-                    Array.Copy(_vertices, stain.Slot * DirtRules.Points, points, 0, DirtRules.Points);
+                    Array.Copy(_full, stain.Slot * DirtRules.Points, points, 0, DirtRules.Points);
                     yield return (stain.Middle, points);
                 }
             }
@@ -154,7 +159,11 @@ namespace Disasters.Water
                 bool there = s < look.Splashes;
                 for (int i = first; there && i < first + DirtRules.PerSplash; i++) there = On(i, middle);
                 if (there) continue;
-                for (int i = first; i < first + DirtRules.PerSplash; i++) Found[i] = middle.point + Vector3.up * Lift;
+                for (int i = first; i < first + DirtRules.PerSplash; i++)
+                {
+                    Found[i] = middle.point + Vector3.up * Lift;
+                    FoundNormals[i] = Vector3.up;
+                }
             }
             return true;
         }
@@ -167,6 +176,7 @@ namespace Disasters.Water
             float most = LayerMask.LayerToName(hit.collider.gameObject.layer) == "Terrain" ? Rough : Even;
             if (Mathf.Abs(Vector3.Dot(hit.point - middle.point, middle.normal)) > most) return false;
             Found[i] = hit.point + Vector3.up * Lift;
+            FoundNormals[i] = hit.normal;
             return true;
         }
 
@@ -184,7 +194,9 @@ namespace Disasters.Water
             stain.Out = stain.ClearFor = stain.ClearAt = 0f;
             stain.Drawn = -1;
             stain.Look = DirtRules.Of(patch.Shape);
+            Array.Copy(Found, 0, _full, slot * DirtRules.Points, DirtRules.Points);
             Array.Copy(Found, 0, _vertices, slot * DirtRules.Points, DirtRules.Points);
+            Array.Copy(FoundNormals, 0, _normals, slot * DirtRules.Points, DirtRules.Points);
             Used[slot] = true;
             Stains.Add(stain);
             Where[cell] = stain;
@@ -197,7 +209,8 @@ namespace Disasters.Water
             Where.Remove(stain.Cell);
             Used[stain.Slot] = false;
             Array.Clear(_vertices, stain.Slot * DirtRules.Points, DirtRules.Points);
-            Array.Clear(_colours, stain.Slot * DirtRules.Points, DirtRules.Points);
+            Array.Clear(_full, stain.Slot * DirtRules.Points, DirtRules.Points);
+            if (_colours != null) Array.Clear(_colours, stain.Slot * DirtRules.Points, DirtRules.Points);
             Spare.Push(stain);
             _moved = true;
         }
@@ -270,7 +283,7 @@ namespace Disasters.Water
                 if (Stains[i].Going && now - Stains[i].Out >= Stains[i].Takes) CleanedUp(Stains[i]);
             if (!_mesh || !_moved && now < _nextUpload) return;
             _nextUpload = now + Upload;
-            bool colours = _moved;
+            bool changed = _moved;
             foreach (var stain in Stains)
             {
                 double share = DirtRules.Seen(Floaters.Distance(stain.Middle));
@@ -280,34 +293,52 @@ namespace Disasters.Water
                 stain.Drawn = share;
                 for (int p = 0; p < DirtRules.Points; p++)
                 {
+                    int i = stain.Slot * DirtRules.Points + p;
+                    if (_lit)
+                    {
+                        Vector3 point = _full[i], middle = stain.Middle;
+                        _vertices[i] = new Vector3((float)DirtRules.Drawn(middle.x, point.x, share),
+                                                   (float)DirtRules.Drawn(middle.y, point.y, share),
+                                                   (float)DirtRules.Drawn(middle.z, point.z, share));
+                        continue;
+                    }
                     DirtRules.Colour(stain.Look.Alpha[p], stain.Look.Tone[p], share, out byte r, out byte g, out byte b);
-                    _colours[stain.Slot * DirtRules.Points + p] = new Color32 { r = r, g = g, b = b, a = 255 };
+                    _colours[i] = new Color32 { r = r, g = g, b = b, a = 255 };
                 }
-                colours = true;
+                changed = true;
             }
-            if (_moved)
+            if (changed)
             {
+                if (_lit || _moved) UploadVertices();
+                if (_lit && _moved)
+                    _mesh.normals = Hand(_normals
+#if NET6_0_OR_GREATER
+                                         , _keptNormals
+#endif
+                                        );
+                if (!_lit)
+                    _mesh.colors32 = Hand(_colours
+#if NET6_0_OR_GREATER
+                                          , _keptColours
+#endif
+                                         );
                 _moved = false;
-                _mesh.vertices = Hand(_vertices
-#if NET6_0_OR_GREATER
-                                      , _keptVertices
-#endif
-                                     );
-                if (Stains.Count > 0)
-                {
-                    var bounds = new Bounds(Stains[0].Middle, Vector3.zero);
-                    foreach (var stain in Stains) bounds.Encapsulate(stain.Middle);
-                    bounds.Expand(8f);
-                    _mesh.bounds = bounds;
-                }
             }
-            if (colours)
-                _mesh.colors32 = Hand(_colours
-#if NET6_0_OR_GREATER
-                                      , _keptColours
-#endif
-                                     );
             _holder.SetActive(Stains.Count > 0);
+        }
+
+        private static void UploadVertices()
+        {
+            _mesh.vertices = Hand(_vertices
+#if NET6_0_OR_GREATER
+                                  , _keptVertices
+#endif
+                                 );
+            if (Stains.Count == 0) return;
+            var bounds = new Bounds(Stains[0].Middle, Vector3.zero);
+            foreach (var stain in Stains) bounds.Encapsulate(stain.Middle);
+            bounds.Expand(8f);
+            _mesh.bounds = bounds;
         }
 
 #if NET6_0_OR_GREATER
@@ -329,28 +360,39 @@ namespace Disasters.Water
         private static bool Made()
         {
             if (_mesh) return true;
-            var shader = Shader.Find("Hidden/Internal-Colored");
-            if (!shader)
+            var standard = Standard();
+            _lit = standard;
+            if (_lit)
             {
-                _noShader = true;
-                Plugin.Write.LogWarning("no dirt after the water: the shader is missing");
-                return false;
+                _material = Mud(standard, new Color(0.42f, 0.31f, 0.20f));
+                _dry = Mud(standard, new Color(0.60f, 0.48f, 0.33f));
             }
-            _material = new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset, renderQueue = 2501, color = Color.white };
-            _material.SetInt("_SrcBlend", (int)BlendMode.DstColor);
-            _material.SetInt("_DstBlend", (int)BlendMode.Zero);
-            _material.SetInt("_ZWrite", 0);
-            _material.SetInt("_ZTest", (int)CompareFunction.LessEqual);
-            _material.SetInt("_Cull", (int)CullMode.Off);
-            _material.SetFloat("_ZBias", -1f);
-            _vertices = new Vector3[Most * DirtRules.Points];
-            _colours = new Color32[_vertices.Length];
-            var triangles = new int[Most * DirtRules.Triangles.Length];
-            for (int i = 0; i < triangles.Length; i++)
-                triangles[i] = i / DirtRules.Triangles.Length * DirtRules.Points + DirtRules.Triangles[i % DirtRules.Triangles.Length];
+            else
+            {
+                var shader = Shader.Find("Hidden/Internal-Colored");
+                if (!shader)
+                {
+                    _noShader = true;
+                    Plugin.Write.LogWarning("no dirt after the water: the shader is missing");
+                    return false;
+                }
+                Plugin.Write.LogWarning("dirt after the water: no lit shader, so it only darkens the ground");
+                _material = new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset, renderQueue = 2501, color = Color.white };
+                _material.SetInt("_SrcBlend", (int)BlendMode.DstColor);
+                _material.SetInt("_DstBlend", (int)BlendMode.Zero);
+                _material.SetInt("_ZWrite", 0);
+                _material.SetInt("_ZTest", (int)CompareFunction.LessEqual);
+                _material.SetInt("_Cull", (int)CullMode.Off);
+                _material.SetFloat("_ZBias", -1f);
+            }
+            _full = new Vector3[Most * DirtRules.Points];
+            _vertices = new Vector3[_full.Length];
+            _normals = new Vector3[_full.Length];
+            _colours = _lit ? null : new Color32[_full.Length];
 #if NET6_0_OR_GREATER
             _keptVertices = new Il2CppStructArray<Vector3>(_vertices.Length);
-            _keptColours = new Il2CppStructArray<Color32>(_colours.Length);
+            _keptNormals = new Il2CppStructArray<Vector3>(_vertices.Length);
+            _keptColours = new Il2CppStructArray<Color32>(_vertices.Length);
 #endif
             _mesh = new Mesh { name = "Disasters dirt", hideFlags = HideFlags.DontUnloadUnusedAsset };
             _mesh.vertices = Hand(_vertices
@@ -358,14 +400,45 @@ namespace Disasters.Water
                                   , _keptVertices
 #endif
                                  );
-            _mesh.triangles = triangles;
+            if (_lit)
+            {
+                _mesh.subMeshCount = 2;
+                _mesh.SetTriangles(Every(DirtRules.Inner), 0);
+                _mesh.SetTriangles(Every(DirtRules.Outer), 1);
+            }
+            else _mesh.triangles = Every(DirtRules.Triangles);
             _holder = new GameObject("Disasters dirt");
             _holder.AddComponent<MeshFilter>().sharedMesh = _mesh;
             var renderer = _holder.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = _material;
+            if (_lit) renderer.sharedMaterials = new[] { _material, _dry };
+            else renderer.sharedMaterial = _material;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
+            renderer.receiveShadows = _lit;
             return true;
+        }
+
+        // One stain's triangles for every slot.
+        private static int[] Every(int[] faces)
+        {
+            var all = new int[Most * faces.Length];
+            for (int i = 0; i < all.Length; i++) all[i] = i / faces.Length * DirtRules.Points + faces[i % faces.Length];
+            return all;
+        }
+
+        // The game's own lit shader, from a material that is loaded, so the variant is there.
+        private static Shader Standard()
+        {
+            foreach (var material in Resources.FindObjectsOfTypeAll<Material>())
+                if (material && material.shader && material.shader.name == "Standard") return material.shader;
+            return Shader.Find("Standard");
+        }
+
+        private static Material Mud(Shader shader, Color colour)
+        {
+            var material = new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset, renderQueue = 2450, color = colour };
+            material.SetFloat("_Glossiness", 0f);
+            material.SetFloat("_Metallic", 0f);
+            return material;
         }
 
         /// <summary>All gone at once.</summary>
@@ -381,10 +454,11 @@ namespace Disasters.Water
             if (_holder) Object.Destroy(_holder);
             if (_mesh) Object.Destroy(_mesh);
             if (_material) Object.Destroy(_material);
+            if (_dry) Object.Destroy(_dry);
             _holder = null;
             _mesh = null;
-            _material = null;
-            _vertices = null;
+            _material = _dry = null;
+            _full = _vertices = _normals = null;
             _colours = null;
             _moved = _faded = _noShader = false;
         }

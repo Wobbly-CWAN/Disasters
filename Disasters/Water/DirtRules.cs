@@ -16,8 +16,8 @@ namespace Disasters.Water
         internal const double Beach = 7.5, Under = 0.3, Clear = 0.02, DryUnder = 180, Covered = 0.3;
         internal const double In = 4;
         /// <summary>A stain's points: the middle, a ring of <see cref="Mid"/> at about 60 %, a rim of <see cref="Rim"/>, then
-        /// the splashes, each a middle and three round it. 120 stains make 6000 vertices.</summary>
-        internal const int Mid = 11, Rim = 2 * Mid, Main = 1 + Mid + Rim, Splashes = 4, PerSplash = 4, Points = Main + Splashes * PerSplash;
+        /// the splashes, each a middle and six round it. 120 stains make 7440 vertices.</summary>
+        internal const int Mid = 11, Rim = 2 * Mid, Main = 1 + Mid + Rim, Splashes = 4, PerSplash = 7, Points = Main + Splashes * PerSplash;
         internal const int Shapes = 4;
         // Dried mud: the darker wet brown and the lighter dry one.
         private const double WetRed = 0.36, WetGreen = 0.24, WetBlue = 0.14, DryRed = 0.62, DryGreen = 0.48, DryBlue = 0.32;
@@ -41,8 +41,21 @@ namespace Disasters.Water
         /// <summary>The cells within <see cref="Gone"/> of one, the nearest first.</summary>
         internal static readonly (int X, int Z)[] Offsets = Table();
 
-        /// <summary>The triangles of a stain's points, all facing up.</summary>
-        internal static readonly int[] Triangles = Faces();
+        /// <summary>The triangles of a stain's points, all facing up: the wet middle's, and round it the dry ones, the
+        /// splashes among them.</summary>
+        internal static readonly int[] Inner, Outer, Triangles;
+
+        static DirtRules()
+        {
+            (Inner, Outer) = Faces();
+            Triangles = new int[Inner.Length + Outer.Length];
+            Inner.CopyTo(Triangles, 0);
+            Outer.CopyTo(Triangles, Inner.Length);
+        }
+
+        /// <summary>One number of a point of a stain that shows this much of itself: at 0 the middle's, at 1 its own.</summary>
+        internal static double Drawn(double middle, double point, double share) =>
+            middle + (point - middle) * Math.Max(0, Math.Min(1, share));
 
         private static (int, int)[] Table()
         {
@@ -59,21 +72,23 @@ namespace Disasters.Water
             return all.ToArray();
         }
 
-        private static int[] Faces()
+        private static (int[], int[]) Faces()
         {
+            var inner = new List<int>();
             var faces = new List<int>();
             for (int j = 0; j < Mid; j++)
             {
                 int a = 1 + j, b = 1 + (j + 1) % Mid;
                 int c = 1 + Mid + 2 * j, d = c + 1, e = 1 + Mid + (2 * j + 2) % Rim;
-                faces.AddRange(new[] { 0, a, b, a, c, d, a, d, b, b, d, e });
+                inner.AddRange(new[] { 0, a, b });
+                faces.AddRange(new[] { a, c, d, a, d, b, b, d, e });
             }
             for (int s = 0; s < Splashes; s++)
             {
                 int m = Main + s * PerSplash;
-                faces.AddRange(new[] { m, m + 1, m + 2, m, m + 2, m + 3, m, m + 3, m + 1 });
+                for (int k = 0; k < PerSplash - 1; k++) faces.AddRange(new[] { m, m + 1 + k, m + 1 + (k + 1) % (PerSplash - 1) });
             }
-            return faces.ToArray();
+            return (inner.ToArray(), faces.ToArray());
         }
 
         // Smooth noise round a circle, -1 to 1: so many values, eased from one to the next.
@@ -138,9 +153,10 @@ namespace Disasters.Water
                     shape.V[m] = v;
                     shape.Alpha[m] = (float)rng.Range(0.65, 0.85);
                     shape.Tone[m] = (float)tone;
-                    for (int k = 0; k < 3; k++)
+                    for (int k = 0; k < PerSplash - 1; k++)
                     {
-                        double round = first + (k + rng.Range(-0.15, 0.15)) * 2 * Math.PI / 3, out1 = size * rng.Range(0.7, 1.3);
+                        // A drop, so nearly round.
+                        double round = first + (k + rng.Range(-0.15, 0.15)) * 2 * Math.PI / (PerSplash - 1), out1 = size * rng.Range(0.8, 1.2);
                         shape.U[m + 1 + k] = u + Math.Sin(round) * out1;
                         shape.V[m + 1 + k] = v + Math.Cos(round) * out1;
                         shape.Tone[m + 1 + k] = (float)tone;
@@ -211,7 +227,8 @@ namespace Disasters.Water
             return shape;
         }
 
-        /// <summary>A point's colour: it multiplies the ground, so white leaves it as it is.</summary>
+        /// <summary>A point's colour, only for a game without the lit shader: it multiplies the ground, so white leaves it as it
+        /// is.</summary>
         /// <param name="alpha">How thick the mud is here, 0 none.</param>
         /// <param name="tone">0 the wet brown, 1 the dry one.</param>
         /// <param name="share">0 none of the stain, 1 all of it.</param>

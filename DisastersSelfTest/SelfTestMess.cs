@@ -125,6 +125,27 @@ namespace DisastersSelfTest
             yield return Shot("mess-" + name);
         }
 
+        private static bool MessGround(Vector3 over, out Vector3 at)
+        {
+            bool found = Physics.Raycast(over + Vector3.up * 2f, Vector3.down, out var hit, 5f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore);
+            at = found ? hit.point : default;
+            return found;
+        }
+
+        // A stain put at a place, or the one that is there, once it has grown.
+        private IEnumerator MessMud(string name, Vector3 at)
+        {
+            bool put = Wet.Dirt.Put(at);
+            var near = Wet.Dirt.All.Select(s => s.Middle).Where(m => HangFlat(m, at) < 5f).OrderBy(m => HangFlat(m, at)).ToList();
+            if (near.Count == 0)
+            {
+                Skip("M picture " + name, $"no stain at {at:F1}: " + (put ? "it went at once" : "Dirt.Put refused, no flat ground there"));
+                yield break;
+            }
+            yield return Wait(4.5f);
+            yield return MessStain(name, near);
+        }
+
         private static string MessLayer(Vector3 at) =>
             Physics.Raycast(at + Vector3.up * 0.3f, Vector3.down, out var hit, 1f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                 ? LayerMask.LayerToName(hit.collider.gameObject.layer) : "";
@@ -278,19 +299,25 @@ namespace DisastersSelfTest
                         if (MessLayer(at) != "Terrain" && Wet.Dirt.Put(at)) Info($"DATA M picture 3-stain-asphalt: a stain put at {at:F1}");
                     }
                 yield return MessStain("3-stain-asphalt", ByNear().Where(Paved).ToList());
-                yield return MessStain("4-stain-grass", ByNear().Where(m => MessLayer(m) == "Terrain").ToList());
-                var kerbs = ByNear().Where(m => Enumerable.Range(0, 8).Any(i =>
-                {
-                    var from = m + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * 3.5f + Vector3.up * 1f;
-                    return Physics.Raycast(from, Vector3.down, out var hit, 2f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
-                           && Math.Abs(hit.point.y - m.y) > 0.08f && Math.Abs(hit.point.y - m.y) < 0.35f;
-                })).ToList();
-                yield return MessStain("5-kerb", kerbs);
+                // Places of our own for the other pictures: the pavement by a kerb, clear of the crates, and in a house's shade.
                 var sun = RenderSettings.sun;
-                var shade = sun ? ByNear().Where(m => Physics.Raycast(m + Vector3.up * 0.2f, -sun.transform.forward, 80f, Disasters.Ground.Solid,
-                                                                      QueryTriggerInteraction.Ignore)).ToList() : new List<Vector3>();
-                Info($"DATA M stains in shadow {shade.Count}, sun {(bool)sun}");
-                yield return MessStain("6-shadow", shade);
+                Vector3? kerb = null, shade = null;
+                for (float r = 4f; r <= 30f && (kerb == null || shade == null); r += 1f)
+                    for (int turn = 0; turn < 360; turn += 10)
+                    {
+                        if (!MessGround(street + Quaternion.Euler(0f, turn, 0f) * Vector3.forward * r, out var at)
+                            || Math.Abs(at.y - feet) > 0.6f || !MessOpen(at + Vector3.up * 0.5f)
+                            || crates.Any(c => c.Root && HangFlat(c.Root.transform.position, at) < 4f)) continue;
+                        if (shade == null && sun && Physics.Raycast(at + Vector3.up * 0.2f, -sun.transform.forward, 80f, Disasters.Ground.Solid,
+                                                                    QueryTriggerInteraction.Ignore)) shade = at;
+                        if (kerb == null && Enumerable.Range(0, 8).Any(i =>
+                                MessGround(at + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * 1.5f, out var by)
+                                && at.y - by.y > 0.08f && at.y - by.y < 0.35f)) kerb = at;
+                    }
+                if (kerb == null) Skip("M picture 5-kerb", "no open ground 1.5 m in from a kerb near the street");
+                else yield return MessMud("5-kerb", kerb.Value);
+                if (shade == null) Skip("M picture 6-shadow", sun ? "no open ground in shadow near the street" : "no sun");
+                else yield return MessMud("6-shadow", shade.Value);
 
                 // M3: a player really looking, too far off to keep anything by standing near.
                 var look = street;
@@ -402,6 +429,12 @@ namespace DisastersSelfTest
                 var control = SaveDiff.Folders(copies["mess a"], copies["mess b"]);
                 var bad = SaveDiff.Unexplained(SaveDiff.Folders(copies["mess b"], copies["mess c"]), control);
                 Check("M9 the save differs only as a while in the world would", bad.Count == 0, string.Join("; ", bad.Take(6)));
+
+                // Last: going there takes the street's stains with it.
+                var grass = LandFloodEdge + new Vector3(6f, 0f, -6f);
+                yield return Teleport(LandAt(grass));
+                yield return MessMud("4-stain-grass", LandAt(grass));
+                Unpin();
             }
             finally
             {

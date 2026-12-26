@@ -23,6 +23,7 @@ internal static partial class MessTests
         Turns();
         Stains();
         Shapes();
+        Sizes();
         Counts();
         Paper();
         Sources();
@@ -390,8 +391,52 @@ internal static partial class MessTests
         _check("B683 four irregular outlines: no straight side or regular corner, alpha 0 at the rim and uneven inside",
                wrong.Count == 0 && DirtRules.Prepared.Length == 4, $"spread {string.Join(", ", spreads.Select(v => v.ToString("F2")))}; {string.Join("; ", wrong.Take(4))}");
         int vertices = 2 * Tiers.Dirt.Max() * DirtRules.Points;
-        _check("B684 the stains' one mesh: about 6000 vertices at most, within 16-bit indices",
-               vertices <= 6000 && DirtRules.Main >= 1 + DirtRules.Mid + 22, $"{DirtRules.Points} a stain, {vertices} in all, {faces.Length / 3} triangles");
+        _check("B684 the stains' one mesh: 7500 vertices at most, within 16-bit indices",
+               vertices <= 7500 && DirtRules.Main >= 1 + DirtRules.Mid + 22, $"{DirtRules.Points} a stain, {vertices} in all, {faces.Length / 3} triangles");
+    }
+
+    // A stain appears and goes by its size, and its two colours are two lists of triangles.
+    private static void Sizes()
+    {
+        var wrong = new List<string>();
+        var x = new double[DirtRules.Points];
+        var z = new double[DirtRules.Points];
+        var patch = new DirtRules.Patch { X = 100, Z = -40, R = 2, Turn = 1, Shape = 5 };
+        DirtRules.Shape(patch, 1, x, z);
+        foreach (var points in new[] { x, z })
+            for (int p = 0; p < DirtRules.Points; p++)
+            {
+                double middle = points[0], was = 0;
+                if (DirtRules.Drawn(middle, points[p], 0) != middle) wrong.Add($"point {p} isn't the middle at 0");
+                if (Math.Abs(DirtRules.Drawn(middle, points[p], 1) - points[p]) > 1e-9) wrong.Add($"point {p} isn't itself at 1");
+                for (double share = 0; share <= 1.2; share += 0.1)
+                {
+                    double out1 = Math.Abs(DirtRules.Drawn(middle, points[p], share) - middle);
+                    if (out1 < was - 1e-9 || out1 > Math.Abs(points[p] - middle) + 1e-9) wrong.Add($"point {p} at {share:F1}");
+                    was = out1;
+                }
+            }
+        _check("B904 a stain grows from its middle to its shape and never past it", wrong.Count == 0, string.Join("; ", wrong.Take(4)));
+
+        wrong.Clear();
+        var all = new List<(int, int, int)>();
+        for (int n = 0; n < DirtRules.Prepared.Length; n++)
+        {
+            patch.Shape = (uint)n;
+            var shape = DirtRules.Shape(patch, 1, x, z);
+            foreach (var faces in new[] { DirtRules.Inner, DirtRules.Outer })
+                for (int f = 0; f + 2 < faces.Length; f += 3)
+                {
+                    int a = faces[f], b = faces[f + 1], c = faces[f + 2];
+                    if (n == 0) all.Add((a, b, c));
+                    if (a >= DirtRules.Main && (a - DirtRules.Main) / DirtRules.PerSplash >= shape.Splashes) continue;
+                    if ((z[b] - z[a]) * (x[c] - x[a]) - (x[b] - x[a]) * (z[c] - z[a]) <= 0) wrong.Add($"shape {n}: triangle at {f} faces down");
+                }
+        }
+        int wanted = 4 * DirtRules.Mid + DirtRules.Splashes * (DirtRules.PerSplash - 1);
+        _check("B905 every triangle is the wet middle's or the dry ring's, not both, and faces up",
+               wrong.Count == 0 && all.Count == wanted && all.Distinct().Count() == wanted && DirtRules.Triangles.Length == 3 * wanted,
+               $"{all.Count} of {wanted}; {string.Join("; ", wrong.Take(4))}");
     }
 
     private static void Counts()
