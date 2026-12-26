@@ -115,9 +115,12 @@ internal static class FloodEventTests
         Want("", true);
         Want("small x5 123", true, FloodSize.Small, 5, 123);
         Want("123 x5 small", true, FloodSize.Small, 5, 123);
-        Want("city x9", true, FloodSize.Small, 5);
+        Want("city x9", true, FloodSize.Medium, 5);
+        Want("beach", true, FloodSize.Beach);
+        Want("farm x2", true, FloodSize.Big, 2);
+        Want("beach farm", false);
         Want("x2 city big", true, FloodSize.Big, 2);
-        Want("city", true, FloodSize.Small);
+        Want("city", true, FloodSize.Medium);
         Want("small city x5", true, FloodSize.Small, 5);
         Want("city city", false);
         Want("village", false);
@@ -265,7 +268,7 @@ internal static class FloodEventTests
         int runs = 0;
         foreach (double step in new[] { 0.02, 0.4 })
             for (uint seed = 1; seed <= 200; seed++)
-                foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big })
+                foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big, FloodSize.Beach })
                     foreach (double length in new[] { 0.5, 1, 2 })
                     {
                         var plan = new FloodPlan(seed, size, length);

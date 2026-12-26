@@ -331,38 +331,54 @@ namespace Disasters
             });
         }
 
-        /// <summary>A tornado a player asked for: it starts anywhere round them and comes toward them.</summary>
+        /// <summary>Tornados a player asked for: each starts anywhere round them and comes toward them. As many as asked and
+        /// the world still allows; the first is returned.</summary>
         /// <param name="yaw">Their camera's yaw in degrees, for the message that says which side.</param>
         /// <param name="camera">Where they look from, for a start they can see.</param>
         internal static TornadoPlan Summon(ModPlayer presser, double yaw, Vector3 camera, uint? seed = null,
-                                           TornadoKind? kind = null, double? height = null)
+                                           TornadoKind? kind = null, double? height = null, double? stay = null, int count = 1)
         {
             var chosen = kind ?? TornadoKind.Normal;
             LastRefusal = null;
             Walls.Read();
             var refusal = Refusal(presser, chosen);
             if (refusal != null) return Refuse(presser, refusal);
-            uint s = seed ?? NextSeed();
             var at = Read(presser).Point;
-            var players = Points();
-            var avoid = StartsToAvoid(out var heights);
             double warning = Warning.Seconds();
-            // Spacing goes by when they arrive, this one's warning included.
-            var arrivals = Arrivals(warning);
-            Func<TornadoPath, bool> clear = path =>
+            TornadoPlan first = null;
+            List<Point2> apart = null;
+            bool sirens = false;
+            int came = 0, most = Math.Max(1, Math.Min(count, MostAtOnce - Vortexes.Count));
+            for (int i = 0; i < most; i++)
             {
-                var start = path.Start;
-                float ground = Ground.Terrain(start.X, start.Z, out var h) ? (float)Math.Max(h, PathBuilder.SeaLevel)
-                                                                          : (float)PathBuilder.SeaLevel;
-                return !Physics.Linecast(camera, new Vector3((float)start.X, ground + LinecastRise, (float)start.Z),
-                    LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain"), QueryTriggerInteraction.Ignore);
-            };
-            var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, players, avoid, arrivals, heights);
-            bool siren = warning > 0 && Sirens.Free;
-            if (!Start(plan, target: (int)presser.NetworkId, warning: warning, siren: siren)) return null;
-            Announce(presser, plan, at, yaw, avoid, warning, siren && Sirens.Audible);
+                uint s = i == 0 && seed.HasValue ? seed.Value : NextSeed();
+                var players = Points();
+                var avoid = StartsToAvoid(out var heights);
+                // Spacing goes by when they arrive, this one's warning included.
+                var arrivals = Arrivals(warning);
+                Func<TornadoPath, bool> clear = path =>
+                {
+                    var start = path.Start;
+                    float ground = Ground.Terrain(start.X, start.Z, out var h) ? (float)Math.Max(h, PathBuilder.SeaLevel)
+                                                                              : (float)PathBuilder.SeaLevel;
+                    return !Physics.Linecast(camera, new Vector3((float)start.X, ground + LinecastRise, (float)start.Z),
+                        LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain"), QueryTriggerInteraction.Ignore);
+                };
+                var plan = TornadoPlan.Summon(s, chosen, at, yaw, Ground.Terrain, clear, height, players, avoid, arrivals, heights, stay);
+                // The first takes the sirens: with its warning on, the others find them taken.
+                bool siren = warning > 0 && Sirens.Free;
+                if (!Start(plan, target: (int)presser.NetworkId, warning: warning, siren: siren)) break;
+                Remember(plan, at, yaw, avoid);
+                came++;
+                if (first != null) continue;
+                first = plan;
+                apart = avoid;
+                sirens = siren && Sirens.Audible;
+            }
+            if (first == null) return null;
+            Announce(presser, first, came, at, yaw, warning, sirens);
             Storm.Request();
-            return plan;
+            return first;
         }
 
         internal static TornadoPlan Refuse(ModPlayer presser, string reason)
@@ -412,25 +428,39 @@ namespace Disasters
             return arrivals;
         }
 
-        // It can start behind the player, so a message says which side.
-        private static void Announce(ModPlayer presser, TornadoPlan plan, Point2 at, double yaw, List<Point2> avoid, double warning, bool sirens)
+        // Which side of the player a start is, as their camera looks, and its bearing in degrees.
+        private static string SideOf(Point2 start, Point2 at, double yaw, out double bearing)
+        {
+            // Degrees clockwise from north (+z), as the camera's yaw is.
+            bearing = (Math.Atan2(start.X - at.X, start.Z - at.Z) * 180 / Math.PI + 360) % 360;
+            double turn = ((bearing - yaw) % 360 + 360) % 360;
+            return turn <= 45 || turn >= 315 ? "ahead" : turn < 135 ? "to your right" : turn <= 225 ? "behind you" : "to your left";
+        }
+
+        // Each start is kept for the next one's spacing, and logged.
+        private static void Remember(TornadoPlan plan, Point2 at, double yaw, List<Point2> avoid)
         {
             var start = plan.Path.Start;
             RecentStarts.Enqueue(start);
             while (RecentStarts.Count > RememberedStarts) RecentStarts.Dequeue();
-            // Degrees clockwise from north (+z), as the camera's yaw is.
-            double bearing = (Math.Atan2(start.X - at.X, start.Z - at.Z) * 180 / Math.PI + 360) % 360;
-            double turn = ((bearing - yaw) % 360 + 360) % 360;
-            string side = turn <= 45 || turn >= 315 ? "ahead" : turn < 135 ? "to your right" : turn <= 225 ? "behind you" : "to your left";
+            string side = SideOf(start, at, yaw, out var bearing);
             string compass = Compass[(int)Math.Round(bearing / 45) % Compass.Length];
             double nearest = avoid.Count == 0 ? -1 : avoid.Min(p => p.DistanceTo(start));
             Plugin.Write.LogInfo($"summon: start: {(plan.Path.Faults == 0 ? "no faults" : plan.Path.Why)}; " +
                 (nearest < 0 ? "no other start" : $"{nearest:F0} m from the nearest other start") + $"; {compass} of the player, {side}");
+        }
+
+        // It can start behind the player, so a message says which side. One message, however many came.
+        private static void Announce(ModPlayer presser, TornadoPlan plan, int came, Point2 at, double yaw, double warning, bool sirens)
+        {
+            string side = SideOf(plan.Path.Start, at, yaw, out _);
             string what = plan.Kind == TornadoKind.Super ? "A supertornado" : "A tornado";
             string from = side == "ahead" ? "from ahead" : side == "behind you" ? "from behind you" : "from your " + side.Substring("to your ".Length);
             string text = sirens ? $"Sirens! {what} is coming {from}"
                 : warning > 0 ? $"The wind is picking up: {char.ToLowerInvariant(what[0])}{what.Substring(1)} is coming {from}"
                 : $"{what} is forming {side}";
+            if (came > 1)
+                text = (sirens ? "Sirens! " : "") + $"{came} {(plan.Kind == TornadoKind.Super ? "supertornados" : "tornados")} are coming, the first {from}";
             if (PlayerCatch.Protected) text += ". " + PlayerCatch.ProtectedText;
             ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter, text);
         }

@@ -369,7 +369,7 @@ namespace DisastersTests.Weather
             var sea = new SeaShape(16, 1);
             var wet = new List<string>();
             int checks = 0;
-            foreach (double level in new[] { 26, 43.3, 44.5, 49.3, 60 })
+            foreach (double level in new[] { 26, 43.3, 44.5, 49.3, 63 })
             {
                 Sea.SetLevel(level);
                 ShoreMap.Build(level);

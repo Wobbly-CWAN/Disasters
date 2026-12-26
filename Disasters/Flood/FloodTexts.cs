@@ -42,6 +42,11 @@ namespace Disasters.Flood
         internal const string Dead = "Wait until you are back on your feet";
         internal const string Cutscene = "Not during a cutscene";
 
+        /// <summary>A flood's size by the place it reaches, on the summon page and in the world's settings. A world not yet
+        /// carried over may still hold Small.</summary>
+        internal static string SizeName(FloodSize size) =>
+            size == FloodSize.Random ? "Random" : size == FloodSize.Beach ? "Beach (small)" : size == FloodSize.Big ? "Farm (big)" : "City (medium)";
+
         /// <summary>The button's help. The minutes go by the "Flood length" setting.</summary>
         internal static string Help(double length)
         {

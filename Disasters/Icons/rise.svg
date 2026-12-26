@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Disasters: how fast the water rises. Original artwork, Wobbly-CWAN. -->
+  <defs><path id="p0" d="M64 10 L104 52 L80 52 L80 82 L48 82 L48 52 L24 52 Z"/><path id="p1" d="M12 92 C24 82 34 82 46 90 C58 98 70 98 82 90 C94 82 104 84 116 92 L116 108 C104 116 24 116 12 108 Z"/></defs>
+  <g fill="#FFF7DC" stroke="#FFF7DC" stroke-width="15" stroke-linejoin="round"><use xlink:href="#p0"/><use xlink:href="#p1"/></g>
+  <g fill="#17171C" stroke="#17171C" stroke-width="9" stroke-linejoin="round"><use xlink:href="#p0"/><use xlink:href="#p1"/></g>
+  <use xlink:href="#p0" fill="#F2B632" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/><use xlink:href="#p1" fill="#5F9FD0" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+  
+</svg>

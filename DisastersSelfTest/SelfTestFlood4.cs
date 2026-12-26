@@ -172,6 +172,8 @@ namespace DisastersSelfTest
             yield return Wait(1f);
             yield return Shot("G-menu");
             bool pressed = KitProbe.Press(Presser, FloodTexts.Button);
+            yield return Wait(0.5f);
+            pressed &= KitProbe.Press(Presser, "Start");
             yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
             started.Ok = FloodEvent.Run != null;
             Check("G1 the menu's button starts a flood", opened && pressed && started.Ok,

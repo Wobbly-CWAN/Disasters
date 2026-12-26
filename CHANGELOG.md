@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Each summon button opens a page: how high, how big, how many, how long. Floods are named by the place they reach; Farm floods are 3 m higher, and a saved "Small" is now City (medium).
 - A tornado pulls swimmers in too, also when they hold still.
 - When the Cheats Menu's No knockouts keeps tornados off you, the summon buttons and the message say so.
 - One setting, "How often disasters come", for tornados, supertornados and floods together: Off, Very rare, Rare, Sometimes, Often (the default, about every 45 minutes of play) or Very often (every 15 to 20). Floods can now come by themselves.
