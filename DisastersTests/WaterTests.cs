@@ -816,8 +816,19 @@ internal static class WaterTests
                free.End > 40 && kept.Most <= HangRules.Gap + 1 && kept.End < 0.1,
                $"without {free.End:F1} m at the end; with {kept.Most:F2} m at most, {kept.End:F2} at the end");
         var far = Fallen(false, true);
-        _check("B847 the same in an unloaded part: never more than 7 m over the sea",
-               far.Most <= HangRules.FarGap + 1 && far.End <= HangRules.FarGap + 1, $"{far.Most:F2} m at most, {far.End:F2} at the end");
+        _check("B847 the same in an unloaded part: never more than 3 m over the sea",
+               far.Most <= HangRules.OverWater + 1 && far.End <= HangRules.OverWater + 1, $"{far.Most:F2} m at most, {far.End:F2} at the end");
+
+        _check("B900 an exhibit: the world's own that hangs is; a made one isn't, nor the world's own afloat",
+               HangRules.Exhibit(true, true) && !HangRules.Exhibit(false, true) && !HangRules.Exhibit(true, false), "");
+        bool Far(double over, bool onWater) => HangRules.Hangs(false, true, false, 10 + over, 10, 0, false, onWater);
+        _check("B901 not loaded: over water 2.1 m hangs and 1.9 doesn't, over land 6.1 does and 5.9 doesn't",
+               Far(2.1, true) && !Far(1.9, true) && Far(6.1, false) && !Far(5.9, false), "");
+        var lone = Lone(true);
+        var left = Lone(false);
+        _check("B902 a boat pinned from the start 0.5 m over the water, never wet: with the keeper never over the gap + 1 m",
+               lone.Most <= HangRules.Gap + 1 && lone.End < 0.1 && left.End > 5,
+               $"{lone.Most:F2} m at most, {lone.End:F2} at the end; without {left.End:F1}");
 
         GuardRules.Todo Look(GuardRules.Kept facts, bool airborne) =>
             GuardRules.Look(facts, true, true, false, true, false, 0.5, false, true, false, airborne);
@@ -846,13 +857,16 @@ internal static class WaterTests
 
     // An empty boat left alone on a big flood that ends by itself, with the game's rule: under 0.3 m/s for 3 s pins it, our
     // handle frees it. The most it was over the sea, and how much at the end.
-    private static (double Most, double End) Fallen(bool loaded, bool keeper)
+    private static (double Most, double End) Lone(bool keeper) => Fallen(true, keeper, true);
+
+    private static (double Most, double End) Fallen(bool loaded, bool keeper, bool lone = false)
     {
         const double Step = 0.02;
         var plan = new FloodPlan(1, FloodSize.Big);
         double from = plan.Begins(FloodPhase.Fall), y = plan.LevelAt(from), speed = 0, stillFor = 0, hung = 0, calm = 0, most = 0, since = 0;
-        bool pinned = false, falling = false;
+        bool pinned = lone, falling = false;
         double level = y;
+        if (lone) y += 0.5;
         for (double age = from; age < plan.Begins(FloodPhase.Fall) + 600; age += Step)
         {
             level = Math.Max(GuardRules.Flat, plan.LevelAt(age));
@@ -871,7 +885,7 @@ internal static class WaterTests
             if (!keeper) continue;
             if (!falling)
             {
-                if (!HangRules.Due(ref hung, HangRules.Hangs(loaded, true, false, y, level, pinned ? 0 : v, false), Step)) continue;
+                if (!HangRules.Due(ref hung, HangRules.Hangs(loaded, true, false, y, level, pinned ? 0 : v, false, true), Step)) continue;
                 falling = true;
                 pinned = false;
                 since = age;

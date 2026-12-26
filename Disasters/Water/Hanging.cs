@@ -24,6 +24,8 @@ namespace Disasters.Water
             internal PlayerVehicle Vehicle;
             internal Rigidbody Main;
             internal bool Boat, Falling, Carried, Handle, Told, Afloat;
+            /// <summary>Not looked at yet: a boat of the world's own that hangs then was built that way.</summary>
+            internal bool First;
             internal double Hung, Calm, RefusedUntil;
             internal float Since, Looked, Unlock;
             internal int Frame;
@@ -36,6 +38,7 @@ namespace Disasters.Water
         private static readonly RaycastHit[] Hits = new RaycastHit[16];
         private static GameObject _handle;
         private static int _turn;
+        private static float _gathered;
         private static bool _noSwitch, _failed;
 
         /// <summary>For the self-test only, to see what happens without the keeper. Call <see cref="End"/> first.</summary>
@@ -64,10 +67,29 @@ namespace Disasters.Water
             var item = new Item
             {
                 Id = id, Owner = owner, Vehicle = vehicle, Main = main, Looked = Time.fixedTime,
-                Boat = vehicle && (ModInterop.As<PlayerVehicleSea>(vehicle) != null || vehicle.GetComponent<PlayerSeaPlaneMovement>()),
+                Boat = Floats(vehicle), First = true,
             };
             Items[id] = item;
             All.Add(item);
+        }
+
+        private static bool Floats(PlayerVehicle vehicle) =>
+            vehicle && (ModInterop.As<PlayerVehicleSea>(vehicle) != null || vehicle.GetComponent<PlayerSeaPlaneMovement>());
+
+        // While the sea is raised every boat and sea plane is watched, met by the water or not: the game pins one that is made
+        // or loaded with no player near at once, over the water it then never touches.
+        private static void Gather()
+        {
+            if (!HighWater.On || Time.fixedTime >= _gathered && Time.fixedTime - _gathered < 1f) return;
+            _gathered = Time.fixedTime;
+            var manager = UnitySingleton<VehicleManager>.GetRawInstance();
+            if (!manager) return;
+            foreach (var vehicle in ModInterop.Items<PlayerVehicle>(manager.GetVehicles()))
+            {
+                if (!vehicle || !vehicle.gameObject.activeInHierarchy || !Floats(vehicle)) continue;
+                var owner = vehicle.GetWorldDynamicObject();
+                if (owner) Watch(owner, vehicle, owner.GetComponentInChildren<Rigidbody>());
+            }
         }
 
         /// <summary>A tornado has it: never pinned while carried or falling. Called in every lifted step.</summary>
@@ -76,6 +98,7 @@ namespace Disasters.Water
             if (TestOff || _failed || !owner) return;
             Watch(owner, vehicle, main);
             if (!Items.TryGetValue(owner.GetInstanceID(), out var item)) return;
+            item.First = false;
             if (item.Carried)
             {
                 if (_noSwitch) DropHolder(item.Owner);
@@ -99,10 +122,11 @@ namespace Disasters.Water
 
         internal static void Step()
         {
-            if (TestOff || _failed || All.Count == 0) return;
+            if (TestOff || _failed || All.Count == 0 && !HighWater.On) return;
             long began = Stopwatch.GetTimestamp();
             try
             {
+                Gather();
                 for (int i = Down.Count - 1; i >= 0; i--) Fall(Down[i]);
                 int at = GuardRules.Slice(All.Count, _turn, out int take);
                 for (int n = 0; n < take && at < All.Count; n++)
@@ -138,6 +162,7 @@ namespace Disasters.Water
             All.Clear();
             Items.Clear();
             _turn = 0;
+            _gathered = 0;
             _failed = false;
         }
 
@@ -210,12 +235,22 @@ namespace Disasters.Water
             }
             var position = item.Main.position;
             bool loaded = Guard.Loaded(position);
-            if (!Support(item, loaded, out double bottom, out double support, out _, out _))
+            if (!Support(item, loaded, out double bottom, out double support, out _, out bool onWater))
             {
                 item.Hung = 0;
                 return;
             }
-            bool hangs = HangRules.Hangs(loaded, item.Boat, item.Main.isKinematic, bottom, support, speed, false);
+            bool hangs = HangRules.Hangs(loaded, item.Boat, item.Main.isKinematic, bottom, support, speed, false, onWater);
+            if (item.First)
+            {
+                item.First = false;
+                // A sign or an exhibit: left where the world has it.
+                if (HangRules.Exhibit(!Guard.Spawned(item.Owner), hangs))
+                {
+                    item.RefusedUntil = double.MaxValue;
+                    return;
+                }
+            }
             if (!HangRules.Due(ref item.Hung, hangs, seconds) || !HangRules.Room(Down.Count, AfloatCount)) return;
             if (!item.Told)
             {

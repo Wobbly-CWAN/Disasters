@@ -392,7 +392,7 @@ namespace Disasters.Water
         }
 
         // Made while the game runs, so it is in no scene file and its chunk doesn't bring it back.
-        private static bool Spawned(WorldDynamicObject owner) =>
+        internal static bool Spawned(WorldDynamicObject owner) =>
             owner && (owner.networkObject != null ? !owner.networkObject.IsSceneNetworkObject() : !owner.IsOrignalObject());
 
         // The game swapped it for a new object: the record and the flag go with it.

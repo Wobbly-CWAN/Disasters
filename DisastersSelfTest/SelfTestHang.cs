@@ -26,11 +26,15 @@ namespace DisastersSelfTest
             internal WorldDynamicObject Owner;
             internal Rigidbody Body;
             internal double Spell, Longest, At, Over;
+            internal bool Gone, GoneLoaded;
+            internal Vector3 Last;
         }
 
         // The four of H1 and H5, and the tug of H2 and H4.
         private readonly List<HangBoat> _hangBoats = new List<HangBoat>();
         private HangBoat _hangFar;
+        // A motorboat made where no player is near, in a loaded part: the game pins it in the air at once.
+        private HangBoat _hangLone;
         private Vector3 _hangOut;
         private float _hangEdge;
 
@@ -113,10 +117,11 @@ namespace DisastersSelfTest
 
         private void HangDespawn()
         {
-            foreach (var boat in _hangBoats.Concat(new[] { _hangFar }))
+            foreach (var boat in _hangBoats.Concat(new[] { _hangFar, _hangLone }))
                 if (boat != null && boat.Made) Despawn(boat.Made);
             _hangBoats.Clear();
             _hangFar = null;
+            _hangLone = null;
         }
 
         /// <summary>Four boats 30 to 90 m from the player in deep water, and with <paramref name="far"/> a tug just inside
@@ -139,6 +144,7 @@ namespace DisastersSelfTest
             var kinds = new[] { ("tug", Tug), ("motorboat", MotorBoat), ("small fishing boat", SmallFishingBoat), ("sea plane", SeaPlane) };
             for (int i = 0; i < spots.Count; i++)
                 yield return HangSpawn(kinds[i].Item1, kinds[i].Item2, spots[i], b => _hangBoats.Add(b));
+            yield return HangLone(player, spots);
             if (!far) yield break;
 
             _hangEdge = 0f;
@@ -159,6 +165,28 @@ namespace DisastersSelfTest
             if (_hangFar?.Owner) _hangFar.Owner.SetAllowedSceneChanged(false);
         }
 
+        // The farthest deep water in the loaded part: made 3 m over the sea, so one that is pinned at once stays in the air.
+        private IEnumerator HangLone(Vector3 player, List<Vector3> taken)
+        {
+            Vector3 best = default;
+            float away = 0f;
+            for (int a = 0; a < 360; a += 10)
+                for (float r = 100f; r < 400f && PartLoaded(player + Quaternion.Euler(0, a, 0) * Vector3.forward * (r + 10f)); r += 10f)
+                {
+                    var at = player + Quaternion.Euler(0, a, 0) * Vector3.forward * r;
+                    if (r <= away || ModSea.Depth(at.x, at.z) < 20 || taken.Any(s => HangFlat(s, at) < 30f)) continue;
+                    away = r;
+                    best = new Vector3(at.x, (float)ModSea.Level + 3f, at.z);
+                }
+            if (away == 0f) yield break;
+            // The tug at the edge stays clear of it.
+            taken.Add(best);
+            yield return HangSpawn("lone motorboat", MotorBoat, best, b => _hangLone = b);
+            if (_hangLone != null)
+                Info($"DATA hang lone motorboat made {away:F0} m from the player, {best.y - ModSea.Level:F0} m over the sea, "
+                     + $"pinned {Pinned(_hangLone.Made)}");
+        }
+
         private IEnumerator HangSpawn(string name, string address, Vector3 at, Action<HangBoat> made)
         {
             var list = new List<Tracked>();
@@ -174,7 +202,9 @@ namespace DisastersSelfTest
         {
             // Time to be seen afloat: the game pins what lies still for 3 s.
             yield return HangWatch(row + " afloat", 6, _ => also?.Invoke());
-            Info($"DATA hang {row} watched by the mod: {string.Join(", ", _hangBoats.Select(b => $"{b.Name} {Wet.Hanging.Watched(b.Owner)}"))}");
+            // Kept: the watch of the fall starts its figures over.
+            double loneAfloat = _hangLone?.Longest ?? 0;
+            Info($"DATA hang {row} watched by the mod: {string.Join(", ", HangAll().Where(b => b != _hangFar).Select(b => $"{b.Name} {Wet.Hanging.Watched(b.Owner)}"))}");
             var far = _hangFar;
             TornadoPlan plan = null;
             var player = Character().GetPlayerPosition();
@@ -205,6 +235,12 @@ namespace DisastersSelfTest
                 track.Add($"({at.x:F0}, {at.y:F0}, {at.z:F0}){(PartLoaded(at) ? "" : " unloaded")}");
             });
             if (row.StartsWith("off", StringComparison.Ordinal)) yield break;
+            var lone = _hangLone;
+            if (lone == null) Skip($"hang {row} a lone motorboat", "no loaded deep water 100 m from the player");
+            else
+                Check($"hang {row} a motorboat made with no player near, in a loaded part, is watched and never hangs over 5 s",
+                      Wet.Hanging.Watched(lone.Owner) && !lone.Gone && loneAfloat <= 5 && lone.Longest <= 5,
+                      $"watched {Wet.Hanging.Watched(lone.Owner)}, {loneAfloat:F1} s before the fall; {HangTold(new[] { lone })}");
             Check($"hang {row} no boat hangs over 5 s as the sea falls", _hangBoats.Count == 4 && _hangBoats.All(b => b.Longest <= 5), HangTold(_hangBoats));
             if (far == null || plan == null) { Skip("hang H2", far == null ? "no deep water inside the loaded edge" : "no path over the spot"); yield break; }
             var path = plan.Path.At(plan.Path.ArrivalAge);
@@ -239,6 +275,10 @@ namespace DisastersSelfTest
             }
             else Skip("hang H4", "no far tug");
 
+            // The tug's rows leave the player far from the others, and the game deletes empty boats in a part that isn't loaded.
+            F5Stand(HangRoof + Vector3.up * 0.5f);
+            yield return Wait(4f);
+
             var two = _hangBoats.Where(b => b.Body && (b.Name == "motorboat" || b.Name == "small fishing boat")).ToList();
             if (two.Count < 2) Skip("hang H5", "the boats are gone");
             else
@@ -271,16 +311,18 @@ namespace DisastersSelfTest
             }
 
             yield return HangWatch("end", 5);
-            var bad = HangAll().Where(b => !b.Body || b.Over > 1.5 || b.Body.isKinematic).ToList();
+            // Gone over an unloaded part is the game's deleting; gone in a loaded one is a fault.
+            var bad = HangAll().Where(b => b.Gone ? b.GoneLoaded : !b.Body || b.Over > 1.5 || b.Body.isKinematic).ToList();
             Check("hang end every boat within 1.5 m of water or ground, none kinematic, nothing kept unpinned",
                   bad.Count == 0 && Wet.Hanging.FallingCount == 0,
                   $"{Wet.Hanging.FallingCount} kept; {HangTold(bad.Count == 0 ? HangAll() : bad)}");
         }
 
-        private List<HangBoat> HangAll() => _hangBoats.Concat(_hangFar == null ? new HangBoat[0] : new[] { _hangFar }).ToList();
+        private List<HangBoat> HangAll() => _hangBoats.Concat(new[] { _hangLone, _hangFar }.Where(b => b != null)).ToList();
 
         private static string HangTold(IEnumerable<HangBoat> boats) => string.Join("; ", boats.Select(b =>
-            $"{b.Name}: hung {b.Longest:F1} s at most{(b.Longest > 0 ? $" ({b.At:F1} m up, {b.Pins})" : "")}, {b.Over:F1} m over now"));
+            $"{b.Name}: hung {b.Longest:F1} s at most{(b.Longest > 0 ? $" ({b.At:F1} m up, {b.Pins})" : "")}, "
+            + (b.Gone ? $"gone{(b.GoneLoaded ? " in a loaded part" : "")}, last {b.Over:F1} m over" : $"{b.Over:F1} m over now")));
 
         // Every physics step for every boat: the longest unbroken time over nothing and nearly still.
         private IEnumerator HangWatch(string row, double seconds, Action<double> each = null)
@@ -293,7 +335,13 @@ namespace DisastersSelfTest
                 each?.Invoke(t);
                 foreach (var boat in HangAll())
                 {
-                    if (!boat.Body) continue;
+                    if (!boat.Body)
+                    {
+                        if (!boat.Gone) boat.GoneLoaded = PartLoaded(boat.Last);
+                        boat.Gone = true;
+                        continue;
+                    }
+                    boat.Last = boat.Body.position;
                     bool loaded = PartLoaded(boat.Body.position);
                     boat.Over = HangOver(boat, loaded);
                     boat.Spell = boat.Over > (loaded ? 3 : 7) && boat.Body.velocity.magnitude < 0.3f ? boat.Spell + Time.fixedDeltaTime : 0;

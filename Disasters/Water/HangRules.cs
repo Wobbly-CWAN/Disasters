@@ -7,6 +7,8 @@ namespace Disasters.Water
     {
         /// <summary>This far over what is under it, it hangs: in a loaded part, and in one that isn't, where less is known.</summary>
         internal const double Gap = 1.5, FarGap = 6;
+        /// <summary>Over open water in an unloaded part: the support is the sea's own level and exact.</summary>
+        internal const double OverWater = 2;
         internal const double After = 2, StillSpeed = 0.3, SettledFor = 2, SettledSpeed = 1;
         internal const double LandMargin = 3, WaterMargin = 0.5, AtMost = 60, UnlockFor = 3;
         internal const int MostFalling = 16;
@@ -23,13 +25,17 @@ namespace Disasters.Water
         /// <param name="boat">A boat or a sea plane.</param>
         /// <param name="stilled">Its body is kinematic.</param>
         /// <param name="support">The highest thing under it.</param>
-        internal static bool Hangs(bool loaded, bool boat, bool stilled, double bottom, double support, double speed, bool busy)
+        internal static bool Hangs(bool loaded, bool boat, bool stilled, double bottom, double support, double speed, bool busy,
+                                   bool onWater = false)
         {
             if (busy || speed >= StillSpeed) return false;
             if (loaded) return bottom - support > Gap;
             // A car on a bridge has no deck under it in an unloaded part: only boats are judged there.
-            return boat && !stilled && bottom - support > FarGap;
+            return boat && !stilled && bottom - support > (onWater ? OverWater : FarGap);
         }
+
+        /// <summary>A boat of the world's own that hangs when first looked at: built that way.</summary>
+        internal static bool Exhibit(bool worldsOwn, bool hangs) => worldsOwn && hangs;
 
         /// <summary>True once it has hung for <see cref="After"/> seconds without a break.</summary>
         internal static bool Due(ref double hung, bool hangs, double seconds)
