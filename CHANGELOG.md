@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Boats and other vehicles no longer stay in the air after a flood or a tornado.
+- People in the water swim: a front crawl when moving, treading water when still, a breaststroke under water, slower when tired. As fast as before. Off with the fine-tuning `swimpose`.
 - Each summon button opens a page: how high, how big, how many, how long. Floods are named by the place they reach; Farm floods are 3 m higher, and a saved "Small" is now City (medium).
 - A tornado pulls swimmers in too, also when they hold still.
 - When the Cheats Menu's No knockouts keeps tornados off you, the summon buttons and the message say so.

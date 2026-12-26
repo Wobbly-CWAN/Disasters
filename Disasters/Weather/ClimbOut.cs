@@ -74,6 +74,10 @@ namespace Disasters.Weather
             return Mathf.Clamp01((Time.fixedTime - (float)state.Climb.Since) / BlendIn);
         }
 
+        /// <summary>The climb has got up and moves onto the ledge.</summary>
+        internal static bool Pulling(ModPlayer player) =>
+            States.TryGetValue(player, out var state) && state.Climbing && state.Climb.Phase == ClimbRules.Phase.On;
+
         /// <summary>The player's "Climb out" while there is one, for the self-test.</summary>
         internal static ModInteractable Of(ModPlayer player) => States.TryGetValue(player, out var state) ? state.Interact : null;
 

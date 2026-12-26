@@ -32,6 +32,10 @@ namespace Disasters.Weather
             Add(mod, "waveswim", 0f, 1f, "People float in the waves; 0: they sink as in the game. Under 0.5 counts as 0." + Live, v => Tuning.WaveSwim = v);
             Add(mod, "waveclimb", 0f, 1f, "Swimmers climb out at ledges on jump or grab. Under 0.5 counts as 0, and waveswim 0 turns it off too." + Live, v => Tuning.WaveClimb = v);
             Add(mod, "climbreach", 0.5f, 2f, "How high over the water a ledge may be to climb out at, in metres." + Live, v => Tuning.ClimbReach = v, 1.25f);
+            Add(mod, "swimpose", 0f, 1f, "Swimmers move their arms and legs; 0: they float as they stand. Under 0.5 counts as 0." + Live, v => Tuning.SwimPose = v);
+            Add(mod, "swimlean", 0f, 75f, "How far a swimmer leans forward, in degrees." + Live, v => Tuning.SwimLean = v, 58f);
+            Add(mod, "swimrate", 0.5f, 2f, "How fast the strokes are." + Live, v => Tuning.SwimRate = v);
+            Add(mod, "swimarms", 40f, 78f, "How wide the arms circle, in degrees." + Live, v => Tuning.SwimArms = v, 72f);
             Add(mod, "wavesound", 0f, 2f, "How loud the storm's wind, sea and breaking crests are. 0: none of it." + Live, v => Tuning.WaveSound = v);
             Add(mod, "waveweight", 0f, 2f, "How much big boats ignore small waves." + Live, v => Tuning.WaveWeight = v);
             Add(mod, "waveright", 5f, 120f, "Seconds until an empty boat that lies upside down turns up again." + Live, v => Tuning.WaveRight = v, 20f);

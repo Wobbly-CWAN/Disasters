@@ -25,6 +25,8 @@ namespace Disasters.Weather
         // Climbing out at ledges (0 or 1), and how high over the water a ledge may be.
         internal static double WaveClimb = 1;
         internal static double ClimbReach = 1.25;
+        // The swim animation: on (over 0.5), the body's lean forward in degrees, the strokes' speed, the arms' circle in degrees.
+        internal static double SwimPose = 1, SwimLean = 58, SwimRate = 1, SwimArms = 72;
         /// <summary>How loud the storm's own sound is.</summary>
         internal static double WaveSound = 1;
         /// <summary>How heavy big boats feel in the waves; 0: they bob like small ones.</summary>

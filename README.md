@@ -42,6 +42,8 @@ Nothing but the water moves a boat: its height, slope and speed. Big boats feel 
 
 **Climbing out:** a swimmer gets onto a ledge up to about 1.25 m over the water. Face it and jump or grab; holding the button or pressing a moment early works too, and a fixed ledge offers "Climb out". Tired swimmers can as well. `climbreach` sets the height, `waveclimb 0` turns it off.
 
+**Swimming:** a swimmer does a front crawl when moving, treads water when still and swims breaststroke under water, slower when tired. The speed is the same as without. `swimpose 0` turns it off; `swimlean`, `swimrate` and `swimarms` change how it looks.
+
 **The sea plane rides the waves too.** It climbs and leans with them, takes off from them and lands on them, and an empty one is held and anchored like a boat. In a full storm the waves can turn an empty one over, again and again.
 
 **Empty boats lie at anchor.** Get out of a boat on purpose and it stays by where you left it. Fall off and it drifts for up to a minute first. One that a tornado carried off anchors where it comes down in the water. `waveanchor 0` lets them drift.

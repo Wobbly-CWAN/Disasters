@@ -106,6 +106,9 @@ namespace Disasters.Weather
             set => Sea.Swim = value;
         }
 
+        /// <summary>0 to 1, how tired a swimmer's strokes look; null for not at all.</summary>
+        internal static Func<PlayerCharacter, double> Weary { get; set; }
+
         /// <summary>The sea carries this player now.</summary>
         internal static bool Swims(ModPlayer player) => SeaPeople.Floats(player);
 
