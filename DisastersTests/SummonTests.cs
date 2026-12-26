@@ -23,8 +23,19 @@ internal static class SummonTests
         Stops();
         Longer();
         Several();
+        Saved();
     }
 
+    // The setting is stored by name, and the toolkit gives the default (Random) for a name it can't read.
+    private static void Saved()
+    {
+        string got = string.Join(" ", new[] { "Random", "Small", "Medium", "Big", "Beach" }
+            .Select(word => word + ">" + FloodChoice.CarriedOver(Enum.Parse<FloodSize>(word))));
+        _check("B787 saved sizes: Small becomes Medium, the others stay",
+               got == "Random>Random Small>Medium Medium>Medium Big>Big Beach>Beach", got);
+        var names = FloodChoice.Sizes.Select(FloodTexts.SizeName).ToArray();
+        _check("B787 the sizes' names", string.Join(", ", names) == "Random, Beach (small), City (medium), Farm (big)", string.Join(", ", names));
+    }
 
     private static void Longer()
     {

@@ -20,6 +20,9 @@ namespace Disasters
         internal static readonly FloodSize[] Sizes = { FloodSize.Random, FloodSize.Beach, FloodSize.Medium, FloodSize.Big };
         private static readonly double[] Strengths = { 1.3, 2, 3 }, Lengths = { 2, 1, 0.5 }, Stays = { 90, 180, 300, 600 };
 
+        /// <summary>What a saved size becomes: an old Small flooded the city too, so no world's flood gets smaller.</summary>
+        internal static FloodSize CarriedOver(FloodSize saved) => saved == FloodSize.Small ? FloodSize.Medium : saved;
+
         /// <summary>Null: the world's.</summary>
         internal FloodSize? Size;
         /// <summary>Indexes into the rows' values.</summary>
