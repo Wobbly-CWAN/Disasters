@@ -115,15 +115,17 @@ namespace DisastersSelfTest
             Time.captureFramerate = 0;
         }
 
-        // A way from the open sea toward the island's middle: from water over 4 m deep to where one can stand.
+        // A gently shelving beach (the south one of the spout part; from the baked bed, 2 m deep 12 m out, 0.8 m up 12 m in):
+        // from 12 m out of the first point the sea is under 0.7 m. The way straight from the open sea meets a cliff.
         private bool SwimShore(out Vector3 from, out float heading)
         {
-            var way = -new Vector3(OpenSea.x, 0, OpenSea.z).normalized;
-            heading = Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg;
+            heading = 355f;
+            var way = Quaternion.Euler(0f, heading, 0f) * Vector3.forward;
+            var beach = new Vector3(168f, 0f, -770f);
             from = default;
-            for (float s = 0; s < 1200f; s += 1f)
+            for (float s = -60f; s < 60f; s += 1f)
             {
-                var at = new Vector3(OpenSea.x, 0, OpenSea.z) + way * s;
+                var at = beach + way * s;
                 if (Sea.Depth(at.x, at.z) > 0.7) continue;
                 from = at - way * 12f;
                 from.y = (float)Sea.Flat;
@@ -263,6 +265,8 @@ namespace DisastersSelfTest
                 // Into the shallows, without and with.
                 if (SwimShore(out var from, out float heading))
                 {
+                    // The ground there has to be loaded first.
+                    yield return Teleport(from);
                     var stands = new double[] { -1, -1 };
                     for (int i = 0; i < 2; i++)
                     {
@@ -273,7 +277,7 @@ namespace DisastersSelfTest
                         while (Time.time - began < 9f && (SeaPeople.Floats(PlayerAt(0)) || !movement.IsGrounded())) yield return null;
                         var at = Character().GetHipRigidbody().position;
                         if (movement.IsGrounded() && !SeaPeople.Floats(PlayerAt(0))) stands[i] = Sea.Depth(at.x, at.z);
-                        Info($"DATA swim shallows swimpose {i}: stands in {stands[i]:F2} m after {Time.time - began:F1} s, weight {SwimBody.Weight(PlayerAt(0)):F2}");
+                        Info($"DATA swim shallows swimpose {i}: stands in {stands[i]:F2} m after {Time.time - began:F1} s, at {at.x:F0} {at.z:F0} from {from.x:F0} {from.z:F0}, floats {SeaPeople.Floats(PlayerAt(0))}, grounded {movement.IsGrounded()}, weight {SwimBody.Weight(PlayerAt(0)):F2}");
                     }
                     KeysOf(0).Stick = 0;
                     Check("SW6 one stands up in the same depth, 0.2 m either way",
