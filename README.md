@@ -59,7 +59,7 @@ Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Dis
 - **Summon tornado**
 - **Summon supertornado**
 - **Summon flood**
-- **Stop all** ends every tornado over a few seconds, and a flood over about half a minute.
+- **Stop all** ends every tornado over a few seconds, and a flood over about half a minute (from the mountain's height, a bit over a minute).
 - You can summon a new flood while the last one goes down, during **Stop all** too. It goes on from the water's level: a higher one rises again after 20 seconds of warning, a lower one goes down to its own height and stays.
 - Boats no longer stay in the air after a flood or a tornado.
 
@@ -77,6 +77,7 @@ A flood is named by the place it reaches:
 | Beach (small) | The resort and the docks. The city stays dry |
 | City (medium) | Over the first floors in the city. The village goes under |
 | Farm (big) | Up to the farm. Only towers stick out |
+| Mountain (huge) | The whole island but the top of the mountain: the snow village stays dry. About 17 minutes. Only when you ask for it |
 | Random | Mostly City, sometimes Farm, never only the beach |
 
 Your picks stay until you close the game, **Back to normal** clears them, and each player in split screen has their own. They don't change the world's settings, or the disasters that come by themselves.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A new flood height, **Mountain (huge)**: the sea rises over the whole island up to the snow village, in about 9 minutes. Only the summon page and the console (`flood mountain`) start it.
 - You can summon a new flood while the last one goes down. It goes on from the water's level.
 - Boats and other vehicles no longer stay in the air after a flood or a tornado.
 - People in the water swim: a front crawl when moving, treading water when still, a breaststroke under water, slower when tired. As fast as before. Off with the fine-tuning `swimpose`.
