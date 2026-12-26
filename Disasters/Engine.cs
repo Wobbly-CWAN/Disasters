@@ -428,10 +428,11 @@ namespace Disasters
                 (nearest < 0 ? "no other start" : $"{nearest:F0} m from the nearest other start") + $"; {compass} of the player, {side}");
             string what = plan.Kind == TornadoKind.Super ? "A supertornado" : "A tornado";
             string from = side == "ahead" ? "from ahead" : side == "behind you" ? "from behind you" : "from your " + side.Substring("to your ".Length);
-            ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter,
-                sirens ? $"Sirens! {what} is coming {from}"
+            string text = sirens ? $"Sirens! {what} is coming {from}"
                 : warning > 0 ? $"The wind is picking up: {char.ToLowerInvariant(what[0])}{what.Substring(1)} is coming {from}"
-                : $"{what} is forming {side}");
+                : $"{what} is forming {side}";
+            if (PlayerCatch.Protected) text += ". " + PlayerCatch.ProtectedText;
+            ModNotify.Show(Plugin.Instance, presser, ModNotifyPlace.UpperCenter, text);
         }
 
         private static readonly string[] Compass = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" };
@@ -662,7 +663,8 @@ namespace Disasters
         {
             if (Clock.Now < _nextRefresh) return;
             _nextRefresh = Clock.Now + 0.5;
-            string refusal = Refusal(null) + "|" + Refusal(null, TornadoKind.Super) + "|" + FloodEvent.Refusal(null) + "|" + FloodEvent.Live;
+            string refusal = Refusal(null) + "|" + Refusal(null, TornadoKind.Super) + "|" + FloodEvent.Refusal(null) + "|" + FloodEvent.Live
+                + "|" + PlayerCatch.Protected;
             // Stop all is greyed by the phase, the summon buttons by their refusals.
             if (Phase == _shownPhase && refusal == _refusal) return;
             _shownPhase = Phase;

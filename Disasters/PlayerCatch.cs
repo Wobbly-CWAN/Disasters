@@ -25,6 +25,11 @@ namespace Disasters
             internal ModClaim Claim;
         }
 
+        /// <summary>The Cheats Menu's "No knockouts" keeps tornados off the players here.</summary>
+        internal static bool Protected => NoKnockout.On(Engine.Clock.Now);
+        /// <summary>What the player is told then, after a button's help or a tornado's message.</summary>
+        internal const string ProtectedText = "\"No knockouts\" is on, so it can't move you";
+
         /// <summary>For the self-test: how many pick-ups and throws were logged.</summary>
         internal static int Picked, Threw;
 
@@ -147,6 +152,7 @@ namespace Disasters
                 NoKnockout = NoKnockout.On(now),
                 Moving = movement && movement.bPlayerMoved,
                 Claimed = Claims.Foreign(hip, out _),
+                Afloat = Weather.ModSea.Swims(player),
             };
             var move = PlayerRules.Step(local.State, facts, Running, now, () =>
             {
@@ -157,6 +163,11 @@ namespace Disasters
             {
                 local.State.Told = true;
                 Plugin.Write.LogInfo($"the tornado skips player {id}: sheltered by {local.State.Why}");
+            }
+            if (move.Kept != null && move.Kept != local.State.Kept)
+            {
+                local.State.Kept = move.Kept;
+                Plugin.Write.LogInfo($"the tornado leaves player {id} alone: {move.Kept}");
             }
             if (move.Act == PlayerAct.Nothing)
             {
@@ -193,6 +204,11 @@ namespace Disasters
                 local.ThrownHeight = facts.Position.Y - t.Foot.Y;
                 Plugin.Write.LogInfo($"the tornado threw player {id} at {local.ThrownHeight:F0} m after {now - local.State.LiftedAt:F1} s");
                 return;
+            }
+            if (move.Act == PlayerAct.Outer && !local.State.Pulled)
+            {
+                local.State.Pulled = true;
+                Plugin.Write.LogInfo($"the wind pulls player {id}, {Catch.Distance(t, facts.Position):F0} m from the tornado's foot{(facts.Afloat ? ", swimming" : "")}");
             }
             if (move.Act == PlayerAct.Outer && facts.Moving)
             {

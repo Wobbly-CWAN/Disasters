@@ -26,6 +26,90 @@ internal static class PlayerTests
         NoKnockout();
         ClaimedElsewhere();
         Occupied();
+        Swimmers();
+    }
+
+    // In a flood (B700 to B707): floating counts as standing for the pull, and a rule that keeps them safe is told.
+    private static void Swimmers()
+    {
+        var t = Twisting(45);
+        double inner = Catch.LiftRadius(CatchKind.Player, t), drag = Catch.PullRadius(CatchKind.Player, t);
+        var afloat = new PlayerFacts { Position = new V3((inner + drag) / 2, 1, 0), Afloat = true };
+        var hanging = afloat;
+        hanging.Afloat = false;
+        PlayerMove Step(PlayerFacts f, PlayerEntry e = null, Func<bool> knockout = null) =>
+            PlayerRules.Step(e ?? new PlayerEntry(700), f, One(t), 0, knockout ?? (() => true));
+
+        _check("B700 afloat and still in the drag: pulled; in the air there, not",
+               Step(afloat).Act == PlayerAct.Outer && Step(hanging).Act == PlayerAct.Nothing, $"{Step(afloat).Act}, {Step(hanging).Act}");
+
+        var close = afloat;
+        close.Position = new V3(inner / 2, 1, 0);
+        var taken = Step(close);
+        _check("B701 afloat inside the lift ring: lifted", taken.Act == PlayerAct.Lift && taken.Grabbed, $"{taken.Act}");
+
+        var down = afloat;
+        down.KnockedOut = true;
+        var claimed = afloat;
+        claimed.Claimed = true;
+        var seated = afloat;
+        seated.Seated = true;
+        var roofed = new PlayerEntry(702);
+        roofed.Read("a roof");
+        _check("B702 afloat but knocked out, sheltered, claimed or seated: not pulled",
+               new[] { Step(down), Step(afloat, roofed), Step(claimed), Step(seated) }.All(m => m.Act == PlayerAct.Nothing), "");
+
+        double Closed(bool water)
+        {
+            var e = new PlayerEntry(703);
+            var p = new V3(45, 1, 0);
+            var v = default(V3);
+            for (int step = 0; step < 100; step++)
+            {
+                var facts = new PlayerFacts { Position = p, Afloat = true };
+                var a = default(V3);
+                if (PlayerRules.Step(e, facts, One(t), step * Dt, () => true).Act == PlayerAct.Outer)
+                    a = Catch.Outer(CatchKind.Player, t, p, v, G);
+                if (water)
+                {
+                    var w = Disasters.Weather.PeopleRules.Push(0.7, default, 0, new Disasters.Weather.V3(v.X, 0, v.Z), G);
+                    a += new V3(w.X, 0, w.Z);
+                }
+                v += a.Flat * Dt;
+                p += v * Dt;
+            }
+            return 45 - Catch.Distance(t, p);
+        }
+        double dry = Closed(false), wet = Closed(true);
+        _check("B703 still water takes little of the pull: 85 % and 8 m or more in 2 s", wet >= 0.85 * dry && wet >= 8,
+               $"{wet:F1} m against {dry:F1} m");
+
+        var trough = new PlayerFacts { Position = new V3(5, -8, 0), Afloat = true };
+        var under = trough;
+        under.Afloat = false;
+        under.Grounded = true;
+        _check("B704 afloat in a trough under the foot: lifted; on land that low, not",
+               Step(trough).Act == PlayerAct.Lift && Step(under).Act == PlayerAct.Nothing, $"{Step(trough).Act}, {Step(under).Act}");
+
+        var safe = new PlayerFacts { Position = new V3((inner + drag) / 2, 1, 0), Grounded = true, NoKnockout = true };
+        var away = safe;
+        away.Position = new V3(drag + 20, 1, 0);
+        var told = Step(safe);
+        _check("B705 No knockouts in the drag: nothing, and why; out of reach, no word",
+               told.Act == PlayerAct.Nothing && told.Kept != null && told.Kept.Contains("No knockouts") && Step(away).Kept == null,
+               $"{told.Act}, '{told.Kept}', '{Step(away).Kept}'");
+
+        var refused = Step(new PlayerFacts { Position = new V3(5, 1, 0), Grounded = true }, knockout: () => false);
+        _check("B706 a refused knockout moves nobody, and says why",
+               refused.Act == PlayerAct.Nothing && refused.Kept != null && refused.Kept.Contains("refused"), $"{refused.Act}, '{refused.Kept}'");
+
+        var ring = Warning.Ring(new Twister { Height = 0.6 * 78 }, TornadoPlan.Summon(7, TornadoKind.Normal, new Point2(0, 0), 0, height: 78));
+        var still = new PlayerFacts { Position = new V3(60, 1, 0), Afloat = true };
+        var light = PlayerRules.LightPush(new PlayerEntry(707), still, ring, 1);
+        still.NoKnockout = true;
+        _check("B707 the warning pushes a still swimmer a little, not with No knockouts",
+               light.Length > 0 && light.Length <= 3.01 && PlayerRules.LightPush(new PlayerEntry(707), still, ring, 1).Length == 0,
+               $"{light.Length:F2} m/s2");
     }
 
     private static void Occupied()
