@@ -6,7 +6,7 @@ namespace Disasters.Flood
     /// <summary>The words of the console command "flood", in any order, without the game.</summary>
     internal struct FloodWords
     {
-        internal const string Usage = "flood [beach|small|medium|city|big|farm] [xN] [seed] | flood stop | flood info";
+        internal const string Usage = "flood [beach|small|medium|city|big|farm|mountain] [xN] [seed] | flood stop | flood info";
 
         internal bool Stop, Info;
         internal FloodSize? Size;
@@ -29,10 +29,11 @@ namespace Disasters.Flood
             foreach (var arg in args)
             {
                 string word = arg.ToLowerInvariant();
-                if (word == "beach" || word == "small" || word == "medium" || word == "big" || word == "farm")
+                if (word == "beach" || word == "small" || word == "medium" || word == "big" || word == "farm" || word == "mountain")
                 {
                     if (words.Size.HasValue) return false;
-                    words.Size = word == "beach" ? FloodSize.Beach : word == "small" ? FloodSize.Small : word == "medium" ? FloodSize.Medium : FloodSize.Big;
+                    words.Size = word == "beach" ? FloodSize.Beach : word == "small" ? FloodSize.Small : word == "medium" ? FloodSize.Medium
+                        : word == "mountain" ? FloodSize.Mountain : FloodSize.Big;
                 }
                 else if (word == "city")
                 {

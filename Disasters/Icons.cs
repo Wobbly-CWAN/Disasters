@@ -16,6 +16,7 @@ namespace Disasters
         // The rows of the summon pages.
         internal static readonly ModIcon Start = Own("start.png");
         internal static readonly ModIcon Height = Own("height.png");
+        internal static readonly ModIcon Mountain = Own("mountain.png");
         internal static readonly ModIcon Waves = Own("waves.png");
         internal static readonly ModIcon Rise = Own("rise.png");
         internal static readonly ModIcon Clock = Own("clock.png");

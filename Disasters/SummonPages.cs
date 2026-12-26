@@ -10,7 +10,7 @@ namespace Disasters
     {
         internal const string NormalHelp = "A 40 s warning, then it forms near you", SuperHelp = "Huge, far off. Here in 3.5 minutes";
 
-        private static readonly string[] Places = { "1/4", "2/4", "3/4", "4/4" };
+        private static readonly string[] Places = { "1/5", "2/5", "3/5", "4/5", "5/5" };
         private static readonly string[] Waves = { "Low", "Normal", "Huge" };
         private static readonly string[] Paces = { "Slow", "Normal", "Fast" };
         private static readonly string[] FloodStays = { "1.5 min", "3 min", "5 min", "10 min" };
@@ -32,7 +32,8 @@ namespace Disasters
             start.Enabled = refusal == null;
             start.Help = refusal ?? (FloodEvent.GoesOn ? FloodTexts.GoesOnHelp : "A minute of warning first");
 
-            var height = page.AddChoice(FloodTexts.SizeName(FloodChoice.Sizes[choice.Shown(world)]), Icons.Height, Places,
+            var picked = FloodChoice.Sizes[choice.Shown(world)];
+            var height = page.AddChoice(FloodTexts.SizeName(picked), picked == FloodSize.Mountain ? Icons.Mountain : Icons.Height, Places,
                 () => choice.Shown(Settings.FloodSize.Value), i => { choice.Pick(i, Settings.FloodSize.Value); ModMenu.Refresh(player); });
             height.Help = "How high the water gets";
             var waves = page.AddChoice("Waves", Icons.Waves, Waves, () => choice.Waves, i => { choice.Waves = i; ModMenu.Refresh(player); });
@@ -51,6 +52,7 @@ namespace Disasters
             size == FloodSize.Random ? "Mostly the city's streets, sometimes more"
             : size == FloodSize.Beach ? "The resort and the docks go under. The city stays dry"
             : size == FloodSize.Big ? "Up to the farm. Only towers stick out"
+            : size == FloodSize.Mountain ? "The whole island goes under. Only the snow village stays dry"
             : "Over the first floors in the city. The village goes under";
 
         internal static void Tornado(MenuPage page, TornadoKind kind)

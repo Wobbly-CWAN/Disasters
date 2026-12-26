@@ -8,7 +8,7 @@ using Disasters.Flood;
 
 namespace DisastersTests;
 
-/// <summary>One summon's choices, and the flood and tornado numbers behind them (B780 to B790).</summary>
+/// <summary>One summon's choices, and the flood and tornado numbers behind them (B780 to B795).</summary>
 internal static class SummonTests
 {
     private static Action<string, bool, string> _check;
@@ -27,6 +27,95 @@ internal static class SummonTests
         Saved();
         Choices();
         Fits();
+        Mountain();
+    }
+
+    // B791 to B795, slice B.
+    private static void Mountain()
+    {
+        var wrong = new List<string>();
+        double fastest = 0, others = 0, rise = 0, whole = 0;
+        for (uint seed = 1; seed <= 500; seed++)
+        {
+            var plan = new FloodPlan(seed, FloodSize.Mountain, Lengths[seed % 3], Stays[seed / 3 % 4], 3);
+            var usual = new FloodPlan(seed, FloodSize.Mountain);
+            if (plan.Peak < 224 || plan.Peak > 225) wrong.Add($"{seed}: peak {plan.Peak:F2}");
+            rise = Math.Max(rise, (usual.Begins(FloodPhase.High) - FloodPlan.Warning) / 60);
+            whole = Math.Max(whole, usual.Begins(FloodPhase.After) / 60);
+            double end = plan.Begins(FloodPhase.After), before = 6.5;
+            for (double t = 0.5; t <= end + 1; t += 0.5)
+            {
+                double level = plan.LevelAt(t);
+                fastest = Math.Max(fastest, Math.Abs(level - before) / 0.5);
+                before = level;
+            }
+            if (before != 6.5) wrong.Add($"{seed}: ends at {before:F2}");
+            var drawn = new FloodPlan(seed, FloodSize.Random);
+            if (drawn.Size == FloodSize.Mountain) wrong.Add($"{seed}: Random drew it");
+            others = Math.Max(others, drawn.Peak);
+            // Taken over in its rise or its fall, by a lower one and by another Mountain; and a lower one by it.
+            double at = usual.Begins(FloodPhase.Streets) + (seed % 97) / 97.0 * (usual.Begins(FloodPhase.After) - usual.Begins(FloodPhase.Streets));
+            double stopTakes = Math.Max(30, (usual.LevelAt(at) - 6.5) / 3), share = seed % 89 / 89.0;
+            var froms = new[]
+            {
+                new FloodStart(usual.LevelAt(at), usual.RateAt(at)),
+                new FloodStart(Disasters.Water.PutBackRules.Eased(usual.LevelAt(at), share),
+                               Disasters.Water.PutBackRules.EasedSpeed(usual.LevelAt(at), share, stopTakes)),
+                new FloodStart(20 + seed % 40, -0.3),
+            };
+            foreach (var from in froms)
+                foreach (var size in new[] { FloodSize.Mountain, FloodSize.Big, FloodSize.Beach })
+                {
+                    var next = new FloodPlan(seed + 1, size, 1, 90, 2, from);
+                    string what = $"{seed} {size} from {from.Level:F1}/{from.Speed:F2}";
+                    if (Math.Abs(next.LevelAt(0) - from.Level) > 0.001) wrong.Add($"{what}: a jump");
+                    double was = next.LevelAt(0), most = Math.Max(size == FloodSize.Mountain ? 1 : Math.Max(0.8, 0.4), -from.Speed) + 0.01;
+                    for (double t = 0.1; t < next.Begins(FloodPhase.After); t += 0.1)
+                    {
+                        double level = next.LevelAt(t);
+                        if (Math.Abs(level - was) / 0.1 > most || level < 6.5 - 1e-6) { wrong.Add($"{what}: {(level - was) * 10:F2} m/s at {t:F1}"); break; }
+                        was = level;
+                    }
+                }
+        }
+        _check("B792 Mountain is only ever asked for: Random never draws it, the world's settings don't offer it, the console's word gives it",
+               others <= 63 && !Regex.IsMatch(Source("Settings.cs"), "FloodSize\\.Mountain")
+               && FloodWords.TryRead(new[] { "mountain" }, out var words) && words.Size == FloodSize.Mountain, $"Random's highest {others:F1}");
+        _check("B793 Mountain: up to 224-225 at no more than 1 m/s, about 9 minutes up, and every hand-over goes on from the sea as it is",
+               wrong.Count == 0 && fastest <= FloodPlan.MountainSpeed + 1e-9 && rise is > 8.5 and < 10 && whole < 18,
+               $"fastest {fastest:F3}, up in {rise:F1} min, over in {whole:F1}; {wrong.Count} " + string.Join("; ", wrong.Take(4)));
+
+        var cellars = new[]
+        {
+            "WobblyIsland_Special_HauntedHouse_Basement/Mission Lights/Off/AmbientTrigger",
+            "WobblyIsland_Special_Sewer_Puzzle_MountainWaterTap/AmbientCollider", "WobblyIsland_Special_Mine/Ambient_Light",
+        };
+        _check("B795 the three cellars over the farm are on the dry list, the other Mission Lights aren't",
+               cellars.All(Disasters.Water.DryBoxes.Listed) && !Disasters.Water.DryBoxes.Listed("WobblyIsland_-8,7/Mission Lights/Off/Ambient Trigger"), "");
+
+        const string name = "B791 at 225 every road point has a stop over peak + 3, and no water or run-up reaches it";
+        var roads = FloodTests.Roads();
+        if (roads == null || roads.Count == 0)
+        {
+            Console.WriteLine($"SKIP {name}: WW_SCAN names no scan of the island");
+            return;
+        }
+        var all = Disasters.Water.SafeGround.Stops;
+        var used = new HashSet<int>();
+        int bad = 0;
+        for (double peak = 224; peak <= 225.0001; peak += 0.1)
+            foreach (var p in roads)
+            {
+                int i = Disasters.Water.SafeGround.Choose(p.X, p.Y, p.Z, peak);
+                if (p.Y >= peak + 3) bad += i < 0 ? 0 : 1;
+                else if (i < 0 || !(all[i].Y > peak + 3)) bad++;
+                else used.Add(i);
+            }
+        Disasters.Weather.SeaDepth.Load();
+        // The ground at both is over the level; a wave runs up 2 m at most, and both stand more than that over it.
+        double wet = used.Count == 0 ? 99 : used.Max(i => Disasters.Weather.SeaDepth.At(all[i].X, all[i].Z, 225));
+        _check(name, bad == 0 && used.Count > 0 && wet <= 0 && used.All(i => all[i].Y - 225 > 2),
+               $"{bad} wrong, to {string.Join(" and ", used.Select(i => $"y {all[i].Y:F0}"))}, water there at 225: {wet:F2} m");
     }
 
     private static string Source(string name)
@@ -91,7 +180,7 @@ internal static class SummonTests
         _check("B787 saved sizes: Small becomes Medium, the others stay",
                got == "Random>Random Small>Medium Medium>Medium Big>Big Beach>Beach", got);
         var names = FloodChoice.Sizes.Select(FloodTexts.SizeName).ToArray();
-        _check("B787 the sizes' names", string.Join(", ", names) == "Random, Beach (small), City (medium), Farm (big)", string.Join(", ", names));
+        _check("B787 the sizes' names", string.Join(", ", names) == "Random, Beach (small), City (medium), Farm (big), Mountain (huge)", string.Join(", ", names));
     }
 
     private static void Longer()

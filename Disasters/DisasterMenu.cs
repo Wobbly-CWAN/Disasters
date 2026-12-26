@@ -49,7 +49,8 @@ namespace Disasters
                 return;
             }
             ModMenu.Close(player);
-            ModNotify.Prompt(Plugin.Instance, player, FloodTexts.QuestionTitle, FloodTexts.Question,
+            ModNotify.Prompt(Plugin.Instance, player, FloodTexts.QuestionTitle,
+                             wish.Size == FloodSize.Mountain ? FloodTexts.QuestionMountain : FloodTexts.Question,
                              new[] { FloodTexts.Start, FloodTexts.NotNow }, answer =>
                              {
                                  // Asked again: things may have changed while the question stood.

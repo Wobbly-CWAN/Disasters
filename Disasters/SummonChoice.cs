@@ -17,7 +17,7 @@ namespace Disasters
     internal sealed class FloodChoice
     {
         /// <summary>The heights a player can pick, in the rows' order. Small is only Random's.</summary>
-        internal static readonly FloodSize[] Sizes = { FloodSize.Random, FloodSize.Beach, FloodSize.Medium, FloodSize.Big };
+        internal static readonly FloodSize[] Sizes = { FloodSize.Random, FloodSize.Beach, FloodSize.Medium, FloodSize.Big, FloodSize.Mountain };
         private static readonly double[] Strengths = { 1.3, 2, 3 }, Lengths = { 2, 1, 0.5 }, Stays = { 90, 180, 300, 600 };
 
         /// <summary>What a saved size becomes: an old Small flooded the city too, so no world's flood gets smaller.</summary>

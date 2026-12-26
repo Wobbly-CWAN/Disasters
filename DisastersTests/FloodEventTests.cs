@@ -446,7 +446,7 @@ internal static class FloodEventTests
             .Where(f => f.IsLiteral).Select(f => (f.Name, Text: (string)f.GetRawConstantValue())).ToList();
         var wrong = texts.Where(t => t.Text.Length > 90 || t.Text.Any(c => c < 32 || c > 126)).Select(t => t.Name).ToList();
         // The question is a sentence in a window; all else here is a headline, a button or a refusal.
-        wrong.AddRange(texts.Where(t => t.Name != nameof(FloodTexts.Question) && t.Text.EndsWith(".")).Select(t => t.Name + " ends in a full stop"));
+        wrong.AddRange(texts.Where(t => t.Name != nameof(FloodTexts.Question) && t.Name != nameof(FloodTexts.QuestionMountain) && t.Text.EndsWith(".")).Select(t => t.Name + " ends in a full stop"));
         // The menu button's help is two sentences, so longer than a headline.
         foreach (double length in new[] { 0.5, 1, 2 })
         {

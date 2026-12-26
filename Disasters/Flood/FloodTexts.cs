@@ -33,6 +33,7 @@ namespace Disasters.Flood
 
         internal const string QuestionTitle = "Summon a flood?";
         internal const string Question = "Someone is on a job. The water can make it fail.";
+        internal const string QuestionMountain = "Someone is on a job. The whole island goes under, so it can fail.";
         internal const string Start = "Start the flood";
         internal const string NotNow = "Not now";
 
@@ -50,7 +51,8 @@ namespace Disasters.Flood
         /// <summary>A flood's size by the place it reaches, on the summon page and in the world's settings. A world not yet
         /// carried over may still hold Small.</summary>
         internal static string SizeName(FloodSize size) =>
-            size == FloodSize.Random ? "Random" : size == FloodSize.Beach ? "Beach (small)" : size == FloodSize.Big ? "Farm (big)" : "City (medium)";
+            size == FloodSize.Random ? "Random" : size == FloodSize.Beach ? "Beach (small)" : size == FloodSize.Big ? "Farm (big)"
+            : size == FloodSize.Mountain ? "Mountain (huge)" : "City (medium)";
 
         /// <summary>The button's help. The minutes go by the "Flood length" setting.</summary>
         internal static string Help(double length)
