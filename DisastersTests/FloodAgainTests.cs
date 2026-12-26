@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Disasters;
 using Disasters.Flood;
 using Disasters.Water;
@@ -27,6 +28,101 @@ internal static class FloodAgainTests
         CutShort();
         Seas();
         Cleaned();
+        Refused();
+        Sources();
+        Timer();
+        Shared();
+        Fits();
+    }
+
+    // B857
+    private static void Refused()
+    {
+        var wrong = new List<string>();
+        var fine = new FloodFacts { Active = true, Island = true, Floods = true, Mapped = true, Player = new TargetPlayer { HasPosition = true } };
+        foreach (var (name, goingDown, puttingBack) in new[] { ("the fall", true, false), ("a stop", true, false), ("the put-back", true, true) })
+            foreach (bool asked in new[] { false, true })
+            {
+                var f = fine;
+                f.Live = f.HighWaterOn = true;
+                f.GoingDown = goingDown;
+                f.PuttingBack = puttingBack;
+                f.Asked = asked;
+                if ((FloodRefusals.Of(f) == null) != asked) wrong.Add($"{(asked ? "a player" : "by itself")} in {name}: {FloodRefusals.Of(f)}");
+            }
+        var waiting = fine;
+        waiting.Asked = waiting.Live = waiting.HighWaterOn = true;
+        if (FloodRefusals.Of(waiting) != FloodTexts.Already) wrong.Add("with one asked for: " + FloodRefusals.Of(waiting));
+        if (!Outside("Flood/FloodEvent.cs").Contains("GoingDown = _asked == null && _run != null && _run.GoesDown,")) wrong.Add("the fact");
+        _check("B857 a player may summon from the fall on, in a stop and in the put-back; none comes by itself then", wrong.Count == 0,
+               string.Join("; ", wrong));
+    }
+
+    private static string Outside(string name)
+    {
+        using var stream = typeof(FloodAgainTests).Assembly.GetManifestResourceStream("rule/outside/" + name);
+        return stream == null ? "" : new System.IO.StreamReader(stream).ReadToEnd();
+    }
+
+    // B858
+    private static void Sources()
+    {
+        string flood = Outside("Flood/FloodEvent.cs");
+        int from = flood.IndexOf("private static void TakeOver()", StringComparison.Ordinal);
+        int to = flood.IndexOf("private static void Started(", StringComparison.Ordinal);
+        string body = from < 0 || to < from ? "" : flood.Substring(from, to - from);
+        var called = new[] { "HighWater.Begin", "Guard.", "Floaters.Begin", "Mess.Begin" }.Where(body.Contains).ToList();
+        var all = typeof(FloodAgainTests).Assembly.GetManifestResourceNames().Where(n => n.StartsWith("rule/", StringComparison.Ordinal));
+        int resumes = all.Sum(n => Regex.Matches(Outside(n.Substring("rule/outside/".Length)), @"HighWater\.Resume\(").Count);
+        _check("B858 taking over begins nothing anew, and nothing else resumes the high water",
+               body.Contains("HighWater.Resume()") && called.Count == 0 && resumes == 1, $"{resumes} calls; {string.Join(" ", called)}");
+    }
+
+    // B861: three floods in a row with hand-overs are one live stretch to the timer.
+    private static void Timer()
+    {
+        var shares = new[] { 1.0, 1, 1 };
+        var timer = new DisasterTimer(21, 1.0, 0.1);
+        timer.NoRest();
+        double average = DisasterTimer.Average(Pace.Sometimes), waited = timer.Waited, passed = 0;
+        int came = 0;
+        for (int flood = 0; flood < 3; flood++)
+            for (int s = 0; s < 400; s++, passed++)
+                if (timer.Tick(1, Pace.Sometimes, true, true, shares, _ => true) != null) came++;
+        bool kept = Math.Abs(timer.Waited - waited - passed / average) < 1e-9 && timer.Resting == DisasterTimer.Rest;
+        timer.Due();
+        int after = 0;
+        while (after < 1000 && timer.Tick(1, Pace.Sometimes, true, false, shares, _ => true) == null) after++;
+        _check("B861 three floods in a row: the wait is as it was, 300 s of rest from the last end",
+               came == 0 && kept && Math.Abs(after + 1 - DisasterTimer.Rest) <= 1, $"{came} came, rest {after + 1} s");
+    }
+
+    // B862
+    private static void Shared()
+    {
+        var wrong = new List<string>();
+        var none = new VortexEntry[0];
+        var plan = TornadoPlan.Summon(3, TornadoKind.Normal, new Point2(0, 0), 0);
+        var tornado = new[] { new VortexEntry { Plan = plan, Born = 0 } };
+        foreach (double level in new[] { 60.0, 20 })
+        {
+            var old = new FloodRun(new FloodPlan(3, FloodSize.Big), 5);
+            while (old.Phase < FloodPhase.Fall) old.Step(1);
+            var next = new FloodRun(new FloodPlan(4, FloodSize.Beach, 1, 90, 2, new FloodStart(level, old.Speed)), 1);
+            double after = FlyingPlan.BreakAge(plan) + 100;
+            if (StormShare.Wanted(none, 0, old.StormWanted)) wrong.Add("wanted in the fall");
+            if (!StormShare.Wanted(none, 0, next.StormWanted)) wrong.Add($"not wanted again at {level}");
+            if (!StormShare.Wanted(tornado, after, next.StormWanted)) wrong.Add("not beside an old tornado");
+            if (!StormShare.Wanted(tornado, 1, old.StormWanted) || !StormShare.Wanted(tornado, 1, next.StormWanted)) wrong.Add("not with a tornado");
+        }
+        _check("B862 a hand-over in the fall wants the storm at once", wrong.Count == 0, string.Join("; ", wrong.Distinct()));
+    }
+
+    // B864
+    private static void Fits()
+    {
+        var long_ = new[] { FloodTexts.GoesOnHelp, FloodTexts.Already }.Where(t => t.Length > 40).ToList();
+        _check("B864 the new help lines fit", long_.Count == 0, string.Join(" | ", long_));
     }
 
     // B855

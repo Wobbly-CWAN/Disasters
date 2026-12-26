@@ -23,6 +23,11 @@ namespace Disasters.Flood
         internal const string Job = "The flood goes on. This job may fail";
         internal const string Joined = "The island is flooding. Get to high ground";
 
+        internal const string AgainSirens = "Sirens! The water will rise again. Get to high ground";
+        internal const string Again = "The water will rise again. Get to high ground";
+        internal const string Lower = "The water goes down, but not all the way";
+        internal const string GoesOnHelp = "It goes on from the water's level now";
+
         internal const string Button = "Summon flood";
         internal const string TornadoBeside = "With the flood on, a slow PC may stutter";
 
@@ -36,7 +41,7 @@ namespace Disasters.Flood
         internal const string Off = "Floods are off in this world";
         internal const string Failed = "The flood stopped after an error. Load the world again to try again";
         internal const string NoMap = "The map of the sea bed didn't load";
-        internal const string Already = "It's already flooding";
+        internal const string Already = "Wait until the water goes down";
         internal const string Clearing = "The last flood is still being cleared up";
         internal const string NoPosition = "Wait until you are in the world";
         internal const string Dead = "Wait until you are back on your feet";

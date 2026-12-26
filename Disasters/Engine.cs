@@ -694,7 +694,7 @@ namespace Disasters
             if (Clock.Now < _nextRefresh) return;
             _nextRefresh = Clock.Now + 0.5;
             string refusal = Refusal(null) + "|" + Refusal(null, TornadoKind.Super) + "|" + FloodEvent.Refusal(null) + "|" + FloodEvent.Live
-                + "|" + PlayerCatch.Protected;
+                + "|" + PlayerCatch.Protected + "|" + FloodEvent.GoesOn;
             // Stop all is greyed by the phase, the summon buttons by their refusals.
             if (Phase == _shownPhase && refusal == _refusal) return;
             _shownPhase = Phase;
