@@ -146,7 +146,7 @@ namespace DisastersSelfTest
             Info($"DATA J2 the flood took {Time.realtimeSinceStartup - t0:F0} s, highest {highest:F2}; told: {string.Join(" | ", F4Told)}");
             Check("J2 the flood ends by itself, phases in order", FloodEvent.Run == null && phases.SequenceEqual(new[] { FloodPhase.Warning,
                   FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall, FloodPhase.After }), string.Join(" ", phases));
-            Check("J2 the peak is 43.3 to 44.5", highest > 43.1 && highest < 44.7, $"{highest:F2}");
+            Check("J2 the peak is 43 to 45", highest > 42.8 && highest < 45.2, $"{highest:F2}");
             var off = new Outcome();
             yield return Until(() => !Wet.HighWater.On, 130f, off);
             Check("J2 high water is off and the sea is flat", off.Ok && Math.Abs(ModSea.Level - F23Flat) < 0.01, $"level {ModSea.Level:F2}");

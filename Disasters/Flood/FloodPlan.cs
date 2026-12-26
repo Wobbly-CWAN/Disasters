@@ -37,6 +37,16 @@ namespace Disasters.Flood
         private const double Push = 0.5;
         private const double Swing = 0.15, SwingTime = 45, Surge = 0.6, Surge1 = 2 * Math.PI / 40, Surge2 = 2 * Math.PI / 67;
 
+        /// <summary>The lowest and highest peak of a size, drawn evenly between for each flood. Small is what Random draws for
+        /// "the city's streets". A beach one stays under the village's lowest road (20.4), and every other is over the city's
+        /// streets (39.3 to 40).</summary>
+        internal static (double Low, double High) Peaks(FloodSize size) =>
+            size == FloodSize.Mountain ? (200, Highest) : size == FloodSize.Big ? (60, 70) : size == FloodSize.Medium ? (45, 55)
+            : size == FloodSize.Beach ? (15, 20.3) : (43, 45);
+
+        /// <summary>The middle of a size's range, for how long one takes.</summary>
+        internal static double Middle(FloodSize size) => (Peaks(size).Low + Peaks(size).High) / 2;
+
         /// <summary>The size drawn, never Random.</summary>
         internal readonly FloodSize Size;
         internal readonly double Peak, Streets;
@@ -54,18 +64,18 @@ namespace Disasters.Flood
         /// <param name="length">The "Flood length" setting, 0.5 to 2.</param>
         /// <param name="high">Seconds it stays at its peak.</param>
         /// <param name="waves">The strength of storm it asks of the sea.</param>
-        internal FloodPlan(uint seed, FloodSize size, double length = 1, double high = High, double waves = 2, FloodStart? from = null)
+        internal FloodPlan(uint seed, FloodSize size, double length = 1, double high = High, double waves = 2, FloodStart? from = null,
+                           double? peak = null)
         {
             _high = high;
             _waves = waves;
             var rng = new Rng(seed);
             double draw = rng.Next01();
             Size = size != FloodSize.Random ? size : draw < 0.6 ? FloodSize.Small : draw < 0.85 ? FloodSize.Medium : FloodSize.Big;
-            // A beach one stays under the village's lowest street (21.3). Every other is over the city's streets (39.3 to 40);
-            // a small one stays 3 m under the stop at 48.4, a medium one under 52.5, a big one under 66.3, a
-            // mountain one under the snow village's at 228.9 and 247.3.
-            Peak = Math.Min(Highest, Size == FloodSize.Mountain ? rng.Range(224, Highest) : Size == FloodSize.Big ? rng.Range(61, 63) : Size == FloodSize.Medium ? rng.Range(47.5, 49.3)
-                            : Size == FloodSize.Beach ? rng.Range(18, 19.5) : rng.Range(43.3, 44.5));
+            // Always drawn, so that the rest of the flood is the same with a peak given.
+            var (low, top) = Peaks(Size);
+            double drawn = rng.Range(low, top);
+            Peak = Math.Min(Highest, peak ?? drawn);
             Streets = Size == FloodSize.Beach ? BeachStreets : CityStreets;
             _phase1 = rng.Range(0, 2 * Math.PI);
             _phase2 = rng.Range(0, 2 * Math.PI);

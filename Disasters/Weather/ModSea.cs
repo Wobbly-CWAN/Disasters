@@ -24,7 +24,7 @@ namespace Disasters.Weather
         /// time.</summary>
         internal static void Settle(bool ignoreWeather, double seconds) => Sea.Settle(ignoreWeather, seconds);
 
-        /// <summary>The whole sea to this height, -1.5 to 63; in the physics step. False if the game's sea tiles aren't there.
+        /// <summary>The whole sea to this height, -1.5 to 225; in the physics step. False if the game's sea tiles aren't there.
         /// </summary>
         internal static bool Raise(double level) => RaisedSea.Raise(level);
 

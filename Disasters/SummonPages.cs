@@ -24,7 +24,9 @@ namespace Disasters
             var choice = SummonChoices.Flood(player.LocalPlayerId);
             var world = Settings.FloodSize.Value;
             var wish = choice.Wish(world, Settings.FloodLength.Value);
-            var plan = new FloodPlan(0, wish.Size, wish.Length, wish.High, wish.Waves, FloodEvent.Now);
+            // The minutes for the middle of the size's range; Random's are mostly the city's.
+            var usual = wish.Size == FloodSize.Random ? FloodSize.Small : wish.Size;
+            var plan = new FloodPlan(0, usual, wish.Length, wish.High, wish.Waves, FloodEvent.Now, FloodPlan.Middle(usual));
             page.Info($"{Reaches(wish.Size)}. About {Math.Round(plan.Begins(FloodPhase.After) / 60):F0} minutes.");
 
             var refusal = FloodEvent.Refusal(player);
@@ -50,9 +52,9 @@ namespace Disasters
 
         private static string Reaches(FloodSize size) =>
             size == FloodSize.Random ? "Mostly the city's streets, sometimes more"
-            : size == FloodSize.Beach ? "The resort and the docks go under. The city stays dry"
+            : size == FloodSize.Beach ? "The resort and the docks flood. The city stays dry"
             : size == FloodSize.Big ? "Up to the farm. Only towers stick out"
-            : size == FloodSize.Mountain ? "The whole island goes under. Only the snow village stays dry"
+            : size == FloodSize.Mountain ? "Nearly the whole island. The snow village stays dry"
             : "Over the first floors in the city. The village goes under";
 
         internal static void Tornado(MenuPage page, TornadoKind kind)

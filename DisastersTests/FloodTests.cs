@@ -53,8 +53,7 @@ internal static class FloodTests
                     var plan = new FloodPlan(seed, size, length);
                     plans++;
                     if (size == FloodSize.Random) sizes[(int)plan.Size]++;
-                    double low = plan.Size == FloodSize.Big ? 61 : plan.Size == FloodSize.Medium ? 47.5 : plan.Size == FloodSize.Beach ? 18 : 43.3;
-                    double top = plan.Size == FloodSize.Big ? 63 : plan.Size == FloodSize.Medium ? 49.3 : plan.Size == FloodSize.Beach ? 19.5 : 44.5;
+                    var (low, top) = FloodPlan.Peaks(plan.Size);
                     if (plan.Peak < low || plan.Peak > top)
                         worst.Add($"{seed} {size}: peak {plan.Peak:F2}");
                     double over = plan.Begins(FloodPhase.After), before = plan.LevelAt(0), highest = 0;
@@ -140,11 +139,11 @@ internal static class FloodTests
                 last = Math.Min(last, plan.LevelAt(top) - plan.LevelAt(top - 60));
             }
         }
-        _check("B581 2,000 seeds: every peak at least 43.3, 3.3 m over a street, 1.2 m there for 150 s before the fall, a small rise ends with 1.2 m in 60 s",
-               lowest >= 43.3 && lowest - street >= 3.3 - 1e-9 && shortest >= 150 && last >= 1.2,
+        _check("B581 2,000 seeds: every peak at least 43, 3 m over a street, 1.2 m there for 150 s before the fall, a small rise ends with 1.2 m in 60 s",
+               lowest >= 43 && lowest - street >= 3 - 1e-9 && shortest >= 150 && last >= 1.2,
                $"lowest peak {lowest:F2}, {lowest - street:F1} m over the street, {shortest:F0} s, last minute {last:F2} m");
-        _check("B582 every small peak has 3 m to the stop at 48.4, every medium one to the stop at 52.5",
-               highSmall + 3 < 48.4 && highMedium + 3 < 52.5 && SafeGround.Stops.Any(s => Math.Abs(s.Y - 48.4) < 0.2)
+        _check("B582 every small peak has 3 m to the stop at 48.4",
+               highSmall + 3 < 48.4 && SafeGround.Stops.Any(s => Math.Abs(s.Y - 48.4) < 0.2)
                && SafeGround.Stops.Any(s => Math.Abs(s.Y - 52.5) < 0.2), $"small {highSmall:F2}, medium {highMedium:F2}");
     }
 
@@ -576,7 +575,7 @@ internal static class FloodTests
                $"{village.Count} points, {high} over y 100; at 42: {counts}");
 
         int bad = 0, moved = 0;
-        for (double peak = 25; peak <= 63; peak += 0.5)
+        for (double peak = 25; peak <= 70; peak += 0.5)
             foreach (var p in roads)
             {
                 int i = SafeGround.Choose(p.X, p.Y, p.Z, peak);
