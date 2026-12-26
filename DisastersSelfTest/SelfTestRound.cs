@@ -60,6 +60,7 @@ namespace DisastersSelfTest
                 { "bridge", (() => BridgeSection(), 1400f) },
                 { "highwater", (HighWaterRun, 1100f) },
                 { "shorecost", (() => ShoreSection("SH7"), 300f) },
+                { "land", (LandSection, 1500f) },
                 { "flood5", (Flood5, 1500f) },
                 { "often", (() => OftenSection(), 240f) },
                 { "tcars", (LostSection, 600f) },

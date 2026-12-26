@@ -271,14 +271,14 @@ internal static class FloodTests
     // A place in a street the plan calls a median one, with the sea's waves running along +z.
     private static Disasters.Weather.ShorePoint Street(double depth, double open, double way) => new Disasters.Weather.ShorePoint
     {
-        Depth = depth, Open = open, Off = ShoreMap.Far, Way = way, Reach = 0.7, Wz = 1, Ways = true,
+        Depth = depth, Open = open, Off = ShoreMap.Far, Way = way, Reach = 0.7, Wz = 1, Ways = true, Level = 44, Swell = 0.7,
     };
 
     // The waves over flooded land, the drawn sea's and the boats': plan-shore-spout 3.2.
     private static void OverLand()
     {
         var wrong = new List<string>();
-        double most = 0, mostShallow = 0, crest = 0;
+        double crest = 0;
         foreach (double height in new[] { 2.5, 5.0, 12 })
         {
             var sea = new SeaShape(height, 1);
@@ -286,35 +286,26 @@ internal static class FloodTests
                 foreach (double depth in new[] { 0.3, 1.0, 2, 7, 18 })
                 {
                     var places = new Random(1);
-                    double sum = 0, squares = 0, top = 0;
+                    double top = double.MinValue;
                     const int Samples = 20000;
                     for (int i = 0; i < Samples; i++)
                     {
                         sea.At(places.NextDouble() * 2000 - 1000, places.NextDouble() * 2000 - 1000, places.NextDouble() * 2000,
                                Street(depth, open, places.NextDouble() * 1000), null, out var p);
-                        sum += p.Y;
-                        squares += p.Y * p.Y;
                         top = Math.Max(top, p.Y);
                     }
-                    double cap = Math.Min(0.8 * depth, 2.2), high = 4 * Math.Sqrt(Math.Max(0, squares / Samples - sum / Samples * (sum / Samples)));
-                    most = Math.Max(most, high / cap);
-                    bool fine = high > 0 && high <= 1.3 * cap;
-                    if (depth <= 2)
-                    {
-                        mostShallow = Math.Max(mostShallow, high / cap);
-                        crest = Math.Max(crest, top / cap);
-                        fine &= high <= 1.1 * cap && top <= cap;
-                    }
-                    if (!fine) wrong.Add($"H {height} open {open} depth {depth}: {high / cap:F2} and crest {top / cap:F2} of the cap");
+                    // Plan-land-waves' cap, with the run-up in water under 3 m.
+                    double cap = 0.8 * depth + Math.Min(0.3 * depth, 1.2) + (depth < 3 ? 1.2 : 0);
+                    crest = Math.Max(crest, top / cap);
+                    if (!(top > 0 && top <= cap)) wrong.Add($"H {height} open {open} depth {depth}: crest {top:F2} for {cap:F2}");
                 }
         }
-        _check("B472 the waves over flooded ground keep to 0.8 x depth and 2.2 m", wrong.Count == 0,
-               wrong.Count == 0 ? $"of the cap: {most:F2}, to 2 m {mostShallow:F2}, crests {crest:F2}" : string.Join("; ", wrong.Take(5)));
+        _check("B472 the waves over flooded ground keep to 0.8 x depth, the street's own share and the run-up", wrong.Count == 0,
+               wrong.Count == 0 ? $"crests to {crest:F2} of the cap" : string.Join("; ", wrong.Take(5)));
 
         var twelve = new SeaShape(12, 1);
         var rnd = new Random(2);
-        double all = 0, allSquares = 0, steep = 0;
-        int n = 0;
+        double steep = 0, crests = 0, troughs = 0;
         var moved = new List<double>();
         for (int place = 0; place < 400; place++)
         {
@@ -323,22 +314,36 @@ internal static class FloodTests
             for (int step = 0; step <= 60; step++)
             {
                 twelve.At(x, z, from + 0.05 * step, Street(2, 0.25, x), null, out var p);
-                all += p.Y;
-                allSquares += p.Y * p.Y;
-                n++;
                 slope = Math.Max(slope, Math.Sqrt(p.Gx * p.Gx + p.Gz * p.Gz));
                 low = Math.Min(low, p.Y);
                 top = Math.Max(top, p.Y);
             }
             steep += Math.Atan(slope) * 180 / Math.PI;
+            crests = Math.Max(crests, top);
+            troughs = Math.Min(troughs, low);
             moved.Add(top - low);
         }
         moved.Sort();
-        double inland = 4 * Math.Sqrt(allSquares / n - all / n * (all / n));
         steep /= moved.Count;
-        _check("B487 waves in 2 m of water in a street: 1.1 to 1.4 m high, over 3 degrees steep within 3 s, a crate moves over 0.25 m",
-               inland >= 1.1 && inland <= 1.4 && steep > 3 && moved[moved.Count / 2] > 0.25,
-               $"{inland:F2} m high, {steep:F1} degrees, moves {moved[moved.Count / 2]:F2} m");
+        // The heights at the plan's square, (-157, -225), with the level set for 2 m of water there.
+        Disasters.Weather.SeaDepth.Shore(-157, -225, 59, out var square);
+        double at = 59 - square.Depth + 2;
+        Sea.SetLevel(at);
+        ShoreMap.Build(at);
+        Disasters.Weather.SeaDepth.Shore(-157, -225, at, out square);
+        var sixteen = new SeaShape(16, 1);
+        crests = troughs = 0;
+        for (double t = 0; t < 300; t += 0.2)
+        {
+            double y = sixteen.HeightAt(-157, -225, t, square);
+            crests = Math.Max(crests, y);
+            troughs = Math.Min(troughs, y);
+        }
+        Sea.SetLevel(Sea.Flat);
+        ShoreMap.Build(Sea.Flat);
+        _check("B487 waves in 2 m of water in a street: crest 2.05 and trough -1.1 m, over 3 degrees steep within 3 s, a crate moves over 0.25 m",
+               Math.Abs(crests / 2.05 - 1) <= 0.1 && Math.Abs(troughs / -1.1 - 1) <= 0.1 && steep > 3 && moved[moved.Count / 2] > 0.25,
+               $"{square.Depth:F2} m deep: crest {crests:F2}, trough {troughs:F2} m, {steep:F1} degrees, moves {moved[moved.Count / 2]:F2} m");
     }
 
     private static void Shore()
