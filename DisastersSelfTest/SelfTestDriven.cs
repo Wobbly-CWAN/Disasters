@@ -17,13 +17,6 @@ namespace DisastersSelfTest
         private PlayerVehicle _driven;
         private static bool _floor;
 
-        private enum RoadTest { NoKnockout }
-
-        private static class NeverKnocked
-        {
-            internal static bool On(RoadTest rule) => rule == RoadTest.NoKnockout;
-        }
-
         private IEnumerator Driven()
         {
             yield return Ready();
@@ -32,7 +25,7 @@ namespace DisastersSelfTest
             yield return DrivenDone();
             yield return Guard("B80 a driver who keeps going", MovingDriver(), 150f);
             yield return DrivenDone();
-            yield return Guard("B80 a driver under no knockout", KeptDriver(), 120f);
+            yield return Guard("B80 a driver under no knockout", CheatingDriver(), 120f);
             yield return DrivenDone();
             _aimKind = TornadoKind.Super;
             try { yield return Guard("B152 a super throws a car with its driver", SuperThrownDriver(), 220f); }
@@ -352,24 +345,25 @@ namespace DisastersSelfTest
             else Check($"{id} a driver who drives off is dragged and then lifted", dragged && lifted, $"dragged {dragged}, lifted {lifted}, drove {driving:F1} s");
         }
 
-        private IEnumerator KeptDriver()
+        private IEnumerator CheatingDriver()
         {
             TornadoPlan plan = null;
             yield return InThePath(Across, (p, at) => plan = p, 0f);
             if (!_driven) yield break;
-            _cheats = PlayerCatch.NoKnockout.Rules;
-            PlayerCatch.NoKnockout.Rules = () => typeof(NeverKnocked);
+            Check("B80 the knockout patch applies", RefuseKnockouts(), _noKnockout.Error);
             var from = _driven.transform.position;
-            bool held = false;
+            bool held = false, knocked = false;
             float moved = 0f;
             Engine.Start(plan, _lead);
             yield return Watching(35f, () =>
             {
+                knocked |= Character(0).GetRagdollController().IsKnockedout();
                 if (!_driven) return;
                 held |= HeldCar() != null;
                 moved = Mathf.Max(moved, Vector3.Distance(_driven.transform.position, from));
             });
-            Check("B80 under no knockout the car is left alone", !held && moved < 1f, $"held {held}, moved {moved:F1} m");
+            Check("B80 under no knockout the car is taken all the same, the driver never knocked out", held && moved > 5f && !knocked,
+                  $"held {held}, moved {moved:F1} m, knocked out {knocked}");
         }
     }
 }

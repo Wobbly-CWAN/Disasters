@@ -65,7 +65,6 @@ namespace Disasters
             var job = JobRules.Help(Jobs.Now());
             if (job != null) page.Info(job);
             if (FloodEvent.Live) page.Info(FloodTexts.TornadoBeside);
-            if (refusal == null && PlayerCatch.Protected) page.Info(PlayerCatch.ProtectedText);
 
             var start = page.AddButton("Start", Icons.Start, () =>
             {

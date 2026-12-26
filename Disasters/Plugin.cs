@@ -66,12 +66,16 @@ namespace Disasters
             Flood.FloodEvent.FixedStep();
             Water.HighWater.FixedStep();
             Water.Hanging.Step();
+            Water.Stalled.Step();
             Weather.WeatherModule.FixedUpdate();
             Cost.Add(Cost.Slot.Step, began);
         }
 
+        private void LateUpdate() => Water.Stalled.Late();
+
         private void OnDestroy()
         {
+            Water.Stalled.Forget();
             Flood.FloodEvent.Quit();
             Engine.End();
             NearView.End();

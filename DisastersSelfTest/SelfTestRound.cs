@@ -72,6 +72,7 @@ namespace DisastersSelfTest
                 { "swim", (() => SwimSection(), 600f) },
                 // About 7 minutes.
                 { "mountain", (() => MountainSection(), 900f) },
+                { "fairplay", (() => FairPlay(), 600f) },
                 // Summon, hang and the floods summoned one after another: about 9 minutes.
                 { "floods", (FloodsSection, 900f) },
             };

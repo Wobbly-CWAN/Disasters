@@ -17,7 +17,6 @@ namespace DisastersSelfTest
     {
         private PatchGroup _noKnockout, _steering;
         private int _groups;   // a patch group's name can't be used twice in one launch
-        private Func<Type> _cheats;
         private GameObject _roof;
         private static PlayerCharacterMovement _steered;
         private static Vector3 _steer;
@@ -32,8 +31,6 @@ namespace DisastersSelfTest
             yield return Guard("B16 B17 cover", UnderCover(), 150f);
             yield return PlayerDone();
             yield return Guard("B18 no knockout", KnockoutBlocked(), 90f);
-            yield return PlayerDone();
-            yield return Guard("B18 no knockout rule, from afar", RuleFromAfar(), 120f);
             yield return PlayerDone();
             yield return Guard("B64 outer ring", OuterRing(), 90f);
             yield return PlayerDone();
@@ -78,8 +75,6 @@ namespace DisastersSelfTest
             _noKnockout?.Harmony.UnpatchSelf();
             _steering?.Harmony.UnpatchSelf();
             _noKnockout = _steering = null;
-            if (_cheats != null) PlayerCatch.NoKnockout.Rules = _cheats;
-            _cheats = null;
             _steered = null;
             if (_roof) Object.Destroy(_roof);
         }
@@ -392,6 +387,14 @@ namespace DisastersSelfTest
 
         private static bool RefuseKnockout() => false;
 
+        // As the Cheats Menu's "No knockouts" does it; a test copy may not have that mod.
+        private bool RefuseKnockouts()
+        {
+            _noKnockout = ModPatches.Group(this, $"test no knockout {_groups++}", g => g.Patch(g.Method(typeof(RagdollController), "Knockout"),
+                prefix: new HarmonyMethod(typeof(SelfTest), nameof(RefuseKnockout))));
+            return _noKnockout.Active;
+        }
+
         private IEnumerator KnockoutBlocked()
         {
             var spot = Vector3.zero;
@@ -399,50 +402,13 @@ namespace DisastersSelfTest
             // Already over the player when it starts: the outer ring before a first refusal is another matter.
             var plan = PlanAt(spot, 45, 0, 8f, (at, p) => Open(at), out var meets);
             yield return Stand(meets);
-            _noKnockout = ModPatches.Group(this, "test no knockout", g => g.Patch(g.Method(typeof(RagdollController), "Knockout"),
-                prefix: new HarmonyMethod(typeof(SelfTest), nameof(RefuseKnockout))));
-            Check("B18 the knockout patch applies", _noKnockout.Active, _noKnockout.Error);
+            Check("B18 the knockout patch applies", RefuseKnockouts(), _noKnockout.Error);
             uint id = IdOfPlayer(0);
             var from = Hip();
             var seen = new Touched();
             Engine.Start(plan, _lead);
             yield return Watching(10f, () => seen.Look(id, 0, from));
-            Check("B18 no knockout: moved under 0.5 m", seen.Lifts == 0 && !seen.Knocked && seen.Moved < 0.5f, seen.ToString());
-        }
-
-        // Stands in for the Cheats Menu's class, which a test copy may not have, so the mod's own lookup is what runs.
-        private enum TestRule { NoKnockout }
-
-        private static class TestCheats
-        {
-            internal static bool On(TestRule rule) => rule == TestRule.NoKnockout;
-        }
-
-        private IEnumerator RuleFromAfar()
-        {
-            var spot = Vector3.zero;
-            yield return OpenSpot(at => spot = at);
-            var plan = PlanAt(spot, 45, 16, 8f, (at, p) => Open(at), out var meets);
-            yield return Stand(meets);
-            _cheats = PlayerCatch.NoKnockout.Rules;
-            PlayerCatch.NoKnockout.Rules = () => typeof(TestCheats);
-            uint id = IdOfPlayer(0);
-            var from = Hip();
-            var seen = new Touched();
-            Engine.Start(plan, _lead);
-            float inRing = 0f;
-            yield return Watching(30f, () =>
-            {
-                seen.Look(id, 0, from);
-                if (Engine.Vortexes.Count == 0) return;
-                var twister = ObjectCatch.Twister(Engine.Vortexes[0]);
-                var at = Hip();
-                if (ObjectCatch.Active(Engine.Vortexes[0])
-                    && Catch.Distance(twister, new V3(at.x, at.y, at.z)) <= Catch.PullRadius(CatchKind.Player, twister)) inRing += Time.deltaTime;
-            });
-            Check("B18 the tornado came over the player", inRing > 2f, $"{inRing:F1} s inside its pull");
-            Check("B18 no knockout rule: never pushed, moved under 0.5 m", seen.Lifts == 0 && seen.Pushes == 0 && !seen.Knocked && seen.Moved < 0.5f,
-                  seen.ToString());
+            Check("B18 no knockout: lifted and thrown all the same, never knocked out", seen.Lifts > 0 && seen.Throws > 0 && !seen.Knocked, seen.ToString());
         }
 
         // Every layer but those the player's own colliders are on.
