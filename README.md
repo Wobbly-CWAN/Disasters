@@ -36,6 +36,8 @@ Not in a release yet. Rain and the game's storms, a tornado's storm among them, 
 
 Nothing but the water moves a boat: its height, slope and speed. Big boats feel heavy and move less than the water. A steep wave from the side can roll a boat over, and an empty one that lies upside down turns up again after a while. A boat that a tornado or another mod has claimed is left to it.
 
+**Big waves on land:** the storm's big waves now run in over flooded land. The deeper the water the higher they are, houses hold them back until the crest goes over the roof, and in a big flood the streets get the full sea.
+
 **People float** in these waves, on this PC's players. You ride them, breakers dunk you, and in a disaster's sea one can now and then drown you. The stick swims at less than half walking speed, someone knocked out wakes after a few seconds in the water or on a deck (longer while holding on to something), and a swimmer at a hull gets "Climb aboard" from any side, on the game's interact key. In calm water you sink as in the game, and `waveswim 0` makes that so in waves too. Loose things that float near you ride along.
 
 **The sea plane rides the waves too.** It climbs and leans with them, takes off from them and lands on them, and an empty one is held and anchored like a boat. In a full storm the waves can turn an empty one over, again and again.
