@@ -30,6 +30,7 @@ namespace DisastersSelfTest
             var size = Settings.FloodSize.Value;
             double time = Tuning.WaveTime;
             int tires = Settings.FloodSwim.Value;
+            double now = Tuning.WaveNow;
             PatchGroup keysPatch = null;
             try
             {
@@ -62,6 +63,9 @@ namespace DisastersSelfTest
                 var waves = new Outcome();
                 yield return Until(() => Sea.Waves && Sea.Height >= 1.0, 40f, waves);
                 Check($"{id} the storm raises the sea's waves", waves.Ok, $"waves {Sea.Waves}, height {Sea.Height:F2} m, drawn {Sea.Drawn}");
+                // The flood's own waves end as the water reaches its top (FloodPlan.WavesUntil), and the sea is flat 20 s later:
+                // the swim is in the same storm held up.
+                if (swim) Tuning.WaveNow = 2;
                 var eye = new Vector3(600f, 45f, -1180f);
                 yield return Teleport(new Vector3(649.6f, (float)ModSea.Level + 1f, -1259.9f));
                 yield return F4Shot($"{id}-flood", eye, new Vector3(649.6f, 13f, -1259.9f));
@@ -76,6 +80,9 @@ namespace DisastersSelfTest
                     Check($"{id} the player is alive for the swim", alive.Ok);
                     var open = new Vector3(OpenSea.x, (float)ModSea.Level, OpenSea.z - 30f);
                     var swimmer = PlayerAt(0);
+                    var full = new Outcome();
+                    yield return Until(() => Sea.Height >= 11, 40f, full);
+                    Check($"{id} the storm's full waves for the swim", full.Ok, $"height {Sea.Height:F2} m");
                     OnTheWave(open);
                     var ahead = new Spell();
                     yield return SwimSpell($"{id} forward", 30f, 1f, ahead);
@@ -140,6 +147,7 @@ namespace DisastersSelfTest
                 Settings.FloodSwim.Value = tires;
                 Settings.FloodSize.Value = size;
                 Tuning.WaveTime = time;
+                Tuning.WaveNow = now;
                 Sky.Off = off;
                 Time.captureFramerate = 0;
                 Unpin();
@@ -149,7 +157,7 @@ namespace DisastersSelfTest
 
         private sealed class Spell
         {
-            internal float Seconds, Died = -1f, Speed, Weight, Lowest = 99f, Under, Out = -1f;
+            internal float Seconds, Died = -1f, Speed, Weight, Lowest = 99f, Under, Out = -1f, Trough = 99f, Crest = -99f;
             internal int Steps, Floated;
             internal readonly System.Collections.Generic.List<string> Samples = new System.Collections.Generic.List<string>();
         }
@@ -212,6 +220,9 @@ namespace DisastersSelfTest
                     spell.Lowest = Mathf.Min(spell.Lowest, over);
                     under = over < -1f ? under + Time.fixedDeltaTime : 0f;
                     spell.Under = Mathf.Max(spell.Under, under);
+                    float wave = (float)(ModSea.Surface(head.x, head.z) - ModSea.Level);
+                    spell.Trough = Mathf.Min(spell.Trough, wave);
+                    spell.Crest = Mathf.Max(spell.Crest, wave);
                     var moved = hip - from;
                     moved.y = 0;
                     spell.Speed = moved.magnitude / Mathf.Max(spell.Seconds, 0.02f);
@@ -220,7 +231,7 @@ namespace DisastersSelfTest
                     {
                         next += 1f;
                         var line = $"t={spell.Seconds:F1} head {over:F2} hip {hip.y - (float)ModSea.Surface(hip.x, hip.z):F2} "
-                                   + $"crest {ModSea.Surface(head.x, head.z) - ModSea.Level:F2} headOverLevel {head.y - ModSea.Level:F2} "
+                                   + $"wave {wave:F2} sea {Sea.Height:F1} headOverLevel {head.y - ModSea.Level:F2} "
                                    + $"weight {SwimBody.Weight(player):F2} floats {SeaPeople.Floats(player)} "
                                    + $"ragdoll {(character.GetRagdollController().IsActiveRagdoll() ? "awake" : "down")} "
                                    + $"drowning {movement.bDrowning}, {SeaPeople.DownLine(player)}";
@@ -241,6 +252,10 @@ namespace DisastersSelfTest
         private void CheckSpell(string what, Spell spell)
         {
             var last = string.Join(" || ", spell.Samples.Skip(Math.Max(0, spell.Samples.Count - 5)));
+            // Without real waves under him the spell says nothing, so its other rows aren't given.
+            float moved = Mathf.Max(0, spell.Crest - spell.Trough);
+            Check($"{what}: the surface moved 4 m or more under him", moved >= 4, $"{spell.Trough:F2} to {spell.Crest:F2} m");
+            if (moved < 4 && spell.Died < 0) return;
             Check($"{what}: alive after it", spell.Died < 0,
                   spell.Died < 0 ? $"{spell.Seconds:F0} s" : $"died after {spell.Died:F1} s; {last}");
             Check($"{what}: the head never 1 m under for 2 s", spell.Steps > 0 && spell.Under < 2f,
@@ -263,7 +278,7 @@ namespace DisastersSelfTest
             Info($"DATA {id} under a crest: dropped {ModSea.Surface(open.x, open.z) - open.y:F2} m under the surface, crest found {crest.Ok}");
             var spell = new Spell();
             yield return SwimSpell($"{id} under a crest", 20f, 0f, spell, untilOut: true);
-            Info($"DATA {id} under a crest: head out after {spell.Out:F1} s (-1: never), lowest {spell.Lowest:F2} m, "
+            Info($"DATA {id} under a crest: waves {spell.Trough:F2} to {spell.Crest:F2} m, head out after {spell.Out:F1} s (-1: never), lowest {spell.Lowest:F2} m, "
                  + $"died {spell.Died:F1} (-1: no)");
         }
 
