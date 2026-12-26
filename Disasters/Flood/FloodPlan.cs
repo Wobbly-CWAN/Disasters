@@ -74,6 +74,9 @@ namespace Disasters.Flood
             _endTakes = Math.Max(0.001, takes);
         }
 
+        // A whole number of swings to a stay, so that the fall starts from the peak: 45 s with the usual 90.
+        private double SwingPeriod => _high / Math.Max(1, Math.Round(_high / SwingTime));
+
         /// <summary>The age a phase begins at, when nothing ends the flood early.</summary>
         internal double Begins(FloodPhase phase)
         {
@@ -130,7 +133,7 @@ namespace Disasters.Flood
                 case FloodPhase.Streets:
                     double u = Surged(t) / _whole;
                     return Streets + (Peak - Streets) * u * (1 - Push + Push * u);
-                case FloodPhase.High: return Peak - Swing * (1 - Math.Cos(2 * Math.PI * t / SwingTime)) / 2;
+                case FloodPhase.High: return Peak - Swing * (1 - Math.Cos(2 * Math.PI * t / SwingPeriod)) / 2;
                 case FloodPhase.Fall:
                     return t < _down ? Peak + (under - Peak) * t / _down : under + (Flat - under) * (t - _down) / _out;
                 default: return Flat;
@@ -154,7 +157,7 @@ namespace Disasters.Flood
                 case FloodPhase.Streets:
                     return (Peak - Streets) * (1 + Surge * (Math.Sin(Surge1 * t + _phase1) + Math.Sin(Surge2 * t + _phase2)) / 2) / _whole
                            * (1 - Push + 2 * Push * Surged(t) / _whole);
-                case FloodPhase.High: return -Swing * Math.PI / SwingTime * Math.Sin(2 * Math.PI * t / SwingTime);
+                case FloodPhase.High: return -Swing * Math.PI / SwingPeriod * Math.Sin(2 * Math.PI * t / SwingPeriod);
                 case FloodPhase.Fall: return t < _down ? (under - Peak) / _down : (Flat - under) / _out;
                 default: return 0;
             }
