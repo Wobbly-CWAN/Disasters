@@ -115,9 +115,12 @@ internal static class FloodEventTests
         Want("", true);
         Want("small x5 123", true, FloodSize.Small, 5, 123);
         Want("123 x5 small", true, FloodSize.Small, 5, 123);
-        Want("city x9", true, FloodSize.Small, 5);
+        Want("city x9", true, FloodSize.Medium, 5);
+        Want("beach", true, FloodSize.Beach);
+        Want("farm x2", true, FloodSize.Big, 2);
+        Want("beach farm", false);
         Want("x2 city big", true, FloodSize.Big, 2);
-        Want("city", true, FloodSize.Small);
+        Want("city", true, FloodSize.Medium);
         Want("small city x5", true, FloodSize.Small, 5);
         Want("city city", false);
         Want("village", false);
