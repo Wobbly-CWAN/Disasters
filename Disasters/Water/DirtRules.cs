@@ -73,6 +73,20 @@ namespace Disasters.Water
         }
 
         /// <summary>A cell's stain, unless it was cleaned up already.</summary>
+        /// <summary>Every cleaned cell under the level is forgotten.</summary>
+        /// <param name="at">The height of each cell in <paramref name="cleaned"/>.</param>
+        internal static void Uncleaned(HashSet<(int, int)> cleaned, Dictionary<(int, int), float> at, double level)
+        {
+            var under = new List<(int, int)>();
+            foreach (var pair in at)
+                if (pair.Value < level) under.Add(pair.Key);
+            foreach (var cell in under)
+            {
+                at.Remove(cell);
+                cleaned.Remove(cell);
+            }
+        }
+
         internal static bool Lay(uint seed, int x, int z, ICollection<(int, int)> cleaned, out Patch patch)
         {
             patch = default;

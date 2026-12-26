@@ -111,6 +111,22 @@ namespace Disasters.Water
             }
         }
 
+        /// <summary>The sea was going down and won't: whoever raised it gives the level again.</summary>
+        internal static bool Resume()
+        {
+            if (!On || _back != null || _broke != null || _failed) return false;
+            _stopFrom = -1f;
+            // Only its flags: what floats stays.
+            Debris.Begin();
+            Mess.Resume();
+            Hanging.NewWater();
+            return true;
+        }
+
+        /// <summary>Metres a second while "Stop all" takes it down, else 0.</summary>
+        internal static double StopSpeed =>
+            _stopFrom < 0f ? 0 : PutBackRules.EasedSpeed(_stopLevel, (Time.fixedTime - _stopFrom) / StopOver, StopOver);
+
         /// <summary>The sea to this height, in the physics step. Nothing once it is stopping.</summary>
         internal static void Level(double y)
         {

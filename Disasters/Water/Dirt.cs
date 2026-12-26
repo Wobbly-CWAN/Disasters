@@ -32,6 +32,8 @@ namespace Disasters.Water
         private static readonly List<Stain> Stains = new List<Stain>();
         private static readonly Dictionary<(int, int), Stain> Where = new Dictionary<(int, int), Stain>();
         private static readonly HashSet<(int, int)> Cleaned = new HashSet<(int, int)>();
+        /// <summary>The height of each cleaned cell's stain.</summary>
+        private static readonly Dictionary<(int, int), float> CleanedAt = new Dictionary<(int, int), float>();
         private static readonly Stack<Stain> Spare = new Stack<Stain>();
         private static readonly bool[] Used = new bool[Most];
         private static readonly double[] Xs = new double[DirtRules.Points], Zs = new double[DirtRules.Points];
@@ -75,8 +77,12 @@ namespace Disasters.Water
             _seed = seed;
             _faded = false;
             Cleaned.Clear();
+            CleanedAt.Clear();
             Cursors.Clear();
         }
+
+        /// <summary>The water has come to this level: what was cleaned under it may be stained again.</summary>
+        internal static void Covered(double level) => DirtRules.Uncleaned(Cleaned, CleanedAt, level);
 
         /// <summary>For the self-test: a stain at a place, whatever the water did there.</summary>
         internal static bool Put(Vector3 at)
@@ -188,6 +194,7 @@ namespace Disasters.Water
         private static void CleanedUp(Stain stain)
         {
             Cleaned.Add(stain.Cell);
+            CleanedAt[stain.Cell] = stain.Middle.y;
             Remove(stain);
         }
 
@@ -350,6 +357,7 @@ namespace Disasters.Water
             Stains.Clear();
             Where.Clear();
             Cleaned.Clear();
+            CleanedAt.Clear();
             Spare.Clear();
             Cursors.Clear();
             Array.Clear(Used, 0, Used.Length);

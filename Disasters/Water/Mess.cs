@@ -32,6 +32,17 @@ namespace Disasters.Water
             Bits.Begin();
         }
 
+        /// <summary>The sea goes up again after "Stop all". Not <see cref="Begin"/>: that would forget when each street fell
+        /// dry.</summary>
+        internal static void Resume()
+        {
+            _stopped = false;
+            _flatAt = -1f;
+        }
+
+        /// <summary>A flood that took over is at its top: what it has covered may be stained again.</summary>
+        internal static void Covered() => Dirt.Covered(Weather.ModSea.Level);
+
         /// <summary>A physics step of the high water, and after it while something is left.</summary>
         internal static void Step()
         {

@@ -5,6 +5,7 @@ using System.Linq;
 using Disasters;
 using Disasters.Flood;
 using Disasters.Water;
+using Disasters.Weather;
 
 namespace DisastersTests;
 
@@ -21,6 +22,143 @@ internal static class FloodAgainTests
         Rising();
         Lowering();
         Again();
+        StopSpeed();
+        Runs();
+        CutShort();
+        Seas();
+        Cleaned();
+    }
+
+    // B855
+    private static void StopSpeed()
+    {
+        double worst = 0;
+        foreach (double from in new[] { 6.5, 12.0, 45, 63 })
+            for (double share = 0.001; share < 1; share += 0.001)
+            {
+                double slope = (PutBackRules.Eased(from, share + 1e-6) - PutBackRules.Eased(from, share - 1e-6)) / 2e-6 / 30;
+                worst = Math.Max(worst, Math.Abs(PutBackRules.EasedSpeed(from, share, 30) - slope));
+            }
+        bool outside = PutBackRules.EasedSpeed(63, -0.1, 30) == 0 && PutBackRules.EasedSpeed(63, 1.2, 30) == 0;
+        _check("B855 the stop's speed is the slope of its level", worst < 1e-5 && outside, $"worst {worst:E1}");
+    }
+
+    // B856
+    private static void Runs()
+    {
+        var wrong = new List<string>();
+        var run = new FloodRun(new FloodPlan(3, FloodSize.Big), 1) { TestFast = 5 };
+        for (int i = 0; i < 100000 && run.Phase != FloodPhase.After; i++)
+        {
+            run.Step(0.1);
+            double level = run.Plan.LevelAt(run.Age);
+            if (run.GoesDown != run.Phase >= FloodPhase.Fall) wrong.Add($"goes down in {run.Phase}");
+            if (run.Need(level) < level || run.Need(level + 9) < level + 9) wrong.Add($"need under the level in {run.Phase}");
+        }
+        var stopped = new FloodRun(new FloodPlan(3, FloodSize.Big), 1);
+        stopped.Step(1);
+        stopped.Stop(FloodStop.Asked);
+        if (!stopped.GoesDown || stopped.Need(20) != 20) wrong.Add("a stopped one");
+        var lower = new FloodRun(new FloodPlan(3, FloodSize.Beach, 1, 90, 2, new FloodStart(60, -0.12)), 1);
+        if (lower.WarningLevel != 1 || !lower.Plan.Lowers) wrong.Add($"without a warning {lower.WarningLevel}");
+        if (lower.Need(60) != 60) wrong.Add($"lowering needs {lower.Need(60)}");
+        var rise = new FloodRun(new FloodPlan(3, FloodSize.Big, 1, 90, 2, new FloodStart(45, -0.12)), 1) { TestWarn = 4 };
+        rise.Step(2.5);
+        if (Math.Abs(rise.Age - 10) > 1e-9 || rise.WarningLevel != LifeCurve.S(0, 1, 0.5)) wrong.Add($"hurried warning {rise.Age}");
+        _check("B856 a run goes down from the fall on, and what it needs is never under the sea", wrong.Count == 0,
+               string.Join("; ", wrong.Distinct().Take(4)));
+    }
+
+    // B859: the put-back as HighWater takes its steps, told "Enough" in each physics step in turn.
+    private static void CutShort()
+    {
+        var wrong = new List<string>();
+        for (int told = 0; told < 12; told++)
+        {
+            bool enough = false;
+            var order = new List<PutBackRules.Step>();
+            var back = new PutBackRules(step =>
+            {
+                if (order.Count == 0 || order[order.Count - 1] != step) order.Add(step);
+                // Things are still out of place, and in view.
+                return step != PutBackRules.Step.MoveBack || enough;
+            }, (_, _) => { });
+            int steps = 0, after = 0;
+            while (!back.Done && steps++ < 100)
+            {
+                if (steps > told) enough = true;
+                if (enough) after++;
+                back.Run();
+            }
+            var want = Enum.GetValues<PutBackRules.Step>().Where(s => s != PutBackRules.Step.Exits);
+            if (!back.Done || after > 6 || !order.SequenceEqual(want)) wrong.Add($"told at {told}: {after} steps, {string.Join(" ", order)}");
+        }
+        _check("B859 a put-back cut short is over within 6 steps, in its order", wrong.Count == 0, string.Join("; ", wrong.Take(3)));
+    }
+
+    // B860
+    private static void Seas()
+    {
+        const double dt = 0.02;
+        var wrong = new List<string>();
+        double fastest = 0, quickest = 0;
+        foreach (double waves in new[] { 1.0, 2, 3 })
+            foreach (bool stop in new[] { false, true })
+                foreach (double again in new[] { 5.0, 25, 200 })
+                {
+                    var strength = new SeaStrength();
+                    var colour = new SeaColour();
+                    double height = 0, share = 0;
+                    void Run(double seconds)
+                    {
+                        for (double t = 0; t < seconds; t += dt)
+                        {
+                            strength.Tick(dt, true, 0, 0, 60, 1, 0.1, 2, 12, 16);
+                            colour.Tick(dt, true, strength.Height, SeaColour.Hold(true, 45), false, strength.Hurried);
+                            fastest = Math.Max(fastest, Math.Abs(strength.Height - height) / dt);
+                            quickest = Math.Max(quickest, Math.Abs(colour.Share - share) / dt);
+                            height = strength.Height;
+                            share = colour.Share;
+                        }
+                    }
+                    strength.Ask(waves);
+                    Run(240);
+                    strength.Ask(null);
+                    strength.Settle(true, stop ? 30 : 0);
+                    Run(again);
+                    strength.Settle(false, 0);
+                    strength.Ask(waves);
+                    Run(120);
+                }
+        _check("B860 waves and colour ease through a fall, a stop and a new flood", fastest <= 1 + 1e-6 && quickest <= 0.1,
+               $"waves {fastest:F2} m/s, colour {quickest:F3} a second");
+    }
+
+    // B863
+    private static void Cleaned()
+    {
+        var rng = new Rng(863);
+        var cleaned = new HashSet<(int, int)>();
+        var at = new Dictionary<(int, int), float>();
+        var stained = new HashSet<(int, int)>();
+        var wrong = new List<string>();
+        for (int flood = 0; flood < 10; flood++)
+        {
+            for (int i = 0; i < 500; i++)
+            {
+                var cell = ((int)(rng.Next01() * 40), (int)(rng.Next01() * 40));
+                if (cleaned.Contains(cell)) continue;
+                stained.Add(cell);
+                cleaned.Add(cell);
+                at[cell] = (float)rng.Range(10, 60);
+            }
+            double level = rng.Range(10, 60);
+            var above = at.Where(p => p.Value >= level).Select(p => p.Key).ToList();
+            DirtRules.Uncleaned(cleaned, at, level);
+            if (above.Count != cleaned.Count || !above.All(cleaned.Contains) || at.Count != cleaned.Count) wrong.Add($"flood {flood}");
+            if (cleaned.Count > stained.Count) wrong.Add("more than were stained");
+        }
+        _check("B863 a cleaned cell stays clean until water has been over it", wrong.Count == 0, string.Join("; ", wrong.Take(3)));
     }
 
     private static readonly FloodSize[] Sizes = { FloodSize.Small, FloodSize.Medium, FloodSize.Big, FloodSize.Beach };
