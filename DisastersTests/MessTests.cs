@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Disasters;
 using Disasters.Flood;
 using Disasters.Water;
@@ -23,6 +25,12 @@ internal static partial class MessTests
         Shapes();
         Counts();
         Paper();
+        Sources();
+        Home();
+        PickedUp();
+        Flags();
+        PutBack();
+        Wired();
     }
 
     private static void Clock()
@@ -399,5 +407,143 @@ internal static partial class MessTests
                                                        && Enumerable.Range(0, 8).All(s => !(BitRules.Asks(i, s) && BitRules.Looks(i, s))));
         _check("B682 paper: never under its floor or lying on a slope, still on a still sea, each asked in 4 steps",
                wrong.Count == 0 && turns && lay > 50 && slid > 50, $"{lay} lie, {slid} slid off; {string.Join("; ", wrong.Take(4))}");
+    }
+
+    // ------------------------------------------------------------------ B675 to B681: the sources, and the rules with fakes
+
+    private static string Source(string name) => Regex.Replace(FloatTests.Source(name.Replace('/', '.')) ?? "", @"//[^\n]*", "");
+
+    private static string Water(string file) => Source("rule.outside.Water." + file);
+
+    private static string Method(string source, string head) =>
+        Regex.Match(source, Regex.Escape(head) + @"[\s\S]*?\n        \}").Value;
+
+    private static void Sources()
+    {
+        string debris = Water("Debris.cs");
+        var timers = new[] { "Debris.cs", "WetTraffic.cs", "Guard.cs", "HighWater.cs" }
+            .Where(f => Regex.IsMatch(Water(f), @"\b_nextClean\b|\b_nextTurn\b|\bCleanAfter\b|\bCleanEvery\b|MessRules\.Every")).ToList();
+        _check("B675 only the one clean-up has a timer: none left in the debris",
+               debris.Length > 0 && !debris.Contains("CleanAfter") && !debris.Contains("CleanEvery") && timers.Count == 0
+               && Water("Mess.cs").Contains("MessRules.Every"), string.Join(", ", timers));
+
+        var named = new[] { "Mess.cs", "MessRules.cs", "Views.cs", "Dirt.cs", "DirtRules.cs", "Bits.cs", "BitRules.cs" }
+            .Where(f => Regex.IsMatch(Water(f), "(?i)flood(?!mess|clean)|tsunami|tornado|meteor")).ToList();
+        var weather = typeof(MessTests).Assembly.GetManifestResourceNames().Where(n => n.StartsWith("rule/inside/", StringComparison.Ordinal))
+            .Where(n => Regex.IsMatch(Source(n), @"\bWater\.(Mess|Dirt|Bits|Views)\b|\b(Mess|MessRules|DirtRules|BitRules)\b")).ToList();
+        _check("B676 the new code names no disaster, and the weather knows nothing of it",
+               Water("Mess.cs").Length > 0 && named.Count == 0 && weather.Count == 0, string.Join(", ", named.Concat(weather)));
+    }
+
+    /// <summary>A car as the put-back sees it: where it is, and its home.</summary>
+    private sealed class FakeCar
+    {
+        internal GuardRules.Lot At, Home;
+        internal bool Due = true;
+        internal int Tried;
+        internal bool Displaced => Math.Abs(At.X - Home.X) + Math.Abs(At.Z - Home.Z) > 0.3;
+    }
+
+    private static void Home()
+    {
+        GuardRules.Lot Lot(double x) => new GuardRules.Lot { X = x, Y = 39.5, Fz = 1, Long = 3, Wide = 1.4 };
+        var cars = new[] { new FakeCar { At = Lot(10), Home = Lot(0) }, new FakeCar { At = Lot(0), Home = Lot(10) } };
+        var met = new List<string>();
+        int turns = 0;
+        for (int turn = 1; turn <= 4 && cars.Any(c => c.Displaced); turn++, turns++)
+        {
+            var clear = cars.Where(c => c.Due && c.Displaced).ToList();
+            // One car a turn; it goes only if no car that stays for now is on its home.
+            void Send(List<FakeCar> go)
+            {
+                var goes = go.Where(c => !cars.Any(o => !go.Contains(o) && GuardRules.Meets(c.Home, o.At))).ToList();
+                foreach (var c in goes) c.At = c.Home;
+            }
+            var chosen = clear.Take(MessRules.Most(MessKind.Car)).ToList();
+            Send(chosen);
+            bool all = false;
+            foreach (var c in chosen) all |= MessRules.Stuck(ref c.Tried, !c.Displaced);
+            if (all) Send(clear);
+            if (GuardRules.Meets(cars[0].At, cars[1].At)) met.Add($"turn {turn}");
+        }
+        string clean = Method(Water("Guard.cs"), "internal static int CleanSome(");
+        _check("B677 two due cars on each other's places are both home by the fourth turn, never on each other",
+               cars.All(c => !c.Displaced) && met.Count == 0 && clean.Contains("MessRules.Stuck(ref r.Tried, r.Sent)")
+               && clean.Contains("Send(list, Clearing)"), $"{turns} turns, met {string.Join(", ", met)}");
+    }
+
+    private static void PickedUp()
+    {
+        bool Due(bool owned, bool dry, bool car, double up, double away) =>
+            MessRules.Displaced(true, true, false, owned, dry, car, up, away);
+        // A crate and a car that are due; then taken in hand or driven off.
+        bool due = Due(false, true, false, 1, 8) && Due(false, true, true, 1, 8);
+        bool held = Due(true, true, false, 0.2, 8), driven = Due(true, true, true, 0.99, 60);
+        bool toppled = Due(true, true, true, 0.1, 8), wet = Due(true, false, false, 1, 8), home = Due(false, true, true, 1, 0.1);
+        float clearFor = 0, clearAt = 0;
+        var rules = MessRules.At(100, 1);
+        for (float now = 1; now < 9; now += 0.5f) MessRules.Looked(ref clearFor, ref clearAt, now, false);
+        bool waits = !MessRules.Ready(rules, clearFor);
+        for (float now = 9; now < 15; now += 0.5f) MessRules.Looked(ref clearFor, ref clearAt, now, true);
+        bool goes = MessRules.Ready(rules, clearFor);
+        string look = Method(Water("Guard.cs"), "private static void LookDue(Record r)");
+        _check("B678 picked up or driven off while due it is the player's and stays; toppled it goes only when clear",
+               due && !held && !driven && toppled && wet && !home && waits && goes && look.Contains("r.Facts.Owned = true")
+               && look.IndexOf("r.Facts.Owned = true", StringComparison.Ordinal) < look.IndexOf("Displaced(r", StringComparison.Ordinal), "");
+    }
+
+    private static void Flags()
+    {
+        var safe = GuardRules.Ready(true, false, false, true, 39, 5);
+        string work = Method(Water("Guard.cs"), "private static void Work(Record r)"),
+               none = Method(Water("Guard.cs"), "private static void NoMoreDue(List<Record> list)");
+        _check("B679 no flags back while a thing is due, and they are after the clean-up gives up",
+               safe == GuardRules.Give.Back && MessRules.Flags(safe, true) == GuardRules.Give.Wait && MessRules.Flags(safe, false) == safe
+               && MessRules.Flags(GuardRules.Give.Place, true) == GuardRules.Give.Place
+               && work.Contains("MessRules.Flags(GuardRules.Ready(") && work.Contains("r.Due)") && none.Contains("r.Due = false"), "");
+    }
+
+    private static void PutBack()
+    {
+        var wrong = new List<string>();
+        var order = Enum.GetValues(typeof(PutBackRules.Step)).Cast<PutBackRules.Step>().Where(s => s != PutBackRules.Step.Exits).ToList();
+        foreach (var from in order.TakeWhile(s => s <= PutBackRules.Step.MoveBack))
+            foreach (bool atOnce in new[] { false, true })
+            {
+                bool enough = false, ended = false;
+                int moved = 0, asked = 0;
+                var steps = new List<PutBackRules.Step>();
+                var back = new PutBackRules(step =>
+                {
+                    if (steps.Count == 0 || steps[steps.Count - 1] != step) steps.Add(step);
+                    if (step != PutBackRules.Step.MoveBack) return true;
+                    asked++;
+                    if (atOnce) { moved = 40; return true; }
+                    // Something is never home: only the time limit ends the wait.
+                    return enough;
+                }, (s, e) => ended = true);
+                for (int i = 0; i < 100 && !back.Done; i++)
+                {
+                    back.Run();
+                    if (i == 20) enough = true;
+                }
+                if (!back.Done || ended || !steps.SequenceEqual(order) || moved != (atOnce ? 40 : 0) || atOnce != (asked == 1))
+                    wrong.Add($"from {from}, at once {atOnce}: {moved} moved, asked {asked}");
+            }
+        string take = Method(Water("HighWater.cs"), "private static bool Take(");
+        _check("B680 the put-back: its time limit moves nothing, at once moves all, its steps in the old order",
+               wrong.Count == 0 && take.Contains("if (_atOnce) return Guard.MoveBack(true);")
+               && take.Contains("return _enough || !Guard.AnyDisplaced();"), string.Join("; ", wrong));
+    }
+
+    private static void Wired()
+    {
+        string high = Water("HighWater.cs");
+        string drop = Method(high, "private static void Drop(bool quitting)");
+        int mess = drop.IndexOf("Try(Mess.Clear);", StringComparison.Ordinal), debris = drop.IndexOf("Try(Debris.Clear);", StringComparison.Ordinal);
+        string forget = Method(Water("Floaters.cs"), "internal static void Forget()");
+        _check("B681 the clean-up is cleared with the world, all weights come back, the gate and the button ask for it",
+               mess >= 0 && debris > mess && forget.Contains("UnweighAll();") && drop.Contains("Try(Floaters.Forget);")
+               && Source("rule.outside.Engine.cs").Contains("!Water.Mess.Any") && Source("source.DisasterMenu.cs").Contains("Water.Mess.Any"), "");
     }
 }

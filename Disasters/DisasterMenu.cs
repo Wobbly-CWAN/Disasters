@@ -31,7 +31,7 @@ namespace Disasters
                 Engine.StopAll();
                 ModMenu.Refresh();
             });
-            stop.Enabled = Engine.Phase == EnginePhase.Running || Water.HighWater.On || FloodEvent.Live;
+            stop.Enabled = Engine.Phase == EnginePhase.Running || Water.HighWater.On || FloodEvent.Live || Water.Mess.Any;
         }
 
         private static void FloodButton(MenuPage page)

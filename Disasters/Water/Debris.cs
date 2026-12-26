@@ -15,7 +15,7 @@ namespace Disasters.Water
         private const float Every = 0.5f, From = 15f, To = 80f, Far = 100f, Close = 45f;
         private const float Shallow = 0.25f, DryBed = 7.5f, Roof = 30f, Room = 1.2f;
         private const float Rests = 3f, StillShare = 0.2f, StillSpeed = 0.3f;
-        private const float CleanAfter = 60f, CleanEvery = 1.5f, CleanNear = 25f, CleanUnseen = 5f, StoppedAfter = 20f;
+        private const float StoppedAfter = 20f;
         private const int Places = 6;
 
         internal sealed class Piece
@@ -30,7 +30,7 @@ namespace Disasters.Water
 
         private static readonly List<Piece> Out = new List<Piece>();
         private static readonly Dictionary<string, Stack<Piece>> Pool = new Dictionary<string, Stack<Piece>>();
-        private static float _next, _nextClean, _overAt = -1f, _flatAt = -1f;
+        private static float _next, _flatAt = -1f;
         private static bool _stopped, _toldNone, _failed, _away;
         private static int _step, _index, _ids;
 
@@ -63,7 +63,7 @@ namespace Disasters.Water
         internal static void Begin()
         {
             _stopped = _away = false;
-            _overAt = _flatAt = -1f;
+            _flatAt = -1f;
             _next = 0f;
         }
 
@@ -86,7 +86,7 @@ namespace Disasters.Water
             Out.Clear();
             Pool.Clear();
             _stopped = _failed = _away = false;
-            _overAt = _flatAt = -1f;
+            _flatAt = -1f;
         }
 
         private static void Destroy(Piece piece)
@@ -166,12 +166,9 @@ namespace Disasters.Water
         private static void Look()
         {
             Floaters.ReadPlayers();
-            if (HighWater.On) _overAt = -1f;
-            else if (_overAt < 0f) _overAt = Time.fixedTime;
             bool flat = !HighWater.On || Weather.ModSea.Level <= GuardRules.Flat + 0.01;
             if (_stopped && flat && _flatAt < 0f) _flatAt = Time.fixedTime;
             bool forced = _stopped && _flatAt >= 0f && Time.fixedTime - _flatAt >= StoppedAfter;
-            bool clean = !_stopped && _overAt >= 0f && Time.fixedTime - _overAt >= CleanAfter && Time.fixedTime >= _nextClean;
             int cap = Floaters.Off ? 0 : Tiers.Debris[Floaters.Tier];
             bool one = false;
             for (int i = Out.Count - 1; i >= 0; i--)
@@ -184,7 +181,7 @@ namespace Disasters.Water
                 Rest(piece, body, at, held);
                 bool unseen = Unseen(at);
                 float away = Floaters.Distance(at);
-                piece.Unseen = unseen && away >= CleanNear ? piece.Unseen + Every : 0f;
+                piece.Unseen = unseen && away >= Mess.Rules(at.y).Near ? piece.Unseen + Every : 0f;
                 if (held) continue;
                 if (_stopped)
                 {
@@ -197,12 +194,6 @@ namespace Disasters.Water
                 {
                     Back(i);
                     one = true;
-                }
-                else if (clean && piece.Unseen >= CleanUnseen)
-                {
-                    Back(i);
-                    one = true;
-                    _nextClean = Time.fixedTime + CleanEvery;
                 }
             }
             if (!_stopped && Rising && !HighWater.Stopping && HighWater.Rate > -0.01 && Weather.ModSea.Level >= HighWater.DebrisFrom
@@ -245,18 +236,31 @@ namespace Disasters.Water
             stack.Push(piece);
         }
 
-        /// <summary>No camera sees it: out of view, or behind something solid.</summary>
         private static bool Unseen(Vector3 at)
         {
-            foreach (var view in ModCameras.All)
+            var (radius, tall) = MessRules.Size(MessKind.Debris);
+            return Views.Unseen(at, radius, tall);
+        }
+
+        /// <summary>The clean-up's turn: the resting one that has gone unseen longest goes, if its place allows it.</summary>
+        internal static bool CleanOne()
+        {
+            if (_away || _failed || _stopped) return false;
+            int best = -1;
+            float longest = 0f;
+            for (int i = 0; i < Out.Count; i++)
             {
-                if (!view.IsValid || !view.Camera) continue;
-                var eye = view.Camera.transform;
-                var local = eye.InverseTransformPoint(at);
-                double high = Math.Tan(view.Camera.fieldOfView * Math.PI / 360);
-                if (!Sight.InView(local.x, local.y, local.z, high * view.Camera.aspect, high, 2)) continue;
-                if (!Physics.Linecast(eye.position, at, Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
+                var piece = Out[i];
+                if (!piece.Root || !piece.Resting || piece.Unseen <= longest) continue;
+                var at = piece.Float.Body.position;
+                var rules = Mess.Rules(at.y);
+                if (!MessRules.Ready(rules, piece.Unseen) || Holder(piece) || ModPhysics.IsClaimed(piece.Float.Body) || !Unseen(at)
+                    || Floaters.Distance(at) < rules.Near) continue;
+                best = i;
+                longest = piece.Unseen;
             }
+            if (best < 0) return false;
+            Back(best);
             return true;
         }
 

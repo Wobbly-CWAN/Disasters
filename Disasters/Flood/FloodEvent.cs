@@ -183,7 +183,7 @@ namespace Disasters.Flood
                     _rateAt = Time.fixedTime;
                 }
                 if (HighWater.Putting == null) SafeGround.Need = _run.Need(Weather.ModSea.Level);
-                if (_run.Phase == FloodPhase.After && Time.fixedTime - _afterAt >= FloodRun.AfterAtMost) HighWater.End(true);
+                if (_run.Phase == FloodPhase.After && Time.fixedTime - _afterAt >= FloodRun.AfterAtMost) HighWater.Enough();
                 if (_failed) return;
                 Tired.Step(Time.fixedDeltaTime, Settings.FloodSwim.Value,
                            (player, spent) => Tell(player, spent ? FloodTexts.Spent : FloodTexts.Tired));

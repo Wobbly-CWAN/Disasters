@@ -52,7 +52,7 @@ namespace Disasters.Water
 
         internal static Wait At(double dryFor, double speed)
         {
-            if (!(dryFor >= Stays / speed)) return default;
+            if (!(dryFor >= Stays / speed)) return new Wait { Near = (float)Early };
             bool late = dryFor > Late / speed;
             return new Wait { May = true, InView = late, ClearFor = (late ? SoonFor : EarlyFor) / speed, Near = (float)(late ? Soon : Early) };
         }

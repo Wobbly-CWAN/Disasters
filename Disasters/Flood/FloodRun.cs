@@ -8,7 +8,10 @@ namespace Disasters.Flood
     /// <summary>One flood that runs, without the game: its age, the phase it is in and whether it was stopped.</summary>
     internal sealed class FloodRun
     {
-        internal const double MostFast = 5, AfterAtMost = 120;
+        internal const double MostFast = 5;
+        /// <summary>Seconds after the sea is flat until the flood is over, with things still not home. The self-test sets it.
+        /// </summary>
+        internal static double AfterAtMost = 120;
 
         private readonly double _fast;
         /// <summary>For the self-test: faster than the console allows, so that a phase is reached soon.</summary>
