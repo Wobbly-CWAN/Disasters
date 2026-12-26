@@ -133,7 +133,8 @@ namespace Disasters
         private static readonly BackupRule Backups = new BackupRule();
         private static double _nextSave;
 
-        /// <summary>A copy of the world's save, once each time a world is loaded, before the first tornado in it.</summary>
+        /// <summary>A copy of the world's save, once each time a world is loaded, before the first disaster in it,
+        /// tornado or flood.</summary>
         internal static void BackupOnce()
         {
             var world = UnitySingleton<WorldManager>.Instance;
@@ -141,8 +142,8 @@ namespace Disasters
             switch (Backups.Starting(id, NeverSaved()))
             {
                 case BackupRule.Step.Make:
-                    if (ModSaves.BackupMyWorld(Plugin.Instance, "before the first tornado") != null) Backups.Made(id);
-                    else Plugin.Write.LogWarning("The world wasn't backed up before this tornado.");
+                    if (ModSaves.BackupMyWorld(Plugin.Instance, "before the first disaster") != null) Backups.Made(id);
+                    else Plugin.Write.LogWarning("The world wasn't backed up before this disaster.");
                     break;
                 case BackupRule.Step.Say:
                     Plugin.Write.LogInfo("This world was never saved, so there is nothing to back up yet: that is done at its first save.");
@@ -161,6 +162,16 @@ namespace Disasters
             if (!Backups.FirstSave(id, NeverSaved())) return;
             if (ModSaves.BackupMyWorld(Plugin.Instance, "the world's first save") != null) Backups.Made(id);
             else Plugin.Write.LogWarning("The world's first save wasn't backed up.");
+        }
+
+        /// <summary>For the self-test: the loaded world has its copy.</summary>
+        internal static bool BackedUp
+        {
+            get
+            {
+                var world = UnitySingleton<WorldManager>.GetRawInstance();
+                return world && Backups.Has(world.GetInstanceID());
+            }
         }
 
         private static bool NeverSaved()

@@ -138,6 +138,8 @@ namespace Disasters.Flood
         private static void Begin()
         {
             var asked = _asked;
+            // Before anything in the world changes; once per loaded world, whichever disaster comes first.
+            ObjectCatch.BackupOnce();
             if (!HighWater.Begin(at => Weather.ModSea.Depth(at.x, at.z) > 0.05, out var why, asked.Seed))
             {
                 _asked = null;

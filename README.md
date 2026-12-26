@@ -169,7 +169,7 @@ These are for all your worlds on this PC. Each one for tornados is a multiplier,
 
 ## Your save
 
-The mod backs up your world before the first tornado each time you load it. A flood on its own doesn't make a backup. The backup goes to `CWAN-backups`, next to your saves. A new world that was never saved has nothing to back up yet, so that happens at its first save.
+The mod backs up your world before the first disaster, tornado or flood, each time you load it. The backup goes to `CWAN-backups`, next to your saves. A new world that was never saved has nothing to back up yet, so that happens at its first save.
 
 ## Known limits
 

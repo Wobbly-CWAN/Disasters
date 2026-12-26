@@ -2,7 +2,7 @@
 
 ## 0.2.0
 
-- New: floods. Choose how high: the beach, the city, the farm, or Mountain (huge), which leaves little more than the snow village dry.
+- New: floods. Choose how high: the beach, the city, the farm, or Mountain (huge), which leaves little more than the snow village dry. Your world is backed up first, as before a tornado.
 - New: a storm sea. Rain and storms raise big waves that run over flooded land, and boats climb, roll and can tip over.
 - People swim in the waves, and can climb aboard boats and out onto ledges.
 - Each summon button now opens a page of choices: how high or how big, how many, how long.

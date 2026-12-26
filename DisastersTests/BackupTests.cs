@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using Disasters;
 
-/// <summary>The copy of the save before the first tornado (B341, B342), also in a world that was never saved.</summary>
+/// <summary>The copy of the save before the first disaster (B341, B342, B913), also in a world that was never saved.</summary>
 internal static class BackupTests
 {
     internal static void Run(Action<string, bool, string> check)
@@ -23,6 +23,11 @@ internal static class BackupTests
         rule = new BackupRule();
         rule.Starting(7, true);
         check("B341 the world is left before it was saved: the next one isn't copied for it", !rule.FirstSave(0, false) && !rule.Waits && rule.Starting(9, false) == make, "");
+
+        rule = new BackupRule();
+        check("B913 one copy a world, whichever disaster comes first: none before, one at the first, none for the next",
+              !rule.Has(7) && !rule.Has(0) && rule.Starting(7, false) == make && Done(rule, 7) && rule.Has(7) && !rule.Has(8)
+              && rule.Starting(7, false) == nothing, "");
 
         var root = Directory.CreateTempSubdirectory("disasters-backup-").FullName;
         try
