@@ -57,6 +57,7 @@ internal static partial class Tests
         Add("longer", 25, () => LongerTests.Run(Check));
         Add("sound", 2, () => { IconTests.Run(Check); Loudness(); });
         Add("flood", 6, () => DisastersTests.FloodTests.Run(Check));
+        Add("summon", 8, () => DisastersTests.SummonTests.Run(Check));
         Add("flood-event", 8, () => DisastersTests.FloodEventTests.Run(Check));
         Add("weather-rule", 1, () => DisastersTests.Weather.RuleTests.Run(Check));
         Add("float", 15, () => DisastersTests.FloatTests.Run(Check));

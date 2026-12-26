@@ -265,7 +265,7 @@ internal static class FloodEventTests
         int runs = 0;
         foreach (double step in new[] { 0.02, 0.4 })
             for (uint seed = 1; seed <= 200; seed++)
-                foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big })
+                foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big, FloodSize.Beach })
                     foreach (double length in new[] { 0.5, 1, 2 })
                     {
                         var plan = new FloodPlan(seed, size, length);

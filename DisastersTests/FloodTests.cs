@@ -45,16 +45,16 @@ internal static class FloodTests
         var worst = new List<string>();
         double fastest = 0, firstLater = double.MaxValue, lastLater = 0;
         int plans = 0;
-        var sizes = new int[4];
+        var sizes = new int[5];
         for (uint seed = 1; seed <= 2000; seed++)
-                foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big })
+                foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big, FloodSize.Beach })
                 {
                     double length = seed % 3 == 0 ? 0.5 : seed % 3 == 1 ? 1 : 2;
                     var plan = new FloodPlan(seed, size, length);
                     plans++;
                     if (size == FloodSize.Random) sizes[(int)plan.Size]++;
-                    double low = plan.Size == FloodSize.Big ? 58 : plan.Size == FloodSize.Medium ? 47.5 : 43.3;
-                    double top = plan.Size == FloodSize.Big ? 60 : plan.Size == FloodSize.Medium ? 49.3 : 44.5;
+                    double low = plan.Size == FloodSize.Big ? 61 : plan.Size == FloodSize.Medium ? 47.5 : plan.Size == FloodSize.Beach ? 18 : 43.3;
+                    double top = plan.Size == FloodSize.Big ? 63 : plan.Size == FloodSize.Medium ? 49.3 : plan.Size == FloodSize.Beach ? 19.5 : 44.5;
                     if (plan.Peak < low || plan.Peak > top)
                         worst.Add($"{seed} {size}: peak {plan.Peak:F2}");
                     double over = plan.Begins(FloodPhase.After), before = plan.LevelAt(0), highest = 0;
@@ -72,6 +72,7 @@ internal static class FloodTests
                     double climbed = plan.Begins(FloodPhase.Streets), reached = 0;
                     while (plan.LevelAt(reached) < plan.Streets - 1e-6 && reached < over) reached += 0.5;
                     if (Math.Abs(plan.LevelAt(climbed) - plan.Streets) > 1e-6) worst.Add($"{seed} {size}: climb's end");
+                    if (plan.Size == FloodSize.Beach) continue;
                     firstLater = Math.Min(firstLater, reached);
                     lastLater = Math.Max(lastLater, reached);
                 }
@@ -194,7 +195,7 @@ internal static class FloodTests
                $"{SeaDepth.Open(-200, -200):F3}, {SeaDepth.Open(-950, -950):F3}");
     }
 
-    private static List<(double X, double Y, double Z)> Roads()
+    internal static List<(double X, double Y, double Z)> Roads()
     {
         string file = Environment.GetEnvironmentVariable("WW_SCAN");
         if (file == null || !File.Exists(file)) return null;
@@ -554,7 +555,7 @@ internal static class FloodTests
         var village = roads.Where(p => p.X >= 230 && p.X <= 600 && p.Z >= -60 && p.Z <= 290).ToList();
         int high = village.Count == 0 ? -1 : 0;
         var at42 = new Dictionary<string, int>();
-        for (double peak = 25; peak <= 60; peak += 0.5)
+        for (double peak = 25; peak <= 63; peak += 0.5)
             foreach (var p in village)
             {
                 int i = SafeGround.Choose(p.X, p.Y, p.Z, peak);
@@ -570,7 +571,7 @@ internal static class FloodTests
                $"{village.Count} points, {high} over y 100; at 42: {counts}");
 
         int bad = 0, moved = 0;
-        for (double peak = 25; peak <= 60; peak += 0.5)
+        for (double peak = 25; peak <= 63; peak += 0.5)
             foreach (var p in roads)
             {
                 int i = SafeGround.Choose(p.X, p.Y, p.Z, peak);

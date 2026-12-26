@@ -188,7 +188,8 @@ namespace Disasters.Flood
                 Tired.Step(Time.fixedDeltaTime, Settings.FloodSwim.Value,
                            (player, spent) => Tell(player, spent ? FloodTexts.Spent : FloodTexts.Tired));
                 Townsfolk.Step();
-                if (Weather.ModSea.Level > _run.Plan.Streets - 1) WetTraffic.Stop();
+                // The city's streets, whatever the flood: a beach one leaves the city dry.
+                if (Weather.ModSea.Level > FloodPlan.CityStreets - 1) WetTraffic.Stop();
                 if (_storm.Due(Engine.Clock.Now) && StormWanted) Storm.Request();
             }
             catch (Exception e) { Fail(e); }
