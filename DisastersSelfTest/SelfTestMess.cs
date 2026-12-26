@@ -56,6 +56,67 @@ namespace DisastersSelfTest
         private static string MessLeft() =>
             $"{Wet.Dirt.Count} stains, {Wet.Bits.Count} bits, {Wet.Debris.Count} debris, {Wet.WetTraffic.Wrecks} wrecks, {Wet.Guard.DueCount} due";
 
+        // Nothing solid at it or over it: never inside a building.
+        private static bool MessOpen(Vector3 at) =>
+            !Physics.CheckSphere(at, 0.3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+            && (!Physics.Raycast(new Vector3(at.x, 600f, at.z), Vector3.down, out var hit, 700f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                || hit.point.y < at.y - 0.3f);
+
+        private static bool MessSees(Vector3 eye, Vector3 at) =>
+            !Physics.Linecast(eye, at + Vector3.up * 0.15f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore);
+
+        // An eye under open sky with a clear view of a place and what is round it, at one of these distances and heights.
+        private static bool MessClear(Vector3 at, out Vector3 eye, params (float Far, float Up)[] from)
+        {
+            for (int most = 4; most >= 2; most--)
+                foreach (var (far, up) in from)
+                    for (int turn = 0; turn < 16; turn++)
+                    {
+                        eye = at + Quaternion.Euler(0f, turn * 22.5f, 0f) * Vector3.forward * far + Vector3.up * up;
+                        if (!MessOpen(eye) || !MessSees(eye, at)) continue;
+                        int clear = 0;
+                        for (int i = 0; i < 4; i++)
+                            if (MessSees(eye, at + Quaternion.Euler(0f, i * 90f, 0f) * Vector3.forward * 1.5f)) clear++;
+                        if (clear >= most) return true;
+                    }
+            eye = default;
+            return false;
+        }
+
+        // A stain from 3 to 6 m away.
+        private IEnumerator MessStain(string name, IEnumerable<Vector3> stains)
+        {
+            foreach (var at in stains)
+            {
+                if (!MessClear(at, out var eye, (3.5f, 2.8f), (4.3f, 3.2f), (2.8f, 2f))) continue;
+                Info($"DATA M picture {name}: layer {MessLayer(at)}, {Vector3.Distance(eye, at):F1} m off");
+                yield return MessPicture(name, eye, at);
+                yield break;
+            }
+            Info($"DATA M picture {name}: no such stain with a clear view");
+        }
+
+        // Where a player stands 27 to 35 m off, past the clean-up's "near", and sees a place from head height.
+        private static bool MessFar(Vector3 look, out Vector3 feet, out Vector3 eye)
+        {
+            foreach (float far in new[] { 31f, 28f, 34f })
+                for (int turn = 0; turn < 16; turn++)
+                {
+                    var over = look + Quaternion.Euler(0f, turn * 22.5f, 0f) * Vector3.forward * far;
+                    if (!Physics.Raycast(new Vector3(over.x, 600f, over.z), Vector3.down, out var hit, 700f, Disasters.Ground.Solid,
+                                         QueryTriggerInteraction.Ignore) || Math.Abs(hit.point.y - look.y) > 2.5f) continue;
+                    feet = hit.point;
+                    var head = feet + Vector3.up * 1.7f;
+                    // A little ahead, so the own head isn't in the picture.
+                    eye = head + (look - head).normalized * 0.5f;
+                    var side = Vector3.Cross(Vector3.up, look - eye).normalized * 1.2f;
+                    if (MessSees(eye, look + Vector3.up * 0.3f) && MessSees(eye, look + side + Vector3.up * 0.3f)
+                        && MessSees(eye, look - side + Vector3.up * 0.3f)) return true;
+                }
+            feet = eye = default;
+            return false;
+        }
+
         private IEnumerator MessPicture(string name, Vector3 eye, Vector3 look)
         {
             yield return Pin(eye, look);
@@ -147,18 +208,20 @@ namespace DisastersSelfTest
                 yield return MessPicture("7-paper-from-roof", _f4Roof + Vector3.up * 2f, street);
 
                 // The camera on the street from before the sea is flat: nothing there moves while it is watched.
-                var eye = new Vector3(street.x - 4f, feet + 9f, street.z - 16f);
+                var centre = street;
+                if (!MessClear(centre, out var eye, (10f, 6f), (12f, 8f), (8f, 5f))) eye = street + new Vector3(0f, 9f, -12f);
+                Info($"DATA M camera at {eye:F1} looks at {centre:F1}, open {MessOpen(eye)}, sees it {MessSees(eye, centre)}");
                 FloodRun.AfterAtMost = 10;
                 run.TestFast = 20;
                 var half = new Outcome();
                 yield return F5Wait("half dry", () => ModSea.Level <= feet + 0.15f, 25f, () => FloodEvent.Debug(), half);
                 run.TestFast = 0;
-                yield return MessPicture("1-half-dry", eye, street);
+                yield return MessPicture("1-half-dry", eye, centre);
                 run.TestFast = 20;
                 var flat = new Outcome();
                 yield return F5Wait("flat", () => FloodEvent.Run == null || FloodEvent.Run.Phase >= FloodPhase.After, 30f, () => FloodEvent.Debug(), flat);
                 float flatAt = Time.time;
-                yield return Pin(eye, street);
+                yield return Pin(eye, centre);
 
                 // M4
                 var over = new Outcome();
@@ -198,52 +261,83 @@ namespace DisastersSelfTest
                 var up = lying.Where(b => !Physics.Raycast(b.At + Vector3.up * 0.5f, Vector3.down, out var hit, 1.5f, Disasters.Ground.Solid,
                                                             QueryTriggerInteraction.Ignore) || Math.Abs(b.At.y - hit.point.y) > 0.05f).ToList();
                 Check("M2 after the fall every paper left lies within 5 cm of the floor", lying.Count > 0 && up.Count == 0,
-                      $"{lying.Count} left, {up.Count} off, {string.Join("; ", up.Take(3).Select(b => $"{b.At:F1} lies {b.Lies}"))}");
+                      $"{lying.Count} left, {up.Count} off, " + string.Join("; ", up.Take(3).Select(b => Physics.Raycast(b.At + Vector3.up * 0.5f, Vector3.down, out var h, 3f,
+                          Disasters.Ground.Solid, QueryTriggerInteraction.Ignore) ? $"{b.At:F2} floor {b.Floor:F2} lies {b.Lies}, under it {h.point.y:F2} {h.collider.name}" : $"{b.At:F2} nothing under it")));
 
                 // Pictures of what it looks like, before anything goes.
-                yield return MessPicture("2-street-dry", eye, street);
-                var byNear = Wet.Dirt.All.OrderBy(s => Vector3.Distance(s.Middle, street)).Select(s => s.Middle).ToList();
-                foreach (var (name, layer) in new[] { ("3-stain-asphalt", "Road"), ("4-stain-grass", "Terrain") })
+                yield return MessPicture("2-street-dry", eye, centre);
+                if (!MessClear(street, out var above, (12f, 25f), (8f, 25f), (16f, 24f))) above = street + new Vector3(0f, 25f, -12f);
+                yield return MessPicture("9-overview", above, street);
+                List<Vector3> ByNear() => Wet.Dirt.All.OrderBy(s => Vector3.Distance(s.Middle, street)).Select(s => s.Middle).ToList();
+                // A street's collider is on the road's layer or one of the world's.
+                bool Paved(Vector3 m) => MessLayer(m) != "Terrain" && MessLayer(m) != "" && Math.Abs(m.y - feet) < 0.5f;
+                if (!ByNear().Any(Paved))
+                    for (int i = 0; i < 60 && !ByNear().Any(Paved); i++)
+                    {
+                        var at = street + way * (i % 12 * 4f - 22f) + side * (i / 12 * 4f - 8f);
+                        if (MessLayer(at) != "Terrain" && Wet.Dirt.Put(at)) Info($"DATA M picture 3-stain-asphalt: a stain put at {at:F1}");
+                    }
+                yield return MessStain("3-stain-asphalt", ByNear().Where(Paved).ToList());
+                yield return MessStain("4-stain-grass", ByNear().Where(m => MessLayer(m) == "Terrain").ToList());
+                var kerbs = ByNear().Where(m => Enumerable.Range(0, 8).Any(i =>
                 {
-                    var found = byNear.Where(m => MessLayer(m) == layer).Take(1).ToList();
-                    if (found.Count == 0) { Info($"DATA M picture {name}: no stain on {layer}"); continue; }
-                    yield return MessPicture(name, found[0] + new Vector3(1.4f, 1.4f, 0f), found[0]);
-                }
-                var kerbs = byNear.Where(m => Enumerable.Range(0, 8).Any(i =>
-                {
-                    var from = m + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * 4f + Vector3.up * 1f;
+                    var from = m + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * 3.5f + Vector3.up * 1f;
                     return Physics.Raycast(from, Vector3.down, out var hit, 2f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                            && Math.Abs(hit.point.y - m.y) > 0.08f && Math.Abs(hit.point.y - m.y) < 0.35f;
-                })).Take(1).ToList();
-                if (kerbs.Count > 0) yield return MessPicture("5-kerb", kerbs[0] + new Vector3(3f, 2.5f, 3f), kerbs[0]);
-                else Info("DATA M picture 5-kerb: no stain by a kerb");
+                })).ToList();
+                yield return MessStain("5-kerb", kerbs);
                 var sun = RenderSettings.sun;
-                var shade = sun ? byNear.Where(m => Physics.Raycast(m + Vector3.up * 0.2f, -sun.transform.forward, 80f, Disasters.Ground.Solid,
-                                                                    QueryTriggerInteraction.Ignore)).Take(1).ToList() : new List<Vector3>();
-                if (shade.Count > 0) yield return MessPicture("6-shadow", shade[0] + new Vector3(4f, 3.5f, 4f), shade[0]);
-                else Info($"DATA M picture 6-shadow: no stain in shadow, sun {(bool)sun}");
+                var shade = sun ? ByNear().Where(m => Physics.Raycast(m + Vector3.up * 0.2f, -sun.transform.forward, 80f, Disasters.Ground.Solid,
+                                                                      QueryTriggerInteraction.Ignore)).ToList() : new List<Vector3>();
+                Info($"DATA M stains in shadow {shade.Count}, sun {(bool)sun}");
+                yield return MessStain("6-shadow", shade);
 
-                // M3
-                yield return Pin(eye, street);
-                yield return Wait(1f);
+                // M3: a player really looking, too far off to keep anything by standing near.
+                var look = street;
+                Vector3 stand = default, head = default;
+                bool stands = false;
+                foreach (var one in new[] { street, street + way * 8f, street - way * 10f, street - side * 4f, street + side * 3f })
+                {
+                    if (!MessFar(one, out stand, out head)) continue;
+                    look = one;
+                    stands = true;
+                    break;
+                }
+                var two = new List<Wet.Debris.Piece>();
+                if (stands)
+                {
+                    F5Stand(stand + Vector3.up * 0.5f);
+                    yield return Pin(head, look);
+                    var across = Vector3.Cross(Vector3.up, look - head).normalized * 1.2f;
+                    foreach (var at in new[] { look + across, look - across })
+                    {
+                        var piece = Wet.Debris.Put("crate", OnGround(at, 0.6f));
+                        if (piece == null) continue;
+                        two.Add(piece);
+                        crates.Add(piece);
+                    }
+                    yield return Wait(4f);
+                }
+                Info($"DATA M3 player at {stand:F1}, {Vector3.Distance(stand, look):F1} m from {look:F1}, {two.Count} crates put");
                 var watched = crates.Where(c => c.Root && c.Root.activeInHierarchy && MessInView(c.Root.transform.position))
                     .Select(c => c.Root.transform).Concat(new[] { own.Original.transform, parked.Original.transform }.Where(t => MessInView(t.position)))
                     .Select(t => (T: t, At: t.position)).ToList();
+                int seen = watched.Count(w => crates.Any(c => c.Root && c.Root.transform == w.T));
                 int before = Wet.Dirt.Count + Wet.Bits.Count + Wet.Debris.Count + Wet.WetTraffic.Wrecks + Wet.Guard.DueCount;
                 Disasters.Tuning.Clean = 10;
                 yield return Wait(15f);
                 int now = Wet.Dirt.Count + Wet.Bits.Count + Wet.Debris.Count + Wet.WetTraffic.Wrecks + Wet.Guard.DueCount;
                 var moved = watched.Where(w => !w.T || !w.T.gameObject.activeInHierarchy || Vector3.Distance(w.T.position, w.At) > 0.3f).ToList();
-                Check("M3 watched: nothing solid in view goes or moves, and something out of view was taken",
-                      watched.Count > 0 && moved.Count == 0 && now < before,
-                      $"{watched.Count} watched, {moved.Count} moved or gone, {before} left before and {now} after ({MessLeft()})");
+                Check("M3 watched from 27 to 35 m: nothing solid in view goes or moves, and something out of view was taken",
+                      stands && seen > 0 && moved.Count == 0 && now < before,
+                      $"stood {stands}, {watched.Count} watched ({seen} crates), {moved.Count} moved or gone, {before} left before and {now} after ({MessLeft()})");
                 Disasters.Tuning.Clean = 1;
 
                 // M8
                 var cost = Disasters.Cost.Of(Disasters.Cost.Slot.Mess);
                 double mean = cost.Calls > 0 ? cost.Ms / cost.Calls : 0, worst = Disasters.Cost.WorstOf(Disasters.Cost.Slot.Mess);
                 Check("M8 the clean-up's cost: under 0.1 ms a call on average, under 2 ms at worst", cost.Calls > 0 && mean < 0.1 && worst < 2,
-                      $"{cost.Calls} calls, mean {mean:F3} ms, worst {worst:F2} ms");
+                      $"{cost.Calls} calls, mean {mean:F3} ms, worst {worst:F2} ms, its longest part {Disasters.Cost.WorstPart}");
 
                 // M5
                 var crate = crates.FirstOrDefault(c => c.Root && c.Root.activeInHierarchy);
@@ -279,7 +373,7 @@ namespace DisastersSelfTest
                       $"after {gone.Seconds:F1} s: {MessLeft()}, parked {Vector3.Distance(parked.Original.transform.position, parkedHome):F2} m off, "
                       + $"barrel {Vector3.Distance(loose.Original.transform.position, looseHome):F2} m, own {ownMoved:F2} m (dry and upright {ownStays})");
                 Disasters.Tuning.Clean = 1;
-                yield return MessPicture("8-street-clean", eye, street);
+                yield return MessPicture("8-street-clean", eye, centre);
 
                 // M7
                 yield return Pin(eye, street);

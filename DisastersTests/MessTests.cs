@@ -319,31 +319,79 @@ internal static partial class MessTests
         var wrong = new List<string>();
         var x = new double[DirtRules.Points];
         var z = new double[DirtRules.Points];
-        var tone = new float[DirtRules.Points];
         var faces = DirtRules.Triangles;
-        if (DirtRules.Points != 17 || faces.Length != 72 || faces.Distinct().Count() != 17) wrong.Add("17 points, 24 triangles");
+        if (faces.Distinct().Count() != DirtRules.Points) wrong.Add("a point in no triangle");
         int patches = 0;
-        for (int i = 0; i < 400 && patches < 300; i++)
+        var seen = new HashSet<DirtRules.Outline>();
+        double longest = 0;
+        for (int i = 0; i < 2000 && patches < 600; i++)
         {
             if (!DirtRules.At(3, i, -i * 7, out var patch)) continue;
             patches++;
-            DirtRules.Shape(patch, 1, x, z, tone);
+            var shape = DirtRules.Shape(patch, 1, x, z);
+            seen.Add(shape);
+            longest = Math.Max(longest, DirtRules.Stretch(patch.Shape));
             for (int f = 0; f + 2 < faces.Length; f += 3)
             {
                 int a = faces[f], b = faces[f + 1], c = faces[f + 2];
+                // An unused splash is left at the middle by the game, and has no alpha.
+                if (a >= DirtRules.Main && (a - DirtRules.Main) / DirtRules.PerSplash >= shape.Splashes) continue;
                 if ((z[b] - z[a]) * (x[c] - x[a]) - (x[b] - x[a]) * (z[c] - z[a]) <= 0) { wrong.Add($"patch {i}: triangle {f / 3} faces down"); break; }
             }
-            foreach (double share in new[] { 0, 0.3, 1 })
-                for (int p = 0; p < 17; p++)
+        }
+        if (seen.Count != 4 || longest > DirtRules.Stretched || longest < 1.5) wrong.Add($"{seen.Count} shapes used, stretch {longest:F2}");
+        _check("B673 a stain's triangles face up, all four shapes are used, stretched 1.6 at most", wrong.Count == 0 && patches > 50,
+               $"{patches} patches; {string.Join("; ", wrong.Take(4))}");
+
+        wrong.Clear();
+        var spreads = new List<double>();
+        for (int n = 0; n < DirtRules.Prepared.Length; n++)
+        {
+            var shape = DirtRules.Prepared[n];
+            double Far(int p) => Math.Sqrt(shape.U[p] * shape.U[p] + shape.V[p] * shape.V[p]);
+            var rim = Enumerable.Range(1 + DirtRules.Mid, DirtRules.Rim).ToList();
+            var radius = rim.Select(Far).ToList();
+            spreads.Add(radius.Max() - radius.Min());
+            if (radius.Min() < 0.7 || radius.Max() > 1.3 || radius.Max() - radius.Min() < 0.2) wrong.Add($"shape {n}: radius {radius.Min():F2} to {radius.Max():F2}");
+            var turns = new List<double>();
+            for (int i = 0; i < rim.Count; i++)
+            {
+                int a = rim[i], b = rim[(i + 1) % rim.Count], c = rim[(i + 2) % rim.Count];
+                // Neighbours never as far out as each other, three never in a straight line.
+                if (Math.Abs(Far(a) - Far(b)) < 0.003) wrong.Add($"shape {n}: points {i} and next on a circle");
+                double turn = Math.Atan2(shape.U[c] - shape.U[b], shape.V[c] - shape.V[b]) - Math.Atan2(shape.U[b] - shape.U[a], shape.V[b] - shape.V[a]);
+                turn = Math.IEEERemainder(turn, 2 * Math.PI) * 180 / Math.PI;
+                if (Math.Abs(turn) < 0.5) wrong.Add($"shape {n}: straight at {i}");
+                turns.Add(turn);
+            }
+            if (turns.Max() - turns.Min() < 20) wrong.Add($"shape {n}: regular corners");
+            if (rim.Any(p => shape.Alpha[p] != 0)) wrong.Add($"shape {n}: alpha at the rim");
+            if (shape.Splashes < 2 || shape.Splashes > 4) wrong.Add($"shape {n}: {shape.Splashes} splashes");
+            for (int s = 0; s < DirtRules.Splashes; s++)
+                for (int k = 0; k < DirtRules.PerSplash; k++)
                 {
-                    DirtRules.Colour(p, tone[p], share, out byte r, out byte g, out byte b);
+                    float alpha = shape.Alpha[DirtRules.Main + s * DirtRules.PerSplash + k];
+                    if (k > 0 ? alpha != 0 : (alpha > 0) != (s < shape.Splashes)) wrong.Add($"shape {n}: splash {s} point {k} alpha {alpha}");
+                }
+            var inner = Enumerable.Range(0, 1 + DirtRules.Mid).ToList();
+            if (inner.Any(p => shape.Alpha[p] < 0.5 || shape.Alpha[p] > 1) || inner.Select(p => shape.Alpha[p]).Distinct().Count() < 8
+                || inner.Max(p => shape.Tone[p]) - inner.Min(p => shape.Tone[p]) < 0.3) wrong.Add($"shape {n}: one flat colour");
+            var width = Enumerable.Range(0, DirtRules.Mid).Select(j => Far(1 + j) / Far(1 + DirtRules.Mid + 2 * j)).ToList();
+            if (width.Max() - width.Min() < 0.1) wrong.Add($"shape {n}: an even fade");
+            for (int p = 0; p < DirtRules.Points; p++)
+                foreach (double share in new[] { 0, 0.3, 1 })
+                {
+                    DirtRules.Colour(shape.Alpha[p], shape.Tone[p], share, out byte r, out byte g, out byte b);
                     bool white = r == 255 && g == 255 && b == 255;
-                    if ((p > 8 || share == 0) && !white) wrong.Add($"point {p} at {share} isn't white");
-                    if (p <= 8 && share == 1 && !(r > g && g > b && r < 160)) wrong.Add($"point {p} isn't brown: {r} {g} {b}");
+                    if ((share == 0 || shape.Alpha[p] == 0) != white) wrong.Add($"shape {n}: point {p} at {share} white {white}");
+                    if (!white && !(r > g && g > b)) wrong.Add($"shape {n}: point {p} isn't brown: {r} {g} {b}");
                 }
         }
-        _check("B673 a stain's 17 points and 24 triangles face up, its rim is white at every share and all of it at none",
-               wrong.Count == 0 && patches > 50, $"{patches} patches; {string.Join("; ", wrong.Take(4))}");
+        _check("B683 four irregular outlines: no straight side or regular corner, alpha 0 at the rim and uneven inside",
+               wrong.Count == 0 && DirtRules.Prepared.Length == 4, $"spread {string.Join(", ", spreads.Select(v => v.ToString("F2")))}; {string.Join("; ", wrong.Take(4))}");
+        int vertices = 2 * Tiers.Dirt.Max() * DirtRules.Points;
+        _check("B684 the stains' one mesh: about 6000 vertices at most, within 16-bit indices",
+               vertices <= 6000 && DirtRules.Main >= 1 + DirtRules.Mid + 22, $"{DirtRules.Points} a stain, {vertices} in all, {faces.Length / 3} triangles");
     }
 
     private static void Counts()

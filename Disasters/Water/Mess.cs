@@ -12,6 +12,9 @@ namespace Disasters.Water
         private static readonly Func<MessKind, int, int> Taking = Take;
         private static float _nextLook, _nextTurn, _flatAt = -1f;
         private static bool _stopped, _failed;
+        // What is still to be made at a flood's start, and the look's part for this step (-1: none).
+        private static int _warm, _looking = -1;
+        private static readonly string[] Turns = { "turn paper", "turn stains", "turn debris", "turn wreck", "turn things", "turn cars" };
 
         /// <summary>Stains, paper, debris, wrecks or things due home are left.</summary>
         internal static bool Any => !_failed && (Dirt.Count > 0 || Bits.Count > 0 || Debris.Any || WetTraffic.Wrecks > 0 || Guard.DueCount > 0);
@@ -28,6 +31,8 @@ namespace Disasters.Water
             _stopped = false;
             _flatAt = -1f;
             _nextLook = _nextTurn = 0f;
+            _warm = 2;
+            _looking = -1;
             Dirt.Begin(seed);
             Bits.Begin();
         }
@@ -57,19 +62,33 @@ namespace Disasters.Water
         {
             float now = Time.fixedTime;
             if (HighWater.On) Levels.Step(Weather.ModSea.Level, now);
+            // What is costly to make, made early, a step each.
+            if (_warm > 0)
+            {
+                long made = Stopwatch.GetTimestamp();
+                if (_warm-- == 2) Dirt.Warm();
+                else Bits.Warm();
+                Cost.Part(_warm > 0 ? "making the stains" : "making the paper", made);
+                return;
+            }
             if (now >= _nextLook)
             {
                 _nextLook = now + (float)MessRules.Look;
-                Floaters.ReadPlayers();
-                WetTraffic.LookWrecks();
-                Dirt.Look();
-                Bits.LookViews();
-                if (HighWater.Flattened) Guard.LookDue();
-                if (_stopped) Sweep(now);
+                _looking = 0;
             }
+            // One part of the look a step, and nothing else that asks many rays in that step.
+            bool looked = _looking >= 0;
+            if (looked) LookPart(now);
+            long began = Stopwatch.GetTimestamp();
             Bits.Step(!_stopped && Rising);
-            if (!_stopped) Dirt.Lay();
-            if (!_stopped && now >= _nextTurn)
+            Cost.Part("paper step", began);
+            if (!_stopped && !looked)
+            {
+                began = Stopwatch.GetTimestamp();
+                Dirt.Lay();
+                Cost.Part("laying stains", began);
+            }
+            if (!_stopped && !looked && now >= _nextTurn)
             {
                 _nextTurn = now + (float)(MessRules.Every / Tuning.Clean);
                 Floaters.ReadPlayers();
@@ -77,11 +96,51 @@ namespace Disasters.Water
             }
         }
 
+        private static void LookPart(float now)
+        {
+            long began = Stopwatch.GetTimestamp();
+            string name;
+            switch (_looking++)
+            {
+                case 0:
+                    name = "look wrecks";
+                    Floaters.ReadPlayers();
+                    WetTraffic.LookWrecks();
+                    break;
+                case 1:
+                    name = "look stains";
+                    Dirt.Look();
+                    break;
+                case 2:
+                    name = "look paper";
+                    Bits.LookViews();
+                    break;
+                case 3:
+                    name = "look due";
+                    if (HighWater.Flattened) Guard.LookDue();
+                    break;
+                default:
+                    name = "sweep";
+                    if (_stopped) Sweep(now);
+                    _looking = -1;
+                    break;
+            }
+            Cost.Part(name, began);
+        }
+
         // As for the debris: the water over the streets and not falling yet.
         private static bool Rising => HighWater.On && !HighWater.Stopping && HighWater.Rate > -0.01 && !double.IsNaN(HighWater.DebrisFrom)
                                       && Weather.ModSea.Level >= HighWater.DebrisFrom;
 
         private static int Take(MessKind kind, int most)
+        {
+            long began = Stopwatch.GetTimestamp();
+            int taken = TakeOf(kind, most);
+            Cost.Part(Turns[(int)kind], began);
+            return taken;
+        }
+
+        private static int TakeOf(MessKind kind, int most)
         {
             switch (kind)
             {
@@ -124,7 +183,10 @@ namespace Disasters.Water
             try
             {
                 Dirt.Frame();
+                Cost.Part("frame stains", began);
+                long paper = Stopwatch.GetTimestamp();
                 Bits.Frame();
+                Cost.Part("frame paper", paper);
             }
             catch (Exception e) { Fail(e); }
             Cost.Add(Cost.Slot.Mess, began);
