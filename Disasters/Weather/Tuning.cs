@@ -22,6 +22,9 @@ namespace Disasters.Weather
         internal static double WaveAnchor = 1;
         /// <summary>Whether people float in the waves (over 0.5); 0: they sink as in the game.</summary>
         internal static double WaveSwim = 1;
+        // Climbing out at ledges (0 or 1), and how high over the water a ledge may be.
+        internal static double WaveClimb = 1;
+        internal static double ClimbReach = 1.25;
         /// <summary>How loud the storm's own sound is.</summary>
         internal static double WaveSound = 1;
         /// <summary>How heavy big boats feel in the waves; 0: they bob like small ones.</summary>

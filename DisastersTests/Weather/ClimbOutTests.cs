@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Disasters.Weather;
 using V3 = Disasters.Weather.V3;
 
@@ -23,6 +25,23 @@ internal static class ClimbOutTests
         Nothing();
         Waves();
         Push();
+        LetGo();
+    }
+
+    // Read from the source: a player forgotten mid-climb would never get the stick back.
+    private static void LetGo()
+    {
+        var assembly = typeof(ClimbOutTests).Assembly;
+        using var stream = assembly.GetManifestResourceStream("rule/inside/ClimbOut.cs");
+        var source = stream == null ? "" : new StreamReader(stream).ReadToEnd();
+        // Each method's text, from one declaration to the next.
+        var methods = Regex.Split(source, @"(?m)^        (?=(?:private|internal) )");
+        var forgetting = methods.Where(m => m.Contains("States.Remove(") || m.Contains("States.Clear(")).ToList();
+        var release = methods.FirstOrDefault(m => m.StartsWith("private static void Release(", StringComparison.Ordinal)) ?? "";
+        var letGo = methods.FirstOrDefault(m => m.StartsWith("private static void LetGo(", StringComparison.Ordinal)) ?? "";
+        _check("B829 whoever is taken out of the climbs gets the stick back",
+               forgetting.Count == 2 && forgetting.All(m => m.Contains("Release(")) && release.Contains("LetGo(")
+               && letGo.Contains("RemoveStopMovement("), $"{forgetting.Count} places forget a player");
     }
 
     private static void Highest()
