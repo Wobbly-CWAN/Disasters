@@ -155,10 +155,14 @@ namespace Disasters
             return best;
         }
 
+        private const double ChosenLeave = 1.1;
+
         private void Draw(Draws d, double dissipation, double? stay = null)
         {
             Stay = stay ?? d.Stay * Tuning.Lifetime;
-            Leave = Stay * Spec.LeaveAfter;
+            // A path may head out up to half a bend before its leave age. With a stay that was chosen, leave a little after it,
+            // or a supertornado could end before the stay is over.
+            Leave = Stay * (stay.HasValue ? Math.Max(ChosenLeave, Spec.LeaveAfter) : Spec.LeaveAfter);
             Dissipation = dissipation * Tuning.Ending;
         }
 
