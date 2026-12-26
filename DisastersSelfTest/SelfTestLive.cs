@@ -132,7 +132,7 @@ namespace DisastersSelfTest
                 bool opened = KitProbe.OpenEntry(Presser, "Disasters");
                 yield return Wait(0.5f);
                 yield return Shot("menu");
-                bool pressed = KitProbe.Press(Presser, "Summon tornado");
+                bool pressed = KitProbe.Press(Presser, SummonPages.NormalName);
                 yield return Wait(0.5f);
                 pressed &= KitProbe.Press(Presser, "Start");
                 yield return Wait(0.5f);

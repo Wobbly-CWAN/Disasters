@@ -21,8 +21,8 @@ namespace Disasters
 
         private static void Build(MenuPage page)
         {
-            SummonButton(page, "Summon tornado", Icons.Tornado, TornadoKind.Normal, SummonPages.NormalHelp);
-            SummonButton(page, "Summon supertornado", Icons.Supertornado, TornadoKind.Super, SummonPages.SuperHelp);
+            SummonButton(page, SummonPages.NormalName, Icons.Tornado, TornadoKind.Normal, SummonPages.NormalHelp);
+            SummonButton(page, SummonPages.SuperName, Icons.Supertornado, TornadoKind.Super, SummonPages.SuperHelp);
             FloodButton(page);
             var stop = page.AddButton("Stop all", Icons.Stop, () =>
             {

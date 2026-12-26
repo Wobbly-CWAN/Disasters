@@ -142,15 +142,15 @@ namespace DisastersSelfTest
             yield return SummonOpen(null, opened);
             var root = PageRows();
             Check("S1 the menu's four rows, each with an icon", opened.Ok && root.Count == 4 && root.All(r => r.HasIcon && r.LabelFits),
-                  string.Join(" | ", root.Select(r => r.ToString())));
+                  string.Join(" | ", root.Select(r => $"{r.Label}: icon={r.HasIcon} fits={r.LabelFits}")));
             yield return Shot("summon-menu");
-            yield return SummonOpen("Summon tornado", opened);
+            yield return SummonOpen(SummonPages.NormalName, opened);
             yield return SummonLook("summon-tornado", "Start", "Size", "How many", "Stays", "Back to normal");
             Check("S1 the cursor starts on Start", PageRows().Any(r => r.Focused && r.Label == "Start"));
             KitProbe.Back(Presser);
             yield return Wait(0.4f);
             Check("S1 Back goes to the four rows", PageRows().Count == 4, string.Join("|", PageRows().Select(r => r.Label)));
-            yield return SummonOpen("Summon supertornado", opened);
+            yield return SummonOpen(SummonPages.SuperName, opened);
             yield return SummonLook("summon-supertornado", "Start", "Size", "How many", "Stays", "Back to normal");
             yield return SummonOpen(FloodTexts.Button, opened);
             yield return SummonLook("summon-flood", "Start", "Random", "Waves", "Water rises", "Stays high", "Back to normal");
@@ -190,7 +190,7 @@ namespace DisastersSelfTest
                   && PageRows()[4].Value.Contains("1.5 min"), string.Join(" | ", PageRows().Select(r => r.ToString())));
 
             // S4: 3 small tornados.
-            yield return SummonOpen("Summon tornado", opened);
+            yield return SummonOpen(SummonPages.NormalName, opened);
             yield return SummonPick(1, "Small");
             yield return SummonPick(2, "3");
             yield return SummonLook("summon-tornado-chosen", "Start", "Size", "How many", "Stays", "Back to normal");

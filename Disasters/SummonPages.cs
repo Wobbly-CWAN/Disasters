@@ -8,6 +8,7 @@ namespace Disasters
     /// choice (<see cref="SummonChoices"/>). Start is the first row, so a quick summon is two presses.</summary>
     internal static class SummonPages
     {
+        internal const string NormalName = "Tornado", SuperName = "Supertornado";
         internal const string NormalHelp = "A 40 s warning, then it forms near you", SuperHelp = "Huge, far off. Here in 3.5 minutes";
 
         private static readonly string[] Places = { "1/5", "2/5", "3/5", "4/5", "5/5" };

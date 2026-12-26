@@ -28,6 +28,10 @@ internal static class SummonTests
         Choices();
         Fits();
         Mountain();
+        // The toolkit cuts a longer row name off.
+        var names = new[] { ("SummonPages.cs", "NormalName"), ("SummonPages.cs", "SuperName"), ("Flood/FloodTexts.cs", "Button") }
+            .Select(n => Regex.Match(Source(n.Item1), n.Item2 + " = \"([^\"]*)\"").Groups[1].Value).ToList();
+        _check("B903 the three rows' names have at most 14 letters", names.All(n => n.Length is > 0 and <= 14), string.Join(", ", names));
     }
 
     // B791 to B795, slice B.

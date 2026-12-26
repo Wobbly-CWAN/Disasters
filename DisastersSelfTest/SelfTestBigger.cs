@@ -588,7 +588,7 @@ namespace DisastersSelfTest
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
             yield return Stand(spot);
-            string[] order = { "Summon tornado", "Summon supertornado", "Summon tornado", "Summon supertornado", "Summon tornado" };
+            string[] order = { SummonPages.NormalName, SummonPages.SuperName, SummonPages.NormalName, SummonPages.SuperName, SummonPages.NormalName };
             for (int i = 0; i < order.Length; i++)
             {
                 yield return PressButton(order[i]);
@@ -599,7 +599,7 @@ namespace DisastersSelfTest
             const string full = "5 tornados are enough";
             string normal = Engine.Refusal(Presser), super = Engine.Refusal(Presser, TornadoKind.Super);
             Check("B132 both buttons refused at five", normal == full && super == full, $"{normal} / {super}");
-            yield return PressButton("Summon supertornado", "bigger-refused");
+            yield return PressButton(SummonPages.SuperName, "bigger-refused");
             Check("B132 a sixth press starts nothing", Engine.Vortexes.Count == 5, $"{Engine.Vortexes.Count}");
             Engine.End();
             yield return Frames(2);
@@ -1067,7 +1067,7 @@ namespace DisastersSelfTest
             yield return Shot("bigger-menu-root");
             ModMenu.Close(Presser);
             Check("B138 the mods menu has the three actions and nothing else",
-                string.Join("|", rows.Select(r => r.Label)) == "Summon tornado|Summon supertornado|Stop all", shown);
+                string.Join("|", rows.Select(r => r.Label)) == $"{SummonPages.NormalName}|{SummonPages.SuperName}|Stop all", shown);
 
             var pause = UnitySingleton<UIPauseMenuCanvas>.Instance;
             var pc = LocalPcs().First();

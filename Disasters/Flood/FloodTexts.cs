@@ -28,7 +28,7 @@ namespace Disasters.Flood
         internal const string Lower = "The water goes down, but not all the way";
         internal const string GoesOnHelp = "It goes on from the water's level now";
 
-        internal const string Button = "Summon flood";
+        internal const string Button = "Flood";
         internal const string TornadoBeside = "With the flood on, a slow PC may stutter";
 
         internal const string QuestionTitle = "Summon a flood?";
