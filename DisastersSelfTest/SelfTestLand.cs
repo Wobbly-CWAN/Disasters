@@ -27,9 +27,14 @@ namespace DisastersSelfTest
         {
             internal PlayerVehicle Car;
             internal string Name;
-            internal int Health;
-            internal bool Ours, Dented, Flipped, Destroyed;
+            internal int Health, Least;
+            internal bool Ours, Dented, Flipped, Destroyed, Gone;
+            /// <summary>How far the player was when it was first seen gone, m.</summary>
+            internal float GoneFrom;
+            internal Vector3 Last;
         }
+
+        private string _landCar, _landBoat;
 
         private readonly List<LandCar> _landCars = new List<LandCar>();
 
@@ -41,15 +46,23 @@ namespace DisastersSelfTest
         private void LandWatch(PlayerVehicle car, bool ours)
         {
             if (!car || _landCars.Any(c => c.Car == car)) return;
-            _landCars.Add(new LandCar { Car = car, Name = car.name, Health = Health(car), Ours = ours });
+            _landCars.Add(new LandCar { Car = car, Name = car.name, Health = Health(car), Least = Health(car), Ours = ours, Last = car.transform.position });
         }
 
         private void LandLookAtCars()
         {
             foreach (var one in _landCars)
             {
-                if (!one.Car || !one.Car.gameObject.activeInHierarchy) { one.Destroyed = true; continue; }
+                if (!one.Car || !one.Car.gameObject.activeInHierarchy)
+                {
+                    // The game takes away what the player has left far behind: that is not the waves' doing.
+                    if (!one.Gone && Character()) one.GoneFrom = Vector3.Distance(Character().GetPlayerPosition(), one.Last);
+                    one.Gone = true;
+                    continue;
+                }
+                one.Last = one.Car.transform.position;
                 int health = Health(one.Car);
+                if (health >= 0) one.Least = Math.Min(one.Least, health);
                 if (health >= 0 && health < one.Health) one.Dented = true;
                 if (health == 0) one.Destroyed = true;
                 if (one.Car.transform.up.y < 0.3f) one.Flipped = true;
@@ -59,7 +72,7 @@ namespace DisastersSelfTest
         private string LandCarsLine()
         {
             Func<IEnumerable<LandCar>, string> say = cars =>
-                $"{cars.Count()} watched, {cars.Count(c => c.Dented)} dented, {cars.Count(c => c.Flipped)} flipped, {cars.Count(c => c.Destroyed)} destroyed or gone";
+                $"{cars.Count()} watched, {cars.Count(c => c.Dented)} dented, {cars.Count(c => c.Flipped)} flipped, {cars.Count(c => c.Destroyed)} destroyed, {cars.Count(c => c.Gone && c.GoneFrom < 100f)} gone within 100 m of the player, {cars.Count(c => c.Gone && c.GoneFrom >= 100f)} gone farther off";
             return $"ours: {say(_landCars.Where(c => c.Ours))}; the world's: {say(_landCars.Where(c => !c.Ours))}";
         }
 
@@ -148,10 +161,10 @@ namespace DisastersSelfTest
                 Info($"DATA land cars after the 44 m rows: {LandCarsLine()}");
                 yield return Guard("L4 boat", LandBoat(), 200f);
                 Info($"DATA land cars after the big flood: {LandCarsLine()}");
-                foreach (var one in _landCars.Where(c => c.Dented || c.Flipped || c.Destroyed))
-                    Info($"DATA land car {one.Name} ours {one.Ours}: dented {one.Dented}, flipped {one.Flipped}, destroyed {one.Destroyed}, health {one.Health} then {Health(one.Car)}");
+                foreach (var one in _landCars.Where(c => c.Dented || c.Flipped || c.Destroyed || (c.Gone && c.GoneFrom < 100f)))
+                    Info($"DATA land car {one.Name} ours {one.Ours}: dented {one.Dented}, flipped {one.Flipped}, destroyed {one.Destroyed}, gone {one.Gone} at {one.GoneFrom:F0} m, health {one.Health}, least seen {one.Least}");
                 yield return Guard("L5 cost", LandCost(), 150f);
-                yield return Guard("L6 stop", LandStop(), 150f);
+                yield return Guard("L6 stop", LandStop(w), 150f);
                 Check("land no exception of the mod's or the test's", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             }
             finally
@@ -170,9 +183,21 @@ namespace DisastersSelfTest
         // Four cars of ours in the square and on the wide road, and every road car the world has near, before the water.
         private IEnumerator LandCarsDown()
         {
+            yield return Teleport(new Vector3(ShoreDocks.x, (float)Math.Max(Sea.Ground(ShoreDocks.x, ShoreDocks.z), Sea.Flat), ShoreDocks.z));
+            var boats = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Where(v => v && v.GetComponent<PlayerBoatMovement>() && !v.GetComponent<PlayerSeaPlaneMovement>() && !Candidates.Occupied(v))
+                .OrderBy(Mass).ToList();
+            Info($"DATA land boats at the docks: {string.Join(", ", boats.Select(v => $"{v.name} {Mass(v):F0} kg"))}");
+            foreach (var v in boats)
+            {
+                var reference = HawkNetworkManager.DefaultInstance.GetNetworkAssetReference(v.GetAssetId());
+                if (reference == null) continue;
+                _landBoat = reference.AssetGUID;
+                break;
+            }
             yield return Teleport(LandAt(LandSquare) + new Vector3(6f, 0f, 6f));
-            string address = VehicleAddress(PlainCar);
-            if (address == null) { Check("L0 a plain car to copy", false); yield break; }
+            string address = _landCar = VehicleAddress(v => PlainCar(v) && (v.name.Contains("Saloon") || v.name.Contains("Taxi")));
+            if (address == null) { Check("L0 a saloon or taxi to copy", false); yield break; }
             var spots = new[] { LandAt(LandSquare) + new Vector3(4f, 0f, 0f), LandAt(LandSquare) + new Vector3(-6f, 0f, -5f),
                                 LandAt(LandWide) + new Vector3(3f, 0f, 3f), LandAt(LandWide) + new Vector3(-4f, 0f, -4f) };
             foreach (var spot in spots) yield return Spawn(address, OnGround(spot, 1.2f), _shoreCars, "land car", false);
@@ -201,7 +226,7 @@ namespace DisastersSelfTest
             int steps = 0, near = 0;
             double crest = 0, trough = 0, hipTop = -100;
             bool died = false;
-            float end = Time.time + 20f;
+            float end = Time.time + 32f;
             while (Time.time < end)
             {
                 yield return new WaitForFixedUpdate();
@@ -409,26 +434,22 @@ namespace DisastersSelfTest
         private IEnumerator LandBoat()
         {
             var square = LandAt(LandSquare);
-            yield return Teleport(square);
+            yield return LandAlive();
+            // High up from the start: on the ground the player would be 20 m under once the water is raised.
+            Teleport(Character(), new Vector3(square.x, 60f, square.z));
             yield return ShoreSea(3, ShoreDisaster);
             var up = new Outcome();
             yield return ShoreRaise(59, up);
             if (!up.Ok) { Check("L4 the water at 59", false, $"level {Sea.Level:F2}"); yield break; }
-            yield return Wait(3f);
-            Func<PlayerVehicle, bool> small = v => v.GetComponent<PlayerBoatMovement>() && !Candidates.Occupied(v) && Mass(v) < Catch.HeavyMass;
-            string address = VehicleAddress(small);
-            if (address == null)
-            {
-                yield return Teleport(new Vector3(ShoreDocks.x, 60f, ShoreDocks.z));
-                address = VehicleAddress(small);
-                yield return Teleport(new Vector3(square.x, 60f, square.z));
-            }
+            yield return LandAlive();
+            yield return Teleport(new Vector3(square.x, 58.5f, square.z));
             Rigidbody body = null;
-            if (address == null) Skip("L4 boat", "no small boat loaded to copy");
+            string address = _landBoat;
+            if (address == null) Skip("L4 boat", "no boat at the docks to copy");
             else
             {
                 var made = new List<Tracked>();
-                yield return Spawn(address, new Vector3(square.x, 60.5f, square.z), made, "a boat", false);
+                yield return Spawn(address, new Vector3(square.x + 3f, 61f, square.z), made, "a boat", false);
                 var boat = made.Count > 0 && made[0].Original ? made[0].Original.GetComponent<PlayerVehicle>() : null;
                 if (boat)
                 {
@@ -455,7 +476,8 @@ namespace DisastersSelfTest
                 trough = Math.Min(trough, LandWave(at));
                 if (body) deepest = Math.Max(deepest, ModSea.Surface(at.x, at.z) - at.y);
                 var character = Character();
-                if (died == null && (!character || character.IsDead())) died = $"at step {step}, boat at {at:F1}, {LandWave(at):F1} m wave";
+                if (died == null && (!character || character.IsDead()))
+                    died = $"at step {step}, boat at {at:F1}, {LandWave(at):F1} m wave, player at {(character ? character.GetPlayerPosition().ToString("F1") : "none")}";
                 LandLookAtCars();
                 if (++step % 250 == 0) Info($"DATA land L4 {step}: boat {(body ? body.position.ToString("F1") : "none")}, wave {LandWave(at):F2}, seated {Presser.IsSeated}");
             }
@@ -520,11 +542,13 @@ namespace DisastersSelfTest
                        runs[1].Median - runs[0].Median <= 0.5 && runs[1].Step - runs[0].Step <= 0.5 && runs[1].Worst <= 25, detail);
         }
 
-        private IEnumerator LandStop()
+        private IEnumerator LandStop(Weathers w)
         {
             yield return LandAlive();
             Wet.HighWater.StopSoon();
-            Disasters.Weather.Tuning.WaveNow = 0;
+            // The storm over too: 0 alone leaves the sea to the weather, which this part set to a storm.
+            w.Set(w.Calm, 3000f);
+            Disasters.Weather.Tuning.WaveNow = 0.001;
             yield return ShoreAwait("flat after stop", () => Math.Abs(Sea.Level - Sea.Flat) < 0.05 && Sea.Height < 0.2, 45f,
                                     () => $"level {Sea.Level:F2}, height {Sea.Height:F2}");
             yield return Wait(8f);
