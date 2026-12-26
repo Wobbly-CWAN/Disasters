@@ -10,6 +10,7 @@ using Disasters;
 using Disasters.Flood;
 using Disasters.Weather;
 using HarmonyLib;
+using HawkNetworking;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
