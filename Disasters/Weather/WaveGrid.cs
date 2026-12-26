@@ -403,7 +403,7 @@ namespace Disasters.Weather
                     {
                         ref readonly var place = ref sheet.Place[k];
                         double depth = place.Depth, open = place.Open, lost;
-                        y = sea.Picture(wx, wz, turned, place, Rows[k], Leans[k], out gx, out gz, out lost, out var washed);
+                        y = sea.Picture(wx, wz, turned, place, Rows[k], Leans[k], out gx, out gz, out lost, out var washed, Step[k]);
                         // What hits a boat, from the big waves alone.
                         double hits = SeaShape.White(y, gz, height) * washed.Sea;
                         if (lost > 1e-6)
