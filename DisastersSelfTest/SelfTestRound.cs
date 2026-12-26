@@ -61,6 +61,7 @@ namespace DisastersSelfTest
                 { "highwater", (HighWaterRun, 1100f) },
                 { "shorecost", (() => ShoreSection("SH7"), 300f) },
                 { "land", (LandSection, 1500f) },
+                { "climbout", (ClimbSection, 1100f) },
                 { "flood5", (Flood5, 1500f) },
                 { "often", (() => OftenSection(), 240f) },
                 { "tcars", (LostSection, 600f) },
