@@ -22,6 +22,8 @@ internal static class WaterTests
         internal string Scene, Path;
         internal double X, Y, Z;
         internal string[] Hit, On;
+        /// <summary>0: saved inactive.</summary>
+        internal int Act;
     }
 
     internal static void Run(Action<string, bool, string> check)
@@ -29,6 +31,7 @@ internal static class WaterTests
         _check = check;
         var scan = Scan();
         Dry(scan);
+        SavedInactive(scan);
         Sorted(scan);
         Edges();
         Shallow();
@@ -703,6 +706,7 @@ internal static class WaterTests
             X = o.GetProperty("pos")[0].GetDouble(), Y = o.GetProperty("pos")[1].GetDouble(), Z = o.GetProperty("pos")[2].GetDouble(),
             Hit = o.GetProperty("hit").EnumerateArray().Select(h => h.GetString()).ToArray(),
             On = o.GetProperty("on").EnumerateArray().Select(h => h.GetString()).ToArray(),
+            Act = o.GetProperty("act").GetInt32(),
         }).ToList();
     }
 
@@ -756,6 +760,26 @@ internal static class WaterTests
         _check(name, wrong.Count == 0, wrong.Count == 0
             ? $"{Underground.Length} scenes ({listed} by trigger), {things} things; {triggers.Count(t => DryBoxes.Listed(t.Scene + "/" + t.Path))} of {triggers.Count} triggers listed"
             : string.Join("; ", wrong));
+    }
+
+    // Why the dry places are asked for by a scene's roots, inactive ones too. It can't prove the game's side of it.
+    private static void SavedInactive(List<Thing> scan)
+    {
+        const string name = "B909 listed triggers the game saves inactive: seven caves and the water tap are among them";
+        if (scan == null)
+        {
+            Console.WriteLine($"SKIP {name}: WW_SCAN names no scan of the island");
+            return;
+        }
+        var listed = scan.Where(t => t.Hit.Contains("AmbientTrigger") && DryBoxes.Listed(t.Scene + "/" + t.Path)).ToList();
+        var off = listed.Where(t => t.Act == 0).Select(t => t.Scene).Distinct().ToList();
+        var missing = new[]
+        {
+            "Cave_Coin", "Cave_Crystal", "Cave_Zipline", "Cave_Knight", "Cave_Pond", "Cave_FallingStones", "Cave_WhirlPool",
+            "Sewer_Puzzle_MountainWaterTap",
+        }.Where(one => !off.Any(s => s.EndsWith("_Special_" + one, StringComparison.Ordinal))).ToList();
+        var each = listed.Select(t => $"{t.Scene.Replace("WobblyIsland_Special_", "")} {(t.Act == 0 ? "inactive" : "active")}").Distinct();
+        _check(name, missing.Count == 0, missing.Count == 0 ? string.Join(", ", each) : "not: " + string.Join(", ", missing));
     }
 
     // ------------------------------------------------------------------ B840 to B849: nothing hangs in the air
@@ -832,6 +856,17 @@ internal static class WaterTests
 
         GuardRules.Todo Look(GuardRules.Kept facts, bool airborne) =>
             GuardRules.Look(facts, true, true, false, true, false, 0.5, false, true, false, airborne);
+        Dropped();
+
+        var wrong = new List<string>();
+        for (int i = 0; i < 8; i++)
+        {
+            bool exists = (i & 4) != 0, rides = (i & 2) != 0, there = (i & 1) != 0;
+            if (GuardRules.Excused(exists, rides, there) != (exists || rides && !there)) wrong.Add($"{exists} {rides} {there}");
+        }
+        _check("B908 no loss: switched off and still there, or gone with what it was a part of; all else is", wrong.Count == 0,
+               string.Join("; ", wrong));
+
         var one = new GuardRules.Kept();
         var two = new GuardRules.Kept();
         var down = Look(one, true);
@@ -853,6 +888,58 @@ internal static class WaterTests
         }
         double ms = watch.Elapsed.TotalMilliseconds / Steps;
         _check("B849 1000 things, none hanging: the rules' part of a step is under 0.1 ms", fell == 0 && ms < 0.1, $"{ms * 1000:F1} us");
+    }
+
+    // A boat our stop holds over an unloaded part while "Stop all" takes the sea from under it.
+    private static void Dropped()
+    {
+        bool foreign = HangRules.Foreign(true, false) && !HangRules.Foreign(true, true) && !HangRules.Foreign(false, true)
+                       && !HangRules.Foreign(false, false);
+        (double Most, double Long, double End) Run(double from, double over, bool ours)
+        {
+            const double Step = 0.02, Look = 0.5;
+            double y = from, speed = 0, hung = 0, calm = 0, most = 0, longest = 0, high = 0, since = 0, level = from;
+            bool pinned = true, falling = false;
+            int each = (int)Math.Round(Look / Step);
+            for (int step = 0; step * Step < over + 90; step++)
+            {
+                double t = step * Step;
+                level = PutBackRules.Eased(from, t / over);
+                if (!pinned)
+                {
+                    speed = Math.Min(35, speed + 9.81 * Step);
+                    y -= speed * Step;
+                    if (y <= level) { y = level; speed = 0; }
+                }
+                most = Math.Max(most, y - level);
+                high = y - level > 7 ? high + Step : 0;
+                longest = Math.Max(longest, high);
+                if (falling)
+                {
+                    if (HangRules.Settled(false, y, HangRules.Rest(double.NaN, double.NaN, level), false, ref calm, speed, Step, t - since,
+                                          true, true) != HangRules.End.Pin) continue;
+                    // The guard stops it again there.
+                    falling = false;
+                    pinned = true;
+                    speed = hung = 0;
+                    continue;
+                }
+                if (step % each != 0) continue;
+                bool hangs = HangRules.Hangs(false, true, HangRules.Foreign(true, ours), y, level, 0, false, true);
+                if (!HangRules.Due(ref hung, hangs, Look)) continue;
+                falling = true;
+                pinned = false;
+                since = t;
+            }
+            return (most, longest, y - level);
+        }
+        var low = Run(38.2, 30, true);
+        var top = Run(225, 72.8, true);
+        var held = Run(38.2, 30, false);
+        var said = $"38.2: {low.Most:F1} m at most, over 7 m {low.Long:F1} s, {low.End:F2} at the end; 225: {top.Most:F1}, {top.Long:F1} s, "
+                   + $"{top.End:F2}; held by another {held.End:F1}";
+        _check("B907 our own stop doesn't keep a boat up when Stop all takes the sea: never over 7 m for 5 s, at most 3 m over at the end",
+               foreign && low.Long <= 5 && top.Long <= 5 && low.End <= 3 && top.End <= 3 && held.End > 30, said);
     }
 
     // An empty boat left alone on a big flood that ends by itself, with the game's rule: under 0.3 m/s for 3 s pins it, our

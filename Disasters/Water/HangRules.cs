@@ -22,8 +22,11 @@ namespace Disasters.Water
         /// <summary>Whether one more may be let go: only those still on their way down count.</summary>
         internal static bool Room(int kept, int afloat) => kept - afloat < MostFalling;
 
+        /// <summary>Held still by someone else than our stop at the edge.</summary>
+        internal static bool Foreign(bool kinematic, bool ours) => kinematic && !ours;
+
         /// <param name="boat">A boat or a sea plane.</param>
-        /// <param name="stilled">Its body is kinematic.</param>
+        /// <param name="stilled">Its body is kinematic, and not by our stop.</param>
         /// <param name="support">The highest thing under it.</param>
         internal static bool Hangs(bool loaded, bool boat, bool stilled, double bottom, double support, double speed, bool busy,
                                    bool onWater = false)

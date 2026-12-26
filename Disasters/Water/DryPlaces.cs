@@ -50,7 +50,12 @@ namespace Disasters.Water
             _mask = new GameObject(MaskName) { layer = LayerMask.NameToLayer("Water") };
             Object.DontDestroyOnLoad(_mask);
             _mask.AddComponent<Rigidbody>().isKinematic = true;
-            foreach (var trigger in Object.FindObjectsOfType<AmbientTrigger>()) Add(trigger);
+            // A scene still loading comes through Loaded.
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (scene.isLoaded) AddAll(scene);
+            }
             var columns = DryBoxes.Columns;
             for (int i = 0; i < columns.Length; i += 4)
             {
@@ -103,11 +108,18 @@ namespace Disasters.Water
             try
             {
                 int before = Volumes.Count;
-                foreach (var trigger in Object.FindObjectsOfType<AmbientTrigger>())
-                    if (trigger.gameObject.scene.handle == scene.handle) Add(trigger);
+                AddAll(scene);
                 if (Volumes.Count > before) Plugin.Write.LogInfo($"high water: {Volumes.Count - before} more dry volumes from {scene.name}");
             }
             catch (Exception e) { Plugin.Write.LogError($"high water: the dry places of a scene are missing: {e}"); }
+        }
+
+        // The inactive ones too: the game saves many so and switches them on over the frames after the scene has loaded.
+        private static void AddAll(Scene scene)
+        {
+            foreach (var root in scene.GetRootGameObjects())
+                foreach (var trigger in root.GetComponentsInChildren<AmbientTrigger>(true))
+                    Add(trigger);
         }
 
         private static void Unloaded(Scene scene)
@@ -151,7 +163,7 @@ namespace Disasters.Water
         {
             var scene = trigger.gameObject.scene;
             if (!DryBoxes.Listed(scene.name + "/" + PathOf(trigger.transform))) return;
-            foreach (var source in trigger.GetComponentsInChildren<Collider>())
+            foreach (var source in trigger.GetComponentsInChildren<Collider>(true))
                 if (source.isTrigger) Copy(source, scene.handle);
         }
 

@@ -106,6 +106,10 @@ namespace Disasters.Water
             return kept || placeLoaded ? Why.Lost : Why.Left;
         }
 
+        /// <summary>A thing that isn't there is no loss: switched off and still there, or gone with what it was a part of.
+        /// </summary>
+        internal static bool Excused(bool exists, bool rides, bool carrierThere) => exists || rides && !carrierThere;
+
         /// <summary>Under this a thing isn't safe: the game deletes a car from <see cref="CarGoes"/> down.</summary>
         internal static double Low(bool car) => car ? Flat - 2.5 : Flat;
 

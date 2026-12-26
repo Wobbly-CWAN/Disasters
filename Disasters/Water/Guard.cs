@@ -64,6 +64,10 @@ namespace Disasters.Water
             internal bool Off;
             internal bool? PlaceLoaded;
             internal bool InGone;
+            /// <summary>What it is a part of, a tent or a bench's switcher: whether it has one, and it.</summary>
+            internal Transform Carrier;
+            internal bool Rides;
+            internal string CarrierName;
             internal float LookedAt;
             /// <summary>Its scene's root objects at the last look, -1 while it is there.</summary>
             internal int Roots = -1;
@@ -359,6 +363,12 @@ namespace Disasters.Water
             // A boat stays where it floats, whatever it was judged to be.
             if (record.Boat) record.Care = GuardRules.Care.Guarded;
             record.Owner = top.GetComponent<WorldDynamicObject>();
+            var up = record.At.parent;
+            var carrier = up ? up.GetComponentInParent<HawkNetworkBehaviour>() : null;
+            record.Rides = carrier;
+            // The game object's: game classes hide "transform".
+            record.Carrier = carrier ? carrier.gameObject.transform : null;
+            record.CarrierName = carrier ? carrier.name : null;
             record.Worlds = record.Owner;
             // Here and not where it is first seen: a thing the game swaps for a copy changes sides.
             record.Spawned = Spawned(record.Owner);
@@ -611,9 +621,7 @@ namespace Disasters.Water
             if (present)
             {
                 Found(r);
-                r.Last = r.At.position;
-                r.SeenAt = Time.fixedTime;
-                r.Kinematic = r.Main && r.Main.isKinematic;
+                Noted(r);
                 // Once it has been free it is a thing like any other.
                 r.Stone &= r.Kinematic;
                 r.Off = false;
@@ -629,11 +637,14 @@ namespace Disasters.Water
                 r.PlaceLoaded ??= Loaded(r.Last);
                 if (r.At)
                 {
-                    // Only switched off. A spawned one is never looked for, nor given up after 10 s, while it is there.
+                    // Only switched off: not lost, however long. A spawned one is never looked for.
                     r.Off |= (bool)r.Loose;
                     if (!r.Spawned) Miss(r);
-                    else return true;
-                    loaded = Stays(r);
+                    Stays(r);
+                    r.Facts.Missing = 0;
+                    // Or the dear search would run twice a second for as long as it is off.
+                    r.Facts.Away = true;
+                    return true;
                 }
                 else
                 {
@@ -648,6 +659,7 @@ namespace Disasters.Water
                             Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} left with its chunk, as without a flood");
                             return Drop(r);
                         case GuardRules.Why.Lost:
+                            if (WentAlong(r)) return Drop(r);
                             if (r.Stone && !r.Facts.Owned && !r.Facts.Thrown)
                             {
                                 Plugin.Write.LogInfo($"high water: '{r.Name}' went back into its stone with the storm, as without a flood");
@@ -670,9 +682,27 @@ namespace Disasters.Water
             if ((todo & GuardRules.Todo.Hold) != 0 && r.Owner) Keep(r);
             if ((todo & GuardRules.Todo.Lost) != 0)
             {
+                if (WentAlong(r)) return Drop(r);
                 if (Fell(r)) return Drop(r);
                 GiveUp(r);
             }
+            return true;
+        }
+
+        private static void Noted(Record r)
+        {
+            r.Last = r.At.position;
+            r.SeenAt = Time.fixedTime;
+            r.Kinematic = r.Main && r.Main.isKinematic;
+            // Taken off by a player or a tornado: what becomes of it is its own.
+            if (r.Rides && r.Carrier && !r.At.IsChildOf(r.Carrier)) r.Rides = false;
+        }
+
+        // The game took what it was a part of, as it moves the wizard's tent on a new day: nothing is lost.
+        private static bool WentAlong(Record r)
+        {
+            if (!GuardRules.Excused(false, r.Rides, r.Carrier)) return false;
+            Plugin.Write.LogInfo($"high water: '{r.Name}' from {r.Start.ToString("F0")} went with '{r.CarrierName}', as without a flood");
             return true;
         }
 
@@ -688,7 +718,7 @@ namespace Disasters.Water
         private static void GiveUp(Record r)
         {
             Lost++;
-            Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} is lost: last at {r.Last.ToString("F0")}, "
+            Plugin.Write.LogWarning($"high water: '{r.Name}' from {r.Start.ToString("F0")} is lost: path {r.Path}, last at {r.Last.ToString("F0")}, "
                                     + $"scene {r.Scene}, spawned {r.Spawned}, place loaded {r.PlaceLoaded ?? Loaded(r.Last)}, "
                                     + $"kept {r.WasAllowed != null}, player's {r.Facts.Owned}, "
                                     + $"{Time.fixedTime - r.SeenAt:F1} s since last there, {Storm.Now()}, kinematic {r.Kinematic}, "
@@ -797,6 +827,15 @@ namespace Disasters.Water
             else
                 foreach (var one in Waiting)
                     if (one.Owner == owner) Release(one);
+        }
+
+        /// <summary>Whether it is our stop that holds its body still.</summary>
+        internal static bool Stills(WorldDynamicObject owner)
+        {
+            if (!ByObject.TryGetValue(owner.gameObject.GetInstanceID(), out var record))
+                foreach (var one in Waiting)
+                    if (one.Owner == owner) record = one;
+            return record != null && record.Main && record.Stilled.Contains(record.Main);
         }
 
         private static void Keep(Record r)
@@ -1384,13 +1423,19 @@ namespace Disasters.Water
         {
             if (!r.Present)
             {
+                // Only switched off: it is still there.
+                if (r.At)
+                {
+                    if (r.Loose) r.Loose.SetOverrideDestroyInWater(r.WasOverride);
+                }
                 // Its keep switch is on: the game had no rule to delete it by.
-                if (r.WasAllowed != null) GiveUp(r);
+                else if (r.WasAllowed != null && !WentAlong(r)) GiveUp(r);
                 _went++;
                 Done(r);
                 return;
             }
-            var at = r.Last = r.At.position;
+            Noted(r);
+            var at = r.Last;
             bool loaded = Loaded(at);
             var body = r.Main;
             r.Calm = !body || body.IsSleeping() || body.velocity.sqrMagnitude < Still2 ? r.Calm + Every : 0f;

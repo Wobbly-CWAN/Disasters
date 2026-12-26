@@ -240,7 +240,9 @@ namespace Disasters.Water
                 item.Hung = 0;
                 return;
             }
-            bool hangs = HangRules.Hangs(loaded, item.Boat, item.Main.isKinematic, bottom, support, speed, false, onWater);
+            bool kinematic = item.Main.isKinematic;
+            bool hangs = HangRules.Hangs(loaded, item.Boat, HangRules.Foreign(kinematic, kinematic && Guard.Stills(item.Owner)), bottom,
+                                         support, speed, false, onWater);
             if (item.First)
             {
                 item.First = false;
