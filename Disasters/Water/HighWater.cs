@@ -9,13 +9,14 @@ namespace Disasters.Water
     /// put-back.</summary>
     internal static class HighWater
     {
-        private const float StopOver = 30f;
+        // "Stop all" takes at least this long, and longer from high up, so that boats don't drop like stones.
+        private const float StopAtLeast = 30f, StopPerMetre = 1f / 3f;
 
         private static PatchGroup _group;
         private static PutBackRules _back;
         private static bool _atOnce, _enough, _flat, _failed, _told;
         private static Exception _broke;
-        private static float _stopFrom = -1f;
+        private static float _stopFrom = -1f, _stopOver = StopAtLeast;
         private static double _stopLevel;
 
         /// <summary>From <see cref="Begin"/> until the last thing is back.</summary>
@@ -125,7 +126,7 @@ namespace Disasters.Water
 
         /// <summary>Metres a second while "Stop all" takes it down, else 0.</summary>
         internal static double StopSpeed =>
-            _stopFrom < 0f ? 0 : PutBackRules.EasedSpeed(_stopLevel, (Time.fixedTime - _stopFrom) / StopOver, StopOver);
+            _stopFrom < 0f ? 0 : PutBackRules.EasedSpeed(_stopLevel, (Time.fixedTime - _stopFrom) / _stopOver, _stopOver);
 
         /// <summary>The sea to this height, in the physics step. Nothing once it is stopping.</summary>
         internal static void Level(double y)
@@ -138,7 +139,7 @@ namespace Disasters.Water
             catch (Exception e) { Fail(e); }
         }
 
-        /// <summary>Down to the flat sea in half a minute from wherever it is, then put back without waiting.</summary>
+        /// <summary>Down to the flat sea in half a minute, more from high up (73 s from the mountain), then put back without waiting.</summary>
         internal static void StopSoon()
         {
             // Also with high water over: our debris and the mess may still lie about.
@@ -150,6 +151,7 @@ namespace Disasters.Water
             if (_back != null || _stopFrom >= 0f) return;
             _stopFrom = Time.fixedTime;
             _stopLevel = Weather.ModSea.Level;
+            _stopOver = Mathf.Max(StopAtLeast, (float)(_stopLevel - GuardRules.Flat) * StopPerMetre);
             Plugin.Write.LogInfo($"high water: stopping from {_stopLevel:F1}");
         }
 
@@ -208,7 +210,7 @@ namespace Disasters.Water
                 if (_back == null && Weather.ModSea.Failed) StopSoon();
                 if (_stopFrom >= 0f)
                 {
-                    double share = (Time.fixedTime - _stopFrom) / StopOver;
+                    double share = (Time.fixedTime - _stopFrom) / _stopOver;
                     if (share >= 1) End(true);
                     else if (!Weather.ModSea.Raise(PutBackRules.Eased(_stopLevel, share))) End(true);
                 }

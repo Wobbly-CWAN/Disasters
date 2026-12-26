@@ -101,7 +101,7 @@ namespace Disasters.Water
     /// <summary>When each metre of height was last under water.</summary>
     internal sealed class LevelClock
     {
-        internal const int Heights = 64;
+        internal const int Heights = 240;
         private readonly double[] _at = new double[Heights];
 
         internal LevelClock() => Begin();

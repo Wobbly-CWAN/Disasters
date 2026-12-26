@@ -8,7 +8,7 @@ namespace Disasters.Weather
     /// middle one's trigger box. Everything is remembered before the first change and given back by <see cref="Lower"/>.</summary>
     internal static partial class RaisedSea
     {
-        internal const double Lowest = -1.5, Highest = 63;
+        internal const double Lowest = -1.5, Highest = 225;
         private const int Tiles = 9;
         private const double Change = 0.001;
 

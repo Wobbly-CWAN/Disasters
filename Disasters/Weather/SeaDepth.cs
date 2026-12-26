@@ -5,7 +5,7 @@ using System.IO.Compression;
 namespace Disasters.Weather
 {
     /// <summary>How deep the sea is, from a map of the bed baked out of game 1.2's terrain: points 5 m apart, the bed's height
-    /// in tenths of a metre over y -25, capped at y 80, and after it how open to the sea each point is.</summary>
+    /// in tenths of a metre over y -25, up to the peak, and after it how open to the sea each point is.</summary>
     internal static class SeaDepth
     {
         /// <summary>The depth past the map at the flat level.</summary>
@@ -16,6 +16,8 @@ namespace Disasters.Weather
         private const double FullSlope = 0.15, GentlestRun = 0.35;
         // In water this deep no run-up reaches: 2.5 of the highest.
         private const double ShoreDeep = 5;
+        // y 80 in the map's tenths over Lowest.
+        private const int PavedTo = 1050;
         private static ushort[] _bed;
         private static byte[] _open, _reach, _paving, _swell, _roof, _shade;
         private static ushort[] _way;
@@ -110,6 +112,10 @@ namespace Disasters.Weather
                     for (int i = 0; i < way.Length; i++) way[i] = (ushort)(map[2 * i] | map[2 * i + 1] << 8);
                     Array.Copy(map, 2 * way.Length, reach, 0, reach.Length);
                     Array.Copy(map, 3 * way.Length, paving, 0, paving.Length);
+                    // The roads' map was baked with the ground cut off at y 80: over that it has nothing to say.
+                    var bed = _bed;
+                    for (int i = 0; bed != null && i < paving.Length; i++)
+                        if (bed[i] > PavedTo) paving[i] = 0;
                     _reach = reach;
                     _paving = paving;
                     _way = way;
