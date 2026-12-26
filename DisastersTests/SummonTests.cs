@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Disasters;
 using Disasters.Flood;
 
@@ -24,6 +25,62 @@ internal static class SummonTests
         Longer();
         Several();
         Saved();
+        Choices();
+        Fits();
+    }
+
+    private static string Source(string name)
+    {
+        using var stream = typeof(SummonTests).Assembly.GetManifestResourceStream("source/" + name);
+        return stream == null ? "" : new System.IO.StreamReader(stream).ReadToEnd();
+    }
+
+    private static void Choices()
+    {
+        var writes = new[] { "SummonPages.cs", "SummonChoice.cs" }.Select(Source).ToArray();
+        _check("B785 the pages and the choices write no setting", writes.All(s => s.Length > 500 && !Regex.IsMatch(s, @"\.Value\s*=(?!=)")), "");
+
+        var one = SummonChoices.Flood(1001);
+        var two = SummonChoices.Flood(1002);
+        bool fresh = !one.Changed && one.Wish(FloodSize.Big, 1) is { Size: FloodSize.Big, Length: 1, High: 90, Waves: 2 };
+        one.Pick(1, FloodSize.Big);
+        one.Waves = 2;
+        one.Pace = 2;
+        one.Stay = 1;
+        var wish = one.Wish(FloodSize.Big, 1);
+        bool chosen = one.Changed && wish is { Size: FloodSize.Beach, Length: 0.5, High: 180, Waves: 3 } && !two.Changed
+                      && SummonChoices.Flood(1001) == one && one.Wish(FloodSize.Big, 0.5).Length == 0.5;
+        one.Pick(3, FloodSize.Big);
+        bool own = one.Size == null;
+        one.Reset();
+        var normal = SummonChoices.Tornado(1001, TornadoKind.Normal);
+        normal.Size = 4;
+        normal.Count = 3;
+        normal.Stay = 3;
+        bool tornado = normal.Changed && normal.Height(TornadoKind.Normal) == 260 && normal.StaySeconds == 600
+                       && !SummonChoices.Tornado(1001, TornadoKind.Super).Changed && !SummonChoices.Tornado(1002, TornadoKind.Normal).Changed;
+        normal.Reset();
+        bool back = !one.Changed && !normal.Changed && normal.Count == 1 && normal.Height(TornadoKind.Normal) == null && normal.StaySeconds == null;
+        _check("B785 changed and back to normal; the world's own height is no choice; two players' and two kinds' choices are apart",
+               fresh && chosen && own && tornado && back, $"{fresh} {chosen} {own} {tornado} {back}");
+    }
+
+    // A row's label and value are cut when long, and its help is one line.
+    private static void Fits()
+    {
+        string pages = Source("SummonPages.cs");
+        var wrong = new List<string>();
+        var labels = Regex.Matches(pages, @"page\.Add(?:Choice|Button)\(\x22([^\x22]*)\x22").Select(m => m.Groups[1].Value)
+            .Concat(FloodChoice.Sizes.Select(FloodTexts.SizeName)).ToList();
+        wrong.AddRange(labels.Where(l => l.Length > 15));
+        var values = Regex.Matches(pages, @"string\[\] \w+ = \{([^}]*)\}").SelectMany(m => Regex.Matches(m.Groups[1].Value, @"\x22([^\x22]*)\x22"))
+            .Select(m => m.Groups[1].Value).ToList();
+        wrong.AddRange(values.Where(v => v.Length > 8));
+        var helps = Regex.Matches(pages, @"(?:\.Help = |Help = \x22|refusal \?\? )[^\r\n]*").SelectMany(m => Regex.Matches(m.Value, @"\x22([^\x22]*)\x22"))
+            .Select(m => m.Groups[1].Value.Replace("{most}", "5")).ToList();
+        wrong.AddRange(helps.Where(h => h.Length > 40));
+        _check("B786 the pages' labels, values and help lines fit", wrong.Count == 0 && labels.Count >= 12 && values.Count >= 25 && helps.Count >= 12,
+               $"{labels.Count} labels, {values.Count} values, {helps.Count} help lines; too long: {string.Join(" | ", wrong)}");
     }
 
     // The setting is stored by name, and the toolkit gives the default (Random) for a name it can't read.

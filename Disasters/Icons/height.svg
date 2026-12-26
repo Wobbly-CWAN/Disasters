@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Disasters: how high the water gets. Original artwork, Wobbly-CWAN. -->
+  <defs><path id="p0" d="M44 14 L84 14 L84 114 L44 114 Z"/><path id="p1" d="M12 74 C24 64 34 64 46 72 C58 80 70 80 82 72 C94 64 104 66 116 74 L116 104 C104 112 24 112 12 104 Z"/></defs>
+  <g fill="#FFF7DC" stroke="#FFF7DC" stroke-width="15" stroke-linejoin="round"><use xlink:href="#p0"/><use xlink:href="#p1"/></g>
+  <g fill="#17171C" stroke="#17171C" stroke-width="9" stroke-linejoin="round"><use xlink:href="#p0"/><use xlink:href="#p1"/></g>
+  <use xlink:href="#p0" fill="#FFFDF2" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/><use xlink:href="#p1" fill="#5F9FD0" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M46 28 L64 28 M46 42 L58 42 M46 56 L64 56" stroke="#17171C" stroke-width="6" stroke-linecap="round"/>
+</svg>
