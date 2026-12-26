@@ -16,6 +16,8 @@ namespace Disasters
         /// <summary>0 to 1: the tornado's power, the gust now, and the warning's wind.</summary>
         internal double Power, Gust, Breeze;
         internal bool Super;
+        /// <summary>0 to 1, how far it stands on water: what is torn up there takes some of the dust's place.</summary>
+        internal double Wet;
     }
 
     /// <summary>One camera as the ground dust needs it.</summary>
@@ -131,7 +133,7 @@ namespace Disasters
             double own = 0, wisp = 0;
             foreach (var r in rings)
             {
-                if (r.Power > 0) own = Math.Max(own, Math.Min(1, 1.2 * Math.Sqrt(r.Power)));
+                if (r.Power > 0) own = Math.Max(own, Math.Min(1, 1.2 * Math.Sqrt(r.Power)) * (1 - 0.4 * r.Wet));
                 wisp = Math.Max(wisp, r.Breeze * Math.Min(1, 1.5 * r.Gust));
             }
             // Two pictures are half as big each: fewer in each will do.
@@ -143,10 +145,13 @@ namespace Disasters
         internal const double StretchBySpeed = 0.12;
 
         /// <summary>The share of an eye's picture one puff covers.</summary>
-        internal static double CoverOf(DustPuff p, DustEye eye)
+        internal static double CoverOf(DustPuff p, DustEye eye) => CoverOf(p.At, p.Size, p.Velocity.Length, eye);
+
+        /// <summary>The same for any stretched puff.</summary>
+        internal static double CoverOf(V3 at, double size, double speed, DustEye eye)
         {
-            double d = Math.Max(1, (p.At - eye.At).Length), half = d * eye.Tan;
-            return Math.Min(1, p.Size * (2 * p.Size + StretchBySpeed * p.Velocity.Length) / (4 * half * half * Math.Max(0.1, eye.Aspect)));
+            double d = Math.Max(1, (at - eye.At).Length), half = d * eye.Tan;
+            return Math.Min(1, size * (2 * size + StretchBySpeed * speed) / (4 * half * half * Math.Max(0.1, eye.Aspect)));
         }
 
         internal void Tick(double seconds, IList<DustSource> rings, IList<DustEye> eyes, double debris, Probe probe)
@@ -191,7 +196,7 @@ namespace Disasters
             return ahead > 0 && Math.Abs(to.X * Math.Cos(eye.Yaw) - to.Z * Math.Sin(eye.Yaw)) < ahead * eye.Tan * eye.Aspect * 1.2 + 3;
         }
 
-        private static double Fade(V3 at, double size, IList<DustEye> eyes)
+        internal static double Fade(V3 at, double size, IList<DustEye> eyes)
         {
             double fade = 1;
             foreach (var eye in eyes)

@@ -28,6 +28,11 @@ internal static class TippingTests
         Hulls();
         Fade();
         Calm();
+        // Measured on a boat model outside this repository, 12 m sea, 2000 starts of a minute each. At 0.3 a motorboat stopped
+        // side-on goes over in 57 %; driven into the waves it stays up in 92 % at half throttle and 89 % at full; big ships
+        // never go over. At 0.25 the stopped one went over in 48 %. Measure again before changing it.
+        _check("B439 the higher weight is the measured 0.3", BoatRules.HighWeight == 0.30,
+               $"{BoatRules.HighWeight}");
         NoJump();
         Moored();
         Across();
@@ -153,16 +158,16 @@ internal static class TippingTests
         double was = 0;
         for (int cm = 0; cm <= 2000; cm++)
         {
-            double h = cm / 100.0, rough = BoatRules.Rough(h, deep);
+            double h = cm / 100.0, rough = BoatRules.Rough(h, deep, 1);
             if (h <= 1) none &= rough == 0;
             if (h >= 6) all &= rough == 1;
             rises &= rough >= was && rough <= 1;
             was = rough;
         }
-        _check("B428 nothing up to a 1 m sea, all from 6 m, rising between", none && all && rises, $"3.5 m: {BoatRules.Rough(3.5, deep):F2}");
+        _check("B428 nothing up to a 1 m sea, all from 6 m, rising between", none && all && rises, $"3.5 m: {BoatRules.Rough(3.5, deep, 1):F2}");
         _check("B428 by the shore the waves are less, and so is this",
-               BoatRules.Rough(12, 1) == 0 && BoatRules.Rough(12, 0) == 0 && BoatRules.Rough(12, 4) < 1 && BoatRules.Rough(12, 4) > 0,
-               $"12 m sea, 4 m deep: {BoatRules.Rough(12, 4):F2}");
+               BoatRules.Rough(12, 1, 1) == 0 && BoatRules.Rough(12, 0, 1) == 0 && BoatRules.Rough(12, 4, 1) < 1 && BoatRules.Rough(12, 4, 1) > 0,
+               $"12 m sea, 4 m deep: {BoatRules.Rough(12, 4, 1):F2}");
     }
 
     // Calm water and a sea switched off: every new force is exactly nothing, so the boat is the game's own. The weight is a torque
@@ -175,7 +180,7 @@ internal static class TippingTests
         double most = 0;
         foreach (double height in new[] { 0.0, 0.1, 0.5, 1.0 })
         {
-            double rough = BoatRules.Rough(height, 16.5);
+            double rough = BoatRules.Rough(height, 16.5, 1);
             most = Math.Max(most, BoatRules.WeightTurn(up, 1000, G, BoatRules.HighWeight * rough).Length);
             most = Math.Max(most, BoatRules.PitchTurn(side, turning, rough).Length);
             most = Math.Max(most, Math.Abs(BoatRules.AcrossTurn(2, 3, 1000) * rough));
@@ -203,8 +208,8 @@ internal static class TippingTests
         var up = new V3(Math.Sin(0.7), Math.Cos(0.7), 0);
         for (double h = 0; h < 8; h += 0.02)
         {
-            var before = BoatRules.WeightTurn(up, 1, G, BoatRules.HighWeight * BoatRules.Rough(h, 16.5));
-            var after = BoatRules.WeightTurn(up, 1, G, BoatRules.HighWeight * BoatRules.Rough(h + 0.02, 16.5));
+            var before = BoatRules.WeightTurn(up, 1, G, BoatRules.HighWeight * BoatRules.Rough(h, 16.5, 1));
+            var after = BoatRules.WeightTurn(up, 1, G, BoatRules.HighWeight * BoatRules.Rough(h + 0.02, 16.5, 1));
             most = Math.Max(most, (after - before).Length);
         }
         double full = BoatRules.WeightTurn(up, 1, G, BoatRules.HighWeight).Length;

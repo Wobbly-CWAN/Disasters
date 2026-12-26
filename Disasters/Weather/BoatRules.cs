@@ -7,7 +7,7 @@ namespace Disasters.Weather
     internal static class BoatRules
     {
         internal const double LiftSpin = 1, RightSpin = 1.2;
-        internal const double PitchDamp = 2.5, HighWeight = 0.25, HitForce = 6, MostHit = 2;   // 1/s, m, slam coefficient, g
+        internal const double PitchDamp = 2.5, HighWeight = 0.30, HitForce = 6, MostHit = 2;   // 1/s, m, slam coefficient, g
         /// <summary>The sea's heights, in metres, between which the raised weight and the pitch damping come in.</summary>
         private const double RoughFrom = 1, RoughFull = 6;
 
@@ -16,8 +16,11 @@ namespace Disasters.Weather
         /// <param name="height">The sea's height.</param>
         /// <param name="depth">The water's depth at the boat: the waves are less near the shore.</param>
         /// <param name="open">How open to the sea the place is.</param>
-        internal static double Rough(double height, double depth, double open = 1) =>
+        internal static double Rough(double height, double depth, double open) =>
             SeaShape.Smooth(RoughFrom, RoughFull, height * WaveField.Fade(depth, height, open));
+
+        /// <summary>The same for waves this high where the boat is.</summary>
+        internal static double Felt(double high) => SeaShape.Smooth(RoughFrom, RoughFull, high);
 
         /// <summary>The torque of a boat's weight sitting <paramref name="higher"/> metres further up its own axis. The body's
         /// centre of mass stays where it is, so there is nothing to put back.</summary>

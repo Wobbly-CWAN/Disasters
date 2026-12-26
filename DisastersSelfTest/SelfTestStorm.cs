@@ -1,6 +1,6 @@
 // Slice 5 in the game. StormSection: B32 to B35 and B44 again in a storm (Mode = storm). EventsSection: B36 with the
-// clock sped up and B38 with two players (Mode = events). Each cleans up after itself, so a run of everything can call
-// them; the pure halves of B36 to B38 are DisastersTests.
+// timer made due and B38 with two players (Mode = events). Each cleans up after itself, so a run of everything can call
+// them; the pure halves are DisastersTests.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -241,7 +241,8 @@ namespace DisastersSelfTest
             var w = ready.Ok ? ReadWeathers() : null;
             Check("B36 the weathers can be read", w != null);
             if (w == null) yield break;
-            var frequency = Settings.Frequency.Value;
+            var pace = Settings.HowOften.Value;
+            float tornado = Settings.ChanceTornado.Value, super = Settings.ChanceSupertornado.Value, flood = Settings.ChanceFlood.Value;
             HookLog(null);
             try
             {
@@ -254,7 +255,10 @@ namespace DisastersSelfTest
             finally
             {
                 UnhookLog();
-                Settings.Frequency.Value = frequency;
+                Settings.HowOften.Value = pace;
+                Settings.ChanceTornado.Value = tornado;
+                Settings.ChanceSupertornado.Value = super;
+                Settings.ChanceFlood.Value = flood;
                 RestoreSky();
             }
         }
@@ -263,50 +267,30 @@ namespace DisastersSelfTest
         {
             Check("B36 free roam with nobody on a job counts", RandomEvents.Eligible());
 
-            Settings.Frequency.Value = Frequency.Off;
+            // Tornados alone: what else may come is DisastersTests' and part "often"'s.
+            Settings.ChanceTornado.Value = 1;
+            Settings.ChanceSupertornado.Value = 0;
+            Settings.ChanceFlood.Value = 0;
+            Settings.HowOften.Value = Pace.Off;
             RandomEvents.Reset(1);
+            RandomEvents.Timer.Due();
             RandomEvents.Off = false;
-            RandomEvents.Speed = 1000;
             yield return Wait(6f);
             Check("B36 none with Off", RandomEvents.Events == 0 && Engine.Vortexes.Count == 0, $"{RandomEvents.Events}");
 
-            // 25 minutes in a couple of seconds.
-            Settings.Frequency.Value = Frequency.Sometimes;
+            Settings.HowOften.Value = Pace.Often;
             var come = new Outcome();
             yield return Until(() => RandomEvents.Events == 1, 10f, come);
             Check("B36 one comes by itself", come.Ok && Engine.Vortexes.Count > 0 && Engine.Vortexes.All(v => !v.Vortex.Entry.Plan.Summoned),
                 $"{Engine.Vortexes.Count} tornados");
             yield return Wait(3f);
             Check("B36 it brings a storm", w.System.IsStorm() && Sky.State == StormState.Ours, $"{Sky.State}");
+            RandomEvents.Timer.Due();
             yield return Wait(3f);
             Check("B36 no second while one is live", RandomEvents.Events == 1, $"{RandomEvents.Events}");
             RandomEvents.Off = true;
             Engine.End();
             yield return Frames(3);
-
-            // A natural storm: a seed whose roll brings a tornado, then the clock at its real speed.
-            uint seed = 1;
-            for (; seed < 100; seed++)
-            {
-                var trial = new EventSchedule(seed);
-                trial.Tick(1, Frequency.Sometimes, true, false, false);
-                bool fires = false;
-                for (int t = 0; t < 30 && !fires; t++) fires = trial.Tick(1, Frequency.Sometimes, true, false, true) == EventTrigger.NaturalStorm;
-                if (fires) break;
-            }
-            RandomEvents.Reset(seed);
-            RandomEvents.Speed = 1;
-            RandomEvents.Off = false;
-            yield return Wait(2f);
-            w.Set(w.Storm);
-            float from = Time.time;
-            yield return Until(() => RandomEvents.Events == 1, 30f, come);
-            float after = Time.time - from;
-            Check("B36 a natural storm brings one about 20 s in", come.Ok && after >= 18f && after <= 24f && Sky.State == StormState.Borrowed,
-                $"came={come.Ok} after {after:F1} s, {Sky.State}");
-            RandomEvents.Off = true;
-            Engine.End();
-            w.Set(w.Calm);
         }
 
         private IEnumerator Three()
@@ -321,7 +305,7 @@ namespace DisastersSelfTest
             var points = players.Where(p => p.HasPosition && !p.Dead).Select(p => p.Point).ToList();
             List<EventMember> members = null;
             for (uint seed = 1; seed < 500 && (members == null || members.Count != 3); seed++)
-                members = RandomEvent.Build(seed, players, 3, false, Ground.Terrain, points);
+                members = RandomEvent.Build(seed, players, 3, TornadoKind.Normal, Ground.Terrain, points);
             Check("B38 an event of three", members != null && members.Count == 3, $"{members?.Count}");
             if (members == null || members.Count != 3) yield break;
             foreach (var m in members) Engine.Start(m.Plan, -m.Plan.Buildup - m.Delay);

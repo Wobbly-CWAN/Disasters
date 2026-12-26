@@ -9,42 +9,41 @@ namespace Disasters.Flood
     /// <summary>One flood without the game: the sea's level as a function of the seed and the age in seconds alone.</summary>
     internal sealed class FloodPlan
     {
-        internal const double Flat = 6.5, Highest = 60, VillageStreets = 21.3, CityStreets = 39.3, MostSpeed = 0.25;
+        internal const double Flat = 6.5, Highest = 60, CityStreets = 39.3, MostSpeed = 0.4;
         internal const double Warning = 60, High = 90, After = 300;
         /// <summary>The level creeps this far up over the warning's last seconds.</summary>
         private const double CreepFrom = 40, Creep = 0.5;
-        private const double Rise = 600, FallToStreets = 390, FallToFlat = 210;
+        private const double Rise = 300, FallToStreets = 195, FallToFlat = 105;
+        /// <summary>In the streets the pace grows from 1 - Push to 1 + Push times its mean: the strongest push comes last.</summary>
+        private const double Push = 0.5;
         private const double Swing = 0.15, SwingTime = 45, Surge = 0.6, Surge1 = 2 * Math.PI / 40, Surge2 = 2 * Math.PI / 67;
 
         /// <summary>The size drawn, never Random.</summary>
         internal readonly FloodSize Size;
-        /// <summary>A small flood of the village: the city stays dry.</summary>
-        internal readonly bool Village;
         internal readonly double Peak, Streets;
 
         private readonly double _climb, _surging, _down, _out, _phase1, _phase2, _whole;
         // An early end: from what age, what level and in how long. From infinity, there is none.
         private readonly double _endAt = double.PositiveInfinity, _endFrom, _endTakes;
 
-        /// <param name="village">Most players are on the village island below y 38: a small flood is the village's.</param>
-        /// <param name="length">The "Flood length" setting, 0.5 to 1.5.</param>
-        internal FloodPlan(uint seed, FloodSize size, bool village, double length = 1)
+        /// <param name="length">The "Flood length" setting, 0.5 to 2.</param>
+        internal FloodPlan(uint seed, FloodSize size, double length = 1)
         {
             var rng = new Rng(seed);
             double draw = rng.Next01();
             Size = size != FloodSize.Random ? size : draw < 0.6 ? FloodSize.Small : draw < 0.85 ? FloodSize.Medium : FloodSize.Big;
-            Village = village && Size == FloodSize.Small;
-            Peak = Math.Min(Highest, Size == FloodSize.Big ? rng.Range(58, 60) : Size == FloodSize.Medium ? rng.Range(45, 48)
-                            : Village ? rng.Range(25.3, 26.7) : rng.Range(41, 42));
-            Streets = Village ? VillageStreets : CityStreets;
+            // Every one is over the city's streets (39.3 to 40). A small one stays 3 m under the stop at 48.4, a medium one under 52.5.
+            Peak = Math.Min(Highest, Size == FloodSize.Big ? rng.Range(58, 60) : Size == FloodSize.Medium ? rng.Range(47.5, 49.3)
+                            : rng.Range(43.3, 44.5));
+            Streets = CityStreets;
             _phase1 = rng.Range(0, 2 * Math.PI);
             _phase2 = rng.Range(0, 2 * Math.PI);
 
-            length = Math.Max(0.5, Math.Min(1.5, length));
-            double climb = Village ? 150 : 210, under = Streets - 1;
-            _climb = Math.Max(climb * length, (under - Flat - Creep) / MostSpeed);
+            length = Math.Max(0.5, Math.Min(2, length));
+            double climb = 105, under = Streets - 1;
+            _climb = Math.Max(climb * length, (Streets - Flat - Creep) / MostSpeed);
             _surging = (Rise - climb) * length;
-            while ((Peak - under) * (1 + Surge) / Surged(_surging) > MostSpeed) _surging += 1;
+            while ((Peak - Streets) * (1 + Surge) * (1 + Push) / Surged(_surging) > MostSpeed) _surging += 1;
             _whole = Surged(_surging);
             _down = Math.Max(FallToStreets * length, (Peak - under) / MostSpeed);
             _out = Math.Max(FallToFlat * length, (under - Flat) / MostSpeed);
@@ -53,7 +52,6 @@ namespace Disasters.Flood
         private FloodPlan(FloodPlan of, double at, double takes)
         {
             Size = of.Size;
-            Village = of.Village;
             Peak = of.Peak;
             Streets = of.Streets;
             _climb = of._climb;
@@ -110,8 +108,10 @@ namespace Disasters.Flood
             switch (phase)
             {
                 case FloodPhase.Warning: return age <= CreepFrom ? Flat : Flat + Creep * (age - CreepFrom) / (Warning - CreepFrom);
-                case FloodPhase.Climb: return Flat + Creep + (under - Flat - Creep) * t / _climb;
-                case FloodPhase.Streets: return under + (Peak - under) * Surged(t) / _whole;
+                case FloodPhase.Climb: return Flat + Creep + (Streets - Flat - Creep) * t / _climb;
+                case FloodPhase.Streets:
+                    double u = Surged(t) / _whole;
+                    return Streets + (Peak - Streets) * u * (1 - Push + Push * u);
                 case FloodPhase.High: return Peak - Swing * (1 - Math.Cos(2 * Math.PI * t / SwingTime)) / 2;
                 case FloodPhase.Fall:
                     return t < _down ? Peak + (under - Peak) * t / _down : under + (Flat - under) * (t - _down) / _out;
@@ -132,9 +132,10 @@ namespace Disasters.Flood
             switch (phase)
             {
                 case FloodPhase.Warning: return age < CreepFrom ? 0 : Creep / (Warning - CreepFrom);
-                case FloodPhase.Climb: return (under - Flat - Creep) / _climb;
+                case FloodPhase.Climb: return (Streets - Flat - Creep) / _climb;
                 case FloodPhase.Streets:
-                    return (Peak - under) * (1 + Surge * (Math.Sin(Surge1 * t + _phase1) + Math.Sin(Surge2 * t + _phase2)) / 2) / _whole;
+                    return (Peak - Streets) * (1 + Surge * (Math.Sin(Surge1 * t + _phase1) + Math.Sin(Surge2 * t + _phase2)) / 2) / _whole
+                           * (1 - Push + 2 * Push * Surged(t) / _whole);
                 case FloodPhase.High: return -Swing * Math.PI / SwingTime * Math.Sin(2 * Math.PI * t / SwingTime);
                 case FloodPhase.Fall: return t < _down ? (under - Peak) / _down : (Flat - under) / _out;
                 default: return 0;

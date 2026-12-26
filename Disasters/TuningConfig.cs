@@ -39,8 +39,13 @@ namespace Disasters
             Add(mod, "distance", 0.5f, 2f, "How far off a summoned one starts. 1 is 110 to 200 m, 420 to 500 for a super." + Next, v => Tuning.Distance = v);
             Add(mod, "props", 0f, 3f, "How much junk flies round it (look only). 1 is 18 to 30 pieces, 60 for a super." + Next, v => Tuning.Props = v);
             Add(mod, "debris", 0f, 3f, "How much dust and small bits, and dust along the ground. 1 is 180 puffs, 360 for a super, and 200 along the ground for all of them." + Next, v => Tuning.Debris = v);
+            Add(mod, "spout", 0f, 2f, "Water torn up where a tornado stands on water. 0: none." + Live, v => Tuning.Spout = v);
             Add(mod, "rooms", 0f, 1f, "Keep the storm out of buildings. 0 shows it everywhere." + Live, v => Tuning.Rooms = v);
             Add(mod, "objects", 0.3f, 2f, "How many real things all tornados hold together. 1 is 100. More costs frame time." + Live, v => Tuning.Objects = v);
+            // Not on the page: for tests and for trying things out.
+            Hidden(mod, "floodtier", -1f, -1f, 3f, "How many things float in a flood: 0 to 3, or -1 by the frame times.", v => Tuning.FloatTier = v);
+            Hidden(mod, "floodcurrent", 1f, 0f, 3f, "How strong the flood's current is.", v => Tuning.FloatCurrent = v);
+            Hidden(mod, "floodlean", 1f, 0f, 1f, "How far floating cars lean and topple.", v => Tuning.FloatLean = v);
             ModSettings.AddPage(mod, "Disasters", page =>
             {
                 page.Header("Fine-tuning");
@@ -64,6 +69,13 @@ namespace Disasters
                 set(entry.Value);
                 Plugin.Write.LogInfo(Changed());
             };
+        }
+
+        private static void Hidden(ToolkitMod mod, string name, float normal, float least, float most, string help, Action<double> set)
+        {
+            var entry = mod.Config.Bind(Section, name, normal, new ConfigDescription(help, new AcceptableValueRange<float>(least, most)));
+            set(entry.Value);
+            entry.SettingChanged += (_, __) => set(entry.Value);
         }
 
         /// <summary>The values that differ from the design, in one line.</summary>

@@ -5,7 +5,7 @@
     <AssemblyName>Disasters</AssemblyName>
     <RootNamespace>Disasters</RootNamespace>
     <Product>Disasters</Product>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <BepInExPluginGuid>cwan.disasters</BepInExPluginGuid>
     <BepInExPluginName>Disasters</BepInExPluginName>
     <!-- The oldest toolkit the mod needs: the package it builds against, MyPluginInfo.TOOLKIT_MIN and the netkan's min_version. -->
@@ -16,6 +16,8 @@
     <EmbeddedResource Include="Sounds/*.ogg" LogicalName="%(Filename)%(Extension)" />
     <!-- The sea's map of the bed. -->
     <EmbeddedResource Include="Weather/Assets/bed.bin.gz" LogicalName="bed.bin.gz" />
+    <!-- The waves' ways into the streets. -->
+    <EmbeddedResource Include="Weather/Assets/way.bin.gz" LogicalName="way.bin.gz" />
     <EmbeddedResource Include="Icons/*.png" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 

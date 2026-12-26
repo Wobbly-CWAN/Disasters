@@ -114,6 +114,17 @@ namespace Disasters
             return kind;
         }
 
+        /// <summary>Whether this player is on one of the jobs <see cref="Now"/> found.</summary>
+        internal static bool Working(ModPlayer player)
+        {
+            var controller = ModInterop.As<PlayerController>(player.GameController);
+            if (controller == null) return false;
+            foreach (var job in Active)
+                foreach (var other in ModInterop.Items<PlayerController>(job.GetControllersOnJob()))
+                    if (other == controller) return true;
+            return false;
+        }
+
         internal static string Debug()
         {
             var kind = Now();
@@ -354,7 +365,7 @@ namespace Disasters
             var vehicle = VehicleOf(body);
             bool solid = Under(body, Ground.Solid, vehicle ? Below * 2 : Below, out var below);
             double height = Height(com);
-            var self = goods.Owner.transform;
+            var self = goods.Owner.gameObject.transform;
             var what = goods.Watch.Look(new JobLook
             {
                 Now = now, At = at, Speed = body.velocity.magnitude, Tornado = tornado,

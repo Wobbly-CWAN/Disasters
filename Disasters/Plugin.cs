@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Logging;
 using ModdingToolkit;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // Lets the self-test project read the mod's internal members.
 [assembly: InternalsVisibleTo("DisastersSelfTest")]
@@ -25,33 +27,54 @@ namespace Disasters
             Instance = this;
             Log.LogInfo($"Disasters on game {GameInfo.Version} ({GameInfo.Flavour})");
             Settings.Bind(this);
+            RandomEvents.Bind(this);
             TuningConfig.Bind(this);
             Log.LogInfo(TuningConfig.Changed());
             DisasterMenu.Bind(this);
             // Builds the rules' lists now, while the game starts: at the first tornado it is a visible hitch.
             Island.Warm();
             CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });
+            Water.HighWater.Bind();
+            Flood.FloodEvent.Bind();
+            SlowLog.Bind();
             // Last, so a fault in the weather leaves the rest set up.
             Weather.WeatherModule.Start(this, Log, () => Settings.ActiveHere);
         }
 
+        protected override void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            SlowLog.SceneLoaded();
+            Water.DryPlaces.Loaded(scene);
+            Water.Townsfolk.Loaded();
+        }
+
         private void Update()
         {
+            long began = Stopwatch.GetTimestamp();
             Engine.Tick(Time.deltaTime);
             Weather.WeatherModule.Update();
+            Cost.Add(Cost.Slot.Frame, began);
+            SlowLog.Tick();
         }
 
         private void FixedUpdate()
         {
+            SlowLog.Stepped();
+            long began = Stopwatch.GetTimestamp();
             Engine.FixedTick();
+            Flood.FloodEvent.FixedStep();
+            Water.HighWater.FixedStep();
             Weather.WeatherModule.FixedUpdate();
+            Cost.Add(Cost.Slot.Step, began);
         }
 
         private void OnDestroy()
         {
+            Flood.FloodEvent.Quit();
             Engine.End();
             NearView.End();
             Sirens.Silence();
+            Water.HighWater.Quit();
             Weather.WeatherModule.Stop();
         }
     }

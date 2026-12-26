@@ -5,8 +5,14 @@ namespace Disasters.Water
     /// <summary>Where a player can come back to life while water stands high: the bus stops over it. Without the game.</summary>
     internal static class SafeGround
     {
+        /// <summary>The highest the water will still get, without <see cref="Over"/>; NaN while there is no high water.</summary>
+        internal static double Need = double.NaN;
+
         /// <summary>A stop has to be this far over the highest the water will get.</summary>
         internal const double Over = 3;
+
+        /// <summary>A stop this much higher counts as this many metres farther: nobody is put on the mountain's top to stay dry.</summary>
+        private const double Steep = 2;
 
         internal readonly struct Stop
         {
@@ -48,7 +54,7 @@ namespace Disasters.Water
             new Stop(-1.1, 247.3, 753.8),
         };
 
-        /// <summary>The stop to use instead of the game's respawn point: the nearest, on the map, that is high enough. -1 to
+        /// <summary>The stop to use instead of the game's respawn point: the nearest that is high enough, the lower one before the higher. -1 to
         /// keep the game's point: it is high enough itself, or no stop is.</summary>
         /// <param name="high">The highest the water will get from now.</param>
         internal static int Choose(double x, double y, double z, double high)
@@ -60,7 +66,7 @@ namespace Disasters.Water
             for (int i = 0; i < Stops.Length; i++)
             {
                 if (!(Stops[i].Y > floor)) continue;
-                double dx = Stops[i].X - x, dz = Stops[i].Z - z, away = dx * dx + dz * dz;
+                double dx = Stops[i].X - x, dz = Stops[i].Z - z, away = Math.Sqrt(dx * dx + dz * dz) + Steep * (Stops[i].Y - floor);
                 if (away < nearest) { nearest = away; best = i; }
             }
             return best;

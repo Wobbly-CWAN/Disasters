@@ -9,6 +9,18 @@ using ModdingToolkit;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
+// A mesh's arrays as the game takes them. On Game Pass ours would be copied into a new one at every handing over, so one of the
+// game's is kept beside each and filled; on Steam ours are the game's own.
+#if NET6_0_OR_GREATER
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Vectors = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<UnityEngine.Vector3>;
+using Coordinates = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<UnityEngine.Vector2>;
+using Tints = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<UnityEngine.Color32>;
+#else
+using Vectors = UnityEngine.Vector3[];
+using Coordinates = UnityEngine.Vector2[];
+using Tints = UnityEngine.Color32[];
+#endif
 
 namespace Disasters.Weather
 {
@@ -29,6 +41,9 @@ namespace Disasters.Weather
             internal readonly Vector2[] Uv;
             internal readonly Color32[] Colours;
             internal Mesh Mesh;
+            internal Vectors KeptVertices;
+            internal Coordinates KeptUv;
+            internal Tints KeptColours;
 
             internal Skin(int layer)
             {
@@ -48,6 +63,9 @@ namespace Disasters.Weather
             internal readonly Color32[] Colours = new Color32[WaveGrid.Points];
             internal readonly Skin[] Layers = { new Skin(0), new Skin(1), new Skin(2), new Skin(3) };
             internal Mesh Mesh;
+            internal Vectors KeptVertices, KeptNormals;
+            internal Coordinates KeptUv;
+            internal Tints KeptColours;
             internal bool Relaid;
             internal bool Busy;
             internal volatile bool Done;
@@ -88,7 +106,9 @@ namespace Disasters.Weather
         private static volatile Exception _pictureError;
         private static bool _drawingPictures;
         private static int _uploaded, _uploadedIn = -1;
-        private static float _ripplesSince;
+        // When each of the sea's pictures came, for their fading in.
+        private const float FadeIn = 8f;
+        private static float _ripplesSince, _linesSince, _streaksSince;
         private static MaterialPropertyBlock _block;
         private static MeshRenderer _tile;
         private static bool _searched, _hid, _was;
@@ -326,12 +346,19 @@ namespace Disasters.Weather
             {
                 var game = ModInterop.As<GameplayCamera>(camera.GameCamera);
                 int body = game ? game.gameObject.GetInstanceID() : 0;
-                // Caves and the city tunnel keep the tile's own cut-out.
-                if (!Sea.Drawn || !_tile || camera.InAmbientTrigger)
+                if (!Sea.Drawn || !_tile || camera.Camera && Sea.IsDry(camera.Camera.transform.position))
                 {
                     Dried.Remove(body);
                     return;
                 }
+                // Caves and the city tunnel keep the tile's own cut-out, in our colour.
+                if (camera.InAmbientTrigger)
+                {
+                    Dried.Remove(body);
+                    if (camera.Camera && Sea.Share > 0) Flat(camera.Camera);
+                    return;
+                }
+                long began = Stopwatch.GetTimestamp();
                 var clock = Stopwatch.StartNew();
                 var eye = camera.Camera.transform.position;
                 double over = eye.y - Sea.Level;
@@ -341,6 +368,7 @@ namespace Disasters.Weather
                 if (body != 0) Dried[body] = dry > 0.5;
                 Draw(camera.Camera, dry);
                 MainMs += clock.Elapsed.TotalMilliseconds;
+                SeaCost.Add(SeaCost.Slot.WaveView, began);
             }
             catch (Exception e) { Sea.Fail(e); }
         }
@@ -359,6 +387,10 @@ namespace Disasters.Weather
                 view.Mesh.MarkDynamic();
                 view.Mesh.vertices = view.Vertices;
                 view.Mesh.triangles = WaveGrid.Triangles;
+                view.KeptVertices = Keep(view.Vertices);
+                view.KeptNormals = Keep(view.Normals);
+                view.KeptColours = Keep(view.Colours);
+                view.KeptUv = Keep(view.Uv);
                 for (int q = 0; q < 4; q++)
                 {
                     var skin = view.Layers[q];
@@ -366,6 +398,9 @@ namespace Disasters.Weather
                     skin.Mesh.MarkDynamic();
                     skin.Mesh.vertices = skin.Vertices;
                     skin.Mesh.triangles = WaveGrid.Layers[q].Triangles;
+                    skin.KeptVertices = Keep(skin.Vertices);
+                    skin.KeptColours = Keep(skin.Colours);
+                    skin.KeptUv = Keep(skin.Uv);
                 }
                 view.Done = true;
             }
@@ -376,15 +411,15 @@ namespace Disasters.Weather
                 _jobMs += view.Ms;
                 _jobs++;
                 long from = Stopwatch.GetTimestamp();
-                view.Mesh.vertices = view.Vertices;
-                view.Mesh.normals = view.Normals;
-                view.Mesh.colors32 = view.Colours;
-                view.Mesh.uv = view.Uv;
+                view.Mesh.vertices = Hand(view.Vertices, view.KeptVertices);
+                view.Mesh.normals = Hand(view.Normals, view.KeptNormals);
+                view.Mesh.colors32 = Hand(view.Colours, view.KeptColours);
+                view.Mesh.uv = Hand(view.Uv, view.KeptUv);
                 foreach (var skin in view.Layers)
                 {
-                    skin.Mesh.vertices = skin.Vertices;
-                    skin.Mesh.colors32 = skin.Colours;
-                    if (view.Relaid) skin.Mesh.uv = skin.Uv;
+                    skin.Mesh.vertices = Hand(skin.Vertices, skin.KeptVertices);
+                    skin.Mesh.colors32 = Hand(skin.Colours, skin.KeptColours);
+                    if (view.Relaid) skin.Mesh.uv = Hand(skin.Uv, skin.KeptUv);
                 }
                 double handed = (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
                 int moved = view.Relaid ? 1 : 0;
@@ -410,28 +445,17 @@ namespace Disasters.Weather
             var sea = _tile.sharedMaterial;
             // A camera whose after-hook never came would otherwise leave our own "hidden" to be remembered as the tile's.
             Restore();
-            _was = _tile.forceRenderingOff;
-            _hid = true;
-            _tile.forceRenderingOff = true;
+            Hide();
             var at = new Vector3(view.X, _tile.transform.position.y, view.Z);
+            // The game's slow bob while the waves are low, so that the hand-back can't be seen.
+            if (sea.HasProperty("_WaveMovement"))
+                at.y += sea.GetFloat("_WaveMovement") * Mathf.Sin(Time.timeSinceLevelLoad) * (float)(1 - SeaShape.Smooth(0.2, 1, Sea.Height));
             int layer = _tile.gameObject.layer;
             // The game's own material, never written to; its block carries the reflection, and the game's bob is off.
             _tile.GetPropertyBlock(_block);
             _block.SetFloat("_WaveMovement", 0f);
             Darken(sea);
-            if (_probe)
-            {
-                try
-                {
-                    var texture = Mirrored(camera);
-                    if (texture) _block.SetTexture("_PlanarReflectionsTex", texture);
-                }
-                catch (MissingFieldException e)
-                {
-                    _probe = null;
-                    NoTexture(e.Message);
-                }
-            }
+            Mirror(camera);
             _block.SetFloat("_PlanarReflectionsVisible", _block.GetFloat("_PlanarReflectionsVisible")
                 * (float)WaveGrid.Reflection(Sea.Height, camera.transform.position.y - Sea.Level));
             if (DepthFirst && _depth)
@@ -452,14 +476,66 @@ namespace Disasters.Weather
             Draws++;
         }
 
-        // High waves' water is darker. In the block only, which is read afresh from the tile every frame.
+        // The game's own mesh, its hole over the tunnel and all, drawn where the tile is. The waves' bob stays the game's.
+        private static void Flat(Camera camera)
+        {
+            Restore();
+            var filter = _tile.GetComponent<MeshFilter>();
+            var mesh = filter ? filter.sharedMesh : null;
+            if (!mesh) return;
+            Hide();
+            var sea = _tile.sharedMaterial;
+            _tile.GetPropertyBlock(_block);
+            Darken(sea);
+            Mirror(camera);
+            Submit(mesh, _tile.localToWorldMatrix, sea, _tile.gameObject.layer, camera, _block);
+        }
+
+        private static void Hide()
+        {
+            _was = _tile.forceRenderingOff;
+            _hid = true;
+            _tile.forceRenderingOff = true;
+        }
+
+        private static void Mirror(Camera camera)
+        {
+            if (!_probe) return;
+            try
+            {
+                var texture = Mirrored(camera);
+                if (texture) _block.SetTexture("_PlanarReflectionsTex", texture);
+            }
+            catch (MissingFieldException e)
+            {
+                _probe = null;
+                NoTexture(e.Message);
+            }
+        }
+
+#if NET6_0_OR_GREATER
+        private static Il2CppStructArray<T> Keep<T>(T[] ours) where T : unmanaged => new Il2CppStructArray<T>(ours.Length);
+
+        private static Il2CppStructArray<T> Hand<T>(T[] ours, Il2CppStructArray<T> kept) where T : unmanaged
+        {
+            ours.AsSpan().CopyTo(kept.AsSpan());
+            return kept;
+        }
+#else
+        private static T[] Keep<T>(T[] ours) => ours;
+
+        private static T[] Hand<T>(T[] ours, T[] kept) => kept;
+#endif
+
+        // The storm's water is darker. In the block only, which is read afresh from the tile every frame.
         private static void Darken(Material sea)
         {
-            float storm = (float)WaveGrid.Storm(Sea.Height, Tuning.WaveDark);
+            float storm = (float)Sea.Share * Mathf.Clamp01((float)Tuning.WaveDark);
             if (!(storm > 0) || !sea.HasProperty("_WaterColour") || !sea.HasProperty("_EdgeColour") || !sea.HasProperty("_FoamColour")) return;
             // Not _WaterDepth: the shader's opacity comes from it.
-            _block.SetColor("_WaterColour", Color.Lerp(sea.GetColor("_WaterColour"), new Color(0f, 0.30f, 0.64f), storm));
-            _block.SetColor("_EdgeColour", Color.Lerp(sea.GetColor("_EdgeColour"), new Color(0.04f, 0.34f, 0.68f), storm));
+            float deep = (float)SeaColour.Deep(RaisedSea.Up, Sea.Level, Sea.Height);
+            _block.SetColor("_WaterColour", Color.Lerp(sea.GetColor("_WaterColour"), new Color(0f, 0.30f * deep, 0.64f * deep), storm));
+            _block.SetColor("_EdgeColour", Color.Lerp(sea.GetColor("_EdgeColour"), new Color(0.04f * deep, 0.34f * deep, 0.68f * deep), storm));
             var foam = sea.GetColor("_FoamColour");
             float less = 1 - 0.9f * storm;
             _block.SetColor("_FoamColour", new Color(foam.r * less, foam.g * less, foam.b * less, foam.a));
@@ -534,8 +610,8 @@ namespace Disasters.Weather
         {
             if (!_lace) return;
             double height = Sea.Height;
-            float ramp = _uploaded < PictureCount ? 0 : Mathf.Clamp01(Time.unscaledTime - _ripplesSince);
-            if (ramp > 0 && height > 0.1)
+            float ramp = _uploaded < PictureCount ? 0 : Faded(_ripplesSince);
+            if (ramp > 0 && (height > 0.1 || Kept() > 0))
                 for (int set = 0; set < 2; set++)
                 {
                     double turns = Sea.PictureTime * WavePictures.RippleFrames / WavePictures.RippleLoop[set];
@@ -553,9 +629,14 @@ namespace Disasters.Weather
                 }
             if (_uploaded > StreaksAt)
                 Layer(view.Layers[WaveLay.Streak], _streaks, queue + 4,
-                      (float)(SeaShape.Smooth(2, 8, height) * 0.55 * Tuning.WaveFoam), at, layer, camera);
-            if (_uploaded > LinesAt) Layer(view.Layers[WaveLay.Lace], _lace, queue + 5, 1, at, layer, camera);
+                      (float)(SeaShape.Smooth(2, 8, height) * 0.55 * Tuning.WaveFoam) * Faded(_streaksSince), at, layer, camera);
+            if (_uploaded > LinesAt) Layer(view.Layers[WaveLay.Lace], _lace, queue + 5, Faded(_linesSince), at, layer, camera);
         }
+
+        private static float Faded(float since) => Mathf.Clamp01((Time.unscaledTime - since) / FadeIn);
+
+        // Soft ripples stay on a raised sea after the storm, so that flooded streets aren't glass.
+        private static double Kept() => 0.5 * SeaColour.Hold(RaisedSea.Up, Sea.Level);
 
         private static void Layer(Skin sheet, Material material, int queue, float strength, Vector3 at, int layer, Camera camera)
         {
@@ -574,10 +655,13 @@ namespace Disasters.Weather
         }
 
         // Lit and sorted as the tile is, without shadows either way.
-        private static void Submit(Mesh mesh, Vector3 at, Material material, int layer, Camera camera, MaterialPropertyBlock block)
+        private static void Submit(Mesh mesh, Vector3 at, Material material, int layer, Camera camera, MaterialPropertyBlock block) =>
+            Submit(mesh, Matrix4x4.TRS(at, Quaternion.identity, Vector3.one), material, layer, camera, block);
+
+        private static void Submit(Mesh mesh, Matrix4x4 where, Material material, int layer, Camera camera, MaterialPropertyBlock block)
         {
             var probes = _tile.lightProbeUsage == LightProbeUsage.UseProxyVolume ? LightProbeUsage.BlendProbes : _tile.lightProbeUsage;
-            Graphics.DrawMesh(mesh, Matrix4x4.TRS(at, Quaternion.identity, Vector3.one), material, layer, camera, 0, block,
+            Graphics.DrawMesh(mesh, where, material, layer, camera, 0, block,
                               ShadowCastingMode.Off, false, _tile.probeAnchor ? _tile.probeAnchor : _tile.transform, probes);
         }
 
@@ -605,7 +689,7 @@ namespace Disasters.Weather
             if (!Fogs.TryGetValue(camera.GetInstanceID(), out var fog)) fog = Fog();
             var look = new WaveLook
             {
-                H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark,
+                Level = Sea.Level, H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark, Keep = Kept(),
                 Focal = camera.pixelHeight / (2 * Math.Tan(camera.fieldOfView * Math.PI / 360)),
                 Dt = Mathf.Min(LongestGap, (float)Sea.PictureTime - view.Filled), Eye = new V3(eye.x, eye.y - Sea.Level, eye.z), Dry = dry, Fog = fog,
             };
@@ -728,8 +812,16 @@ namespace Disasters.Weather
             Pixels[slot] = null;
             _uploaded = slot + 1;
             PictureBytes += bytes;
-            if (slot == LinesAt) _lace.mainTexture = texture;
-            if (slot == StreaksAt) _streaks.mainTexture = texture;
+            if (slot == LinesAt)
+            {
+                _lace.mainTexture = texture;
+                _linesSince = Time.unscaledTime;
+            }
+            if (slot == StreaksAt)
+            {
+                _streaks.mainTexture = texture;
+                _streaksSince = Time.unscaledTime;
+            }
             if (_uploaded == PictureCount) _ripplesSince = Time.unscaledTime;
             double ms = (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
             PictureMs += ms;

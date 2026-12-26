@@ -2,19 +2,28 @@
 
 ## Unreleased
 
+- One setting, "How often disasters come", for tornados, supertornados and floods together: Off, Very rare, Rare, Sometimes, Often (the default, about every 45 minutes of play) or Very often (every 15 to 20). Floods can now come by themselves.
+- A slider each for how likely a tornado, a supertornado and a flood are. A supertornado now comes alone.
+- With the default settings tornados come a little over half as often as before; choose Very often for more. An old choice of your own is carried over: Often becomes Very often, Sometimes becomes Often, Rare becomes Sometimes.
+- The time waited is kept for each world. The pause menu and standing still for 5 minutes don't count.
+- A natural storm no longer brings a tornado of its own.
 - A storm sea: rain and the game's storms raise waves round the island, and clear weather lets them calm down. A tornado's storm raises them too. Boats climb, roll and can tip over; heavy ones feel short waves less, and an empty boat that lies upside down turns up again. In calm water boats handle as in the unmodded game.
 - A high sea looks like one: dark fronts, white breaking tops, lines of foam, spray and a longer view through the storm's fog.
 - A tornado takes a boat out of the waves' hands while it has it.
+- The sea plane rides the waves too.
+- Boats tip over more easily in high waves: `wavehighweight` is 0.3 by default.
 - People float in the waves and can swim back to their boat and climb aboard from any side (`waveswim`), and loose floating things ride along.
 - Empty boats lie at anchor in the waves (`waveanchor`); one a tornado dropped anchors where it comes down.
 - The storm sea has its own sound: wind, sea and breaking crests (`wavesound`).
 - A "Storm sea" group of settings on the mod's "All worlds" page, `config disasters <name> <value>` for each, and `waves` in the console for the state.
 
-## 0.1.2
+## 0.1.2 (2026-12-24)
 
-- Needs ModdingToolkit 0.5.0.
-- Tornados tell other mods what they are carrying, so those can leave it alone, and leave alone what another mod is holding.
+- Needs ModdingToolkit 0.5.0. CWAN updates it for you.
+- Plays better beside other mods. A tornado tells them what it is carrying, so they can leave it alone, and it leaves alone what another mod is holding.
 - A tornado that is still forming takes low planes again.
+
+Game versions: 1.2, 1.1, 1.0 and 0.9.6.5.
 
 ## 0.1.1 (2026-12-23)
 

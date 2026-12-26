@@ -5,6 +5,9 @@ using ModdingToolkit;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
+#if NET6_0_OR_GREATER
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+#endif
 
 namespace Disasters.Weather
 {
@@ -18,6 +21,13 @@ namespace Disasters.Weather
         private static readonly SprayField Field = new SprayField(17);
         private static readonly ParticleSystem.Particle[] Particles = new ParticleSystem.Particle[SprayField.Most];
         private static readonly List<ModCamera> Watching = new List<ModCamera>();
+        // By watching camera, read once a frame: where its eye is and its fog.
+        private static readonly V3[] Eyes = new V3[SprayField.Cameras];
+        private static readonly WaveFog[] Fogs = new WaveFog[SprayField.Cameras];
+#if NET6_0_OR_GREATER
+        // The game's own array, kept: ours would be copied whole into a new one every frame.
+        private static Il2CppStructArray<ParticleSystem.Particle> _kept;
+#endif
         // By boat: its five hull points.
         private static readonly Dictionary<int, HullPoint[]> Hulls = new Dictionary<int, HullPoint[]>();
         private static readonly Func<double, double, double> Height = (x, z) => WaveField.Height(x, z, Sea.PictureTime);
@@ -73,7 +83,8 @@ namespace Disasters.Weather
             if (!_system && !Make()) return false;
             Watching.Clear();
             foreach (var camera in ModCameras.All)
-                if (camera.IsValid && !camera.InAmbientTrigger && Watching.Count < SprayField.Cameras) Watching.Add(camera);
+                if (camera.IsValid && !camera.InAmbientTrigger && !(camera.Camera && Sea.IsDry(camera.Camera.transform.position))
+                    && Watching.Count < SprayField.Cameras) Watching.Add(camera);
             if (Watching.Count == 0)
             {
                 Hide();
@@ -112,7 +123,8 @@ namespace Disasters.Weather
                 {
                     double side = i == 4 ? 0 : (i < 2 ? -half : half), along = boat.MidZ + (i == 4 || i % 2 == 1 ? length : -length);
                     var p = at + turn * new Vector3((float)side, (float)line, (float)along);
-                    shape.At(p.x, p.z, t, SeaDepth.At(p.x, p.z), null, out var water);
+                    if (Sea.IsDry(p)) continue;
+                    Sea.At(p.x, p.z, t, null, out var water);
                     var speed = boat.Body.GetPointVelocity(p);
                     // The water rises, and the point moves along its slope.
                     double closing = water.Uy + speed.x * water.Gx + speed.z * water.Gz - speed.y;
@@ -141,38 +153,65 @@ namespace Disasters.Weather
             float dim = (float)(1 - 0.75 * Daylight.NightShare());
             int count = 0;
             var tile = WaveView.Tile;
+            for (int i = 0; i < Watching.Count; i++)
+            {
+                var eye = Watching[i].Camera.transform.position;
+                Eyes[i] = new V3(eye.x, eye.y, eye.z);
+                Fogs[i] = WaveView.FogOf(Watching[i].Camera);
+            }
             foreach (var puff in Field.Puffs)
             {
                 if (!puff.Alive) continue;
-                var at = new Vector3((float)puff.Place.X, (float)(Sea.Level + puff.Place.Y), (float)puff.Place.Z);
-                float away = float.MaxValue;
-                ModCamera nearest = default;
-                foreach (var camera in Watching)
-                {
-                    float d = Vector3.Distance(at, camera.Camera.transform.position);
-                    if (d >= away) continue;
-                    away = d;
-                    nearest = camera;
-                }
+                var at = new Vector3 { x = (float)puff.Place.X, y = (float)(Sea.Level + puff.Place.Y), z = (float)puff.Place.Z };
+                var place = new V3(at.x, at.y, at.z);
+                int nearest = SprayField.Nearest(Eyes, Watching.Count, place, out double away);
                 SprayField.Look(puff, away, out double size, out double alpha);
-                alpha *= WaveView.FogOf(nearest.Camera).Factor(away);
+                alpha *= Fogs[nearest].Factor(away);
                 if (alpha <= 0.004) continue;
-                var p = Particles[count];
-                p.position = at;
                 // Nothing moves by it (the system stands still): it only turns the strip.
-                var eye = nearest.Camera.transform.position;
-                var across = SprayField.Across(puff.Velocity, new V3(at.x - eye.x, at.y - eye.y, at.z - eye.z));
-                p.velocity = new Vector3((float)across.X, (float)across.Y, (float)across.Z);
-                p.startSize = (float)size;
-                p.startColor = new Color(0.86f * dim, 0.91f * dim, 0.94f * dim, (float)alpha);
-                p.startLifetime = 1000f;
-                p.remainingLifetime = 1000f;
-                Particles[count++] = p;
+                var across = SprayField.Across(puff.Velocity, place - Eyes[nearest]);
+                Put(ref Particles[count++], at, across, (float)size,
+                    new Color32 { r = Byte(0.86f * dim), g = Byte(0.91f * dim), b = Byte(0.94f * dim), a = Byte((float)alpha) });
             }
             if (tile) _material.renderQueue = tile.sharedMaterial.renderQueue + 8;
-            _system.SetParticles(Particles, count);
+            Hand(count);
             Shown = count;
             MostShown = Math.Max(MostShown, count);
+        }
+
+        // As Unity makes a Color32 of a Color, without asking it.
+        private static byte Byte(float share) => (byte)Math.Round(Math.Max(0f, Math.Min(1f, share)) * 255f);
+
+        private static void Put(ref ParticleSystem.Particle p, Vector3 at, V3 across, float size, Color32 colour)
+        {
+            var velocity = new Vector3 { x = (float)across.X, y = (float)across.Y, z = (float)across.Z };
+#if NET6_0_OR_GREATER
+            // The fields themselves: each setter would be a call into the game, and this is all these do.
+            p.m_Position = at;
+            p.m_Velocity = velocity;
+            p.m_StartSize = new Vector3 { x = size, y = size, z = size };
+            p.m_StartColor = colour;
+            p.m_StartLifetime = 1000f;
+            p.m_Lifetime = 1000f;
+#else
+            p.position = at;
+            p.velocity = velocity;
+            p.startSize = size;
+            p.startColor = colour;
+            p.startLifetime = 1000f;
+            p.remainingLifetime = 1000f;
+#endif
+        }
+
+        private static void Hand(int count)
+        {
+#if NET6_0_OR_GREATER
+            if (_kept == null) _kept = new Il2CppStructArray<ParticleSystem.Particle>(SprayField.Most);
+            Particles.AsSpan(0, count).CopyTo(_kept.AsSpan());
+            _system.SetParticles(_kept, count);
+#else
+            _system.SetParticles(Particles, count);
+#endif
         }
 
         private static bool Make()
@@ -233,7 +272,7 @@ namespace Disasters.Weather
         {
             if (Field.Total > 0) Field.Clear();
             Hulls.Clear();
-            if (_system && Shown > 0) _system.SetParticles(Particles, 0);
+            if (_system && Shown > 0) Hand(0);
             Shown = 0;
         }
 
@@ -247,6 +286,9 @@ namespace Disasters.Weather
             if (_material) Object.Destroy(_material);
             if (_picture) Object.Destroy(_picture);
             _system = null;
+#if NET6_0_OR_GREATER
+            _kept = null;
+#endif
             _material = null;
             _picture = null;
             _failed = false;

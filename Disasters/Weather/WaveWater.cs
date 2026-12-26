@@ -34,7 +34,7 @@ namespace Disasters.Weather
                 if (n == 1)
                 {
                     var p = points[0];
-                    sea.At(p.x, p.z, t, SeaDepth.At(p.x, p.z), held?.Feels, out var one);
+                    Sea.At(p.x, p.z, t, held?.Feels, out var one);
                     heights[0] = (float)(Sea.Level + one.Y);
                 }
                 else Meet(boat, held, sea, t, ref points, ref heights);
@@ -72,11 +72,11 @@ namespace Disasters.Weather
                 bool none = p.x == 0f && p.y == 0f && p.z == 0f;
                 if (none)
                 {
-                    if (!atCentre) sea.At(com.x, com.z, t, SeaDepth.At(com.x, com.z), held?.Feels, out centre);
+                    if (!atCentre) Sea.At(com.x, com.z, t, held?.Feels, out centre);
                     atCentre = true;
                     _points[i] = centre;
                 }
-                else sea.At(p.x, p.z, t, SeaDepth.At(p.x, p.z), held?.Feels, out _points[i]);
+                else Sea.At(p.x, p.z, t, held?.Feels, out _points[i]);
                 double under = Sea.Level + _points[i].Y - (none ? com.y : p.y);
                 _flows[i] = BoatRules.Flow(_points[i], under, sea.Height, sea.CrestSpeed, along);
                 heights[i] = (float)(Sea.Level + _points[i].Y);

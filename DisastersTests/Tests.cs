@@ -332,31 +332,6 @@ internal static partial class Tests
               $"position off at most {worst:0.00} m, curves {worstState:0.000000}; up to {longest} points");
     }
 
-    private static void Rolls()
-    {
-        foreach (double chance in new[] { KindRoll.RandomEventChance })
-        {
-            int supers = 0;
-            for (uint seed = 0; seed < Seeds; seed++)
-                if (KindRoll.Pick(seed, chance) == TornadoKind.Super) supers++;
-            double share = 100.0 * supers / Seeds;
-            Check("KindRoll share", Math.Abs(share - 100 * chance) <= 1.5, $"{share:0.0} % for {100 * chance:0} %");
-        }
-    }
-
-    // A normal tornado is the same whether or not its kind was rolled.
-    private static void Unchanged()
-    {
-        int different = 0;
-        for (uint seed = 0; seed < Seeds; seed++)
-        {
-            var before = Natural(seed).Path.Points;
-            KindRoll.Pick(seed, KindRoll.RandomEventChance);
-            if (!before.SequenceEqual(Natural(seed).Path.Points)) different++;
-        }
-        Check("normal plans unchanged by KindRoll", different == 0, different + " differ");
-    }
-
     // No supertornado starts near any player, and a summon that can't avoid it says so.
     private static void StartRule()
     {

@@ -31,6 +31,9 @@ namespace Disasters.Weather
         private static float _next;
         private static bool _noMember;
 
+        /// <summary>The player's "Climb aboard" while there is one, for the self-test.</summary>
+        internal static ModInteractable Of(ModPlayer player) => Hulls.TryGetValue(player, out var hull) ? hull.Interact : null;
+
         /// <summary>In the physics step, after the people.</summary>
         internal static void Step()
         {

@@ -45,6 +45,8 @@ namespace Disasters
         private readonly int _take;
         private readonly float _tune;
         private float _rumble;
+        /// <summary>0 to 1, how far it stands on water: the gusts hiss louder there.</summary>
+        internal float Wet;
         /// <summary>This tornado's eased gain.</summary>
         internal float Own { get; private set; }
         /// <summary>The events' distance range couldn't be set, so the source is pulled in toward the camera.</summary>
@@ -156,7 +158,7 @@ namespace Disasters
             float far = (float)(FarPitch(nearestDistance, h) * GustPitch(gust));
             // With no camera the sounds stay where they were.
             bool move = listeners > 0 || !_pull;
-            Set(Gusts, move, position, level * gusts * _hiss * (float)Hiss(nearestDistance, h), (_super ? 0.6f : 0.8f) * far);
+            Set(Gusts, move, position, level * gusts * _hiss * (float)Hiss(nearestDistance, h) * (1f + 0.25f * Wet), (_super ? 0.6f : 0.8f) * far);
             // Three have one at most: more would only add mud.
             float own = Muted || place >= 3 ? 0f : RumbleLevel * (float)(Tuning.Rumble * Math.Min(1.4, Tuning.Sound));
             OwnSounds.Set(ref Rumble, OwnSounds.Rumble + _take, false, position, _rumble * own, _tune, WideSpread);

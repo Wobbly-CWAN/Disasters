@@ -1,5 +1,5 @@
 // Mode = air (also a section of Mode = all): planes and helicopters in a tornado (B265 to B269, B272). A helicopter hovering at 0.8
-// of the drag, a plane flying past and one flying at the funnel, parked ones thrown again and again with the wrecks counted.
+// of the drag, a plane flying past (where it gets to is only logged) and one flying at the funnel, parked ones thrown again and again with the wrecks counted.
 // The stick is set where the game reads it, so nobody needs to sit at the PC. Another mod's DLL in the copy (Vehicle
 // Handling) needs nothing here: AirWith says which one is there. Test copies only.
 using System;
@@ -91,6 +91,31 @@ namespace DisastersSelfTest
             return address ?? id;
         }
 
+        // Where a craft waits until the tornado is grown: in the open, farther from its whole path than it reaches. Waiting where
+        // the path goes, it was lifted before the test had put it in place. A forming one is put early and needs none of this.
+        private bool Parking(string id, TornadoPlan plan, Vector3 meets, out Vector3 at)
+        {
+            var side = Vector3.Cross(Vector3.up, Heading(plan));
+            foreach (float off in new[] { -220f, -260f, -190f, 220f, 260f, -150f, 190f })
+                foreach (float along in new[] { 0f, -80f, 80f })
+                {
+                    at = Floor(meets + side * off + Heading(plan) * along);
+                    float nearest = float.PositiveInfinity;
+                    for (double age = _lead; age <= _lead + 120; age += 1)
+                    {
+                        var foot = plan.Path.At(age);
+                        nearest = Mathf.Min(nearest, new Vector2((float)foot.X - at.x, (float)foot.Z - at.z).magnitude);
+                    }
+                    // A grown tornado of this height reaches an occupied craft from some 145 m.
+                    if (nearest < 175f || !Open(at)) continue;
+                    Info($"DATA {id} waits at {at}, never nearer than {nearest:F0} m to the path");
+                    return true;
+                }
+            at = meets;
+            Check($"{id} somewhere to wait off the path", false, $"none round {meets}");
+            return false;
+        }
+
         // One in the open with the player at its controls, its engine up to speed.
         private IEnumerator BoardAircraft(string address, Vector3 at, Vector3 along)
         {
@@ -178,7 +203,8 @@ namespace DisastersSelfTest
             var spot = Vector3.zero;
             yield return AirSpot(at => spot = at);
             var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
-            yield return BoardAircraft(Heli, meets, Heading(plan));
+            if (!Parking("B265", plan, meets, out var wait)) yield break;
+            yield return BoardAircraft(Heli, wait, Heading(plan));
             if (!_driven) yield break;
             _heliStick = new HelicopterInput { yRotationAngle = _driven.transform.eulerAngles.y };
             yield return Wait(5f);
@@ -229,7 +255,9 @@ namespace DisastersSelfTest
             var spot = Vector3.zero;
             yield return AirSpot(at => spot = at);
             var plan = PlanAt(spot, AirHeight, 20, 30f, (at, p) => Open(at), out var meets);
-            yield return BoardAircraft(Plane, meets, Heading(plan));
+            var wait = meets;
+            if (!forming && !Parking(id, plan, meets, out wait)) yield break;
+            yield return BoardAircraft(Plane, wait, Heading(plan));
             if (!_driven) yield break;
             var flight = _flight = new AirLog();
             bool put = false;
@@ -277,7 +305,9 @@ namespace DisastersSelfTest
             else if (share > 0f)
             {
                 Check("B266 a plane flying past is shoved toward the tornado and shaken", flight.Pushed && shoved > 3f && tilted > 4f, $"{shoved:F1} m, {tilted:F0} degrees");
-                Check("B266 and flies on", !flight.Lifted && !Gone(_driven));
+                // Measured, not judged: the drag is meant to be this strong (more pull and reach were asked for, and 0.1.1 was
+                // flown and approved with it), and a plane passing here can be drawn in and lifted.
+                Info($"DATA B266 flying past: nearest {nearest:F0} m, shoved {shoved:F1} m, lifted {flight.Lifted}, {(Gone(_driven) ? "wrecked" : "whole")}");
             }
             else
             {

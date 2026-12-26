@@ -1,23 +1,49 @@
 using BepInEx.Configuration;
+using Disasters.Flood;
 using ModdingToolkit;
 
 namespace Disasters
 {
+    internal enum FloatingThings { Normal, Few, None }
+
     /// <summary>The per-world settings.</summary>
     internal static class Settings
     {
-        internal static readonly Disasters.Frequency[] Frequencies =
-            { Disasters.Frequency.Off, Disasters.Frequency.Rare, Disasters.Frequency.Sometimes, Disasters.Frequency.Often };
+        private static readonly Pace[] Paces = { Pace.Off, Pace.VeryRare, Pace.Rare, Pace.Sometimes, Pace.Often, Pace.VeryOften };
+
+        private static readonly Disasters.Flood.FloodSize[] FloodSizes =
+            { Disasters.Flood.FloodSize.Random, Disasters.Flood.FloodSize.Small, Disasters.Flood.FloodSize.Medium, Disasters.Flood.FloodSize.Big };
+
+        private static readonly FloatingThings[] FloatingChoices = { FloatingThings.Normal, FloatingThings.Few, FloatingThings.None };
+
+        private static readonly int[] SwimTimes = { 20, 40, 60, 90, 120, 0 };
 
         internal static WorldConfigFile File { get; private set; }
         internal static WorldSetting<bool> Active { get; private set; }
 
-        internal static WorldSetting<Frequency> Frequency { get; private set; }
+        /// <summary>How often disasters come by themselves, all kinds together.</summary>
+        internal static WorldSetting<Pace> HowOften { get; private set; }
+        internal static WorldSetting<float> ChanceTornado { get; private set; }
+        internal static WorldSetting<float> ChanceSupertornado { get; private set; }
+        internal static WorldSetting<float> ChanceFlood { get; private set; }
+        /// <summary>The setting from before <see cref="HowOften"/>. It keeps its value, so an older version finds it again.</summary>
+        internal static WorldSetting<Frequency> Old { get; private set; }
+        /// <summary><see cref="Old"/> has been carried over into <see cref="HowOften"/>.</summary>
+        internal static WorldSetting<bool> Carried { get; private set; }
+
         internal static WorldSetting<bool> Tornados { get; private set; }
         internal static WorldSetting<int> MostAtOnce { get; private set; }
         internal static WorldSetting<bool> Supertornados { get; private set; }
         internal static WorldSetting<bool> Sirens { get; private set; }
         internal static WorldSetting<bool> DuringJobs { get; private set; }
+
+        internal static WorldSetting<bool> Floods { get; private set; }
+        internal static WorldSetting<FloodSize> FloodSize { get; private set; }
+        internal static WorldSetting<float> FloodLength { get; private set; }
+        /// <summary>Seconds of swimming in a flood before one tires; 0 is never.</summary>
+        internal static WorldSetting<int> FloodSwim { get; private set; }
+
+        internal static WorldSetting<FloatingThings> Floating { get; private set; }
 
         /// <summary>On in this world, and the player is in free roam.</summary>
         internal static bool ActiveHere => File.ActiveHere && Active.Value;
@@ -31,29 +57,59 @@ namespace Disasters
             // The page shows no descriptions, so each one is also a note under its row.
             const string activeHelp = "Off: nothing from this mod happens in this world.";
             const string tornadosHelp = "Off: no tornados at all, not even from the buttons.";
-            const string frequencyHelp = "How often tornados come by themselves. " +
-                "Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. The time counts from when the last one is gone. Off: only when you summon one.";
+            const string howOftenHelp = "Average play time from the start of one disaster to the next. Very often: 15 to 20 minutes. " +
+                "Often: 45 minutes. Sometimes: 2 hours. Rare: 8 hours. Very rare: 36 hours. The real time is random. Off: only when you summon one.";
+            const string chanceHelp = "A higher number comes up more often than a lower one. 0: never by itself, but its button still works. " +
+                "These don't change how often disasters come.";
             const string mostHelp = "How many tornados there can be together, supertornados included.";
             const string superHelp = "Huge ones: from the supertornado button, and now and then by themselves.";
-            const string sirensHelp = "Air raid sirens sound while a tornado's warning lasts, then pause for 5 minutes. Off: no sirens, the warning's wind and weather still come.";
+            const string sirensHelp = "Air raid sirens sound while a disaster's warning lasts, then pause for 5 minutes. Off: no sirens, the warning's wind and weather still come.";
             const string jobsHelp = "On: they also come during pizza, jelly and furniture deliveries, the hospital and air rescue, taxi, races, " +
                 "the fire brigade, plowing and seeding, and take vehicles and goods. Garbage, harvesting, wood cutting and building: too, but loose things stay. " +
-                "All other jobs and story tasks: never. Off: none come during a job, and a summoned one takes only traffic and players.";
-            Frequency = File.Bind("Tornados", "Frequency", Disasters.Frequency.Sometimes, frequencyHelp);
+                "All other jobs and story tasks: never. Off: none come during a job, and a summoned one takes only traffic and players. " +
+                "A flood never comes by itself during a job.";
+            HowOften = File.Bind("Disasters", "HowOften", Pace.Often, howOftenHelp);
+            var share = new AcceptableValueRange<float>(0f, 1f);
+            ChanceTornado = File.Bind("Disasters", "ChanceTornado", 1f, chanceHelp, share);
+            ChanceSupertornado = File.Bind("Disasters", "ChanceSupertornado", 0.1f, chanceHelp, share);
+            ChanceFlood = File.Bind("Disasters", "ChanceFlood", 0.3f, chanceHelp, share);
+            Old = File.Bind("Tornados", "Frequency", Frequency.Sometimes, "Only read from worlds saved before How often disasters come.");
+            Carried = File.Bind("Disasters", "Carried", false, "The old Frequency setting has been carried over.");
+            File.WorldChanged += CarryOver;
             Tornados = File.Bind("Tornados", "Tornados", true, tornadosHelp);
             Supertornados = File.Bind("Tornados", "Supertornados", true, superHelp);
             Sirens = File.Bind("Tornados", "AirRaidSirens", true, sirensHelp);
             DuringJobs = File.Bind("Tornados", "DuringJobs", true, jobsHelp);
             // A new name: worlds that saved the old range's 3 would otherwise keep it.
             MostAtOnce = File.Bind("Tornados", "MostTornados", 5, mostHelp, new AcceptableValueRange<int>(1, 5));
+            const string floodsHelp = "Off: no floods at all, not even from the button. " +
+                "To keep the button but never get one by itself, set Chance of a flood to 0.";
+            const string sizeHelp = "Small: over your head in the city's streets. Medium: over its first floors. Big: up to the farm. " +
+                "The village lies lower and goes under in all of them. Random: mostly small.";
+            const string lengthHelp = "1 is about 12 minutes from the sirens to dry land.";
+            const string swimHelp = "How long you can swim before you tire. Holding on to something or standing rests you.";
+            const string floatingHelp = "Cars, crates and other things that float in a flood. Fewer is lighter on a slow PC.";
+            Floating = File.Bind("Flood", "FloatingThings", FloatingThings.Normal, floatingHelp);
+            Floods = File.Bind("Flood", "Floods", true, floodsHelp);
+            FloodSize = File.Bind("Flood", "Size", Disasters.Flood.FloodSize.Random, sizeHelp);
+            // A new name: worlds that saved a length for the old times would otherwise keep it.
+            FloodLength = File.Bind("Flood", "Duration", 1f, lengthHelp, new AcceptableValueRange<float>(0.5f, 2f));
+            FloodSwim = File.Bind("Flood", "Swim", 40, swimHelp);
             ModSettings.AddWorldPage(mod, "Disasters", page =>
             {
                 page.Toggle("Disasters on in this world", Active);
                 page.Note(activeHelp);
+                page.Header("How often");
+                page.Choice("How often disasters come", HowOften, Paces,
+                            p => p == Pace.VeryRare ? "Very rare" : p == Pace.VeryOften ? "Very often" : p.ToString());
+                page.Note(howOftenHelp);
+                page.Slider("Chance of a tornado", ChanceTornado, 0f, 1f);
+                page.Slider("Chance of a supertornado", ChanceSupertornado, 0f, 1f);
+                page.Slider("Chance of a flood", ChanceFlood, 0f, 1f);
+                page.Note(chanceHelp);
+                page.Header("Tornado");
                 page.Toggle("Tornados", Tornados);
                 page.Note(tornadosHelp);
-                page.Choice("How often by themselves", Frequency, Frequencies);
-                page.Note(frequencyHelp);
                 page.Toggle("Tornados during jobs", DuringJobs);
                 page.Note(jobsHelp);
                 page.Slider("Most tornados at once", MostAtOnce, 1, 5);
@@ -62,7 +118,26 @@ namespace Disasters
                 page.Note(superHelp);
                 page.Toggle("Air raid sirens", Sirens);
                 page.Note(sirensHelp);
+                page.Header("Flood");
+                page.Toggle("Floods", Floods);
+                page.Note(floodsHelp);
+                page.Choice("Flood size", FloodSize, FloodSizes);
+                page.Note(sizeHelp);
+                page.Slider("Flood length", FloodLength, 0.5f, 2f);
+                page.Note(lengthHelp);
+                page.Choice("Swimming in a flood", FloodSwim, SwimTimes, s => s == 0 ? "Never tired" : s + " s");
+                page.Note(swimHelp);
+                page.Choice("Floating things", Floating, FloatingChoices);
+                page.Note(floatingHelp);
             });
+        }
+
+        /// <summary>Once per world: a player's own choice from before becomes the nearest new level. The default needs nothing.</summary>
+        internal static void CarryOver()
+        {
+            if (!File.IsLoaded || !File.CanEdit || Carried.Value || Old.Value == Frequency.Sometimes) return;
+            HowOften.Value = OldPace.From(Old.Value);
+            Carried.Value = true;
         }
     }
 }

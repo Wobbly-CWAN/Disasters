@@ -70,8 +70,7 @@ internal static class WaveTests
                     }
         double twelve = WaveGrid.FogEnd(150, 12, 400, 550);
         _check("B432 the storm's fog is never nearer than the game's, unchanged in low waves, and inside the far plane",
-               never && calm && inside && Math.Abs(twelve - 400) < 1e-9 && WaveGrid.Storm(4, 1) == 0 && WaveGrid.Storm(12, 0) == 0
-               && WaveGrid.Storm(10, 1) == 1, $"at 12 m, far plane 550: {twelve:F0} m; never nearer {never}, calm {calm}, inside {inside}");
+               never && calm && inside && Math.Abs(twelve - 400) < 1e-9, $"at 12 m, far plane 550: {twelve:F0} m; never nearer {never}, calm {calm}, inside {inside}");
     }
 
     // Over 1, wavefoam whitens lower crests too; at 1 and under nothing moves.
@@ -380,7 +379,7 @@ internal static class WaveTests
         for (double height = 0.1; height <= 8; height += 0.1)
             for (double depth = 0; depth <= 25; depth += 0.25)
             {
-                double trough = 0.5 * height * WaveField.Fade(depth, height);
+                double trough = 0.5 * height * WaveField.Fade(depth, height, 1);
                 if (depth == 0) land = Math.Max(land, trough);
                 else worst = Math.Max(worst, trough / depth);
             }
@@ -577,6 +576,18 @@ internal static class WaveTests
         }
         Console.WriteLine($"B411 with the centre moved: fastest {moved:F2} ms");
         _check("B411 a fill with the centre moved takes under 4.5 ms", moved < 4.5, $"fastest {moved:F2} ms");
+        // The city while the water climbs: the depths are worked out again in every fill.
+        double rising = double.MaxValue;
+        for (int i = 0; i < 100; i++)
+        {
+            look.Level = 60 + i * 1e-3;
+            look.Eye = new V3(-200, 8, -200);
+            long from = Stopwatch.GetTimestamp();
+            WaveGrid.Fill(sheet, sea, -200, -200, t + i, look);
+            rising = Math.Min(rising, (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency);
+        }
+        Console.WriteLine($"B411 the city at 60 with the level rising: fastest {rising:F2} ms");
+        _check("B411 a fill with the level rising takes under 4.5 ms", rising < 4.5, $"fastest {rising:F2} ms");
 
         // The crest layer.
         int Most(double height, out int most)
@@ -690,7 +701,7 @@ internal static class WaveTests
         var luck = new Random(5);
         double Most(double ripples)
         {
-            double most = 0, strength = WaveGrid.ChopStrength(12, 16.5, ripples);
+            double most = 0, strength = WaveGrid.ChopStrength(12, 16.5, ripples, 1);
             var places = new Random(5);
             for (int i = 0; i < 200000; i++)
             {

@@ -6,8 +6,8 @@ using UnityEngine;
 
 namespace Disasters
 {
-    /// <summary>The island's air raid sirens: they wind up one after another when a tornado's warning starts, and wind down
-    /// when that warning ends, as its tornado starts to form. Then they pause (<see cref="SirenPause"/>).</summary>
+    /// <summary>The island's air raid sirens: they wind up one after another when a tornado's or a flood's warning starts, and
+    /// wind down when that warning ends, as the tornado starts to form or the sea to rise. Then they pause (<see cref="SirenPause"/>).</summary>
     internal static class Sirens
     {
         // Brings the three recordings to one loudness.
@@ -94,7 +94,7 @@ namespace Disasters
             }
         }
 
-        // While any warning runs; the foot is where the one warned of will form.
+        // While any warning runs; the foot is where the tornado warned of will form, or whoever called the flood.
         private static bool Danger(out Vector3 foot)
         {
             foot = Vector3.zero;
@@ -105,7 +105,9 @@ namespace Disasters
                 foot = v.Foot;
                 return true;
             }
-            return false;
+            if (!Flood.FloodEvent.Warned || !Flood.FloodEvent.Siren) return false;
+            foot = Flood.FloodEvent.From;
+            return true;
         }
 
         private static void Begin(double now, Vector3 foot)

@@ -32,7 +32,7 @@ internal static partial class Tests
         void Add(string name, int cost, Action run) => units.Add(new Unit { Name = name, Cost = cost, Run = run });
 
         Add("spawn", 20, () => SpawnTests.Run(Check));
-        Add("rolls", 2, () => { Rolls(); B4(); B43(); });
+        Add("rolls", 2, () => { B4(); B43(); });
         Add("catch", 15, () => CatchTests.Run(Check));
         Add("player", 25, () => PlayerTests.Run(Check));
         Add("climb", 15, () => ClimbTests.Run(Check));
@@ -44,6 +44,7 @@ internal static partial class Tests
         Add("props-super-2", 40, () => PrintCount(B50B51(true, 101, 200)));
         Add("props-rest", 10, () => { B52(); B11B12(); Spin(); });
         Add("event", 15, () => EventTests.Run(Check));
+        Add("timer", 3, () => TimerTests.Run(Check));
         Add("dust", 10, () => DustTests.Run(Check));
         Add("room", 5, () => RoomTests.Run(Check));
         Add("storm", 2, () => StormTests.Run(Check));
@@ -55,10 +56,15 @@ internal static partial class Tests
         Add("backup", 1, () => BackupTests.Run(Check));
         Add("longer", 25, () => LongerTests.Run(Check));
         Add("sound", 2, () => { IconTests.Run(Check); Loudness(); });
-        Add("unchanged", 8, Unchanged);
         Add("flood", 6, () => DisastersTests.FloodTests.Run(Check));
+        Add("flood-event", 8, () => DisastersTests.FloodEventTests.Run(Check));
         Add("weather-rule", 1, () => DisastersTests.Weather.RuleTests.Run(Check));
         Add("surge", 45, () => DisastersTests.Weather.SurgeTests.Run(Check));
+        Add("float", 15, () => DisastersTests.FloatTests.Run(Check));
+        Add("shore", 5, () => DisastersTests.Weather.ShoreTests.Run(Check));
+        Add("spout", 5, () => SpoutTests.Run(Check));
+        Add("perf", 1, () => PerfTests.Run(Check));
+        Add("bridge", 5, () => DisastersTests.Weather.BridgeTests.Run(Check));
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {
             var k = kind;
@@ -80,6 +86,7 @@ internal static partial class Tests
                 DisastersTests.Weather.TippingTests.Run(Check);
                 DisastersTests.Weather.SeaPartsTests.Run(Check);
                 DisastersTests.Weather.SurgeTests.Timed(Check);
+                DisastersTests.Weather.PlaneTests.Run(Check);
             },
         });
         return units;

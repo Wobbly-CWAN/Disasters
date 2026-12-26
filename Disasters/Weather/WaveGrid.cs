@@ -9,7 +9,7 @@ namespace Disasters.Weather
         internal readonly float[] Positions = new float[WaveGrid.Points * 3], Normals = new float[WaveGrid.Points * 3],
             Uv = new float[WaveGrid.Points * 2];
         // Where each wave is in its round, for the fill.
-        internal readonly double[] Turned = new double[SeaShape.Count], ChopTurned = new double[4];
+        internal readonly double[] Turned = new double[SeaShape.Turned], ChopTurned = new double[4];
         internal readonly byte[] Colours = new byte[WaveGrid.Points * 4];
 
         // The near points only, from here on: by picture (WaveLay's numbers) its coordinates, patches and opacity, set for the
@@ -29,10 +29,14 @@ namespace Disasters.Weather
         };
         internal readonly WaveFoam Foam = new WaveFoam();
         // Every point's place in the world and the water's depth there, for the same centre.
-        internal readonly double[] Wx = new double[WaveGrid.Points], Wz = new double[WaveGrid.Points], Depth = new double[WaveGrid.Points],
-                                   Open = new double[WaveGrid.Points];
+        internal readonly double[] Wx = new double[WaveGrid.Points], Wz = new double[WaveGrid.Points];
+        internal readonly ShorePoint[] Place = new ShorePoint[WaveGrid.Points];
+        // By point near land or in shallow water: the ground over the sea's level; NoGround elsewhere.
+        internal readonly float[] Ground = new float[WaveGrid.Points];
+        /// <summary>The <see cref="ShoreMap.Version"/> those were worked out with.</summary>
+        internal int Waterline = -1;
         /// <summary>The centre the places, coordinates and patches were worked out for: they depend on the place alone.</summary>
-        internal double LaidX = double.NaN, LaidZ = double.NaN;
+        internal double LaidX = double.NaN, LaidZ = double.NaN, LaidLevel = double.NaN;
         /// <summary>Whether the last fill worked them out again.</summary>
         internal bool Relaid;
     }
@@ -60,7 +64,11 @@ namespace Disasters.Weather
     {
         /// <summary>The sea's height; 0 by day to 1 at night.</summary>
         internal double H, Night;
+        /// <summary>The sea's level as the job was made; 0 for the flat one.</summary>
+        internal double Level;
         internal double Ripples, Foam, Dark;
+        /// <summary>The least wind the ripples have, 0 to 1, however low the sea.</summary>
+        internal double Keep;
         /// <summary>The camera's height in pixels over twice the tangent of half its view.</summary>
         internal double Focal;
         /// <summary>Seconds since this camera's last fill.</summary>
@@ -92,9 +100,6 @@ namespace Disasters.Weather
         private const double CrestAt = 0.85;
         /// <summary>The lowest crest that gets a white top at this wavefoam: lower than <see cref="CrestAt"/> over 1.</summary>
         internal static double Crest(double foam) => Math.Max(0.45, Math.Min(CrestAt, CrestAt - 0.4 * (foam - 1)));
-
-        /// <summary>0 to 1: how far the water takes the storm's darker colours.</summary>
-        internal static double Storm(double height, double dark) => Smooth(4, 10, height) * Clamp01(dark);
 
         /// <summary>Where the fog ends over a stormy sea: farther than the game's, never nearer, and well inside the far plane.</summary>
         internal static double FogEnd(double game, double height, double want, double far)
@@ -341,7 +346,7 @@ namespace Disasters.Weather
 
         /// <summary>The chop's strength for <see cref="Chop"/>: <paramref name="ripples"/> over 1 only strengthens the
         /// pictures, so boats never float off the water.</summary>
-        internal static double ChopStrength(double height, double depth, double ripples, double open = 1) =>
+        internal static double ChopStrength(double height, double depth, double ripples, double open) =>
             height > 0 ? 0.09 * Smooth(0, 3, height) * Math.Min(1, 0.8 * depth * open / height) * Math.Min(1, ripples) : 0;
 
         /// <summary>How far the water before a camera is kept under it: 1 above the flat level or above the water, and in a
@@ -377,11 +382,14 @@ namespace Disasters.Weather
             sheet.Foam.Fade(look.Dt);
             sheet.Relaid = cx != sheet.LaidX || cz != sheet.LaidZ;
             if (sheet.Relaid) Laying(sheet, cx, cz);
+            double level = look.Level > 0 ? look.Level : Sea.Flat;
+            if (sheet.Relaid || level != sheet.LaidLevel || sheet.Waterline != ShoreMap.Version) Deepen(sheet, level, sheet.Relaid);
             // The ripples' and streaks' patches drift with the wind, slowly enough for every 8th fill.
             if (sheet.Relaid || ++sheet.Drifted >= 8) Drift(sheet, t);
             var chopTurned = sheet.ChopTurned;
             ChopTurns(t, chopTurned);
-            double wind = Smooth(0.1, 2.5, height), ripples = look.Ripples, crestAt = Crest(look.Foam);
+            double wind = Math.Max(Smooth(0.1, 2.5, height), look.Keep), ripples = look.Ripples, crestAt = Crest(look.Foam);
+            var stirs = height > 0 ? Stirs.All : null;
             for (int k = 0; k < Points; k++)
             {
                 double wx, wz, y = 0, gx = 0, gz = 0, r = 0, g = 0, b = 0, alpha = 0, drawn = 0, lace = 0;
@@ -393,10 +401,11 @@ namespace Disasters.Weather
                 {
                     if (away < PastFog * fogEnd)
                     {
-                        double depth = sheet.Depth[k];
-                        y = sea.Picture(wx, wz, turned, depth, Rows[k], Leans[k], out gx, out gz, out double lost);
+                        ref readonly var place = ref sheet.Place[k];
+                        double depth = place.Depth, open = place.Open, lost;
+                        y = sea.Picture(wx, wz, turned, place, Rows[k], Leans[k], out gx, out gz, out lost, out var washed);
                         // What hits a boat, from the big waves alone.
-                        double hits = SeaShape.White(y, gz, height);
+                        double hits = SeaShape.White(y, gz, height) * washed.Sea;
                         if (lost > 1e-6)
                         {
                             double tall = Math.Sqrt(0.35 * lost) * Smooth(200, 500, away);
@@ -407,18 +416,27 @@ namespace Disasters.Weather
                             }
                         }
                         // The crest's measure, -1 in a trough and 1 on a crest, and the big waves' slope.
-                        double cu = height > 0 ? 2 * y / height : 0, bgx = gx, bgz = gz;
+                        double cu = height > 0 ? 2 * y * washed.Sea / height : 0, bgx = gx, bgz = gz;
                         if (k < NearPoints && away < ChopTo && depth > 0.05)
                         {
                             double close_ = 1 - Smooth(ChopFrom, ChopTo, away);
-                            Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * ChopStrength(height, depth, ripples, sheet.Open[k]), ref y, ref gx, ref gz);
+                            double strength = ChopStrength(height, depth, ripples, open);
+                            // In the streets by their own waves' height.
+                            if (washed.Sea < 1 && height > 0)
+                                strength = washed.Sea * strength + (1 - washed.Sea) * 0.09 * Smooth(0, 3, height) * Math.Min(1, ripples)
+                                           * Math.Min(0.4, 0.3 * washed.High);
+                            Chop(wx, wz, chopTurned, ChopShare, k * 4, close_ * strength, ref y, ref gx, ref gz);
                         }
+                        double stirred = stirs == null ? 0 : Stirs.Apply(stirs, wx, wz, t, level, Step[k], ref y, ref gx, ref gz, out _);
                         double edge = Edge[k] * (1 - Smooth(WorldFade, Rim, Math.Max(Math.Abs(wx), Math.Abs(wz))));
                         y *= edge;
                         gx *= edge;
                         gz *= edge;
+                        // Where the run-up lies on the sand.
+                        double ground = sheet.Ground[k];
+                        bool over = washed.B > 0 && depth <= 0.05 && y > ground - 0.3;
                         // Land has no storm's dark; a flat sea none either.
-                        if (depth > 0.05 && height > 0)
+                        if ((depth > 0.05 || over) && height > 0)
                         {
                             // How many pixels high a wave is on this screen: below a few, shading only shimmers.
                             double close = Math.Max(away, 1);
@@ -430,7 +448,9 @@ namespace Disasters.Weather
                             if (lit > 0) Over_(0.08, 0.47, 0.55, lit, ref r, ref g, ref b, ref alpha);
                             double white = Math.Max(cu > crestAt ? Smooth(crestAt, crestAt + 0.45, cu) * high * look.Foam : 0,
                                                     hits * Math.Max(look.Foam, 0.6));
-                            white = white > 1 ? 1 : white;
+                            if (washed.Sea < 1) white = Math.Max(white, SeaShape.StreetWhite(washed, place, bgx, bgz, look.Foam));
+                            if (washed.B > 0 && k < NearPoints) white = Math.Max(white, SeaShape.EdgeWhite(washed.B, height, y - ground));
+                            white = Math.Max(white > 1 ? 1 : white, stirred);
                             double up = eye.Y - y, shows = fog.Factor(Math.Sqrt(away * away + up * up));
                             if (k < NearPoints)
                             {
@@ -521,9 +541,6 @@ namespace Disasters.Weather
                     wz += Math.Floor(cz / size + 0.5) * size;
                     wx = wx < -Rim ? -Rim : wx > Rim ? Rim : wx;
                     wz = wz < -Rim ? -Rim : wz > Rim ? Rim : wz;
-                    // Filled on another thread, which never reads the sea's level.
-                    sheet.Depth[k] = SeaDepth.At(wx, wz, Sea.Flat);
-                    if (k < NearPoints) sheet.Open[k] = SeaDepth.Open(wx, wz);
                 }
                 sheet.Wx[k] = wx;
                 sheet.Wz[k] = wz;
@@ -540,8 +557,7 @@ namespace Disasters.Weather
             foreach (int k in Layers[WaveLay.Lace].Points)
             {
                 double wx = sheet.Wx[k], wz = sheet.Wz[k];
-                WaveLay.Bend(WaveLay.Near, wx, wz, out double nx, out double nz);
-                WaveLay.Bend(WaveLay.Far, wx, wz, out double fx, out double fz);
+                WaveLay.Bends(wx, wz, out double nx, out double nz, out double fx, out double fz);
                 for (int layer = 0; layer < 4; layer++)
                 {
                     double dx = layer == WaveLay.Near ? nx : layer == WaveLay.Far ? fx : nx + fx,
@@ -567,13 +583,29 @@ namespace Disasters.Weather
             }
         }
 
+        // Every point's place as the sea asks about it, at a level: again only when either or the map of the waterline moved.
+        private static void Deepen(WaveSheet sheet, double level, bool moved)
+        {
+            sheet.LaidLevel = level;
+            sheet.Waterline = ShoreMap.Version;
+            for (int k = 0; k < Inner; k++)
+            {
+                double x = sheet.Wx[k], z = sheet.Wz[k];
+                if (moved) sheet.Place[k] = default;
+                SeaDepth.Refresh(x, z, level, ref sheet.Place[k]);
+                ref readonly var place = ref sheet.Place[k];
+                sheet.Ground[k] = k < NearPoints && (place.Off < ShoreMap.Far || place.Depth < 5)
+                    ? (float)(SeaDepth.Bed(x, z) + SeaDepth.Paving(x, z) - level) : -100;
+            }
+        }
+
         private static void Drift(WaveSheet sheet, double t)
         {
             sheet.Drifted = 0;
             for (int layer = 0; layer < 3; layer++)
             {
                 float[] patch = sheet.Patch[layer];
-                foreach (int k in Layers[layer].Points) patch[k] = (float)WaveLay.Patch(layer, sheet.Wx[k], sheet.Wz[k], t);
+                WaveLay.Patches(layer, Layers[layer].Points, sheet.Wx, sheet.Wz, t, patch);
                 foreach (var (mid, a, b) in Means)
                     if (mid < NearPoints) patch[mid] = (patch[a] + patch[b]) / 2;
             }

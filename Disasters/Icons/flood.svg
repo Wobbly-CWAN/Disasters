@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Disasters: summon a flood. Original artwork, Wobbly-CWAN. A house with water to its windows and two waves. -->
+  <defs>
+    <path id="house" d="M58 14 C62 10 66 10 70 14 L110 50 C115 55 112 60 106 60 L102 60 L102 100 L26 100 L26 60 L22 60 C16 60 13 55 18 50 Z"/>
+    <path id="water" d="M10 80 C20 70 30 70 40 78 C50 86 58 86 68 78 C78 70 88 70 98 78 C106 84 112 84 118 80 L118 106 C112 114 102 116 92 110 C82 104 74 104 64 110 C54 116 44 116 34 110 C26 105 18 106 10 110 Z"/>
+  </defs>
+  <g fill="#FFF7DC" stroke="#FFF7DC" stroke-width="15" stroke-linejoin="round"><use xlink:href="#house"/><use xlink:href="#water"/></g>
+  <g fill="#17171C" stroke="#17171C" stroke-width="9" stroke-linejoin="round"><use xlink:href="#house"/><use xlink:href="#water"/></g>
+  <use xlink:href="#house" fill="#FFFDF2"/>
+  <!-- the roof -->
+  <path fill="#F03A2E" stroke="#17171C" stroke-width="4" stroke-linejoin="round" d="M58 14 C62 10 66 10 70 14 L110 50 C115 55 112 60 106 60 L22 60 C16 60 13 55 18 50 Z"/>
+  <!-- the windows the water reaches -->
+  <g fill="#C3D6E4" stroke="#17171C" stroke-width="5" stroke-linejoin="round">
+    <rect x="36" y="66" width="20" height="22"/>
+    <rect x="72" y="66" width="20" height="22"/>
+  </g>
+  <use xlink:href="#water" fill="#5F9FD0" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+  <!-- the second wave -->
+  <path fill="none" stroke="#C3D6E4" stroke-width="6" stroke-linecap="round" d="M18 97 C28 89 34 91 42 96 C52 102 58 102 68 96 C78 90 86 90 96 97 C102 101 106 100 110 98"/>
+</svg>

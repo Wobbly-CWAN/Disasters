@@ -52,6 +52,9 @@ namespace Disasters
     /// harmless things: many mission items carry nothing but the scripts of any loose prop (review C1).</summary>
     internal static class CatchRules
     {
+        /// <summary>A thing this far under the sea's surface is the sea's.</summary>
+        internal static bool Sunk(double surface, double y) => surface - y > 1.5;
+
         /// <summary>Whether a boat that was let go floats again: its middle under a metre over the water, and not rising
         /// faster than the water under it by 1 m/s.</summary>
         /// <param name="water">The water's height under it now.</param>

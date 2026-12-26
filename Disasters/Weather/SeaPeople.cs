@@ -142,11 +142,12 @@ namespace Disasters.Weather
             var hip = character.GetHipRigidbody();
             var interactor = controller.GetPlayerControllerInteractor();
             bool sitting = interactor && ModInterop.As<ActionEnterExitInteract>(interactor.GetEnteredAction()) != null;
-            if (!ours || !hip || sitting || !waves && !Floating.ContainsKey(player) || movement.bInWaterMask || movement.bNoClip
-                || ModPhysics.IsClaimed(player) || Sea.Depth(hip.position.x, hip.position.z) <= 0)
+            bool masked = movement.bInWaterMask || hip && Sea.IsDry(hip.position);
+            if (!ours || !hip || sitting || !waves && !Floating.ContainsKey(player) || masked || movement.bNoClip
+                || ModPhysics.IsClaimed(player) || Bare(hip.position.x, hip.position.z))
             {
                 Drop(player, !ours ? Left.NotSea : !hip ? Left.NoHip : sitting ? Left.Sitting : !waves && !Floating.ContainsKey(player) ? Left.Still
-                    : movement.bInWaterMask ? Left.Masked : movement.bNoClip ? Left.Noclip : ModPhysics.IsClaimed(player) ? Left.Claimed : Left.NoDepth);
+                    : masked ? Left.Masked : movement.bNoClip ? Left.Noclip : ModPhysics.IsClaimed(player) ? Left.Claimed : Left.NoDepth);
                 return;
             }
             // The game would drown them at the flat level: its three seconds only run when the real wave is over them.
@@ -157,7 +158,7 @@ namespace Disasters.Weather
                 return;
             }
             var ragdoll = character.GetRagdollController();
-            if (OnDeck(hip.position))
+            if (OnDeck(Floating.ContainsKey(player), hip.position))
             {
                 // No buoyancy on a deck, but one knocked out there wakes too.
                 Floating.Remove(player);
@@ -170,7 +171,7 @@ namespace Disasters.Weather
                 return;
             }
             var swimmer = Of(player, character, head, hip);
-            double share = Buoy(swimmer, hip);
+            double share = Buoy(swimmer, hip, Sea.Swim == null ? 1 : Sea.Swim(character));
             bool active = ragdoll.IsActiveRagdoll(), grounded = movement.IsGrounded();
             var left = share <= 0 ? Left.Dry : !waves && active && grounded ? Left.Stands : Left.Floats;
             // Before the dry return: a hop out of the water only drains the time down.
@@ -237,12 +238,13 @@ namespace Disasters.Weather
         }
 
         // The sea is asked once, at the hip; the other parts lie on its slope there. Returns the mean share under.
-        private static double Buoy(Swimmer swimmer, Rigidbody hip)
+        private static double Buoy(Swimmer swimmer, Rigidbody hip, double lift)
         {
             var at = hip.position;
             var sea = WaveField.Shape;
-            sea.At(at.x, at.z, Sea.StepTime, SeaDepth.At(at.x, at.z), null, out var water);
+            Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             double gravity = Physics.gravity.magnitude, sum = 0;
+            var drift = Sea.DriftAt(at.x, at.z);
             for (int i = 0; i < swimmer.Bodies.Length; i++)
             {
                 var body = swimmer.Bodies[i];
@@ -254,9 +256,10 @@ namespace Disasters.Weather
                 if (share <= 0) continue;
                 var speed = body.velocity;
                 var moving = new V3(speed.x, speed.y, speed.z);
-                var flow = BoatRules.Flow(water, surface - p.y, sea.Height, sea.CrestSpeed, speed.z);
+                var flow = BoatRules.Flow(water, surface - p.y, sea.Height, sea.CrestSpeed, speed.z) + drift;
                 var push = PeopleRules.Push(share, flow, PeopleRules.Rise(water, moving), moving, gravity);
-                body.AddForce(new Vector3((float)push.X, (float)push.Y, (float)push.Z), ForceMode.Acceleration);
+                // A tired swimmer's lift is what goes.
+                body.AddForce(new Vector3((float)push.X, (float)(push.Y * lift), (float)push.Z), ForceMode.Acceleration);
             }
             return swimmer.Bodies.Length == 0 ? 0 : sum / swimmer.Bodies.Length;
         }
@@ -272,19 +275,20 @@ namespace Disasters.Weather
             var to = hip.transform.forward * stick.y + hip.transform.right * stick.x;
             var at = hip.position;
             var sea = WaveField.Shape;
-            sea.At(at.x, at.z, Sea.StepTime, SeaDepth.At(at.x, at.z), null, out var water);
-            var flow = BoatRules.Flow(water, Sea.Level + water.Y - at.y, sea.Height, sea.CrestSpeed, hip.velocity.z);
+            Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
+            var flow = BoatRules.Flow(water, Sea.Level + water.Y - at.y, sea.Height, sea.CrestSpeed, hip.velocity.z)
+                       + (Sea.DriftAt(at.x, at.z));
             var add = PeopleRules.Stroke(share, flow, new V3(to.x, 0, to.z));
             hip.AddForce(new Vector3((float)add.X, 0f, (float)add.Z), ForceMode.VelocityChange);
         }
 
-        private static bool OnDeck(Vector3 at)
+        private static bool OnDeck(bool swimmer, Vector3 at)
         {
             foreach (var boat in WaveBoats.All)
             {
                 if (!boat.Handed || boat.Points == null || !boat.Body || boat.Body.transform.up.y <= 0.5f) continue;
                 var p = Quaternion.Inverse(boat.Body.rotation) * (at - boat.Body.position);
-                if (PeopleRules.Within(new V3(p.x, p.y, p.z), boat.Low, boat.High)) return true;
+                if (PeopleRules.OnDeck(swimmer, new V3(p.x, p.y, p.z), new V3(boat.Low.X, boat.DeckLow, boat.Low.Z), boat.High)) return true;
             }
             return false;
         }
@@ -301,15 +305,18 @@ namespace Disasters.Weather
             }
         }
 
+        // Dry ground that no wave is over. Never by the water's thickness alone: drawn back over wet ground it is still the sea,
+        // and the line that stops the game's drowning must run.
+        private static bool Bare(double x, double z) => Sea.Depth(x, z) <= 0 && Sea.Surface(x, z, Sea.StepTime) <= Sea.Ground(x, z) + 0.05;
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Follow(PlayerCharacterMovement movement)
         {
             var body = movement.fakeDeathBody;
             if (!body) return;
             var at = body.position;
-            if (Sea.Depth(at.x, at.z) <= 0) return;
-            var sea = WaveField.Shape;
-            sea.At(at.x, at.z, Sea.StepTime, SeaDepth.At(at.x, at.z), null, out var water);
+            if (Bare(at.x, at.z)) return;
+            Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             at.y = (float)PeopleRules.Follow(at.y, Sea.Level + water.Y, water.Uy, Time.fixedDeltaTime);
             body.MovePosition(at);
         }

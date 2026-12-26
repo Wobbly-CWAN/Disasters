@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using ModdingToolkit;
 using NWH.DWP2.WaterData;
 using NWH.DWP2.WaterObjects;
@@ -34,9 +35,14 @@ namespace Disasters.Weather
         internal static IEnumerable<Thing> All => Held.Values;
         internal static int Count => Held.Count;
 
+        /// <summary>What the steps have taken, for the self-test.</summary>
+        internal static double StepMs { get; private set; }
+        internal static int Steps { get; private set; }
+
         /// <summary>In the physics step, with waves up.</summary>
         internal static void Step()
         {
+            long began = Stopwatch.GetTimestamp();
             if (Time.fixedTime >= _nextScan) Scan();
             Gone.Clear();
             foreach (var pair in Held)
@@ -46,14 +52,17 @@ namespace Disasters.Weather
                 else if (!Move(thing)) Gone.Add(pair.Key);
             }
             foreach (int id in Gone) Release(id);
+            StepMs += (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
+            Steps++;
         }
 
         private static bool Move(Thing thing)
         {
             var body = thing.Body;
             var at = body.position;
+            if (Sea.IsDry(at)) return false;
             var sea = WaveField.Shape;
-            sea.At(at.x, at.z, Sea.StepTime, SeaDepth.At(at.x, at.z), null, out var water);
+            Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             double surface = Sea.Level + water.Y;
 #if NET6_0_OR_GREATER
             thing.Water.transform.position = new Vector3(at.x, (float)surface, at.z);
@@ -79,13 +88,15 @@ namespace Disasters.Weather
             int mask = LayerMask.GetMask("DynamicObject");
             foreach (var (_, _, _, player) in WaveBoats.Players)
             {
-                int count = Physics.OverlapSphereNonAlloc(player, ThingRules.Reach, _near, mask, QueryTriggerInteraction.Ignore);
+                int count = SeaTouch.Sphere(player, ThingRules.Reach, _near, mask, QueryTriggerInteraction.Ignore);
                 for (int i = 0; i < count; i++)
                 {
                     var body = _near[i] ? _near[i].attachedRigidbody : null;
                     if (!body || body.isKinematic) continue;
                     var at = body.position;
-                    if (Sea.Depth(at.x, at.z) <= 0 || !ThingRules.Near(at.y, Sea.Surface(at.x, at.z, Sea.StepTime))) continue;
+                    // On the sand the run-up reaches past the still water.
+                    if (Sea.Depth(at.x, at.z) <= 0 && (Tuning.WaveShore <= 0 || ShoreMap.Off(at.x, at.z) > 18)
+                        || !ThingRules.Near(at.y, Sea.Surface(at.x, at.z, Sea.StepTime))) continue;
                     var thing = body.GetComponentInParent<DynamicObject>();
                     // Boats are looked after as boats.
                     if (!thing || body.GetComponentInParent<PlayerVehicle>()) continue;

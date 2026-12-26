@@ -9,9 +9,11 @@ Tornados for Wobbly Life's island. They drag you, lift you and throw you, and th
 - Wobbly Life on Steam, game version 1.2, 1.1, 1.0 or 0.9.6.5
 - BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.5.0 or later. CWAN installs both for you.
 
+Version 0.1.2 was tested in the game on each of these four.
+
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
-The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). It was tested on game version 1.2 with ModdingToolkit 0.4.9. CWAN lists only the Steam version.
+The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). It was tested on game version 1.2 with ModdingToolkit 0.5.0. CWAN lists only the Steam version.
 
 ## What happens
 
@@ -26,7 +28,7 @@ A normal tornado is about 145 to 325 m tall and throws you from 45 m up at most.
 
 **Driving:** a car or boat with someone in it is pulled less. Keep driving and you can get away. Stop close to the tornado and it takes the car with you in it. A boat gets away only from the edge: near the funnel it goes up, however fast it is, and comes down on the water if it can.
 
-**Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot. A plane whose pilot does nothing usually crashes. You survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
+**Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Don't count on just flying past: the wind can draw a passing plane in. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot. A plane whose pilot does nothing usually crashes. You survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
 
 ## The storm sea (unreleased)
 
@@ -35,6 +37,8 @@ Not in a release yet. Rain and the game's storms, a tornado's storm among them, 
 Nothing but the water moves a boat: its height, slope and speed. Big boats feel heavy and move less than the water. A steep wave from the side can roll a boat over, and an empty one that lies upside down turns up again after a while. A boat that a tornado or another mod has claimed is left to it.
 
 **People float** in these waves, on this PC's players. You ride them, breakers dunk you, and in a disaster's sea one can now and then drown you. The stick swims at less than half walking speed, someone knocked out wakes after a few seconds in the water or on a deck (longer while holding on to something), and a swimmer at a hull gets "Climb aboard" from any side, on the game's interact key. In calm water you sink as in the game, and `waveswim 0` makes that so in waves too. Loose things that float near you ride along.
+
+**The sea plane rides the waves too.** It climbs and leans with them, takes off from them and lands on them, and an empty one is held and anchored like a boat. In a full storm the waves can turn an empty one over, again and again.
 
 **Empty boats lie at anchor.** Get out of a boat on purpose and it stays by where you left it. Fall off and it drifts for up to a minute first. One that a tornado carried off anchors where it comes down in the water. `waveanchor 0` lets them drift.
 
@@ -54,7 +58,22 @@ If a button is greyed out, the text under it says why. It works anywhere on the 
 
 In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`.
 
-Tornados also come by themselves, in free roam and during many jobs.
+Tornados also come by themselves, in free roam and during many jobs. So do supertornados and floods, floods never during a job (in the next release).
+
+## How often they come
+
+One timer for all disasters. "How often disasters come" sets the average play time from the start of one to the start of the next; the real time is random, from about a third of it to not quite twice. When one is due, the three chance sliders decide which: a higher number comes up more often than a lower one, and they don't change how often disasters come.
+
+| Level | Average |
+|---|---|
+| Very often | 15 to 20 minutes |
+| Often (default) | 45 minutes |
+| Sometimes | 2 hours |
+| Rare | 8 hours |
+| Very rare | 36 hours |
+| Off | only when you summon one |
+
+Only play time counts: on the island, not in the pause menu or options, and not after 5 minutes without anyone moving. After a disaster there are 5 quiet minutes, and after loading a world 2. The time is kept for each world.
 
 ## Tornados during jobs
 
@@ -75,11 +94,14 @@ Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
 | Setting | Default | What it does |
 |---|---|---|
 | Disasters on in this world | on | Off: the mod does nothing in this world |
+| How often disasters come | Often | Off, Very rare, Rare, Sometimes, Often or Very often, see above |
+| Chance of a tornado | 1 | 0 to 1. 0: never by itself, but its button still works |
+| Chance of a supertornado | 0.1 | As above. A supertornado comes alone |
+| Chance of a flood | 0.3 | As above |
 | Tornados | on | Off: no tornados, not even from the buttons |
-| How often by themselves | Sometimes | Rare: about every hour. Sometimes: every 25 minutes. Often: every 10. Off: only when you summon one |
 | Tornados during jobs | on | Off: none come during a job, and a summoned one takes only traffic and players |
 | Most tornados at once | 5 | 1 to 5, supertornados included |
-| Supertornados | on | The supertornado button, and now and then one by itself |
+| Supertornados | on | Off: no supertornados, not even from the button |
 | Air raid sirens | on | Off: the warning comes without sirens |
 
 ## Fine-tuning

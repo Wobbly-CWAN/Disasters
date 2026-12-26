@@ -110,6 +110,25 @@ namespace Disasters
         /// <summary>A tornado has it, or it is still falling from there. By the ID of the loose thing's or vehicle's script.</summary>
         internal static bool Holding(int id) => Entries.ContainsKey(id) || Falls.ContainsKey(id);
 
+        /// <summary>A tornado has it or it is still falling from there: less than <see cref="Holding(PlayerVehicle)"/>, whose pin
+        /// stays on until the car has lain still.</summary>
+        internal static bool Carrying(PlayerVehicle vehicle)
+        {
+            if (Entries.Count == 0 && Falls.Count == 0) return false;
+            foreach (var held in Entries.Values)
+                if (held.Vehicle == vehicle) return true;
+            var owner = vehicle.GetWorldDynamicObject();
+            return owner && Falls.ContainsKey(owner.GetInstanceID());
+        }
+
+        // So far under the raised sea the tornado has no more to do with it: thrown or held there it would sink to the bed.
+        private static bool Deep(Rigidbody body)
+        {
+            if (!Water.HighWater.On) return false;
+            var at = body.worldCenterOfMass;
+            return CatchRules.Sunk(Weather.ModSea.Surface(at.x, at.z), at.y);
+        }
+
         private const double SaveEvery = 2;
         private static readonly BackupRule Backups = new BackupRule();
         private static double _nextSave;
@@ -436,6 +455,12 @@ namespace Disasters
                     // A job's goods can lie there a moment before they are known for what they are.
                     if (CatchRules.Lasting(verdict) && !(_job == JobKind.Good && Jobs.MayBeGoods(item.Owner))) Ignored.Add(id);
                     if (!CatchRules.Takes(verdict)) continue;
+                    // Not ignored: it may float up.
+                    if (Deep(item.Main))
+                    {
+                        Candidates.Refuse("Under water", item.Vehicle);
+                        continue;
+                    }
                     var kind = verdict == Verdict.Driven ? CatchKind.Occupied : CatchKind.Prop;
                     // A driver may use the whole share: a super's drag reaches them past many loose things nearer by.
                     if (!Catch.Takes(holding, share, verdict == Verdict.Driven || item.Distance <= Catch.LiftRadius(kind, t))) continue;
@@ -731,6 +756,7 @@ namespace Disasters
                 if (!Entries.TryGetValue(held.Id, out var still) || still != held) return;
             }
             var position = Plain(held.Main.worldCenterOfMass);
+            if (!held.Aboard && Deep(held.Main)) { Release(held, now); return; }
 
             if (held.Lifted && !Pulls(held.Pull, held.Air) || held.Air && Tuning.Aircraft <= 0) { Release(held, now); return; }
             if (!held.Lifted)
@@ -891,7 +917,7 @@ namespace Disasters
             {
                 var fall = pair.Value;
                 bool lifted = Entries.TryGetValue(pair.Key, out var held) && held.Lifted;
-                if (!fall.Main || (!lifted && (now > fall.Until || Landed(fall.Main) || (fall.Boat && Afloat(fall.Main)) || Claims.Foreign(fall.Main, out _))))
+                if (!fall.Main || (!lifted && (now > fall.Until || Landed(fall.Main) || Deep(fall.Main) || (fall.Boat && Afloat(fall.Main)) || Claims.Foreign(fall.Main, out _))))
                 {
                     Landings.Add(pair.Key);
                     continue;

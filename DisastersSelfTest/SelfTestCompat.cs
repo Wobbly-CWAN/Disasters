@@ -58,7 +58,7 @@ namespace DisastersSelfTest
             yield return Snapshot("compat b", copies);
         }
 
-        private IEnumerator SaveAfter(Dictionary<string, string> copies)
+        private IEnumerator SaveAfter(Dictionary<string, string> copies, ICollection<string> handOut = null)
         {
             CleanSpawned();
             yield return Teleport(City);
@@ -68,10 +68,34 @@ namespace DisastersSelfTest
             var changed = SaveDiff.Folders(copies["compat b"], copies["compat c"]);
             foreach (var one in control) Info($"DATA K7 control {one.Key} {one.Value}");
             foreach (var one in changed) Info($"DATA K7 after {one.Key} {one.Value}");
+            if (handOut != null) DropHandOut(changed, handOut);
             var bad = SaveDiff.Unexplained(changed, control);
             foreach (var one in bad) Info($"DATA K7 UNEXPLAINED {one}");
             Check("K7 the save is unchanged apart from normal play", bad.Count == 0,
                   bad.Count == 0 ? $"{changed.Count} changes, all ordinary" : string.Join("; ", bad.Take(8)));
+        }
+
+        // The clothes a joined player was handed ("Unlocked clothing <name> type <Hat|Top|Bottom>") can reach the file only
+        // with a later save. Per type, as many new wardrobe places as there were lines are theirs; any other change stays.
+        private void DropHandOut(SortedDictionary<string, string> changed, ICollection<string> lines)
+        {
+            foreach (var type in new[] { "Hat", "Top", "Bottom" })
+            {
+                int handed = lines.Count(l => l.TrimEnd().EndsWith(" type " + type));
+                string list = $":WardrobeData.Wardrobe{type}s[";
+                foreach (var count in changed.Keys.Where(k => k.EndsWith(list + "count]")).ToList())
+                {
+                    var was = changed[count].Split(new[] { " -> " }, System.StringSplitOptions.None);
+                    if (was.Length != 2 || !int.TryParse(was[0], out var from) || !int.TryParse(was[1], out var to)
+                        || to <= from || to - from > handed) continue;
+                    var head = count.Substring(0, count.Length - "count]".Length);
+                    for (int i = from; i < to; i++)
+                        foreach (var key in changed.Keys.Where(k => k.StartsWith($"{head}{i}].") && changed[k].StartsWith("(none) -> ")).ToList())
+                            changed.Remove(key);
+                    changed.Remove(count);
+                    Info($"DATA K7 baseline hand-out: {to - from} new {type} places, {handed} lines");
+                }
+            }
         }
 
         // The real summon with a 10 s warning: what is seen and heard from the press until it stands, then Stop all.
@@ -187,6 +211,19 @@ namespace DisastersSelfTest
             var seen = new Touched();
             bool shot = false;
             ShowUi(false);
+            // What the toolkit is told about the take and the give-back.
+            int opened = 0, closed = 0, ofCar = 0, ofPlayer = 0;
+            var carBodies = new HashSet<Rigidbody>();
+            Action<ModClaimEvent> onClaim = e =>
+            {
+                if (!ReferenceEquals(e.Mod, Plugin.Instance)) return;
+                opened++;
+                if (e.Player != null) ofPlayer++;
+                else if (e.Body && e.Body.GetComponent<PlayerVehicle>()) { ofCar++; carBodies.Add(e.Body); }
+            };
+            Action<ModClaimEvent> onRelease = e => { if (ReferenceEquals(e.Mod, Plugin.Instance)) closed++; };
+            ModPhysics.Claimed += onClaim;
+            ModPhysics.Released += onRelease;
             Engine.Start(plan, _lead);
             yield return Watching(55f, () =>
             {
@@ -202,6 +239,12 @@ namespace DisastersSelfTest
             yield return Watch(cars, 20f, () => cars.All(c => !c.Now || Landed(c, out _)));
             yield return StandsUp("K3");
             AllLanded("K3 the car", cars);
+            ModPhysics.Claimed -= onClaim;
+            ModPhysics.Released -= onRelease;
+            Check("K3 a claim opens for the car and the player", ofCar > 0 && ofPlayer > 0, $"{opened} opened, {ofCar} vehicle, {ofPlayer} player");
+            int still = carBodies.Count(b => b && ModPhysics.IsClaimed(b, out var by, out _) && ReferenceEquals(by, Plugin.Instance));
+            Check("K3 every claim closes and the car is given back", opened > 0 && closed == opened && still == 0 && Claims.Count == 0 && Claims.Forgotten == 0,
+                  $"{opened} opened, {closed} closed, still claimed {still}, open {Claims.Count}, closed by the net {Claims.Forgotten}");
             ShowUi(true);
         }
 
