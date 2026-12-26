@@ -292,6 +292,7 @@ namespace DisastersSelfTest
 
         protected override void Restore()
         {
+            RestoreFloods();
             RestoreMess();
             RestoreOften();
             RestoreShore();

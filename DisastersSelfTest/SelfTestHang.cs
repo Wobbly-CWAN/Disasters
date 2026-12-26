@@ -50,20 +50,7 @@ namespace DisastersSelfTest
                 F5Stand(HangRoof + Vector3.up * 0.5f);
                 yield return Wait(4f);
 
-                // Without the keeper: the bug, or this part shows nothing.
-                Wet.Hanging.End();
-                Wet.Hanging.TestOff = true;
-                yield return HangRaise();
-                if (!Wet.HighWater.On) yield break;
-                yield return HangBoats(false);
-                yield return HangFall("off H1", true);
-                double worst = _hangBoats.Count == 0 ? 0 : _hangBoats.Max(b => b.Longest);
-                Check("hang H1 with the keeper off a boat hangs over 5 s", worst > 5,
-                      worst > 5 ? $"the bug is there: {HangTold(_hangBoats)}"
-                                : $"NOT REPRODUCED, so H1 with the keeper on proves nothing: {HangTold(_hangBoats)}");
-                yield return HangClear();
-
-                Wet.Hanging.TestOff = false;
+                yield return HangOff();
                 yield return HangRaise();
                 if (!Wet.HighWater.On) yield break;
                 yield return HangBoats(true);
@@ -81,6 +68,25 @@ namespace DisastersSelfTest
                 if (Wet.HighWater.On) Wet.HighWater.End(true);
                 HangDespawn();
             }
+        }
+
+        // H1 without the keeper: the bug, or the rows with it on show nothing. Raises the sea by hand and puts it back.
+        private IEnumerator HangOff()
+        {
+            Wet.Hanging.End();
+            Wet.Hanging.TestOff = true;
+            yield return HangRaise();
+            if (Wet.HighWater.On)
+            {
+                yield return HangBoats(false);
+                yield return HangFall("off H1", true);
+                double worst = _hangBoats.Count == 0 ? 0 : _hangBoats.Max(b => b.Longest);
+                Check("hang H1 with the keeper off a boat hangs over 5 s", worst > 5,
+                      worst > 5 ? $"the bug is there: {HangTold(_hangBoats)}"
+                                : $"NOT REPRODUCED, so H1 with the keeper on proves nothing: {HangTold(_hangBoats)}");
+                yield return HangClear();
+            }
+            Wet.Hanging.TestOff = false;
         }
 
         private IEnumerator HangRaise()
@@ -164,10 +170,10 @@ namespace DisastersSelfTest
 
         /// <summary>H1, and H2 when there is a far tug: the sea falls slowly and, over the far tug, a super passes outside the
         /// loaded part. <paramref name="byHand"/> false leaves the sea to the flood's own fall.</summary>
-        private IEnumerator HangFall(string row, bool byHand)
+        private IEnumerator HangFall(string row, bool byHand, Action also = null)
         {
             // Time to be seen afloat: the game pins what lies still for 3 s.
-            yield return HangWatch(row + " afloat", 6);
+            yield return HangWatch(row + " afloat", 6, _ => also?.Invoke());
             Info($"DATA hang {row} watched by the mod: {string.Join(", ", _hangBoats.Select(b => $"{b.Name} {Wet.Hanging.Watched(b.Owner)}"))}");
             var far = _hangFar;
             TornadoPlan plan = null;
@@ -185,6 +191,7 @@ namespace DisastersSelfTest
             double from = ModSea.Level, next = 0;
             yield return HangWatch(row, 40, t =>
             {
+                also?.Invoke();
                 if (byHand) Wet.HighWater.Level(from - HangSpeed * t);
                 if (far == null || !far.Body) return;
                 var at = far.Body.position;

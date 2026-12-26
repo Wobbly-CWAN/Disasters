@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- You can summon a new flood while the last one goes down. It goes on from the water's level.
 - Boats and other vehicles no longer stay in the air after a flood or a tornado.
 - Each summon button opens a page: how high, how big, how many, how long. Floods are named by the place they reach; Farm floods are 3 m higher, and a saved "Small" is now City (medium).
 - A tornado pulls swimmers in too, also when they hold still.
