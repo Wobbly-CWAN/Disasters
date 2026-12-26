@@ -75,16 +75,30 @@ namespace DisastersSelfTest
                     yield return Until(() => Character() && !Character().IsDead(), 30f, alive);
                     Check($"{id} the player is alive for the swim", alive.Ok);
                     var open = new Vector3(OpenSea.x, (float)ModSea.Level, OpenSea.z - 30f);
-                    yield return Teleport(open);
-                    yield return SwimStart(open, 0f, 1f, 3f);
                     var swimmer = PlayerAt(0);
-                    var measured = new SwimRun();
-                    yield return SwimMeasure(6f, measured);
-                    Check($"{id} the player floats and swims forward", SeaPeople.Floats(swimmer) && measured.Speed > 0.5f,
-                          $"floats {SeaPeople.Floats(swimmer)}, {measured.Speed:F2} m/s, {SeaPeople.DownLine(swimmer)}");
-                    Check($"{id} the swim stroke is on", SwimBody.Weight(swimmer) >= 0.9f, $"weight {SwimBody.Weight(swimmer):F2}");
-                    yield return SwimFrames($"{id}-swim", 2, true, false, 0f);
+                    OnTheWave(open);
+                    var ahead = new Spell();
+                    yield return SwimSpell($"{id} forward", 30f, 1f, ahead);
+                    CheckSpell($"{id} 30 s swimming forward in the storm", ahead);
+                    Check($"{id} the player floats and swims forward", ahead.Floated * 2 > ahead.Steps && ahead.Speed > 0.5f,
+                          $"floats in {ahead.Floated} of {ahead.Steps} steps, {ahead.Speed:F2} m/s, {SeaPeople.DownLine(swimmer)}");
+                    Check($"{id} the swim stroke is on", ahead.Weight >= 0.9f, $"weight at most {ahead.Weight:F2}");
+                    // Where the first spell left him; put back on the water only if it killed him.
+                    if (ahead.Died >= 0)
+                    {
+                        yield return Until(() => Character() && !Character().IsDead(), 30f, alive);
+                        if (alive.Ok) OnTheWave(open);
+                    }
+                    var idle = new Spell();
+                    yield return SwimSpell($"{id} idle", 30f, 0f, idle);
+                    CheckSpell($"{id} 30 s doing nothing in the storm", idle);
+                    if (idle.Died < 0 && Character() && !Character().IsDead())
+                    {
+                        KeysOf(0).Stick = 1;
+                        yield return SwimFrames($"{id}-swim", 2, true, false, 0f);
+                    }
                     KeysOf(0).Stick = 0;
+                    yield return Until(() => Character() && !Character().IsDead(), 30f, alive);
 
                     // Out of the water the pose is dropped: the springs go back, which once ended the sea on Game Pass.
                     yield return Teleport(City);
@@ -101,6 +115,8 @@ namespace DisastersSelfTest
                           dropped.Ok && !Sea.Failed && !poseOff && arms.All(a => a.previousSetDrive == a.defaultDrive),
                           $"dropped {dropped.Ok}, waves stopped by an error {Sea.Failed}, pose off {poseOff}, "
                           + string.Join(" ", arms.Select(a => $"{a.previousSetDrive}/{a.defaultDrive}")));
+
+                    yield return UnderACrest(id, open);
                 }
 
                 yield return Teleport(City);
@@ -129,6 +145,126 @@ namespace DisastersSelfTest
                 Unpin();
                 ShowUi(true);
             }
+        }
+
+        private sealed class Spell
+        {
+            internal float Seconds, Died = -1f, Speed, Weight, Lowest = 99f, Under, Out = -1f;
+            internal int Steps, Floated;
+            internal readonly System.Collections.Generic.List<string> Samples = new System.Collections.Generic.List<string>();
+        }
+
+        // Onto the wave as it is this moment: the head 0.3 m out, going as the water does.
+        private void OnTheWave(Vector3 at)
+        {
+            var keys = KeysOf(0);
+            keys.Grab = keys.Jump = keys.OneHand = false;
+            keys.Stick = 0;
+            keys.Heading = 0;
+            var character = Character();
+            at.y = (float)ModSea.Surface(at.x, at.z);
+            character.SetPlayerPositionAndRotation(at, Quaternion.identity, true);
+            var head = character.GetPlayerCharacterMovement().head.transform.position;
+            var by = new Vector3(at.x - head.x, (float)ModSea.Surface(at.x, at.z) + 0.3f - head.y, at.z - head.z);
+            var water = ModSea.Flow(at.x, at.z);
+            var flow = new Vector3((float)water.X, (float)water.Y, (float)water.Z);
+            // All of them worked out before any is set: the parts are parent and child.
+            var parts = character.GetComponentsInChildren<Rigidbody>().Select(b => (Body: b, At: b.transform.position + by)).ToList();
+            foreach (var (body, to) in parts)
+            {
+                body.transform.position = to;
+                body.position = to;
+                if (body.isKinematic) continue;
+                body.velocity = flow;
+                body.angularVelocity = Vector3.zero;
+            }
+            Physics.SyncTransforms();
+            character.GetRagdollController().Wakeup(true);
+        }
+
+        // Every physics step looked at, one DATA line a second. Ends early, without throwing, when he dies.
+        private IEnumerator SwimSpell(string name, float seconds, float stick, Spell spell, bool untilOut = false)
+        {
+            var character = Character();
+            if (!character || character.IsDead())
+            {
+                spell.Died = 0;
+                yield break;
+            }
+            KeysOf(0).Stick = stick;
+            var player = PlayerAt(0);
+            var movement = character.GetPlayerCharacterMovement();
+            var from = character.GetHipRigidbody().position;
+            float began = Time.fixedTime, under = 0f, next = 0f;
+            while (spell.Seconds < seconds)
+            {
+                yield return new WaitForFixedUpdate();
+                spell.Seconds = Time.fixedTime - began;
+                bool dead = !character || character.IsDead();
+                if (!dead)
+                {
+                    var head = movement.head.transform.position;
+                    var hip = character.GetHipRigidbody().position;
+                    float over = head.y - (float)ModSea.Surface(head.x, head.z);
+                    spell.Steps++;
+                    if (SeaPeople.Floats(player)) spell.Floated++;
+                    spell.Weight = Mathf.Max(spell.Weight, (float)SwimBody.Weight(player));
+                    spell.Lowest = Mathf.Min(spell.Lowest, over);
+                    under = over < -1f ? under + Time.fixedDeltaTime : 0f;
+                    spell.Under = Mathf.Max(spell.Under, under);
+                    var moved = hip - from;
+                    moved.y = 0;
+                    spell.Speed = moved.magnitude / Mathf.Max(spell.Seconds, 0.02f);
+                    if (spell.Out < 0 && over >= 0) spell.Out = spell.Seconds;
+                    if (spell.Seconds >= next || untilOut && spell.Out >= 0)
+                    {
+                        next += 1f;
+                        var line = $"t={spell.Seconds:F1} head {over:F2} hip {hip.y - (float)ModSea.Surface(hip.x, hip.z):F2} "
+                                   + $"crest {ModSea.Surface(head.x, head.z) - ModSea.Level:F2} headOverLevel {head.y - ModSea.Level:F2} "
+                                   + $"weight {SwimBody.Weight(player):F2} floats {SeaPeople.Floats(player)} "
+                                   + $"ragdoll {(character.GetRagdollController().IsActiveRagdoll() ? "awake" : "down")} "
+                                   + $"drowning {movement.bDrowning}, {SeaPeople.DownLine(player)}";
+                        spell.Samples.Add(line);
+                        Info($"DATA {name}: {line}");
+                    }
+                }
+                if (dead)
+                {
+                    spell.Died = spell.Seconds;
+                    Info($"DATA {name}: died after {spell.Died:F1} s, head lowest {spell.Lowest:F2} m");
+                    yield break;
+                }
+                if (untilOut && spell.Out >= 0) yield break;
+            }
+        }
+
+        private void CheckSpell(string what, Spell spell)
+        {
+            var last = string.Join(" || ", spell.Samples.Skip(Math.Max(0, spell.Samples.Count - 5)));
+            Check($"{what}: alive after it", spell.Died < 0,
+                  spell.Died < 0 ? $"{spell.Seconds:F0} s" : $"died after {spell.Died:F1} s; {last}");
+            Check($"{what}: the head never 1 m under for 2 s", spell.Steps > 0 && spell.Under < 2f,
+                  $"longest {spell.Under:F1} s, lowest {spell.Lowest:F2} m" + (spell.Under < 2f ? "" : $"; {last}"));
+        }
+
+        // The old way in, DATA only: at the flat level while a crest stands there.
+        private IEnumerator UnderACrest(string id, Vector3 open)
+        {
+            var alive = new Outcome();
+            yield return Until(() => Character() && !Character().IsDead(), 30f, alive);
+            if (!alive.Ok) yield break;
+            var crest = new Outcome();
+            yield return Until(() => ModSea.Surface(open.x, open.z) - ModSea.Level > 3, 30f, crest);
+            KeysOf(0).Stick = 0;
+            var character = Character();
+            open.y = (float)ModSea.Level + 1.5f;
+            character.SetPlayerPositionAndRotation(open, Quaternion.identity, true);
+            character.GetRagdollController().Wakeup(true);
+            Info($"DATA {id} under a crest: dropped {ModSea.Surface(open.x, open.z) - open.y:F2} m under the surface, crest found {crest.Ok}");
+            var spell = new Spell();
+            yield return SwimSpell($"{id} under a crest", 20f, 0f, spell, untilOut: true);
+            Info($"DATA {id} under a crest: head out after {spell.Out:F1} s (-1: never), lowest {spell.Lowest:F2} m, "
+                 + $"died {spell.Died:F1} (-1: no)");
         }
 
         private IEnumerator ShortMenu()
@@ -161,7 +297,7 @@ namespace DisastersSelfTest
             Settings.FloodSize.Value = FloodSize.Random;
             yield return Guard("menu pages", ShortMenu(), 90f);
             Settings.FloodSize.Value = size;
-            yield return Guard("a short flood", ShortFlood("G1", true), 360f);
+            yield return Guard("a short flood", ShortFlood("G1", true), 540f);
             yield return Teleport(City);
             yield return Guard("no knockouts", FairOnFoot(true), 120f);
             yield return PlayerDone();
