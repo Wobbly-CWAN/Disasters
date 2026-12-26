@@ -29,10 +29,13 @@ namespace DisastersSelfTest
             bool floods = Settings.Floods.Value, off = Sky.Off;
             var size = Settings.FloodSize.Value;
             double time = Tuning.WaveTime;
+            int tires = Settings.FloodSwim.Value;
             PatchGroup keysPatch = null;
             try
             {
                 Settings.Floods.Value = true;
+                // Never tired: the player stays in the sea for the whole rise, and drowned there before the swim.
+                Settings.FloodSwim.Value = 0;
                 Settings.FloodSize.Value = FloodSize.Beach;
                 Tuning.WaveTime = 10;
                 Sky.Off = false;
@@ -68,6 +71,9 @@ namespace DisastersSelfTest
                     keysPatch = ModPatches.Group(this, "short swim keys", g =>
                         g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
                     Check($"{id} the stick patch applies", keysPatch.Active, keysPatch.Error);
+                    var alive = new Outcome();
+                    yield return Until(() => Character() && !Character().IsDead(), 30f, alive);
+                    Check($"{id} the player is alive for the swim", alive.Ok);
                     var open = new Vector3(OpenSea.x, (float)ModSea.Level, OpenSea.z - 30f);
                     yield return Teleport(open);
                     yield return SwimStart(open, 0f, 1f, 3f);
@@ -79,6 +85,22 @@ namespace DisastersSelfTest
                     Check($"{id} the swim stroke is on", SwimBody.Weight(swimmer) >= 0.9f, $"weight {SwimBody.Weight(swimmer):F2}");
                     yield return SwimFrames($"{id}-swim", 2, true, false, 0f);
                     KeysOf(0).Stick = 0;
+
+                    // Out of the water the pose is dropped: the springs go back, which once ended the sea on Game Pass.
+                    yield return Teleport(City);
+                    var dropped = new Outcome();
+                    yield return Until(() => SwimBody.Of(swimmer) == null, 10f, dropped);
+                    var anim = Character().GetComponentInChildren<PlayerCharacterAnimController>(true);
+                    var arms = new[]
+                    {
+                        anim.leftUpperArmAnimTarget, anim.leftLowerArmAnimTarget, anim.rightUpperArmAnimTarget, anim.rightLowerArmAnimTarget,
+                    };
+                    // Said in the log only where it happens, once: switched off means an error.
+                    bool poseOff = (bool)AccessTools.Field(typeof(SwimBody), "_off").GetValue(null);
+                    Check($"{id} out of the water the arms' springs are the game's again, and the sea goes on",
+                          dropped.Ok && !Sea.Failed && !poseOff && arms.All(a => a.previousSetDrive == a.defaultDrive),
+                          $"dropped {dropped.Ok}, waves stopped by an error {Sea.Failed}, pose off {poseOff}, "
+                          + string.Join(" ", arms.Select(a => $"{a.previousSetDrive}/{a.defaultDrive}")));
                 }
 
                 yield return Teleport(City);
@@ -99,6 +121,7 @@ namespace DisastersSelfTest
                 FloodEvent.Stop(FloodStop.Asked);
                 if (Wet.HighWater.On) Wet.HighWater.End(true);
                 Settings.Floods.Value = floods;
+                Settings.FloodSwim.Value = tires;
                 Settings.FloodSize.Value = size;
                 Tuning.WaveTime = time;
                 Sky.Off = off;
