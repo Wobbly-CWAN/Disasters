@@ -37,7 +37,7 @@ namespace Disasters
             var refusal = FloodEvent.Refusal(page.Player);
             var button = page.AddSubMenu(FloodTexts.Button, Icons.Flood, SummonPages.Flood);
             button.Enabled = refusal == null;
-            button.Help = refusal ?? FloodTexts.Help(Settings.FloodLength.Value);
+            button.Help = refusal ?? (FloodEvent.GoesOn ? FloodTexts.GoesOnHelp : FloodTexts.Help(Settings.FloodLength.Value));
         }
 
         // With someone on a job, a question first; then as the player says, with the choices as they were at the press.

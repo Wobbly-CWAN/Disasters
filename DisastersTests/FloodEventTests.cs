@@ -157,6 +157,14 @@ internal static class FloodEventTests
         if (FloodRefusals.Of(flood) != FloodTexts.Already) wrong.Add("flood in a flood: " + FloodRefusals.Of(flood));
         flood.PuttingBack = true;
         if (FloodRefusals.Of(flood) != FloodTexts.Clearing) wrong.Add("flood in the put-back: " + FloodRefusals.Of(flood));
+        // Going down: both refusals are lifted for a player who asks, and for nobody else.
+        flood.GoingDown = true;
+        if (FloodRefusals.Of(flood) != FloodTexts.Clearing) wrong.Add("by itself in the put-back: " + FloodRefusals.Of(flood));
+        flood.PuttingBack = false;
+        if (FloodRefusals.Of(flood) != FloodTexts.Already) wrong.Add("by itself while it goes down: " + FloodRefusals.Of(flood));
+        flood.Asked = true;
+        flood.Player = new TargetPlayer { HasPosition = true };
+        if (FloodRefusals.Of(flood) != null) wrong.Add("asked while it goes down: " + FloodRefusals.Of(flood));
         _check("B497 a flood is refused only by a flood and its put-back, a tornado only as without one", wrong.Count == 0,
                string.Join("; ", wrong));
     }
@@ -403,7 +411,7 @@ internal static class FloodEventTests
             ("Floods are off in this world", f => { f.Floods = false; return f; }),
             ("The flood stopped after an error. Load the world again to try again", f => { f.Failed = true; return f; }),
             ("The map of the sea bed didn't load", f => { f.Mapped = false; return f; }),
-            ("It's already flooding", f => { f.Live = true; return f; }),
+            ("Wait until the water goes down", f => { f.Live = true; return f; }),
             ("The last flood is still being cleared up", f => { f.HighWaterOn = true; return f; }),
             ("Wait until you are in the world", f => { f.Player.HasPosition = false; return f; }),
             ("Wait until you are back on your feet", f => { f.Player.Dead = true; return f; }),

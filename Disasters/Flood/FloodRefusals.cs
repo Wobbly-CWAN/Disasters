@@ -4,6 +4,8 @@ namespace Disasters.Flood
     internal struct FloodFacts
     {
         internal bool Active, Island, Floods, Failed, Mapped, Live, PuttingBack, HighWaterOn;
+        /// <summary>The flood that runs is on its way down, and nothing else is asked for.</summary>
+        internal bool GoingDown;
         /// <summary>Why not in this online game, or null.</summary>
         internal string Online;
         /// <summary>A player asks for it.</summary>
@@ -23,8 +25,10 @@ namespace Disasters.Flood
             if (!f.Floods) return FloodTexts.Off;
             if (f.Failed) return FloodTexts.Failed;
             if (!f.Mapped) return FloodTexts.NoMap;
-            if (f.Live && !f.PuttingBack) return FloodTexts.Already;
-            if (f.HighWaterOn) return FloodTexts.Clearing;
+            // A player may summon the next one while the last goes down; one that comes by itself may not.
+            bool again = f.Asked && f.GoingDown;
+            if (f.Live && !f.PuttingBack && !again) return FloodTexts.Already;
+            if (f.HighWaterOn && !again) return FloodTexts.Clearing;
             if (!f.Asked) return null;
             if (!f.Player.HasPosition) return FloodTexts.NoPosition;
             if (f.Player.Dead) return FloodTexts.Dead;

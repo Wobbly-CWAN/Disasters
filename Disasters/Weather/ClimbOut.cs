@@ -192,13 +192,13 @@ namespace Disasters.Weather
             {
                 state.NextOffer = now + OfferEvery;
                 // Floats and boats have prompts of their own.
-                if (Find(at, way, out var seen) && (!seen.Body || seen.Body.isKinematic)) Offer(state, seen.Point, way, now);
+                if (Find(at, way, Carried(left), Carried(right), out var seen) && (!seen.Body || seen.Body.isKinematic)) Offer(state, seen.Point, way, now);
             }
             bool reaching = left && (left.IsPointing() || left.GetGrabbingObject())
                             || right && (right.IsPointing() || right.GetGrabbingObject());
             if (!pressed && !(pushed && reaching) || now < state.NextLook) return false;
             state.NextLook = now + LookEvery;
-            if (!Find(at, way, out var spot)) return false;
+            if (!Find(at, way, Carried(left), Carried(right), out var spot)) return false;
             // What the game's own jump can do is left to it.
             if (movement.CanJump() && spot.Point.y - (at.y - ClimbRules.HipOverFeet) < Standing) return false;
             if (!active) ragdoll.Wakeup(true);
@@ -275,8 +275,19 @@ namespace Disasters.Weather
             return _mask = mask;
         }
 
+        // The body of a thing in a hand; a fixed thing or a vehicle held is a ledge to climb, not a load.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Rigidbody Carried(RagdollHandJoint hand) =>
+            hand && hand.GetGrabbingObject() && !hand.IsGrabbingNonPlayerMoveable() ? hand.GetGrabbingObjectRigidbody() : null;
+
+        // A hold that would undo the climb: on anything fixed, or on the very thing being climbed.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool Hinders(State state, RagdollHandJoint hand) =>
+            hand && (hand.IsGrabbingNonPlayerMoveable()
+                     || state.OnBody && hand.GetGrabbingObject() && hand.GetGrabbingObjectRigidbody() == state.Ledge);
+
         // Looks from three heights, the highest first: a lower one goes in under the top of an open window.
-        private static bool Find(Vector3 hip, Vector3 way, out Spot spot)
+        private static bool Find(Vector3 hip, Vector3 way, Rigidbody left, Rigidbody right, out Spot spot)
         {
             spot = default;
             int mask = Mask();
@@ -299,6 +310,9 @@ namespace Disasters.Weather
                     Seen[i] = default;
                     SeenBodies[i] = null;
                     if (out_ >= far || !Physics.Raycast(from + way * out_, Vector3.down, out var hit, start - low, mask, solid)) continue;
+                    // What they carry is no ledge: climbing what is in one's own hands flies off.
+                    var under = hit.rigidbody;
+                    if (under && (under == left || under == right)) continue;
                     var foot = hit.point;
                     Seen[i] = new ClimbRules.Sample
                     {
@@ -355,8 +369,8 @@ namespace Disasters.Weather
             var body = character.GetPlayerBody();
             var left = body ? body.GetLeftHand() : null;
             var right = body ? body.GetRightHand() : null;
-            if (left && left.IsGrabbingNonPlayerMoveable()) left.ForceUngrab();
-            if (right && right.IsGrabbingNonPlayerMoveable()) right.ForceUngrab();
+            if (Hinders(state, left)) left.ForceUngrab();
+            if (Hinders(state, right)) right.ForceUngrab();
             var sum = default(V3);
             double mass = 0;
             foreach (var one in state.Bodies)

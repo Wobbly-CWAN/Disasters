@@ -13,6 +13,13 @@ namespace Disasters.Water
 
         internal enum End { No, Pin, Free }
 
+        /// <summary>A freed thing that is down on the water. It stays free until the sea is flat, but it isn't falling any
+        /// more. One that lies still on anything else is given back instead (<see cref="Settled"/>).</summary>
+        internal static bool Floats(bool supported, bool onWater) => supported && onWater;
+
+        /// <summary>Whether one more may be let go: only those still on their way down count.</summary>
+        internal static bool Room(int kept, int afloat) => kept - afloat < MostFalling;
+
         /// <param name="boat">A boat or a sea plane.</param>
         /// <param name="stilled">Its body is kinematic.</param>
         /// <param name="support">The highest thing under it.</param>

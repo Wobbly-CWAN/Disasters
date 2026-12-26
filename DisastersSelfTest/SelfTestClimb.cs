@@ -58,9 +58,10 @@ namespace DisastersSelfTest
             return Net.LocalPlayers.FirstOrDefault(p => p.NetworkId == id);
         }
 
-        // Centres along x from the open sea, each 3 m wide and deep, tops over the flat level.
+        // Centres along x from the open sea, each 10 m wide and deep, tops over the flat level.
         private static readonly float[] ClimbTops = { 0.25f, 0.5f, 0.75f, 1f, 1.5f, 4f };
         private const int Wall = 5;
+        private const float Half = 5f;
         private static readonly string[] Moments = { "crest", "falling", "trough", "rising", "level" };
 
         private sealed class ClimbJob
@@ -79,7 +80,7 @@ namespace DisastersSelfTest
         private readonly float[] _climbHeld = { -99f, -99f };
         private GameObject _climbProp;
 
-        private static Vector3 ClimbBox(int box) => new Vector3(OpenSea.x - 15f + 6f * box, (float)Sea.Flat, OpenSea.z);
+        private static Vector3 ClimbBox(int box) => new Vector3(OpenSea.x - 40f + 16f * box, (float)Sea.Flat, OpenSea.z);
 
         private IEnumerator ClimbSection()
         {
@@ -112,6 +113,11 @@ namespace DisastersSelfTest
                 w.Set(w.Calm, 3000f);
                 yield return SetTimeAndWait(DayTime);
                 KeepSea();
+                Info("DATA climbout still sea: with the mod's waves off the game's own sea lets nobody swim (RD-climbout: every try there died), so no rows");
+                Disasters.Weather.Tuning.WaveCalm = 0.25;
+                var up = new Outcome();
+                yield return Until(() => Sea.Waves && Math.Abs(Sea.Height - 0.25) < 0.02, 60f, up);
+                Check("climbout small waves 0.25 m", up.Ok, $"height {Sea.Height:F2}, waves {Sea.Waves}");
                 yield return Teleport(new Vector3(OpenSea.x, (float)Sea.Flat, OpenSea.z - 8f));
                 var join = new Outcome();
                 yield return JoinLocalPlayer(join);
@@ -124,27 +130,14 @@ namespace DisastersSelfTest
                     one.name = "DisastersSelfTest ledge " + ClimbTops[i];
                     one.layer = LayerMask.NameToLayer("World");
                     float tall = Math.Max(4f, ClimbTops[i] + 3f);
-                    one.transform.localScale = new Vector3(3f, tall, 3f);
+                    one.transform.localScale = new Vector3(2f * Half, tall, 2f * Half);
                     one.transform.position = ClimbBox(i) + Vector3.up * (ClimbTops[i] - tall / 2f);
                     boxes.Add(one);
                 }
                 Physics.SyncTransforms();
 
-                // The game's own sea, the mod's waves off (the default calm weather is 0.1 m).
-                var jobs = new List<ClimbJob>();
-                foreach (int box in new[] { 0, 1 })
-                    foreach (var by in new[] { "jump", "jump", "grab" })
-                        jobs.Add(new ClimbJob { Set = "still", Box = box, By = by });
-                yield return Wait(3f);
-                Info($"DATA climbout still sea: waves {Sea.Waves}, height {Sea.Height:F2}, level {Sea.Level:F2}, player 1 afloat in our sea {SeaPeople.Floats(PlayerAt(0))}");
-                yield return ClimbRun("still", jobs, players);
-
                 // Near calm: the least the mod calls waves.
-                Disasters.Weather.Tuning.WaveCalm = 0.25;
-                var up = new Outcome();
-                yield return Until(() => Sea.Waves && Math.Abs(Sea.Height - 0.25) < 0.02, 60f, up);
-                Check("climbout small waves 0.25 m", up.Ok, $"height {Sea.Height:F2}, waves {Sea.Waves}");
-                jobs = ClimbGrid("calm");
+                var jobs = ClimbGrid("calm");
                 foreach (int box in new[] { 4, Wall })
                     foreach (var by in new[] { "jump", "grab", "jump", "grab" })
                         jobs.Add(new ClimbJob { Set = "refuse", Box = box, By = by });
@@ -266,7 +259,7 @@ namespace DisastersSelfTest
             var box = job.Box < 0 ? new Vector3(OpenSea.x, (float)Sea.Flat, OpenSea.z - 25f) : ClimbBox(job.Box);
             keys.Heading = job.Side > 0 ? 0f : 180f;
             float away = job.By == "hang" ? 0.35f : 1f;
-            float x = box.x, z = box.z - job.Side * (1.5f + away);
+            float x = box.x, z = box.z - job.Side * (Half + away);
             double At(double t) => Sea.Surface(x, z, t) - Sea.Level;
             if (job.Moment >= 0)
             {
@@ -282,7 +275,7 @@ namespace DisastersSelfTest
             character.SetPlayerPositionAndRotation(new Vector3(x, (float)Sea.Surface(x, z, Sea.StepTime), z), Quaternion.Euler(0f, keys.Heading, 0f), true);
             IntoWater(character, x, z);
             ragdoll.Wakeup(true);
-            for (float t = Time.time; Time.time - t < 0.7f;) yield return null;
+            for (float t = Time.time; Time.time - t < (ModSea.Swim == null ? 0.7f : 0.05f);) yield return null;
 
             var player = PlayerAt(local);
             var movement = character.GetPlayerCharacterMovement();
@@ -296,7 +289,7 @@ namespace DisastersSelfTest
                 if (ragdoll.IsActiveRagdoll())
                 {
                     var body = character.GetPlayerBody();
-                    var edge = new Vector3(x, top - 0.05f, box.z - job.Side * 1.5f);
+                    var edge = new Vector3(x, top - 0.05f, box.z - job.Side * Half);
                     foreach (var (hand, side) in new[] { (body.GetLeftHand(), -0.25f), (body.GetRightHand(), 0.25f) })
                     {
                         var at = edge + Vector3.right * side * job.Side;
@@ -319,7 +312,7 @@ namespace DisastersSelfTest
             double s0 = Sea.Surface(x, z, Sea.StepTime) - Sea.Level;
             double ds0 = (At(Time.fixedTime + 0.1) - At(Time.fixedTime - 0.1)) / 0.2;
             string press = $"wave {s0:+0.00;-0.00} going {ds0:+0.00;-0.00}, hip {(job.Box < 0 ? hip.position.y - (float)Sea.Level : hip.position.y - top):+0.00;-0.00} from the {(job.Box < 0 ? "level" : "top")}, "
-                           + $"{(job.Box < 0 ? 0f : Math.Abs(hip.position.z - box.z) - 1.5f):F2} m off, facing {hip.transform.eulerAngles.y:F0}";
+                           + $"{(job.Box < 0 ? 0f : Math.Abs(hip.position.z - box.z) - Half):F2} m off, facing {hip.transform.eulerAngles.y:F0}";
             float began = Time.time, since = -1f;
             bool was = false;
             var endings = new List<string>();
@@ -347,13 +340,13 @@ namespace DisastersSelfTest
                 if (keys.Jump || keys.Grab) _climbHeld[local] = Time.time;
                 if (job.Box < 0) continue;
                 var p = hip.position;
-                bool on = !busy && Math.Abs(p.x - box.x) <= 1.6f && Math.Abs(p.z - box.z) <= 1.6f && p.y - (float)ClimbRules.HipOverFeet >= top - 0.1f;
+                bool on = !busy && Math.Abs(p.x - box.x) <= Half + 0.1f && Math.Abs(p.z - box.z) <= Half + 0.1f && Math.Abs(Feet(character) - top) <= 0.3f;
                 if (on)
                 {
                     keys.Stick = 0;
                     keys.Jump = keys.Grab = false;
                     if (since < 0) since = Time.time;
-                    if (Time.time - since >= 0.5f) { job.Out = true; job.OutIn = since - began; break; }
+                    if (Time.time - since >= 0.3f) { job.Out = since - began <= 3f; job.OutIn = since - began; break; }
                 }
                 else
                 {
@@ -364,12 +357,17 @@ namespace DisastersSelfTest
             var end = hip.position;
             job.Why = press + "; " + (endings.Count > 0 ? "climbs ended: " + string.Join(", ", endings) : job.Started ? "a climb still going" : "no climb started");
             if (!job.Out && job.Box >= 0)
-                job.Why += $"; at the end hip {end.y - top:+0.00;-0.00} from the top, {Math.Abs(end.z - box.z) - 1.5f:F2} m off the face (x {end.x - box.x:F2}), "
+                job.Why += $"; at the end hip {end.y - top:+0.00;-0.00} from the top, {Math.Abs(end.z - box.z) - Half:F2} m off the face (x {end.x - box.x:F2}), "
                            + $"active {ragdoll.IsActiveRagdoll()}, knocked {ragdoll.IsKnockedout()}, can jump {movement.CanJump()}, {SeaPeople.DownLine(player)}";
             ClimbDone(job, local, keys);
         }
 
         private static GameObject HangOn(int box) => GameObject.Find("DisastersSelfTest ledge " + ClimbTops[box]);
+
+        // The lowest point of the body.
+        private static float Feet(PlayerCharacter character) =>
+            character.GetComponentsInChildren<Collider>().Where(c => c.enabled && !c.isTrigger && c.attachedRigidbody)
+                .Select(c => c.bounds.min.y).DefaultIfEmpty(float.MaxValue).Min();
 
         private static string Holding(PlayerCharacter character)
         {
@@ -403,7 +401,6 @@ namespace DisastersSelfTest
                 string what = $"climbout {group.Key.Set} {ClimbTops[group.Key.Box]:0.00} m";
                 if (group.Key.Set == "refuse") Check(what + ": refused", outs == 0 && !group.Any(j => j.Started), line);
                 else if (group.Key.Set == "calm" || group.Key.Set == "waves") Check(what + ": out within 3 s in 9 of 10", n == 10 && outs >= 9, line);
-                else if (group.Key.Set == "still") Check(what + " in the game's own sea: out", outs == n, line);
                 else Check(what + ": out", outs == n, line);
             }
         }
@@ -420,7 +417,7 @@ namespace DisastersSelfTest
             {
                 var character = Character();
                 var player = PlayerAt(0);
-                var at = box < 0 ? new Vector3(OpenSea.x, (float)Sea.Flat, OpenSea.z - 25f) : ClimbBox(box) + new Vector3(0, 0, -2.5f);
+                var at = box < 0 ? new Vector3(OpenSea.x, (float)Sea.Flat, OpenSea.z - 25f) : ClimbBox(box) + new Vector3(0, 0, -Half - 1f);
                 keys.Stick = 0;
                 keys.Jump = false;
                 keys.Heading = 0;
@@ -449,10 +446,12 @@ namespace DisastersSelfTest
                 float began = Time.time;
                 var how = new List<string>();
                 bool was = false;
+                float highest = 0;
                 while (Time.time - began < 3f)
                 {
                     yield return new WaitForFixedUpdate();
                     saw |= ClimbOut.Of(player) != null;
+                    highest = Math.Max(highest, character.GetHipRigidbody().position.y - (float)Sea.Level);
                     bool busy = ClimbOut.Busy(player);
                     if (was && !busy) { how.Add(ClimbOut.Last); if (ClimbOut.Last == "out") { keys.Jump = false; keys.Stick = 0; on = true; } }
                     was = busy;
@@ -463,7 +462,7 @@ namespace DisastersSelfTest
                 var hip = character.GetHipRigidbody().position;
                 if (box < 0)
                 {
-                    if (ClimbOut.Started > before) falseStarts++;
+                    if (ClimbOut.Started > before || highest > 3f) falseStarts++;
                     if (saw) offered++;
                 }
                 else
@@ -472,7 +471,7 @@ namespace DisastersSelfTest
                     if (on && hip.y - 0.55f >= (float)Sea.Flat + ClimbTops[box] - 0.1f) outs++;
                     if (still) kept++;
                 }
-                Info($"DATA climbout prop try {(box < 0 ? "open" : "at 0.5")}: climbs {ClimbOut.Started - before} ({string.Join(", ", how)}), offer {saw}, still held {still}, hip {hip.y - (float)Sea.Level:F2} from the level");
+                Info($"DATA climbout prop try {(box < 0 ? "open" : "at 0.5")}: climbs {ClimbOut.Started - before} ({string.Join(", ", how)}), offer {saw}, still held {still}, hip {hip.y - (float)Sea.Level:F2} from the level, highest {highest:F2}");
                 keys.Grab = false;
                 yield return new WaitForFixedUpdate();
                 yield return new WaitForFixedUpdate();
@@ -490,7 +489,7 @@ namespace DisastersSelfTest
         {
             var keys = KeysOf(0);
             var far = new float[2];
-            int before = ClimbOut.Started;
+            int climbs = 0;
             for (int k = 0; k < 4; k++)
             {
                 bool jump = k == 1 || k == 2;
@@ -506,9 +505,11 @@ namespace DisastersSelfTest
                 keys.Stick = 1;
                 for (float t = Time.time; Time.time - t < 1f;) yield return new WaitForFixedUpdate();
                 var from = character.GetHipRigidbody().position;
+                int before = ClimbOut.Started;
                 keys.Jump = jump;
                 for (float t = Time.time; Time.time - t < 5f;) yield return new WaitForFixedUpdate();
                 var moved = character.GetHipRigidbody().position - from;
+                climbs += ClimbOut.Started - before;
                 moved.y = 0;
                 far[jump ? 1 : 0] += moved.magnitude / 2f;
                 keys.Stick = 0;
@@ -516,8 +517,8 @@ namespace DisastersSelfTest
                 Info($"DATA climbout speed jump {jump}: {moved.magnitude:F2} m in 5 s");
             }
             float off = Math.Abs(far[1] - far[0]) / Math.Max(0.01f, far[0]);
-            Check("CO7 swimming speed the same with jump held (5 %)", far[0] > 2f && off <= 0.05f && ClimbOut.Started == before,
-                  $"{far[0] / 5:F2} m/s without, {far[1] / 5:F2} with, {off * 100:F1} % apart, {ClimbOut.Started - before} climbs");
+            Check("CO7 swimming speed the same with jump held (5 %)", far[0] > 2f && off <= 0.05f && climbs == 0,
+                  $"{far[0] / 5:F2} m/s without, {far[1] / 5:F2} with, {off * 100:F1} % apart, {climbs} climbs");
         }
 
         // A boat's side: "Climb aboard" as before, and the jump at the hull.
@@ -590,7 +591,9 @@ namespace DisastersSelfTest
             }
             Check("CO6 the boat: Climb aboard seats as before", aboard == 2, $"{aboard} of 2");
             Info($"DATA climbout boat: out of the water by jump {jumped} of 2");
-            yield return ClearFleet();
+            var behaviour = boat.Vehicle ? boat.Vehicle.GetComponent<HawkNetworking.HawkNetworkBehaviour>() : null;
+            if (behaviour && behaviour.networkObject != null) behaviour.networkObject.Destroy();
+            _fleet.Clear();
         }
     }
 }

@@ -24,13 +24,13 @@ namespace Disasters
             var choice = SummonChoices.Flood(player.LocalPlayerId);
             var world = Settings.FloodSize.Value;
             var wish = choice.Wish(world, Settings.FloodLength.Value);
-            var plan = new FloodPlan(0, wish.Size, wish.Length, wish.High, wish.Waves);
+            var plan = new FloodPlan(0, wish.Size, wish.Length, wish.High, wish.Waves, FloodEvent.Now);
             page.Info($"{Reaches(wish.Size)}. About {Math.Round(plan.Begins(FloodPhase.After) / 60):F0} minutes.");
 
             var refusal = FloodEvent.Refusal(player);
             var start = page.AddButton("Start", Icons.Start, () => DisasterMenu.PressFlood(player, choice.Wish(Settings.FloodSize.Value, Settings.FloodLength.Value)));
             start.Enabled = refusal == null;
-            start.Help = refusal ?? "A minute of warning first";
+            start.Help = refusal ?? (FloodEvent.GoesOn ? FloodTexts.GoesOnHelp : "A minute of warning first");
 
             var height = page.AddChoice(FloodTexts.SizeName(FloodChoice.Sizes[choice.Shown(world)]), Icons.Height, Places,
                 () => choice.Shown(Settings.FloodSize.Value), i => { choice.Pick(i, Settings.FloodSize.Value); ModMenu.Refresh(player); });

@@ -23,7 +23,7 @@ namespace Disasters.Water
             /// <summary>Null for a loose thing.</summary>
             internal PlayerVehicle Vehicle;
             internal Rigidbody Main;
-            internal bool Boat, Falling, Carried, Handle, Told;
+            internal bool Boat, Falling, Carried, Handle, Told, Afloat;
             internal double Hung, Calm, RefusedUntil;
             internal float Since, Looked, Unlock;
             internal int Frame;
@@ -43,6 +43,18 @@ namespace Disasters.Water
 
         /// <summary>How many things are being kept unpinned now.</summary>
         internal static int FallingCount => Down.Count;
+
+        /// <summary>How many of those are down on the water, and so take no room from others.</summary>
+        internal static int AfloatCount
+        {
+            get
+            {
+                int n = 0;
+                foreach (var item in Down)
+                    if (item.Afloat) n++;
+                return n;
+            }
+        }
 
         internal static void Watch(WorldDynamicObject owner, PlayerVehicle vehicle, Rigidbody main)
         {
@@ -180,6 +192,7 @@ namespace Disasters.Water
             if (!Support(item, loaded, out double bottom, out double support, out double rest, out bool onWater)) return;
             var end = HangRules.Settled(loaded, bottom, rest, bottom - support <= HangRules.Gap, ref item.Calm, item.Main.velocity.magnitude,
                                         Time.fixedDeltaTime, now - item.Since, HighWater.On && !HighWater.Flattened, onWater);
+            item.Afloat = HangRules.Floats(bottom - support <= HangRules.Gap, onWater);
             if (end != HangRules.End.No) GiveBack(item, end);
         }
 
@@ -203,7 +216,7 @@ namespace Disasters.Water
                 return;
             }
             bool hangs = HangRules.Hangs(loaded, item.Boat, item.Main.isKinematic, bottom, support, speed, false);
-            if (!HangRules.Due(ref item.Hung, hangs, seconds) || Down.Count >= HangRules.MostFalling) return;
+            if (!HangRules.Due(ref item.Hung, hangs, seconds) || !HangRules.Room(Down.Count, AfloatCount)) return;
             if (!item.Told)
             {
                 item.Told = true;
@@ -246,6 +259,7 @@ namespace Disasters.Water
                 if (!body.isKinematic) body.WakeUp();
             if (!item.Falling) Down.Add(item);
             item.Falling = true;
+            item.Afloat = false;
             item.Since = item.Unlock = Time.fixedTime;
             item.Frame = Time.frameCount;
             item.Hung = item.Calm = 0;
@@ -254,7 +268,7 @@ namespace Disasters.Water
         private static void GiveBack(Item item, HangRules.End end)
         {
             if (item.Handle && item.Vehicle && _handle) item.Vehicle.RemoveNotAllowedOptimizationHandle(_handle);
-            item.Handle = item.Falling = item.Carried = false;
+            item.Handle = item.Falling = item.Carried = item.Afloat = false;
             item.Hung = item.Calm = 0;
             Down.Remove(item);
             if (!item.Owner) return;

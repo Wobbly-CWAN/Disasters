@@ -76,6 +76,10 @@ namespace Disasters.Water
             }
         }
 
+        /// <summary>Metres a second of <see cref="Eased"/> over so many seconds: under 0, and 0 outside 0 to 1.</summary>
+        internal static double EasedSpeed(double from, double share, double over) =>
+            share <= 0 || share >= 1 ? 0 : (GuardRules.Flat - from) * 6 * share * (1 - share) / over;
+
         /// <summary>The level a share (0 to 1) of the way from where it was down to the flat sea, eased at both ends.</summary>
         internal static double Eased(double from, double share)
         {

@@ -122,6 +122,13 @@ namespace DisastersSelfTest
 
         private IEnumerator SummonRows()
         {
+            yield return SummonBasics();
+            yield return SummonTops();
+        }
+
+        // S0 to S5, which part "floods" runs too.
+        private IEnumerator SummonBasics()
+        {
             // An old world's Small becomes City; then the world as a new one has it.
             Settings.FloodSize.Value = FloodSize.Small;
             Settings.CarryOver();
@@ -223,8 +230,12 @@ namespace DisastersSelfTest
                   wild == null ? "none" : $"{wild.Size}, peak {wild.Peak:F1}, waves {wild.Waves}, stays {wild.Stay:F0}");
             yield return SummonStopAll("S5 flood");
             flood.Reset();
+        }
 
-            // S6: Beach and Farm floods from the page, to their tops.
+        // S6: Beach and Farm floods from the page, to their tops.
+        private IEnumerator SummonTops()
+        {
+            string before = WorldSettings();
             var resort = new Vector3(649.6f, 13f, -1259.9f);
             yield return SummonTop(FloodSize.Beach, "Beach (small)", 18, 19.5, resort, new Vector3(600f, 45f, -1180f), "summon-top-beach");
             var farm = new Vector3(-1100f, 66f, 150f);

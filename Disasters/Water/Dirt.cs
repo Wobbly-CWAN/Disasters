@@ -25,17 +25,18 @@ namespace Disasters.Water
             internal Vector3 Middle;
             internal float In, Out, Takes, ClearFor, ClearAt;
             internal double Drawn = -1;
-            internal readonly float[] Tone = new float[DirtRules.Points];
+            internal DirtRules.Outline Look;
             internal bool Going => Out > 0f;
         }
 
         private static readonly List<Stain> Stains = new List<Stain>();
         private static readonly Dictionary<(int, int), Stain> Where = new Dictionary<(int, int), Stain>();
         private static readonly HashSet<(int, int)> Cleaned = new HashSet<(int, int)>();
+        /// <summary>The height of each cleaned cell's stain.</summary>
+        private static readonly Dictionary<(int, int), float> CleanedAt = new Dictionary<(int, int), float>();
         private static readonly Stack<Stain> Spare = new Stack<Stain>();
         private static readonly bool[] Used = new bool[Most];
         private static readonly double[] Xs = new double[DirtRules.Points], Zs = new double[DirtRules.Points];
-        private static readonly float[] Tones = new float[DirtRules.Points];
         private static readonly Vector3[] Found = new Vector3[DirtRules.Points];
         private static readonly List<int> Cursors = new List<int>();
 
@@ -75,8 +76,12 @@ namespace Disasters.Water
             _seed = seed;
             _faded = false;
             Cleaned.Clear();
+            CleanedAt.Clear();
             Cursors.Clear();
         }
+
+        /// <summary>The water has come to this level: what was cleaned under it may be stained again.</summary>
+        internal static void Covered(double level) => DirtRules.Uncleaned(Cleaned, CleanedAt, level);
 
         /// <summary>For the self-test: a stain at a place, whatever the water did there.</summary>
         internal static bool Put(Vector3 at)
@@ -87,7 +92,7 @@ namespace Disasters.Water
             var patch = new DirtRules.Patch { X = at.x, Z = at.z, R = DirtRules.Smallest };
             if (!Fits(patch, 1, hit) && !Fits(patch, DirtRules.Again, hit)) return false;
             int before = Stains.Count;
-            Add(cell, hit.point + Vector3.up * Lift);
+            Add(cell, patch, hit.point + Vector3.up * Lift);
             return Stains.Count > before;
         }
 
@@ -133,27 +138,39 @@ namespace Disasters.Water
                 || Weather.ModSea.Dry?.Invoke(middle) == true || !Guard.Loaded(middle)) return;
             if (!Fits(patch, 1, hit) && !Fits(patch, DirtRules.Again, hit)) return;
             if (spare != null) Remove(spare);
-            Add(cell, middle + Vector3.up * Lift);
+            Add(cell, patch, middle + Vector3.up * Lift);
         }
 
         // Every point over its own ray, on one plane: a flat triangle over a kerb or a step would cut through it.
         private static bool Fits(in DirtRules.Patch patch, double scale, in RaycastHit middle)
         {
-            DirtRules.Shape(patch, scale, Xs, Zs, Tones);
-            var normal = middle.normal;
-            for (int i = 0; i < DirtRules.Points; i++)
+            var look = DirtRules.Shape(patch, scale, Xs, Zs);
+            for (int i = 0; i < DirtRules.Main; i++)
+                if (!On(i, middle)) return false;
+            // A splash that has no ground of its own isn't there.
+            for (int s = 0; s < DirtRules.Splashes; s++)
             {
-                var from = new Vector3((float)Xs[i], middle.point.y + Above, (float)Zs[i]);
-                if (!Physics.Raycast(from, Vector3.down, out var hit, 2 * Above, Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
-                if (hit.rigidbody || hit.normal.y < Flat) return false;
-                float most = LayerMask.LayerToName(hit.collider.gameObject.layer) == "Terrain" ? Rough : Even;
-                if (Mathf.Abs(Vector3.Dot(hit.point - middle.point, normal)) > most) return false;
-                Found[i] = hit.point + Vector3.up * Lift;
+                int first = DirtRules.Main + s * DirtRules.PerSplash;
+                bool there = s < look.Splashes;
+                for (int i = first; there && i < first + DirtRules.PerSplash; i++) there = On(i, middle);
+                if (there) continue;
+                for (int i = first; i < first + DirtRules.PerSplash; i++) Found[i] = middle.point + Vector3.up * Lift;
             }
             return true;
         }
 
-        private static void Add((int, int) cell, Vector3 middle)
+        private static bool On(int i, in RaycastHit middle)
+        {
+            var from = new Vector3((float)Xs[i], middle.point.y + Above, (float)Zs[i]);
+            if (!Physics.Raycast(from, Vector3.down, out var hit, 2 * Above, Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
+            if (hit.rigidbody || hit.normal.y < Flat) return false;
+            float most = LayerMask.LayerToName(hit.collider.gameObject.layer) == "Terrain" ? Rough : Even;
+            if (Mathf.Abs(Vector3.Dot(hit.point - middle.point, middle.normal)) > most) return false;
+            Found[i] = hit.point + Vector3.up * Lift;
+            return true;
+        }
+
+        private static void Add((int, int) cell, in DirtRules.Patch patch, Vector3 middle)
         {
             if (!Made()) return;
             int slot = Array.IndexOf(Used, false);
@@ -166,7 +183,7 @@ namespace Disasters.Water
             stain.In = Views.Unseen(middle, radius, tall) ? 0f : Time.time;
             stain.Out = stain.ClearFor = stain.ClearAt = 0f;
             stain.Drawn = -1;
-            Array.Copy(Tones, stain.Tone, DirtRules.Points);
+            stain.Look = DirtRules.Of(patch.Shape);
             Array.Copy(Found, 0, _vertices, slot * DirtRules.Points, DirtRules.Points);
             Used[slot] = true;
             Stains.Add(stain);
@@ -188,6 +205,7 @@ namespace Disasters.Water
         private static void CleanedUp(Stain stain)
         {
             Cleaned.Add(stain.Cell);
+            CleanedAt[stain.Cell] = stain.Middle.y;
             Remove(stain);
         }
 
@@ -262,7 +280,7 @@ namespace Disasters.Water
                 stain.Drawn = share;
                 for (int p = 0; p < DirtRules.Points; p++)
                 {
-                    DirtRules.Colour(p, stain.Tone[p], share, out byte r, out byte g, out byte b);
+                    DirtRules.Colour(stain.Look.Alpha[p], stain.Look.Tone[p], share, out byte r, out byte g, out byte b);
                     _colours[stain.Slot * DirtRules.Points + p] = new Color32 { r = r, g = g, b = b, a = 255 };
                 }
                 colours = true;
@@ -301,6 +319,12 @@ namespace Disasters.Water
 #else
         private static T[] Hand<T>(T[] ours) => ours;
 #endif
+
+        /// <summary>At a flood's start: the mesh made before the first stain needs it.</summary>
+        internal static void Warm()
+        {
+            if (!_noShader) Made();
+        }
 
         private static bool Made()
         {
@@ -350,6 +374,7 @@ namespace Disasters.Water
             Stains.Clear();
             Where.Clear();
             Cleaned.Clear();
+            CleanedAt.Clear();
             Spare.Clear();
             Cursors.Clear();
             Array.Clear(Used, 0, Used.Length);
