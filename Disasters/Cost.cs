@@ -7,7 +7,7 @@ namespace Disasters
     /// <summary>What the mod's parts take of the main thread, for the self-test and the slow spells' line.</summary>
     internal static class Cost
     {
-        internal enum Slot { HighWater, LookRound, Find, PeopleSearch, TrafficLook, Floaters, Debris, Mess, Frame, Step }
+        internal enum Slot { HighWater, LookRound, Find, PeopleSearch, TrafficLook, Floaters, Debris, Mess, Hanging, Frame, Step }
 
         private static readonly int Slots = Enum.GetValues(typeof(Slot)).Length;
         private static readonly long[] Total = new long[Slots], Worst = new long[Slots];

@@ -375,6 +375,7 @@ namespace Disasters.Water
                 ? ModInterop.Hook(Plugin.Instance, road, nameof(road.onServerDestructableVehicleReplaced),
                                   (Action<PlayerVehicleDestructable, HawkNetworkBehaviour>)((_, made) => Wrecked(record, made)))
                 : null;
+            if (record.Owner) Hanging.Watch(record.Owner, car, record.Main);
         }
 
         // It burned out, in the air or before the sea could put it out: the wreck is the car now. Its start and what is known of
@@ -546,7 +547,7 @@ namespace Disasters.Water
         }
 
         // A tornado's catch counts as held: such a thing or car isn't stopped or moved, and its flags wait.
-        private static bool Held(Record r) => InHands(r) || Carried(r);
+        private static bool Held(Record r) => InHands(r) || Carried(r) || r.Owner && Hanging.Falling(r.Owner);
 
         private static bool InHands(Record r) => r.Loose && r.Loose.HasGrabbers() || r.Car && Candidates.Occupied(r.Car);
 
@@ -601,7 +602,7 @@ namespace Disasters.Water
             double seconds = Time.fixedTime - r.LookedAt;
             r.LookedAt = Time.fixedTime;
             bool present = r.Present, hands = present && InHands(r), carried = present && Carried(r), held = hands || carried,
-                 loaded = true;
+                 loaded = true, falling = present && r.Owner && Hanging.Falling(r.Owner);
             if (present)
             {
                 Found(r);
@@ -658,8 +659,8 @@ namespace Disasters.Water
             bool asleep = present && r.Main && r.Main.IsSleeping();
             var todo = GuardRules.Look(r.Facts, present, loaded, asleep,
                                        present && !asleep && GuardRules.AtEdge(r.Last.x, r.Last.z, LoadedPlace), held, seconds,
-                                       present && Touched(r.Loose), present && Strayed(r), carried && !hands);
-            if (held) Release(r);
+                                       present && Touched(r.Loose), present && Strayed(r), carried && !hands, falling);
+            if (held || falling) Release(r);
             else if ((todo & GuardRules.Todo.Stop) != 0 && r.Owner) Still(r);
             if ((todo & GuardRules.Todo.Hold) != 0 && r.Owner) Keep(r);
             if ((todo & GuardRules.Todo.Lost) != 0)
@@ -761,6 +762,15 @@ namespace Disasters.Water
             foreach (var body in r.Stilled)
                 if (body) body.isKinematic = false;
             r.Stilled.Clear();
+        }
+
+        /// <summary>Takes off our stop: <see cref="Hanging"/> lets it fall.</summary>
+        internal static void LetFall(WorldDynamicObject owner)
+        {
+            if (ByObject.TryGetValue(owner.gameObject.GetInstanceID(), out var record)) Release(record);
+            else
+                foreach (var one in Waiting)
+                    if (one.Owner == owner) Release(one);
         }
 
         private static void Keep(Record r)

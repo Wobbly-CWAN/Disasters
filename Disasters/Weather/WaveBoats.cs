@@ -287,6 +287,7 @@ namespace Disasters.Weather
             VehicleWake.WakeNear(vehicle);
             vehicle.AddNotAllowedOptimizationHandle(_handle);
             vehicle.SetIsOptimized(false);
+            if (owner) Water.Hanging.Watch(owner, vehicle, boat.Body);
         }
 
         private static void Hand(Boat boat)

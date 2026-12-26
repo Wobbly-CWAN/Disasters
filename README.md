@@ -58,6 +58,7 @@ Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Dis
 - **Summon supertornado**
 - **Summon flood**
 - **Stop all** ends every tornado over a few seconds, and a flood over about half a minute.
+- Boats no longer stay in the air after a flood or a tornado.
 
 Each summon button opens a page. **Start** is its first row, so two presses summon one as before. The rows under it set up this one summon, with left and right:
 

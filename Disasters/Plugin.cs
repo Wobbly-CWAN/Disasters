@@ -65,6 +65,7 @@ namespace Disasters
             Engine.FixedTick();
             Flood.FloodEvent.FixedStep();
             Water.HighWater.FixedStep();
+            Water.Hanging.Step();
             Weather.WeatherModule.FixedUpdate();
             Cost.Add(Cost.Slot.Step, began);
         }

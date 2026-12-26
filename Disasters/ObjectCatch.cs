@@ -647,6 +647,10 @@ namespace Disasters
             switch (held.Stage)
             {
                 case Stage.New:
+                    // One the game pinned earlier in a part that isn't loaded could not be moved.
+                    if (held.Main && !Water.Guard.Loaded(held.Main.position)
+                        && held.Owner.GetComponentsInChildren<FixedJoint>().Any(j => j.name == "Physics Holder"))
+                        Water.Hanging.Carry(held.Owner, held.Vehicle, held.Main);
                     if (held.Vehicle)
                     {
                         Wake(held);
@@ -827,7 +831,11 @@ namespace Disasters
             }
             if (held.Air)
             {
-                if (held.Lifted) Aircraft.Hold(held.Vehicle, held.Main);
+                if (held.Lifted)
+                {
+                    Aircraft.Hold(held.Vehicle, held.Main);
+                    if (!held.Aboard) Water.Hanging.Carry(held.Owner, held.Vehicle, held.Main);
+                }
                 else if (Aircraft.Flown(held.Vehicle))
                 {
                     if (held.Deep) Aircraft.Drag(held.Vehicle, held.Main, t, now);
@@ -838,6 +846,7 @@ namespace Disasters
             else if (held.Lifted)
             {
                 held.Claim = held.Claim ?? Claims.Open(held.Main);
+                if (!held.Aboard) Water.Hanging.Carry(held.Owner, held.Vehicle, held.Main);
                 // A small thing at the fall cap still moves its own width in a step, so it is swept along its way.
                 var modes = Falls.TryGetValue(held.Id, out var before) ? before.Modes : held.Vehicle ? null : Sweeping(held.Bodies);
                 if (held.Boat && !held.Aboard && !before.Boat && held.Main.drag > AirDrag)

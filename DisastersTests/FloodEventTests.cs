@@ -461,7 +461,7 @@ internal static class FloodEventTests
         foreach (var part in new[]
         {
             "Carried(Record r) => r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Carrying(r.Car);",
-            "Held(Record r) => InHands(r) || Carried(r);",
+            "Held(Record r) => InHands(r) || Carried(r) || r.Owner && Hanging.Falling(r.Owner);",
             "held = hands || carried",
             "if (r.Care != GuardRules.Care.Movable || !r.Present || r.Put) return;",
             "if (Held(r))",

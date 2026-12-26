@@ -83,6 +83,7 @@ namespace Disasters.Water
                 Wet = wet;
                 DryPlaces.Build();
                 Guard.Begin();
+                Hanging.NewWater();
                 OneWater.Begin();
                 Rate = 0;
                 DebrisFrom = double.NaN;
@@ -269,6 +270,7 @@ namespace Disasters.Water
             Try(Floaters.Forget);
             Try(ClimbOn.Forget);
             Try(Mess.Clear);
+            Try(Hanging.End);
             Try(Debris.Clear);
             Try(() => Weather.ModSea.Drift = null);
             Rate = 0;

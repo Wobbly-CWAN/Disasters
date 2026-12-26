@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -53,6 +54,7 @@ internal static class WaterTests
         SeaSources();
         SlowSpells();
         EverKept();
+        Hangs();
     }
 
     // Frames of one length, and totals that grow by the same in each, with what was said and when.
@@ -754,5 +756,135 @@ internal static class WaterTests
         _check(name, wrong.Count == 0, wrong.Count == 0
             ? $"{Underground.Length} scenes ({listed} by trigger), {things} things; {triggers.Count(t => DryBoxes.Listed(t.Scene + "/" + t.Path))} of {triggers.Count} triggers listed"
             : string.Join("; ", wrong));
+    }
+
+    // ------------------------------------------------------------------ B840 to B849: nothing hangs in the air
+
+    private static void Hangs()
+    {
+        bool Loaded(double over, double speed = 0, bool busy = false) => HangRules.Hangs(true, false, false, 10 + over, 10, speed, busy);
+        _check("B840 loaded: 1.4 m over its support doesn't hang, 1.6 m does; not at 0.3 m/s, not when busy",
+               !Loaded(1.4) && Loaded(1.6) && !Loaded(1.6, 0.3) && !Loaded(1.6, 0, true), "");
+        bool Unloaded(double over, bool boat = true, bool stilled = false) => HangRules.Hangs(false, boat, stilled, 10 + over, 10, 0, false);
+        _check("B841 not loaded: a boat hangs at 6.5 m, not at 5.5; a car at 40 m and a stilled boat don't",
+               Unloaded(6.5) && !Unloaded(5.5) && !Unloaded(40, false) && !Unloaded(40, true, true), "");
+
+        double hung = 0;
+        bool early = HangRules.Due(ref hung, true, 1.9), due = HangRules.Due(ref hung, true, 0.1);
+        HangRules.Due(ref hung, false, 0.5);
+        double after = hung;
+        _check("B842 due at 2 s and not at 1.9; one look with support starts it over",
+               !early && due && after == 0 && !HangRules.Due(ref hung, true, 1), $"{early} {due} {after}");
+
+        double calm = 0, none = HangRules.Rest(double.NaN, double.NaN, double.NaN);
+        _check("B843 where a fall stops: land, roof and water, NaN left out; nothing is pinned on NaN",
+               HangRules.Rest(20, double.NaN, double.NaN) == 23 && HangRules.Rest(20, 30, double.NaN) == 33
+               && HangRules.Rest(20, 30, 40) == 40.5 && double.IsNaN(none)
+               && HangRules.Settled(false, -1000, none, false, ref calm, 0, 0.02, 100, false, false) == HangRules.End.No, "");
+
+        // Loaded: seconds until it is freed, lying still with support; -1 if it isn't within 90 s.
+        double Freed(bool onWater, bool seaMoves)
+        {
+            double still = 0;
+            for (double t = 0.02; t <= 90; t += 0.02)
+                if (HangRules.Settled(true, 0, 0, true, ref still, 0, 0.02, t, seaMoves, onWater) == HangRules.End.Free) return t;
+            return -1;
+        }
+        double ground = Freed(false, true), water = Freed(true, true), flat = Freed(true, false);
+        _check("B844 loaded: freed after 2 s of calm on ground; on water never while the sea moves, 2 s after it is flat",
+               Math.Abs(ground - 2) < 0.03 && water < 0 && Math.Abs(flat - 2) < 0.03, $"ground {ground:F2}, water {water:F2}, flat {flat:F2}");
+
+        double y = 60, speed = 0, pinned = double.NaN, rest = HangRules.Rest(20, double.NaN, double.NaN), c = 0;
+        for (double t = 0; t < 10 && double.IsNaN(pinned); t += 0.02)
+        {
+            speed = Math.Min(35, speed + 9.81 * 0.02);
+            y -= speed * 0.02;
+            if (HangRules.Settled(false, y, rest, false, ref c, speed, 0.02, t, false, false) == HangRules.End.Pin) pinned = y;
+        }
+        double y2 = 200, at35 = double.NaN;
+        for (double t = 0; t < 10 && double.IsNaN(at35); t += 0.02)
+        {
+            y2 -= 35 * 0.02;
+            if (HangRules.Settled(false, y2, rest, false, ref c, 35, 0.02, t, false, false) == HangRules.End.Pin) at35 = y2;
+        }
+        _check("B845 not loaded: a fall at up to 35 m/s is pinned within 0.7 m under where it stops",
+               rest - pinned >= 0 && rest - pinned <= 0.7 && rest - at35 >= 0 && rest - at35 <= 0.7, $"rest {rest}, {pinned:F2}, {at35:F2}");
+
+        var free = Fallen(true, false);
+        var kept = Fallen(true, true);
+        _check("B846 a boat on the flood's own fall: without the keeper it ends over 40 m up, with it never 2.5 m over the sea and on it at the end",
+               free.End > 40 && kept.Most <= HangRules.Gap + 1 && kept.End < 0.1,
+               $"without {free.End:F1} m at the end; with {kept.Most:F2} m at most, {kept.End:F2} at the end");
+        var far = Fallen(false, true);
+        _check("B847 the same in an unloaded part: never more than 7 m over the sea",
+               far.Most <= HangRules.FarGap + 1 && far.End <= HangRules.FarGap + 1, $"{far.Most:F2} m at most, {far.End:F2} at the end");
+
+        GuardRules.Todo Look(GuardRules.Kept facts, bool airborne) =>
+            GuardRules.Look(facts, true, true, false, true, false, 0.5, false, true, false, airborne);
+        var one = new GuardRules.Kept();
+        var two = new GuardRules.Kept();
+        var down = Look(one, true);
+        var still = Look(two, false);
+        _check("B848 what is let fall isn't stopped at the edge; it is held as before and becomes nobody's",
+               (down & GuardRules.Todo.Stop) == 0 && (still & GuardRules.Todo.Stop) != 0 && (down & GuardRules.Todo.Hold) != 0
+               && !one.Owned && !one.Stopped, $"{down}; {still}");
+
+        var hungs = new double[1000];
+        int turn = 0, fell = 0;
+        var watch = Stopwatch.StartNew();
+        const int Steps = 5000;
+        for (int step = 0; step < Steps; step++)
+        {
+            int at = GuardRules.Slice(hungs.Length, turn, out int take);
+            for (int n = 0; n < take; n++, at++)
+                if (HangRules.Due(ref hungs[at], HangRules.Hangs(true, true, false, 7, 6.5, 0, false), 0.5)) fell++;
+            turn = at;
+        }
+        double ms = watch.Elapsed.TotalMilliseconds / Steps;
+        _check("B849 1000 things, none hanging: the rules' part of a step is under 0.1 ms", fell == 0 && ms < 0.1, $"{ms * 1000:F1} us");
+    }
+
+    // An empty boat left alone on a big flood that ends by itself, with the game's rule: under 0.3 m/s for 3 s pins it, our
+    // handle frees it. The most it was over the sea, and how much at the end.
+    private static (double Most, double End) Fallen(bool loaded, bool keeper)
+    {
+        const double Step = 0.02;
+        var plan = new FloodPlan(1, FloodSize.Big);
+        double from = plan.Begins(FloodPhase.Fall), y = plan.LevelAt(from), speed = 0, stillFor = 0, hung = 0, calm = 0, most = 0, since = 0;
+        bool pinned = false, falling = false;
+        double level = y;
+        for (double age = from; age < plan.Begins(FloodPhase.Fall) + 600; age += Step)
+        {
+            level = Math.Max(GuardRules.Flat, plan.LevelAt(age));
+            bool moves = level > GuardRules.Flat + 0.01;
+            double before = y;
+            if (!pinned)
+            {
+                if (y > level + 1e-9) speed = Math.Min(35, speed + 9.81 * Step);
+                else speed = 0;
+                y = Math.Max(level, y - speed * Step);
+            }
+            double v = Math.Abs(y - before) / Step;
+            stillFor = v < 0.3 ? stillFor + Step : 0;
+            if (!falling && stillFor >= 3) pinned = true;
+            most = Math.Max(most, y - level);
+            if (!keeper) continue;
+            if (!falling)
+            {
+                if (!HangRules.Due(ref hung, HangRules.Hangs(loaded, true, false, y, level, pinned ? 0 : v, false), Step)) continue;
+                falling = true;
+                pinned = false;
+                since = age;
+                hung = calm = 0;
+                continue;
+            }
+            var end = HangRules.Settled(loaded, y, HangRules.Rest(double.NaN, double.NaN, level), y - level <= HangRules.Gap,
+                                        ref calm, v, Step, age - since, moves, true);
+            if (end == HangRules.End.No) continue;
+            falling = false;
+            pinned = end == HangRules.End.Pin;
+            stillFor = 0;
+        }
+        return (most, y - level);
     }
 }

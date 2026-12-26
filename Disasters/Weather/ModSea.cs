@@ -77,6 +77,12 @@ namespace Disasters.Weather
         /// <summary>The bed's height at a place.</summary>
         internal static double Bed(double x, double z) => SeaDepth.Bed(x, z);
 
+        /// <summary>Metres of road or square over the bed.</summary>
+        internal static double Paving(double x, double z) => SeaDepth.Paving(x, z);
+
+        /// <summary>How much of a place is under a roof, 0 to 1, and the roof's top there, y.</summary>
+        internal static void House(double x, double z, out double share, out double top) => SeaDepth.House(x, z, out share, out top);
+
         /// <summary>1 over today's sea, down to 0.25 from 150 m inland of its shore.</summary>
         internal static double Open(double x, double z) => SeaDepth.Open(x, z);
 
