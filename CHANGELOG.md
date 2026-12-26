@@ -1,34 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
-- Each flood height is now a range, so the water doesn't stop at the same line every time.
-- A new flood height, **Mountain (huge)**: the sea rises over the whole island up to the snow village, in about 9 minutes. Only the summon page and the console (`flood mountain`) start it.
-- You can summon a new flood while the last one goes down. It goes on from the water's level.
-- Boats and other vehicles no longer stay in the air after a flood or a tornado, also ones no player has been near.
-- People in the water swim: a front crawl when moving, treading water when still, a breaststroke under water, slower when tired. As fast as before. Off with the fine-tuning `swimpose`.
-- The mud a flood leaves is light brown with a darker middle, lit like the ground, with crisp edges and drops round it.
-- The menu's rows are now named Tornado, Supertornado and Flood, so no name is cut off.
-- Each summon button opens a page: how high, how big, how many, how long. Floods are named by the place they reach; Farm floods are higher, and a saved "Small" is now City (medium).
-- A tornado pulls swimmers in too, also when they hold still.
-- The Cheats Menu's No knockouts no longer keeps tornados off you or your vehicle. You are thrown without being knocked out, and get up as soon as you land.
-- A car, plane or helicopter loses its drive while it floats or is under water, and has it again half a second after it is out. Boats and sea planes are as before.
-- One setting, "How often disasters come", for tornados, supertornados and floods together: Off, Very rare, Rare, Sometimes, Often (the default, about every 45 minutes of play) or Very often (every 15 to 20). Floods can now come by themselves.
-- A slider each for how likely a tornado, a supertornado and a flood are. A supertornado now comes alone.
-- With the default settings tornados come a little over half as often as before; choose Very often for more. An old choice of your own is carried over: Often becomes Very often, Sometimes becomes Often, Rare becomes Sometimes.
-- The time waited is kept for each world. The pause menu and standing still for 5 minutes don't count.
-- A natural storm no longer brings a tornado of its own.
-- The storm's big waves now run in over flooded land.
-- A storm sea: rain and the game's storms raise waves round the island, and clear weather lets them calm down. A tornado's storm raises them too. Boats climb, roll and can tip over; heavy ones feel short waves less, and an empty boat that lies upside down turns up again. In calm water boats handle as in the unmodded game.
-- A high sea looks like one: dark fronts, white breaking tops, lines of foam, spray and a longer view through the storm's fog.
-- A tornado takes a boat out of the waves' hands while it has it.
-- The sea plane rides the waves too.
-- Boats tip over more easily in high waves: `wavehighweight` is 0.3 by default.
-- People float in the waves and can swim back to their boat and climb aboard from any side (`waveswim`), and loose floating things ride along.
-- A swimmer gets out of the water at any ledge up to about 1.25 m: jump or grab at it, or use "Climb out" (`waveclimb`, `climbreach`).
-- Empty boats lie at anchor in the waves (`waveanchor`); one a tornado dropped anchors where it comes down.
-- The storm sea has its own sound: wind, sea and breaking crests (`wavesound`).
-- A "Storm sea" group of settings on the mod's "All worlds" page, `config disasters <name> <value>` for each, and `waves` in the console for the state.
+- New: floods. Choose how high: the beach, the city, the farm, or Mountain (huge), which leaves little more than the snow village dry.
+- New: a storm sea. Rain and storms raise big waves that run over flooded land, and boats climb, roll and can tip over.
+- People swim in the waves, and can climb aboard boats and out onto ledges.
+- Each summon button now opens a page of choices: how high or how big, how many, how long.
+- One new setting says how often disasters come, and a slider each says how likely each one is.
+- Floods can now come by themselves. Tornados come less often by default (your old choice is carried over), and a supertornado comes alone.
+- With the Cheats Menu's No knockouts on, tornados still take you and your vehicle.
+- Cars, planes and helicopters have no drive while they float or are under water.
+- A flood leaves mud and litter behind, and it gets cleaned up over time.
+- A boat left hanging in the air with nobody near is put back or set down.
+- Known limits: you can't climb out while holding something, and if you drown very deep, coming back can take over a minute.
+
+Game versions: 1.2, 1.1, 1.0 and 0.9.6.5.
 
 ## 0.1.2 (2026-12-24)
 
