@@ -16,6 +16,7 @@
 - The sea plane rides the waves too.
 - Boats tip over more easily in high waves: `wavehighweight` is 0.3 by default.
 - People float in the waves and can swim back to their boat and climb aboard from any side (`waveswim`), and loose floating things ride along.
+- A swimmer gets out of the water at any ledge up to about 1.25 m: jump or grab at it, or use "Climb out" (`waveclimb`, `climbreach`).
 - Empty boats lie at anchor in the waves (`waveanchor`); one a tornado dropped anchors where it comes down.
 - The storm sea has its own sound: wind, sea and breaking crests (`wavesound`).
 - A "Storm sea" group of settings on the mod's "All worlds" page, `config disasters <name> <value>` for each, and `waves` in the console for the state.

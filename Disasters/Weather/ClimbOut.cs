@@ -3,16 +3,19 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ModdingToolkit;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace Disasters.Weather
 {
     /// <summary>A swimmer gets out at a ledge: on jump or grab the body is steered up beside its edge and onto it, step by
-    /// step, so a wave or a snag doesn't spoil it. The only thing to put back is the stop on the stick.</summary>
+    /// step, so a wave or a snag doesn't spoil it. A fixed ledge in reach offers "Climb out" too. To put back: the stop on
+    /// the stick and that offer.</summary>
     internal static class ClimbOut
     {
         private const float LookEvery = 0.1f, Step0 = 0.3f, Far = 1.5f, Over = 0.3f, Lower = 0.5f;
         private const float Pushed = 0.3f, Under = 0.15f, Standing = 0.9f, BlendIn = 0.25f;
         private const int Samples = 5, Starts = 3;
+        private const float OfferEvery = 0.2f, Keep = 1f, Offered = 1.5f;
 
         private sealed class State
         {
@@ -27,6 +30,9 @@ namespace Disasters.Weather
             internal Vector3 Point;
             internal Rigidbody[] Bodies;
             internal float NextLook, Blocked;
+            internal GameObject Offer;
+            internal ModInteractable Interact;
+            internal float NextOffer, Wanted;
         }
 
         // A ledge found.
@@ -68,6 +74,9 @@ namespace Disasters.Weather
             return Mathf.Clamp01((Time.fixedTime - (float)state.Climb.Since) / BlendIn);
         }
 
+        /// <summary>The player's "Climb out" while there is one, for the self-test.</summary>
+        internal static ModInteractable Of(ModPlayer player) => States.TryGetValue(player, out var state) ? state.Interact : null;
+
         /// <summary>For the self-test: how often a climb has begun and ended well, and how the last one ended.</summary>
         internal static int Started { get; private set; }
         internal static int Landed { get; private set; }
@@ -90,12 +99,17 @@ namespace Disasters.Weather
         {
             if (!States.TryGetValue(player, out var state)) return;
             Release(state);
+            Withdraw(state);
             States.Remove(player);
         }
 
         internal static void End()
         {
-            foreach (var state in States.Values) Release(state);
+            foreach (var state in States.Values)
+            {
+                Release(state);
+                Withdraw(state);
+            }
             States.Clear();
             SteadyUntil.Clear();
         }
@@ -155,6 +169,7 @@ namespace Disasters.Weather
             bool controls = input.IsControlsEnabled();
             float now = Time.fixedTime;
             state.Press.Step(controls && latest.bJump, now);
+            if (state.Offer && now - state.Wanted >= Keep) Withdraw(state);
             if (state.Climbing) return Drive(state, character, movement, ragdoll, hip);
 
             if (Tuning.WaveClimb < 0.5 || now < state.Blocked || !controls || ragdoll.IsKnockedout() || ragdoll.IsRagdollStateLocked())
@@ -168,17 +183,64 @@ namespace Disasters.Weather
             // Limp and hanging: the jump wakes them.
             if (!active && !(holdsFixed && pressed)) return false;
             var way = Way(latest, hip, out bool pushed);
+            var at = hip.position;
+            if (pushed && active && share > Under && now >= state.NextOffer)
+            {
+                state.NextOffer = now + OfferEvery;
+                // Floats and boats have prompts of their own.
+                if (Find(at, way, out var seen) && (!seen.Body || seen.Body.isKinematic)) Offer(state, seen.Point, way, now);
+            }
             bool reaching = left && (left.IsPointing() || left.GetGrabbingObject())
                             || right && (right.IsPointing() || right.GetGrabbingObject());
             if (!pressed && !(pushed && reaching) || now < state.NextLook) return false;
             state.NextLook = now + LookEvery;
-            var at = hip.position;
             if (!Find(at, way, out var spot)) return false;
             // What the game's own jump can do is left to it.
             if (movement.CanJump() && spot.Point.y - (at.y - ClimbRules.HipOverFeet) < Standing) return false;
             if (!active) ragdoll.Wakeup(true);
             Begin(state, character, movement, spot);
             return Drive(state, character, movement, ragdoll, hip);
+        }
+
+        private static void Offer(State state, Vector3 landing, Vector3 way, float now)
+        {
+            state.Wanted = now;
+            // At the edge: a step short of where they would land.
+            var middle = landing - way * Step0;
+            var turn = Quaternion.LookRotation(way);
+            if (state.Offer)
+            {
+                state.Offer.transform.SetPositionAndRotation(middle, turn);
+                return;
+            }
+            var at = new GameObject("Disasters climb out") { layer = LayerMask.NameToLayer("Ignore Raycast") };
+            // Sized and placed before it is anywhere in the physics world.
+            at.SetActive(false);
+            at.transform.SetPositionAndRotation(middle, turn);
+            var box = at.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.size = new Vector3(1.2f, 1.6f, 1.2f);
+            at.SetActive(true);
+            state.Offer = at;
+            // Its button counts as a jump press.
+            state.Interact = ModInteract.Add(WeatherModule.Mod, "climb out", at, who => state.Press.Step(May(state, who), Time.fixedTime),
+                new ModInteractOptions
+                {
+                    CanUse = who => May(state, who),
+                    Prompt = _ => "Climb out",
+                    PriorityRange = Offered,
+                    Highlight = false,
+                });
+        }
+
+        private static bool May(State state, ModPlayer who) => who == state.Player && !state.Climbing && state.Offer && SeaPeople.Floats(who);
+
+        private static void Withdraw(State state)
+        {
+            state.Interact?.Dispose();
+            state.Interact = null;
+            if (state.Offer) Object.Destroy(state.Offer);
+            state.Offer = null;
         }
 
         // The stick, turned by the hip's heading; without it, where the hip faces.
@@ -268,6 +330,7 @@ namespace Disasters.Weather
             state.Press.Clear();
             state.Movement = movement;
             state.Climbing = true;
+            Withdraw(state);
             movement.AddStopMovement(Handle);
             Started++;
             WeatherModule.Write.LogInfo($"waves: a player climbs out, ledge at {spot.Point.y:F2}, level {Sea.Level:F2}");
