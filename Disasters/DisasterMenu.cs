@@ -71,6 +71,7 @@ namespace Disasters
             button.Enabled = refusal == null;
             string says = JobRules.Help(Jobs.Now()) ?? help;
             button.Help = refusal ?? (FloodEvent.Live ? says + ". " + FloodTexts.TornadoBeside : says);
+            if (refusal == null && PlayerCatch.Protected) button.Help += ". " + PlayerCatch.ProtectedText;
         }
 
         internal static TornadoPlan Summon(ModPlayer player, uint? seed = null, TornadoKind? kind = null, double? height = null)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A tornado pulls swimmers in too, also when they hold still.
+- When the Cheats Menu's No knockouts keeps tornados off you, the summon buttons and the message say so.
 - One setting, "How often disasters come", for tornados, supertornados and floods together: Off, Very rare, Rare, Sometimes, Often (the default, about every 45 minutes of play) or Very often (every 15 to 20). Floods can now come by themselves.
 - A slider each for how likely a tornado, a supertornado and a flood are. A supertornado now comes alone.
 - With the default settings tornados come a little over half as often as before; choose Very often for more. An old choice of your own is carried over: Often becomes Very often, Sometimes becomes Often, Rare becomes Sometimes.

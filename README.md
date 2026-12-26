@@ -139,7 +139,7 @@ The mod backs up your world before the first tornado each time you load it. The 
 - Some things are left alone on purpose, such as puzzle pieces, money and finds.
 - Buildings are not damaged.
 - You can still see the storm from inside, through windows and doors.
-- With the Cheats Menu's "No knockout" on, a tornado never moves you.
+- With the Cheats Menu's "No knockouts" on, a tornado never moves you. The summon buttons say so.
 
 ## Building
 

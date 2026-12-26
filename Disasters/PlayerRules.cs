@@ -29,6 +29,8 @@ namespace Disasters
         internal bool Moving;
         /// <summary>Another mod holds them.</summary>
         internal bool Claimed;
+        /// <summary>The raised or stormy sea carries them.</summary>
+        internal bool Afloat;
     }
 
     internal struct PlayerMove
@@ -41,6 +43,8 @@ namespace Disasters
         internal bool Grabbed;
         /// <summary>A tornado would have reached them, but they are sheltered.</summary>
         internal bool Skipped;
+        /// <summary>Why a tornado that reaches them leaves them alone, for the log; null when it doesn't.</summary>
+        internal string Kept;
     }
 
     /// <summary>One local player's state. Nothing is shared between players.</summary>
@@ -54,6 +58,9 @@ namespace Disasters
         internal int Throws;
         /// <summary>The signal that last said "sheltered"; null once they are out.</summary>
         internal string Why;
+        /// <summary>What the log was told: why they are left alone, and that the wind pulls them.</summary>
+        internal string Kept = null;
+        internal bool Pulled = false;
         internal readonly Rng Luck;
         /// <summary>The way round what is over or beside them; new with each lift.</summary>
         internal Climb Way;
@@ -107,6 +114,13 @@ namespace Disasters
             {
                 // Switched on in mid-air, they are let go with no throw.
                 if (e.State == PlayerState.Lifted) e.State = PlayerState.Free;
+                for (int i = 0; i < running.Count; i++)
+                {
+                    var t = running[i].Twister;
+                    double d = Catch.Distance(t, f.Position);
+                    if (d <= Math.Max(Catch.LiftRadius(CatchKind.Player, t), Catch.PullRadius(CatchKind.Player, t)) && AtItsHeight(t, f, d))
+                        move.Kept = "\"No knockouts\" is on";
+                }
                 return move;
             }
             if (e.State == PlayerState.Thrown)
@@ -127,8 +141,7 @@ namespace Disasters
                 double inner = Catch.LiftRadius(CatchKind.Player, t);
                 double drag = Math.Max(inner, Catch.PullRadius(CatchKind.Player, t)), reach = Math.Max(drag, Catch.WindRadius(t));
                 double d = Catch.Distance(t, f.Position), hold = Catch.Hold(d, inner, drag);
-                // Farther down a hillside the farther off, or it would reach nobody below it.
-                if (f.Position.Y < t.Foot.Y - Catch.Below(d) || f.Position.Y > t.Foot.Y + t.Top) continue;
+                if (!AtItsHeight(t, f, d)) continue;
                 // The wind counts only where nothing drags.
                 if (hold <= 0 && d <= reach && running[i].Gust > 0) hold = 1e-3 * (1 - d / reach);
                 if (hold <= deepest) continue;
@@ -154,6 +167,7 @@ namespace Disasters
                     // "No knockout", or the game's own pause: they aren't moved at all.
                     e.RetryAt = now + Retry;
                     e.RefusedUntil = now + RefusedFor;
+                    move.Kept = "the game refused the knockout";
                     return move;
                 }
                 e.State = PlayerState.Lifted;
@@ -167,9 +181,14 @@ namespace Disasters
                 move.Grabbed = true;
                 return move;
             }
-            if (now >= e.RefusedUntil && (f.Grounded || f.Moving) && !f.KnockedOut) move.Act = PlayerAct.Outer;
+            if (now >= e.RefusedUntil && (f.Grounded || f.Moving || f.Afloat) && !f.KnockedOut) move.Act = PlayerAct.Outer;
             return move;
         }
+
+        // Farther down a hillside the farther off, or it would reach nobody below it. A swimmer is on the water the foot
+        // stands on, however deep a trough they are in.
+        private static bool AtItsHeight(Twister t, PlayerFacts f, double d) =>
+            (f.Afloat || f.Position.Y >= t.Foot.Y - Catch.Below(d)) && f.Position.Y <= t.Foot.Y + t.Top;
 
         private const double LightAccel = 3;
 
@@ -179,7 +198,7 @@ namespace Disasters
         internal static V3 LightPush(PlayerEntry e, PlayerFacts f, Twister ring, double level)
         {
             if (f.NoKnockout || f.Seated || f.Dead || f.InCutscene || f.Locked || f.Claimed || f.KnockedOut || e.Sheltered
-                || e.State != PlayerState.Free || !(f.Grounded || f.Moving) || Borders.Outside(f.Position)) return default;
+                || e.State != PlayerState.Free || !(f.Grounded || f.Moving || f.Afloat) || Borders.Outside(f.Position)) return default;
             return Catch.WindWay(ring, f.Position) * (LightAccel * Math.Min(1, level) * Catch.WindShare(ring, Catch.Distance(ring, f.Position)));
         }
 
