@@ -78,6 +78,19 @@ namespace Disasters.Water
             Cursors.Clear();
         }
 
+        /// <summary>For the self-test: a stain at a place, whatever the water did there.</summary>
+        internal static bool Put(Vector3 at)
+        {
+            var cell = (DirtRules.CellOf(at.x), DirtRules.CellOf(at.z));
+            if (Where.ContainsKey(cell)
+                || !Physics.Raycast(new Vector3(at.x, at.y + 3f, at.z), Vector3.down, out var hit, 8f, Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
+            var patch = new DirtRules.Patch { X = at.x, Z = at.z, R = DirtRules.Smallest };
+            if (!Fits(patch, 1, hit) && !Fits(patch, DirtRules.Again, hit)) return false;
+            int before = Stains.Count;
+            Add(cell, hit.point + Vector3.up * Lift);
+            return Stains.Count > before;
+        }
+
         /// <summary>A physics step: round one of the players, at most one cell that costs rays.</summary>
         internal static void Lay()
         {

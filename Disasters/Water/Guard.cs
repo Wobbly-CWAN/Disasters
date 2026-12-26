@@ -952,6 +952,21 @@ namespace Disasters.Water
             r.ClearFor = r.ClearAt = 0f;
         }
 
+        /// <summary>For the self-test: a loose thing as the high water leaves it, away from its home, on the waiting list.
+        /// </summary>
+        internal static bool LeftDue(DynamicObject loose, Vector3 to)
+        {
+            if (On || ByObject.ContainsKey(loose.gameObject.GetInstanceID())) return false;
+            var r = Remember(loose, null);
+            if (r == null) return false;
+            Records.Remove(r);
+            ByObject.Remove(loose.gameObject.GetInstanceID());
+            Waiting.Add(r);
+            r.At.position = to;
+            r.Due = Displaced(r, out _);
+            return r.Due;
+        }
+
         /// <summary>"Stop all" with only this left: the due ones nobody sees, or whatever waits, seen or not.</summary>
         internal static void SendDue(bool all)
         {

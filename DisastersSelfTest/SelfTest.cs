@@ -292,6 +292,7 @@ namespace DisastersSelfTest
 
         protected override void Restore()
         {
+            RestoreMess();
             RestoreOften();
             RestoreShore();
             RestoreBridge();

@@ -32,6 +32,9 @@ namespace Disasters
 
         internal static long EverOf(int slot) => Ever[slot];
 
+        /// <summary>A part's longest call, ms, since the last <see cref="Reset"/>. For the self-test.</summary>
+        internal static double WorstOf(Slot slot) => Worst[(int)slot] * 1000.0 / Stopwatch.Frequency;
+
         internal static void Reset()
         {
             Array.Clear(Total, 0, Slots);
