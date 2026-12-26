@@ -1,7 +1,8 @@
 // A mountain flood (Mode = round, part "mountain", about 7 minutes; plan-summon-screens section 9): the page's row, then from
-// the console at x5 up to the top from the city, the cellars dry, a boat afloat, a swimmer drowned and back in the snow village,
-// Stop all from the top, and the save and what stands about before and after. The numbers are B791 to B795 in DisastersTests; the
-// pictures "mountain-*" are for an Opus to look at.
+// the console at x5 up to the top from the city, a boat afloat, the cellars dry, a swimmer drowned and back in the snow village,
+// Stop all from the top, and the save and what stands about before and after. Part "top" (about 6 minutes) is the top alone:
+// fast up, the boat, the cellars and the swimmer, Stop all. The numbers are B791 to B795 in DisastersTests; the pictures
+// "mountain-*" are for an Opus to look at.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -25,6 +26,8 @@ namespace DisastersSelfTest
         private const string MountainSeed = "330";
         private float _mtLongest;
         private int _mtSlow;
+        // The cellars' scenes that the test itself loaded.
+        private readonly List<string> _mtScenes = new List<string>();
 
         private IEnumerator MountainSection()
         {
@@ -50,10 +53,230 @@ namespace DisastersSelfTest
                 FloodEvent.Stop(FloodStop.Asked);
                 if (Wet.HighWater.On) Wet.HighWater.End(true);
                 MountainRemove(made);
+                MountainUnload();
                 _f4Restore?.Invoke();
                 _f4Restore = null;
                 UnhookLog();
             }
+        }
+
+        private IEnumerator MountainTopSection()
+        {
+            yield return Ready();
+            HookLog(null);
+            Disasters.Weather.Tuning.WaveNow = 0;
+            yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On && Engine.Vortexes.Count == 0, 90f, new Outcome());
+            SummonForget();
+            int swim = Settings.FloodSwim.Value;
+            var made = new List<Tracked>();
+            try
+            {
+                yield return MountainTopRows(made);
+                Check("top no exception of the mod's or the test's", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+            }
+            finally
+            {
+                Settings.FloodSwim.Value = swim;
+                SummonForget();
+                Unpin();
+                ShowUi(true);
+                if (ModMenu.IsOpen(Presser)) ModMenu.Close(Presser);
+                FloodEvent.Stop(FloodStop.Asked);
+                if (Wet.HighWater.On) Wet.HighWater.End(true);
+                MountainRemove(made);
+                MountainUnload();
+                _f4Restore?.Invoke();
+                _f4Restore = null;
+                UnhookLog();
+            }
+        }
+
+        private IEnumerator MountainTopRows(List<Tracked> made)
+        {
+            Check("top clear weather and no job", JointSetup() && Jobs.Now() == JobKind.None, Jobs.Debug());
+            Settings.FloodSwim.Value = 0;
+            yield return Teleport(City);
+            var replies = new List<string>();
+            ModConsole.Execute(this, Presser, "flood mountain x5 " + MountainSeed, (text, error) => replies.Add((error ? "ERROR " : "") + text));
+            yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
+            var run = FloodEvent.Run;
+            Check("top the console starts a mountain flood", run != null && run.Plan.Size == FloodSize.Mountain,
+                  FloodEvent.LastRefusal ?? string.Join(" | ", replies));
+            if (run == null) yield break;
+            run.TestFast = 20;
+            yield return Until(() => FloodEvent.Run != run || run.Phase >= FloodPhase.High, 120f, new Outcome());
+            run.TestFast = 0;
+            double level = ModSea.Level;
+            Check("top the sea is at the top", run.Phase == FloodPhase.High && level >= 224.5 && level <= 225.01, $"{level:F2} m, phase {run.Phase}");
+            if (run.Phase < FloodPhase.High) yield break;
+            yield return Teleport(SnowStop);
+            yield return MountainTop(made);
+            Engine.StopAll();
+            var over = new Outcome();
+            yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 120f, over);
+            Check("top the flood is over", over.Ok, $"{over.Seconds:F0} s, {Wet.Guard.Waits} still wait");
+            Check("top nothing is lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
+        }
+
+        // The dead body of one row must not be what the next row looks at.
+        private IEnumerator MountainAlive(string row)
+        {
+            yield return Until(() => Character() && !Character().IsDead(), 150f, new Outcome());
+            Check($"{row} the player is alive", Character() && !Character().IsDead());
+        }
+
+        // M4 to M6, with the sea at the top.
+        private IEnumerator MountainTop(List<Tracked> made)
+        {
+            // M4: a boat on it, in a loaded part, where nothing stands: elsewhere the game deletes it at once.
+            yield return MountainAlive("M4");
+            Vector3? sea = null;
+            for (int r = 50; r <= 200 && sea == null; r += 10)
+                for (int a = 0; a < 360 && sea == null; a += 10)
+                {
+                    var at = SnowStop + Quaternion.Euler(0f, a, 0f) * new Vector3(0f, 0f, r);
+                    if (MountainBerth(at)) sea = new Vector3(at.x, (float)ModSea.Level + 1.5f, at.z);
+                }
+            Check("M4 deep water near the village", sea.HasValue);
+            if (sea.HasValue)
+            {
+                yield return Spawn(MotorBoat, sea.Value, made, "mountain boat", asSceneObject: false);
+                var boat = made.Count > 0 && made[0].Original ? made[0].Original.GetComponent<PlayerVehicle>() : null;
+                var samples = new List<string>();
+                int gone = -1;
+                bool goneLoaded = false, loaded = PartLoaded(sea.Value);
+                for (int s = 1; s <= 12; s++)
+                {
+                    yield return Wait(1f);
+                    if (boat) loaded = PartLoaded(boat.transform.position);
+                    else if (gone < 0) { gone = s; goneLoaded = loaded; }
+                    samples.Add(boat ? $"{s}: {boat.transform.position.y - ModSea.Level:F2}{(loaded ? "" : " unloaded")}" : $"{s}: gone");
+                }
+                Info($"DATA mountain boat made at {sea.Value:F0}, each second its height over the level: {string.Join(", ", samples)}");
+                float over = boat ? boat.transform.position.y - (float)ModSea.Level : -99f, up = boat ? boat.transform.up.y : 0f;
+                Check("M4 a motorboat floats on it", boat && Mathf.Abs(over) <= 2.5f && up > 0.5f,
+                      boat ? $"{over:F2} m over the level, up {up:F2}" : $"gone after {gone} s, part loaded {goneLoaded}");
+                if (boat)
+                {
+                    var p = boat.transform.position;
+                    yield return MountainPicture("boat", p + new Vector3(14f, 9f, -14f), p);
+                }
+                MountainRemove(made);
+            }
+
+            yield return MountainCellars();
+
+            // M6: drowned in the city, back in the snow village.
+            yield return MountainAlive("M6");
+            yield return Teleport(City);
+            Settings.FloodSwim.Value = 10;
+            var spot = new Vector3(City.x, (float)ModSea.Level - 0.5f, City.z);
+            F4Stand(spot);
+            var died = new Outcome();
+            yield return Until(() => Character().IsDead(), 60f, died);
+            // Sooner than that he was dead or dying before the row began.
+            Check("M6 a swimmer drowns", died.Ok && died.Seconds >= 5, $"{died.Seconds:F0} s");
+            Settings.FloodSwim.Value = 0;
+            var back = new Outcome();
+            yield return Until(() => Character() && !Character().IsDead() && Vector3.Distance(Character().GetPlayerPosition(), spot) > 20f, 60f, back);
+            yield return Wait(5f);
+            var here = Character().GetPlayerPosition();
+            float near = Mathf.Min(Vector3.Distance(here, SnowStop), Vector3.Distance(here, OtherSnowStop));
+            Check("M6 and comes back in the snow village", back.Ok && near < 40f && here.y > ModSea.Level && !Wading(), $"at {here:F1}, {near:F0} m from a stop");
+        }
+
+        private static bool MountainBerth(Vector3 at)
+        {
+            if (ModSea.Depth(at.x, at.z) <= 8) return false;
+            foreach (var (dx, dz) in new[] { (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1) })
+            {
+                var way = new Vector2(dx, dz).normalized * 12f;
+                if (ModSea.Depth(at.x + way.x, at.z + way.y) <= 4) return false;
+            }
+            foreach (var (dx, dz) in new[] { (15f, 15f), (15f, -15f), (-15f, 15f), (-15f, -15f) })
+                if (!PartLoaded(at + new Vector3(dx, 0f, dz))) return false;
+            return !Physics.CheckSphere(new Vector3(at.x, (float)ModSea.Level + 3f, at.z), 6f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore);
+        }
+
+        // M5: the cellars. Each is a scene that is loaded only when someone goes in: loaded first, or the place is open deep water.
+        private IEnumerator MountainCellars()
+        {
+            var cellars = new (string Name, string Picture, string Scene, Vector3 At)[]
+            {
+                ("the haunted house's basement", "basement", "Special_HauntedHouse_Basement", new Vector3(-737f, 80f, 730f)),
+                ("the mine", "mine", "Special_Mine", new Vector3(-727f, 80f, 1036f)),
+                ("the mountain's water tap", "watertap", "Special_Sewer_Puzzle_MountainWaterTap", new Vector3(-418.8f, 130f, 577.8f)),
+            };
+            foreach (var cellar in cellars)
+            {
+                yield return MountainAlive("M5");
+                var world = UnitySingleton<WorldManager>.Instance;
+                var name = world.specialScenes.FirstOrDefault(s => s != null && s.EndsWith(cellar.Scene, StringComparison.Ordinal));
+                if (name == null)
+                {
+                    Check($"M5 {cellar.Name} is dry", false, $"the world lists no scene {cellar.Scene}");
+                    continue;
+                }
+                if (world.LoadSpecialScene(name)) _mtScenes.Add(name);
+                var loaded = new Outcome();
+                yield return Until(() => F23Scenes().Any(n => n.EndsWith(cellar.Scene, StringComparison.Ordinal)), 30f, loaded);
+                yield return Wait(3f);
+                if (!MountainFloor(cellar.At, out var stand, out var why))
+                {
+                    Check($"M5 {cellar.Name} is dry", false, $"no place to stand, scene loaded {loaded.Ok}: {why}");
+                    continue;
+                }
+                yield return Teleport(stand);
+                yield return Wait(6f);
+                var at = Character().GetPlayerPosition();
+                bool alive = !Character().IsDead(), dry = Wet.DryPlaces.Contains(at), wading = Wading();
+                Check($"M5 {cellar.Name} is dry", alive && at.y < ModSea.Level - 20 && dry && !wading && Mathf.Abs(at.y - stand.y) <= 4f,
+                      $"alive {alive}, at {at:F1}, floor {stand.y:F1}, listed dry {dry}, in water {wading}");
+                yield return Shot("mountain-cellar-" + cellar.Picture);
+            }
+            yield return Teleport(SnowStop);
+            yield return Wait(2f);
+            MountainUnload();
+        }
+
+        // A floor with room to stand on, listed dry, near the point. None with a floor that isn't listed is the mod's fault,
+        // no floor at all the test's.
+        private static bool MountainFloor(Vector3 point, out Vector3 stand, out string why)
+        {
+            int none = 0, wet = 0;
+            stand = default;
+            for (int r = 0; r <= 20; r += 4)
+                for (int a = 0; a < (r == 0 ? 1 : 8); a++)
+                {
+                    var from = point + Quaternion.Euler(0f, a * 45f, 0f) * new Vector3(0f, 0f, r);
+                    if (Physics.CheckSphere(from, 0.4f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                        || !Physics.Raycast(from, Vector3.down, out var hit, 14f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                        || hit.normal.y <= 0.9f
+                        || Physics.CheckSphere(hit.point + Vector3.up * 1.2f, 0.5f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                    {
+                        none++;
+                        continue;
+                    }
+                    if (!Wet.DryPlaces.Contains(hit.point + Vector3.up))
+                    {
+                        wet++;
+                        continue;
+                    }
+                    stand = hit.point;
+                    why = "";
+                    return true;
+                }
+            why = $"no floor at {none} places, a floor but not listed dry at {wet}";
+            return false;
+        }
+
+        private void MountainUnload()
+        {
+            var world = UnitySingleton<WorldManager>.GetRawInstance();
+            if (world)
+                foreach (var name in _mtScenes)
+                    if (F23Scenes().Any(n => name.EndsWith(n, StringComparison.Ordinal))) world.UnloadSpecialScene(name);
+            _mtScenes.Clear();
         }
 
         private static void MountainRemove(List<Tracked> made)
@@ -150,61 +373,7 @@ namespace DisastersSelfTest
             yield return MountainPicture("out", SnowStop + new Vector3(0f, 90f, 60f), new Vector3(-300f, 225f, 300f));
             yield return MountainPicture("peak", new Vector3(-100f, 330f, 450f), OtherSnowStop);
 
-            // M4: a boat on it.
-            Vector3? sea = null;
-            for (int r = 40; r <= 300 && sea == null; r += 20)
-                for (int a = 0; a < 360 && sea == null; a += 30)
-                {
-                    var at = SnowStop + Quaternion.Euler(0f, a, 0f) * new Vector3(0f, 0f, r);
-                    if (ModSea.Depth(at.x, at.z) > 10 && ModSea.Depth(at.x + 10, at.z) > 5 && ModSea.Depth(at.x - 10, at.z) > 5)
-                        sea = new Vector3(at.x, (float)ModSea.Level + 1.5f, at.z);
-                }
-            Check("M4 deep water near the village", sea.HasValue);
-            if (sea.HasValue)
-            {
-                yield return Spawn(MotorBoat, sea.Value, made, "mountain boat", asSceneObject: false);
-                var boat = made.Count > 0 && made[0].Original ? made[0].Original.GetComponent<PlayerVehicle>() : null;
-                yield return Wait(12f);
-                float over = boat ? boat.transform.position.y - (float)ModSea.Level : -99f, up = boat ? boat.transform.up.y : 0f;
-                Check("M4 a motorboat floats on it", boat && Mathf.Abs(over) <= 2.5f && up > 0.5f, $"{over:F2} m over the level, up {up:F2}");
-                if (boat)
-                {
-                    var p = boat.transform.position;
-                    yield return MountainPicture("boat", p + new Vector3(14f, 9f, -14f), p);
-                }
-                MountainRemove(made);
-            }
-
-            // M5: the cellars.
-            var cellars = new (string Name, Vector3 At)[]
-            {
-                ("the haunted house's basement", new Vector3(-737f, 75f, 730f)), ("the mine", new Vector3(-727f, 77f, 1036f)),
-            };
-            foreach (var cellar in cellars)
-            {
-                yield return Teleport(cellar.At);
-                yield return Wait(6f);
-                var at = Character().GetPlayerPosition();
-                Check($"M5 {cellar.Name} is dry", at.y < ModSea.Level && Wet.DryPlaces.Contains(at) && !Wading(),
-                      $"at {at:F1}, listed dry {Wet.DryPlaces.Contains(at)}, in water {Wading()}");
-                yield return Shot("mountain-cellar-" + (cellar.At.z > 900f ? "mine" : "basement"));
-            }
-
-            // M6: drowned in the city, back in the snow village.
-            yield return Teleport(City);
-            Settings.FloodSwim.Value = 10;
-            var spot = new Vector3(City.x, (float)ModSea.Level - 0.5f, City.z);
-            F4Stand(spot);
-            var died = new Outcome();
-            yield return Until(() => Character().IsDead(), 60f, died);
-            Check("M6 a swimmer drowns", died.Ok, $"{died.Seconds:F0} s");
-            Settings.FloodSwim.Value = 0;
-            var back = new Outcome();
-            yield return Until(() => Character() && !Character().IsDead() && Vector3.Distance(Character().GetPlayerPosition(), spot) > 20f, 60f, back);
-            yield return Wait(5f);
-            var here = Character().GetPlayerPosition();
-            float near = Mathf.Min(Vector3.Distance(here, SnowStop), Vector3.Distance(here, OtherSnowStop));
-            Check("M6 and comes back in the snow village", back.Ok && near < 40f && here.y > ModSea.Level && !Wading(), $"at {here:F1}, {near:F0} m from a stop");
+            yield return MountainTop(made);
 
             // M7: Stop all from the top: 73 s down, not 30.
             double from = ModSea.Level;

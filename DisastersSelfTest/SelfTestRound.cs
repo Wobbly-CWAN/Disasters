@@ -72,6 +72,8 @@ namespace DisastersSelfTest
                 { "swim", (() => SwimSection(), 600f) },
                 // About 7 minutes.
                 { "mountain", (() => MountainSection(), 900f) },
+                // The top of the mountain flood alone: about 6 minutes.
+                { "top", (() => MountainTopSection(), 600f) },
                 { "fairplay", (() => FairPlay(), 600f) },
                 // Summon, hang and the floods summoned one after another: about 9 minutes.
                 { "floods", (FloodsSection, 900f) },
@@ -98,6 +100,8 @@ namespace DisastersSelfTest
                 yield return Guard(name, part.Run(), part.Limit);
                 Info($"DATA round {name} end at {DateTime.Now:HH:mm:ss}, {Time.realtimeSinceStartup - began:F0} s long");
                 yield return Guard(name + " cleanup", CleanUp(start), 400f);
+                // The cleanup sets the clock back, which starts a new day: what goes with that is after every row.
+                Info($"DATA round lost after {name}: {Wet.Guard.Lost}");
                 var still = new Outcome();
                 yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 120f, still);
                 Info($"DATA round wait after {name}: {(still.Ok ? "done" : "LIMIT")} after {still.Seconds:F1} of 120 s, flood {FloodEvent.Live}, raised {Wet.HighWater.On}");

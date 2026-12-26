@@ -133,11 +133,11 @@ namespace DisastersSelfTest
             Check("hang the sea has no waves", calm.Ok, $"level {ModSea.Level:F1}");
             var player = Character().GetPlayerPosition();
             var spots = new List<Vector3>();
-            for (float r = 30f; r <= 90f && spots.Count < 4; r += 5f)
+            for (float r = 30f; r <= 130f && spots.Count < 4; r += 5f)
                 for (int a = 0; a < 360 && spots.Count < 4; a += 10)
                 {
                     var at = player + Quaternion.Euler(0, a, 0) * Vector3.forward * r;
-                    if (ModSea.Depth(at.x, at.z) < 20 || spots.Any(s => HangFlat(s, at) < 25f)) continue;
+                    if (ModSea.Depth(at.x, at.z) < 20 || spots.Any(s => HangFlat(s, at) < 25f) || !PartLoaded(at) || !HangOpenSky(at)) continue;
                     spots.Add(new Vector3(at.x, (float)ModSea.Level + 0.5f, at.z));
                 }
             Check("hang four places in deep water", spots.Count == 4, $"{spots.Count}");
@@ -174,7 +174,7 @@ namespace DisastersSelfTest
                 for (float r = 100f; r < 400f && PartLoaded(player + Quaternion.Euler(0, a, 0) * Vector3.forward * (r + 10f)); r += 10f)
                 {
                     var at = player + Quaternion.Euler(0, a, 0) * Vector3.forward * r;
-                    if (r <= away || ModSea.Depth(at.x, at.z) < 20 || taken.Any(s => HangFlat(s, at) < 30f)) continue;
+                    if (r <= away || ModSea.Depth(at.x, at.z) < 20 || taken.Any(s => HangFlat(s, at) < 30f) || !HangOpenSky(at)) continue;
                     away = r;
                     best = new Vector3(at.x, (float)ModSea.Level + 3f, at.z);
                 }
@@ -185,6 +185,28 @@ namespace DisastersSelfTest
             if (_hangLone != null)
                 Info($"DATA hang lone motorboat made {away:F0} m from the player, {best.y - ModSea.Level:F0} m over the sea, "
                      + $"pinned {Pinned(_hangLone.Made)}");
+        }
+
+        // Nothing over the place, down to the flat sea: a tornado leaves an empty vehicle under a roof.
+        private static bool HangOpenSky(Vector3 at)
+        {
+            float top = (float)ModSea.Level + 300f;
+            foreach (var (dx, dz) in new[] { (0f, 0f), (6f, 0f), (-6f, 0f), (0f, 6f), (0f, -6f) })
+                if (Physics.Raycast(new Vector3(at.x + dx, top, at.z + dz), Vector3.down, top - 7f, Disasters.Ground.Solid,
+                                    QueryTriggerInteraction.Ignore)) return false;
+            return true;
+        }
+
+        // What the mod's one ray up would take for a boat's roof; null for none.
+        private static string HangRoofed(Rigidbody body)
+        {
+            foreach (var hit in Physics.RaycastAll(body.worldCenterOfMass, Vector3.up, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                                       .OrderBy(h => h.distance))
+            {
+                var c = hit.collider;
+                if (c && !c.attachedRigidbody && !c.GetComponent<TerrainCollider>() && !c.transform.IsChildOf(body.transform)) return c.name;
+            }
+            return null;
         }
 
         private IEnumerator HangSpawn(string name, string address, Vector3 at, Action<HangBoat> made)
@@ -279,8 +301,12 @@ namespace DisastersSelfTest
             F5Stand(HangRoof + Vector3.up * 0.5f);
             yield return Wait(4f);
 
-            var two = _hangBoats.Where(b => b.Body && (b.Name == "motorboat" || b.Name == "small fishing boat")).ToList();
-            if (two.Count < 2) Skip("hang H5", "the boats are gone");
+            var order = new[] { "motorboat", "small fishing boat", "tug", "sea plane" };
+            var boats = order.Select(n => _hangBoats.FirstOrDefault(b => b.Name == n)).Where(b => b != null).ToList();
+            var two = boats.Where(b => b.Body && HangRoofed(b.Body) == null).Take(2).ToList();
+            if (two.Count < 2)
+                Skip("hang H5", "fewer than two boats under open sky: "
+                                + string.Join(", ", boats.Select(b => $"{b.Name} {(b.Body ? "under " + (HangRoofed(b.Body) ?? "nothing") : "gone")}")));
             else
             {
                 var from = two.Select(b => b.Body.position).ToList();
@@ -289,6 +315,8 @@ namespace DisastersSelfTest
                 _aimKind = TornadoKind.Super;
                 for (uint seed = 1; seed <= 20 && plan == null; seed++) plan = PlanOn(spot, 200, 8, seed);
                 _aimKind = TornadoKind.Normal;
+                Info("DATA hang H5 boats " + string.Join("; ", two.Select(b =>
+                    $"{b.Name} at {b.Body.position:F0}, {Vector3.Distance(b.Body.position, spot):F0} m from the spot, roof {HangRoofed(b.Body) ?? "none"}")));
                 if (plan != null) Engine.Start(plan, _lead);
                 var taken = new bool[2];
                 var moved = new float[2];
@@ -307,7 +335,9 @@ namespace DisastersSelfTest
                 yield return HangWatch("H5 after", 10, look);
                 Check("hang H5 a tornado takes two of the boats, moves them over 5 m and both come down",
                       taken.All(x => x) && moved.All(m => m > 5f) && longest <= 5 && two.All(b => b.Longest <= 5),
-                      $"taken {string.Join(" ", taken)}, moved {moved[0]:F0} and {moved[1]:F0} m, {HangTold(two)}");
+                      $"taken {string.Join(" ", taken)}, moved {moved[0]:F0} and {moved[1]:F0} m, {HangTold(two)}; "
+                      + $"roofs {string.Join(", ", two.Select(b => $"{b.Name} {(b.Body ? HangRoofed(b.Body) ?? "none" : "gone")}"))}; "
+                      + $"refused: {string.Join(", ", Candidates.Refused.Select(p => $"{p.Key} {p.Value}"))}");
             }
 
             yield return HangWatch("end", 5);
