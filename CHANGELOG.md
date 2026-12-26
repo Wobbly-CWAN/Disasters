@@ -2,12 +2,13 @@
 
 ## Unreleased
 
+- Each flood height is now a range, so the water doesn't stop at the same line every time.
 - A new flood height, **Mountain (huge)**: the sea rises over the whole island up to the snow village, in about 9 minutes. Only the summon page and the console (`flood mountain`) start it.
 - You can summon a new flood while the last one goes down. It goes on from the water's level.
 - Boats and other vehicles no longer stay in the air after a flood or a tornado, also ones no player has been near.
 - People in the water swim: a front crawl when moving, treading water when still, a breaststroke under water, slower when tired. As fast as before. Off with the fine-tuning `swimpose`.
 - The menu's rows are now named Tornado, Supertornado and Flood, so no name is cut off.
-- Each summon button opens a page: how high, how big, how many, how long. Floods are named by the place they reach; Farm floods are 3 m higher, and a saved "Small" is now City (medium).
+- Each summon button opens a page: how high, how big, how many, how long. Floods are named by the place they reach; Farm floods are higher, and a saved "Small" is now City (medium).
 - A tornado pulls swimmers in too, also when they hold still.
 - The Cheats Menu's No knockouts no longer keeps tornados off you or your vehicle. You are thrown without being knocked out, and get up as soon as you land.
 - A car, plane or helicopter loses its drive while it floats or is under water, and has it again half a second after it is out. Boats and sea planes are as before.

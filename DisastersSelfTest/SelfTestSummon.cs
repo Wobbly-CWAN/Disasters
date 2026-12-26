@@ -237,9 +237,9 @@ namespace DisastersSelfTest
         {
             string before = WorldSettings();
             var resort = new Vector3(649.6f, 13f, -1259.9f);
-            yield return SummonTop(FloodSize.Beach, "Beach (small)", 18, 19.5, resort, new Vector3(600f, 45f, -1180f), "summon-top-beach");
+            yield return SummonTop(FloodSize.Beach, "Beach (small)", 15, 20.3, resort, new Vector3(600f, 45f, -1180f), "summon-top-beach");
             var farm = new Vector3(-1100f, 66f, 150f);
-            yield return SummonTop(FloodSize.Big, "Farm (big)", 60.8, 63, farm, new Vector3(-980f, 100f, 60f), "summon-top-farm");
+            yield return SummonTop(FloodSize.Big, "Farm (big)", 59.8, 70, farm, new Vector3(-980f, 100f, 60f), "summon-top-farm");
             Check("S6 the world's settings are as before", WorldSettings() == before, $"{before} -> {WorldSettings()}");
         }
 

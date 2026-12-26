@@ -377,7 +377,7 @@ namespace DisastersSelfTest
             Check("G1 the headlines are told", want.All(F4Told.Contains) && F4Told.Any(t => t == FloodTexts.High)
                   && F4Told.Any(t => t == FloodTexts.Fall || t == FloodTexts.FallInStorm)
                   && F4Told.Any(t => t == FloodTexts.WarningSirens || t == FloodTexts.WarningQuiet), string.Join(" | ", F4Told));
-            Check("G1 the peak is 43.3 to 44.5", highest > 43.1 && highest < 44.7, $"highest {highest:F2}, planned {plan.Peak:F2}");
+            Check("G1 the peak is 43 to 45", highest > 42.8 && highest < 45.2, $"highest {highest:F2}, planned {plan.Peak:F2}");
             Check("G1 high water is off within 120 s of the end", after > 0f && !Wet.HighWater.On && over - after <= 122f, $"{over - after:F0} s");
             if (lastSiren > 0f) Check("G1 sirens only in the first 60 s", lastSiren <= 62f, $"last on at {lastSiren:F0} s");
             else Skip("G1 sirens only in the first 60 s", "none sounded");

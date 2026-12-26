@@ -21,6 +21,8 @@ namespace DisastersSelfTest
     public partial class SelfTest
     {
         private static readonly Vector3 SnowStop = new Vector3(-321.9f, 229.4f, 764.7f), OtherSnowStop = new Vector3(-1.1f, 247.8f, 753.8f);
+        // Peaks at 225.0, the top of the range: the case with the least room.
+        private const string MountainSeed = "330";
         private float _mtLongest;
         private int _mtSlow;
 
@@ -110,7 +112,7 @@ namespace DisastersSelfTest
 
             // M2: up, from the city.
             var replies = new List<string>();
-            ModConsole.Execute(this, Presser, "flood mountain x5", (text, error) => replies.Add((error ? "ERROR " : "") + text));
+            ModConsole.Execute(this, Presser, "flood mountain x5 " + MountainSeed, (text, error) => replies.Add((error ? "ERROR " : "") + text));
             yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
             var run = FloodEvent.Run;
             Check("M2 the console starts a mountain flood", run != null && run.Plan.Size == FloodSize.Mountain,
@@ -131,7 +133,7 @@ namespace DisastersSelfTest
             }
             double level = ModSea.Level;
             Info($"DATA mountain the rise: {Time.realtimeSinceStartup - t0:F0} s, longest frame {_mtLongest * 1000f:F0} ms, {_mtSlow} over 50 ms");
-            Check("M2 the sea reaches the top", run.Phase == FloodPhase.High && level >= 223.5 && level <= 225.01, $"{level:F2} m, peak {run.Plan.Peak:F2}");
+            Check("M2 the sea reaches the top", run.Phase == FloodPhase.High && level >= 224.5 && level <= 225.01, $"{level:F2} m, peak {run.Plan.Peak:F2}");
             if (run.Phase < FloodPhase.High) yield break;
             run.TestFast = 0;
 

@@ -218,7 +218,7 @@ namespace DisastersSelfTest
             yield return FloodsHurry("Farm's top", 20, r => r.Phase >= FloodPhase.High, 60f);
             yield return Wait(2f);
             double top = ModSea.Level;
-            Check("floods S6 Farm (big) reaches its level", top >= 60.6 && top <= 63.01, $"{top:F2} m, peak {FloodEvent.Run?.Plan.Peak:F2}");
+            Check("floods S6 Farm (big) reaches its level", top >= 59.8 && top <= 70.01, $"{top:F2} m, peak {FloodEvent.Run?.Plan.Peak:F2}");
             yield return Teleport(new Vector3(-1100f, (float)top + 1f, 150f));
             yield return F4Shot("floods-top-farm", new Vector3(-980f, 100f, 60f), new Vector3(-1100f, 66f, 150f));
 
@@ -237,7 +237,7 @@ namespace DisastersSelfTest
                       $"lowers {run.Plan.Lowers}, siren {FloodEvent.Siren}, {string.Join(" | ", F4Told)}");
             yield return FloodsHurry("Beach's level", 10, r => r.Phase >= FloodPhase.High, 60f);
             yield return Wait(2f);
-            Check("floods A1 S6 Beach stops at its peak", Math.Abs(ModSea.Level - run.Plan.Peak) <= 0.4 && run.Plan.Peak >= 17.7 && run.Plan.Peak <= 19.5,
+            Check("floods A1 S6 Beach stops at its peak", Math.Abs(ModSea.Level - run.Plan.Peak) <= 0.4 && run.Plan.Peak >= 15 && run.Plan.Peak <= 20.3,
                   $"{ModSea.Level:F2} m, peak {run.Plan.Peak:F2}");
             var resort = new Vector3(649.6f, 13f, -1259.9f);
             yield return Teleport(new Vector3(resort.x, (float)ModSea.Level + 1f, resort.z));
