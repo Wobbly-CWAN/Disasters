@@ -20,6 +20,8 @@ namespace Disasters.Water
             internal float Size, Born;
             internal int Colour;
             internal bool Lies;
+            /// <summary>A wall turned it round.</summary>
+            internal bool Turned;
             /// <summary>When it began to shrink away, 0 for not.</summary>
             internal float Going;
         }
@@ -43,9 +45,9 @@ namespace Disasters.Water
         internal static void Float(ref Bit bit, double driftX, double driftZ, double now, double seconds)
         {
             if (bit.Lies) return;
-            double turn = bit.Phase + 0.2 * now;
-            bit.X += (driftX + bit.FlowX + Swirl * Math.Sin(turn)) * seconds;
-            bit.Z += (driftZ + bit.FlowZ + Swirl * Math.Cos(turn)) * seconds;
+            double turn = bit.Phase + 0.2 * now, way = bit.Turned ? -seconds : seconds;
+            bit.X += (driftX + bit.FlowX + Swirl * Math.Sin(turn)) * way;
+            bit.Z += (driftZ + bit.FlowZ + Swirl * Math.Cos(turn)) * way;
             bit.Surface += bit.Uy * seconds;
         }
 

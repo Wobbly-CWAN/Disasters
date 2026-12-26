@@ -371,6 +371,7 @@ internal static partial class MessTests
             bit.Uy = -rng.Range(0.05, 0.4);
             bit.FlowX = rng.Range(-0.2, 0.2);
             bit.FlowZ = rng.Range(-0.2, 0.2);
+            bit.Turned = seed % 3 == 0;
             float now = 1;
             for (int step = 0; step < 3000; step++, now += 1f / 60)
             {

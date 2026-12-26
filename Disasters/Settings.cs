@@ -88,7 +88,7 @@ namespace Disasters
                 "The village lies lower and goes under in all of them. Random: mostly small.";
             const string lengthHelp = "1 is about 12 minutes from the sirens to dry land.";
             const string swimHelp = "How long you can swim before you tire. Holding on to something or standing rests you.";
-            const string floatingHelp = "Cars, crates and other things that float in a flood. Fewer is lighter on a slow PC.";
+            const string floatingHelp = "Cars, crates, paper and other things that float in a flood. Fewer is lighter on a slow PC and leaves less behind.";
             Floating = File.Bind("Flood", "FloatingThings", FloatingThings.Normal, floatingHelp);
             Floods = File.Bind("Flood", "Floods", true, floodsHelp);
             FloodSize = File.Bind("Flood", "Size", Disasters.Flood.FloodSize.Random, sizeHelp);

@@ -14,7 +14,7 @@ namespace Disasters.Water
         private static bool _stopped, _failed;
 
         /// <summary>Stains, paper, debris, wrecks or things due home are left.</summary>
-        internal static bool Any => !_failed && (Dirt.Count > 0 || Debris.Any || WetTraffic.Wrecks > 0 || Guard.DueCount > 0);
+        internal static bool Any => !_failed && (Dirt.Count > 0 || Bits.Count > 0 || Debris.Any || WetTraffic.Wrecks > 0 || Guard.DueCount > 0);
 
         /// <summary>For the self-test.</summary>
         internal static LevelClock Clock => Levels;
@@ -29,6 +29,7 @@ namespace Disasters.Water
             _flatAt = -1f;
             _nextLook = _nextTurn = 0f;
             Dirt.Begin(seed);
+            Bits.Begin();
         }
 
         /// <summary>A physics step of the high water, and after it while something is left.</summary>
@@ -51,9 +52,11 @@ namespace Disasters.Water
                 Floaters.ReadPlayers();
                 WetTraffic.LookWrecks();
                 Dirt.Look();
+                Bits.LookViews();
                 if (HighWater.Flattened) Guard.LookDue();
                 if (_stopped) Sweep(now);
             }
+            Bits.Step(!_stopped && Rising);
             if (!_stopped) Dirt.Lay();
             if (!_stopped && now >= _nextTurn)
             {
@@ -63,10 +66,15 @@ namespace Disasters.Water
             }
         }
 
+        // As for the debris: the water over the streets and not falling yet.
+        private static bool Rising => HighWater.On && !HighWater.Stopping && HighWater.Rate > -0.01 && !double.IsNaN(HighWater.DebrisFrom)
+                                      && Weather.ModSea.Level >= HighWater.DebrisFrom;
+
         private static int Take(MessKind kind, int most)
         {
             switch (kind)
             {
+                case MessKind.Bits: return Bits.Clean(most);
                 case MessKind.Dirt: return Dirt.Clean(most);
                 case MessKind.Debris: return Debris.CleanOne() ? 1 : 0;
                 case MessKind.Wreck: return WetTraffic.CleanOne() ? 1 : 0;
@@ -91,6 +99,7 @@ namespace Disasters.Water
             if (_flatAt < 0f) _flatAt = now;
             bool all = now - _flatAt >= MessRules.StoppedAfter;
             Dirt.FadeAll();
+            Bits.FadeAll();
             WetTraffic.Sweep(all);
             // With high water on, its put-back moves them all.
             if (!HighWater.On && Guard.DueCount > 0) Guard.SendDue(all);
@@ -101,7 +110,11 @@ namespace Disasters.Water
         {
             if (_failed) return;
             long began = Stopwatch.GetTimestamp();
-            try { Dirt.Frame(); }
+            try
+            {
+                Dirt.Frame();
+                Bits.Frame();
+            }
             catch (Exception e) { Fail(e); }
             Cost.Add(Cost.Slot.Mess, began);
         }
@@ -110,6 +123,7 @@ namespace Disasters.Water
         internal static void Clear()
         {
             Dirt.Clear();
+            Bits.Clear();
             WetTraffic.Forget();
             Levels.Begin();
             _stopped = _failed = false;
