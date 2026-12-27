@@ -77,10 +77,12 @@ namespace DisastersSelfTest
                 { "fairplay", (() => FairPlay(), 600f) },
                 // Summon, hang and the floods summoned one after another: about 9 minutes.
                 { "floods", (FloodsSection, 900f) },
-                // Two tsunamis in split screen: about 12 minutes.
-                { "tsunami", (TsunamiSection, 900f) },
-                // The breaker's look: pictures only, about 4 minutes and as much again for a second tsunami.
-                { "tsufront", (TsunamiFrontSection, 900f) },
+                // Two tsunamis in split screen, the second for a boat ride: about 14 minutes.
+                { "tsunami", (TsunamiSection, 1100f) },
+                // A tsunami ended with "Stop all": about 4 minutes.
+                { "tsustop", (TsunamiStopSection, 420f) },
+                // The breaker's look: pictures and two slow-motion films, about 4 minutes a tsunami, three of them.
+                { "tsufront", (TsunamiFrontSection, 1200f) },
             };
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();

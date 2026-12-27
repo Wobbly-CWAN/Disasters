@@ -1,6 +1,7 @@
 // The big breaker's look (Mode = round, part "tsufront", about 4 minutes): a City tsunami from the console with a fixed seed,
-// one player on a roof, and from cameras that stand still 8 pictures of each place, 0.4 to 1.5 s apart. The
-// pictures "tsufront-*" are for an Opus to look at. Where two of the places would be wanted at once, a second tsunami is
+// one player on a roof, and from cameras that stand still 8 pictures of each place, 0.4 or 0.5 s apart, and two films:
+// the game at a fifth of its speed, a frame every 0.1 s of its time, to be played at 10 a second. The pictures
+// "tsufront-*" are for an Opus to look at. Where two of the places would be wanted at once, another tsunami is
 // summoned for the later one. Test copies only.
 using System;
 using System.Collections;
@@ -31,6 +32,9 @@ namespace DisastersSelfTest
             internal float Apart = 0.4f;
             // The surge's seconds at which the pictures start.
             internal double At;
+            // A film runs until the surge's second here, 3 s at least; NaN for pictures.
+            internal double End = double.NaN;
+            internal bool Film => !double.IsNaN(End);
             internal bool Done;
         }
 
@@ -60,7 +64,7 @@ namespace DisastersSelfTest
                     if (surge == null || plan == null) { Check("tsufront the surge's maps are there", false, FloodEvent.Debug()); break; }
                     if (views == null)
                     {
-                        views = TsfViews(surge, plan);
+                        views = TsfViews(surge);
                         Info($"DATA tsufront seed {TsfSeed}: from {surge.From:F1} deg, runs {surge.Map.Dx:F2},{surge.Map.Dz:F2}, top {surge.Top:F1}, shore {surge.Shore:F0} s, covered {surge.Covered:F0} s, launch {plan.Launch:F0}");
                         foreach (var v in views.OrderBy(v => v.At)) Info($"DATA tsufront {v.Name}: pictures from surge {v.At:F1} s, eye {v.Eye:F0} looks at {v.Look:F0}");
                     }
@@ -72,7 +76,7 @@ namespace DisastersSelfTest
                         double now = TsfTime();
                         if (view.At - TsfSettle < Math.Max(free, now)) continue;
                         yield return TsfSequence(view, surge);
-                        free = view.At + view.Apart * (TsfPictures - 1) + 0.5;
+                        free = view.Film ? Math.Max(view.End, view.At + 3) + 0.5 : view.At + view.Apart * (TsfPictures - 1) + 0.5;
                     }
                     int fills = Disasters.Weather.WaveView.FrontFills;
                     Info($"DATA tsufront round {round}: {fills} strip fills, mean {Disasters.Weather.WaveView.FrontMs / Math.Max(1, fills):F2} ms, most {Disasters.Weather.WaveView.FrontMost:F2}, handing over {Disasters.Weather.WaveView.FrontMeshMs / Math.Max(1, fills):F2} ms; sheet fill mean {Disasters.Weather.WaveView.MeanJobMs:F1} ms");
@@ -90,6 +94,7 @@ namespace DisastersSelfTest
             }
             finally
             {
+                Time.timeScale = 1f;
                 Unpin();
                 ShowUi(true);
                 RestoreFlood5();
@@ -113,7 +118,8 @@ namespace DisastersSelfTest
         private static double TsfTime() => Sea.Surging?.At(Sea.PictureTime) ?? double.NaN;
 
         // Where each place's pictures start: the front so many metres from the camera, against the way it runs.
-        private List<TsfView> TsfViews(Surge surge, TsunamiPlan plan)
+
+        private List<TsfView> TsfViews(Surge surge)
         {
             var d = new Vector3((float)surge.Map.Dx, 0f, (float)surge.Map.Dz);
             double Comes(Vector3 at, float off) => surge.Arrival(at.x - d.x * off, at.z - d.z * off);
@@ -122,21 +128,18 @@ namespace DisastersSelfTest
             if (beach is Vector3 sand)
             {
                 var look = sand - d * 100f + Vector3.down * 5f;
-                views.Add(new TsfView { Name = "beach-far", Eye = sand, Look = look, At = Comes(sand, 400f) });
                 views.Add(new TsfView { Name = "beach-near", Eye = sand, Look = look, At = Comes(sand, 110f) });
+                views.Add(new TsfView { Name = "film", Eye = sand, Look = look, At = Comes(sand, 160f), End = Comes(sand, 40f) });
             }
-            var plane = new Vector3(120f, 130f, -255f);
-            views.Add(new TsfView { Name = "plane", Eye = plane, Look = new Vector3(60f, 10f, -785f), At = Comes(plane, 400f) });
-            // Over the top, so it can't go under.
-            views.Add(new TsfView { Name = "landfall", Eye = new Vector3(330f, 75f, -330f), Look = new Vector3(60f, 10f, -480f), At = 84, Apart = 1f });
             var street = TsfClear("street", F23Street, 150f, 10f, 5f, 38f, 42f, 60f, -d);
             if (street is Vector3 road)
             {
+                var above = road + Vector3.up * 45f;
+                var look = road - d * 60f + Vector3.down * 5f;
                 views.Add(new TsfView { Name = "street", Eye = road, Look = road - d * 60f, At = Comes(road, 70f), Apart = 0.5f });
-                views.Add(new TsfView { Name = "street-above", Eye = road + Vector3.up * 45f, Look = road - d * 60f + Vector3.down * 5f, At = Comes(road, 70f), Apart = 0.5f });
+                views.Add(new TsfView { Name = "street-above", Eye = above, Look = look, At = Comes(road, 70f), Apart = 0.5f });
+                views.Add(new TsfView { Name = "film-above", Eye = above, Look = look, At = Comes(road, 160f), End = Comes(road, 40f) });
             }
-            double streets = plan.Begins(FloodPhase.Streets) - 1 - plan.Launch;
-            views.Add(new TsfView { Name = "handover", Eye = new Vector3(350f, 120f, 650f), Look = new Vector3(600f, 10f, 1000f), At = streets, Apart = 1.5f });
             return views;
         }
 
@@ -174,31 +177,66 @@ namespace DisastersSelfTest
             yield return Until(() => !(TsfTime() < view.At - TsfSettle), 400f, new Outcome());
             yield return Pin(view.Eye, view.Look);
             yield return Until(() => !(TsfTime() < view.At), 30f, new Outcome());
-            float first = Time.time;
             float off = 0f;
             var line = new FrontLine();
-            for (int i = 0; i < TsfPictures; i++)
+            if (view.Film) yield return TsfFilm(view, surge, line);
+            else
             {
-                while (Time.time < first + i * view.Apart) yield return null;
-                double at = TsfTime(), nearest = double.NaN;
-                if (!double.IsNaN(at))
+                float first = Time.time;
+                for (int i = 0; i < TsfPictures; i++)
                 {
-                    SurgeLine.Trace(surge, at, new V3(view.Eye.x, view.Eye.y, view.Eye.z), line);
-                    for (int c = 0; c < line.Count; c++)
-                    {
-                        double far = Math.Sqrt((line.X[c] - view.Eye.x) * (line.X[c] - view.Eye.x) + (line.Z[c] - view.Eye.z) * (line.Z[c] - view.Eye.z));
-                        if (!(far >= nearest)) nearest = far;
-                    }
+                    while (Time.time < first + i * view.Apart) yield return null;
+                    foreach (var c in ModCameras.All) off = Mathf.Max(off, (c.Camera.transform.position - view.Eye).magnitude);
+                    TsfSay(view, surge, line, i + 1, Time.time - first);
+                    yield return Shot($"tsufront-{view.Name}-{i + 1}");
                 }
-                foreach (var c in ModCameras.All) off = Mathf.Max(off, (c.Camera.transform.position - view.Eye).magnitude);
-                Info($"DATA tsufront picture {view.Name} {i + 1}: surge {at:F1} s, age {TsuRun?.Age ?? -1:F1}, level {ModSea.Level:F1}, {Time.time - first:F2} s after the first, "
-                     + $"front nearest {nearest:F0} m from the eye, strip of {Disasters.Weather.WaveView.FrontColumns} columns");
-                yield return Shot($"tsufront-{view.Name}-{i + 1}");
             }
+            foreach (var c in ModCameras.All) off = Mathf.Max(off, (c.Camera.transform.position - view.Eye).magnitude);
             Check($"tsufront {view.Name}: the camera stood where it was put", off <= 0.5f, $"{off:F2} m off");
             Unpin();
             yield return Frames(3);
             view.Done = true;
+        }
+
+        private void TsfSay(TsfView view, Surge surge, FrontLine line, int number, float after)
+        {
+            double at = TsfTime(), nearest = double.NaN;
+            if (!double.IsNaN(at))
+            {
+                SurgeLine.Trace(surge, at, new V3(view.Eye.x, view.Eye.y, view.Eye.z), line);
+                for (int c = 0; c < line.Count; c++)
+                {
+                    double far = Math.Sqrt((line.X[c] - view.Eye.x) * (line.X[c] - view.Eye.x) + (line.Z[c] - view.Eye.z) * (line.Z[c] - view.Eye.z));
+                    if (!(far >= nearest)) nearest = far;
+                }
+            }
+            Info($"DATA tsufront picture {view.Name} {number}: surge {at:F1} s, age {TsuRun?.Age ?? -1:F1}, level {ModSea.Level:F1}, {after:F2} s after the first, "
+                 + $"front nearest {nearest:F0} m from the eye, strip of {Disasters.Weather.WaveView.FrontColumns} columns, spray {Disasters.Weather.WaveSpray.Shown}");
+        }
+
+        // The game at a fifth of its speed, so that a screenshot every 0.1 s of its time can keep up.
+        private IEnumerator TsfFilm(TsfView view, Surge surge, FrontLine line)
+        {
+            const float Apart = 0.1f;
+            float speed = Time.timeScale, first = Time.time, last = first, most = 0f;
+            int frames = 0;
+            try
+            {
+                Time.timeScale = 0.2f;
+                while (frames < 200 && (TsfTime() < view.End || Time.time - first < 3f))
+                {
+                    while (Time.time < first + frames * Apart) yield return null;
+                    most = Mathf.Max(most, Time.time - last);
+                    last = Time.time;
+                    if (frames % 10 == 0) TsfSay(view, surge, line, frames, Time.time - first);
+                    yield return Shot($"tsufront-{view.Name}-f{frames:000}");
+                    frames++;
+                }
+            }
+            finally { Time.timeScale = speed; }
+            double mean = frames > 1 ? (last - first) / (frames - 1) : double.NaN;
+            Info($"DATA tsufront {view.Name}: {frames} frames over {last - first:F2} s of the game, {mean:F3} s apart on average, {most:F3} at most, the surge's {view.At:F1} to {TsfTime():F1} s");
+            Check($"tsufront {view.Name}: a frame every 0.1 s of the game", frames >= 25 && mean <= 0.12, $"{frames} frames, {mean:F3} s apart");
         }
     }
 }
