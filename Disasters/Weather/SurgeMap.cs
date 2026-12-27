@@ -78,6 +78,13 @@ namespace Disasters.Weather
 
         /// <summary>Seconds until the front arrives, on a clock where the straight front passes the map's first corner at 0.</summary>
         internal readonly float[] Time = new float[Count];
+        /// <summary>The front's speed over each square, m/s, for this top.</summary>
+        internal readonly float[] Pace = new float[Count];
+        /// <summary>By block of 20 x 20 squares (by x first), the least and the most time at the corners of its squares that
+        /// are all reached: where the front can't be.</summary>
+        internal readonly float[] BlockLeast = new float[Blocks * Blocks], BlockMost = new float[Blocks * Blocks];
+        internal const int Block = 20, Blocks = (SurgeGround.Side - 1) / Block;
+        private const int Passes = 6, Untouched = 4;
         /// <summary>The height the water reaches, y: the same everywhere.</summary>
         internal readonly double Top;
         /// <summary>The way the wave runs.</summary>
@@ -119,6 +126,58 @@ namespace Disasters.Weather
             Top = top;
             March(ground);
             Dry();
+            for (int k = 0; k < Count; k++) Pace[k] = (float)Speed(ground.Height[k], top);
+            // Takes the kinks out of the crest line.
+            var reached = (float[])Time.Clone();
+            Blur(Time, reached);
+            Blur(Pace, reached);
+            Bound();
+        }
+
+        // Passes of a 3 x 3 mean, only over reached squares and counting only such neighbours, the outer squares left alone.
+        private static void Blur(float[] map, float[] reached)
+        {
+            var was = new float[Count];
+            for (int pass = 0; pass < Passes; pass++)
+            {
+                Array.Copy(map, was, Count);
+                for (int i = Untouched; i < Side - Untouched; i++)
+                    for (int j = Untouched; j < Side - Untouched; j++)
+                    {
+                        int k = i * Side + j;
+                        if (!(reached[k] < Reached)) continue;
+                        double sum = 0;
+                        int count = 0;
+                        for (int a = -Side; a <= Side; a += Side)
+                            for (int b = -1; b <= 1; b++)
+                            {
+                                int n = k + a + b;
+                                if (!(reached[n] < Reached)) continue;
+                                sum += was[n];
+                                count++;
+                            }
+                        map[k] = (float)(sum / count);
+                    }
+            }
+        }
+
+        private void Bound()
+        {
+            for (int b = 0; b < Blocks * Blocks; b++)
+            {
+                BlockLeast[b] = Never;
+                BlockMost[b] = float.MinValue;
+            }
+            for (int i = 0; i < Side - 1; i++)
+                for (int j = 0; j < Side - 1; j++)
+                {
+                    int k = i * Side + j, b = i / Block * Blocks + j / Block;
+                    float a = Time[k], c = Time[k + 1], d = Time[k + Side], e = Time[k + Side + 1];
+                    float most = Math.Max(Math.Max(a, c), Math.Max(d, e));
+                    if (most > Reached) continue;
+                    BlockLeast[b] = Math.Min(BlockLeast[b], Math.Min(Math.Min(a, c), Math.Min(d, e)));
+                    BlockMost[b] = Math.Max(BlockMost[b], most);
+                }
         }
 
         private void March(SurgeGround ground)

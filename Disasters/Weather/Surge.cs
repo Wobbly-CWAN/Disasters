@@ -13,8 +13,6 @@ namespace Disasters.Weather
         internal double Ux, Uy, Uz;
         /// <summary>White water as forces and knockouts see it, 0 to 1.</summary>
         internal double White;
-        /// <summary>White water as drawn, 0 to 1.</summary>
-        internal double Foam;
         /// <summary>What is left of the storm's waves here: they go calm in front of the surge.</summary>
         internal double Calm;
     }
@@ -95,6 +93,12 @@ namespace Disasters.Weather
         internal double Arrival(double x, double z) =>
             Lead + (Math.Abs(x) < Rim && Math.Abs(z) < Rim ? ReadAt(Map.Time, x, z) : Map.Plane(x, z));
 
+        /// <summary>The way along the front.</summary>
+        internal double Ax => -Map.Dz;
+        internal double Az => Map.Dx;
+        /// <summary>How far along the front a place is, m.</summary>
+        internal double Along(double x, double z) => x * Ax + z * Az;
+
         /// <summary>The surface, y; never under <paramref name="rest"/>.</summary>
         internal double Height(double x, double z, double t, double rest)
         {
@@ -102,21 +106,60 @@ namespace Disasters.Weather
             return One(place, t, rest, out var wave) && wave.Y > rest ? wave.Y : rest;
         }
 
-        /// <summary>What is left of the storm's waves at a place: they go calm in front of the surge and stay so behind it.
-        /// </summary>
+        /// <summary>What is left of the storm's waves at a place: they go calm in front of the surge, are gone on its face and
+        /// come back to 0.3 behind it.</summary>
         internal double Calm(double x, double z, double t)
         {
             var place = new Place(this, x, z);
-            // The calm begins before the front is near enough to be worked out.
-            double s = One(place, t, 0, out var wave) ? wave.S : t - Arrival(x, z);
-            return 1 - 0.7 * SurgeMap.Smooth(-45, -15, s);
+            return One(place, t, 0, out var wave) ? Behind(wave.Q) : Before(t - Arrival(x, z));
         }
+
+        // The calm begins before the front is near enough to be worked out.
+        private static double Before(double s) => (1 - 0.7 * SurgeMap.Smooth(-45, -15, s)) * (1 - SurgeMap.Smooth(-3, 0, s));
+
+        private static double Behind(double q) => 0.3 * SurgeMap.Smooth(58, 150, q);
 
         /// <summary>Whether the front is passing: the water may change fast here.</summary>
         internal bool InFront(double x, double z, double t)
         {
             var place = new Place(this, x, z);
-            return One(place, t, 0, out var wave) && wave.S > -wave.Tau && wave.S < 2 * wave.Tau + 1;
+            return One(place, t, 0, out var wave) && wave.Q > 0 && wave.Q < 75;
+        }
+
+        /// <summary>Everything a mesh's fill asks of one place, worked out once: the surface (never under
+        /// <paramref name="rest"/>), where in the wave's outline the place is (under 0 before the front), the metres a unit of
+        /// it is wide, the wave's size beside the wall at the beach, and what is left of the storm's waves.</summary>
+        internal void Read(double x, double z, double t, double rest, out double y, out double q, out double wide, out double sc,
+                           out double calm)
+        {
+            var place = new Place(this, x, z);
+            if (One(place, t, rest, out var wave))
+            {
+                y = wave.Y > rest ? wave.Y : rest;
+                q = wave.Q;
+                wide = wave.Wide;
+                sc = wave.Sc;
+                calm = Behind(q);
+                return;
+            }
+            y = rest;
+            q = -1;
+            wide = sc = 1;
+            calm = Before(t - Arrival(x, z));
+        }
+
+        /// <summary>The wave's size at a place, whenever it gets there: the level it stands on, its height over that, the metres
+        /// a unit of its outline is wide, its size beside the wall at the beach, and 0 at sea to 1 on land.</summary>
+        internal void Sized(double x, double z, double rest, out double ground, out double high, out double wide, out double sc,
+                            out double land)
+        {
+            var place = new Place(this, x, z);
+            Size(place, rest, out var wave);
+            ground = wave.Base;
+            high = wave.K * (Top - wave.Base);
+            wide = wave.Wide;
+            sc = wave.Sc;
+            land = wave.Land;
         }
 
         /// <summary>The surface, its slope, the water's speed and the white.</summary>
@@ -132,11 +175,8 @@ namespace Disasters.Weather
             double h = point.Y - place.G;
             if (!there || h <= 0) return point;
 
-            double s = wave.S, tau = wave.Tau, land = wave.Land;
-            double foaming = SurgeMap.Smooth(0.05, 0.3, wave.R), passed = 1 - SurgeMap.Smooth(tau, tau + 3, s);
-            point.White = Mix(place.Near * foaming * passed, place.Near * foaming * (1 - SurgeMap.Smooth(6, 26, s)), land);
-            point.Foam = Mix(SurgeMap.Smooth(0.45, 0.8, wave.R) * passed,
-                             foaming * (0.85 - 0.5 * SurgeMap.Smooth(1, 3, s)) * (1 - SurgeMap.Smooth(3, 20, s)), land);
+            double s = wave.S, land = wave.Land;
+            point.White = Mix(place.Near, 1, land) * (1 - SurgeMap.Smooth(58, 100, wave.Q));
 
             Way(x, z, out double dx, out double dz);
             double before = Math.Max(0, rest - place.G);
@@ -153,8 +193,8 @@ namespace Disasters.Weather
             gz = (Height(x, z + Apart, t, rest) - Height(x, z - Apart, t, rest)) / (2 * Apart);
         }
 
-        // The way a front runs at a place: the slope of its arrival times over 3 squares.
-        private void Way(double x, double z, out double dx, out double dz)
+        /// <summary>The way a front runs at a place: the slope of its arrival times over 3 squares.</summary>
+        internal void Way(double x, double z, out double dx, out double dz)
         {
             var map = Map;
             dx = map.Dx;
@@ -214,7 +254,43 @@ namespace Disasters.Weather
         // The front at a place: its height, and where in it the place is.
         private struct Wave
         {
-            internal double Y, S, Tau, Speed, R, Land;
+            internal double Y, S, Speed, Land, Q, Wide, Sc, Base, K;
+        }
+
+        // The body's outline: the share of the height by the outline's units behind the toe, a cubic through these, level at both
+        // ends and elsewhere sloped as its neighbours lie.
+        private static readonly double[] BodyAt = { 0, 10, 20, 28, 35, 41, 46, 52, 58 }, BodyShare = { 0, 0.04, 0.12, 0.24, 0.42, 0.62, 0.80, 0.94, 1 };
+        private static readonly double[] BodySlope = Slopes();
+
+        private static double[] Slopes()
+        {
+            var slope = new double[BodyAt.Length];
+            for (int i = 1; i < slope.Length - 1; i++) slope[i] = (BodyShare[i + 1] - BodyShare[i - 1]) / (BodyAt[i + 1] - BodyAt[i - 1]);
+            return slope;
+        }
+
+        private static double Body(double q)
+        {
+            if (q <= 0) return 0;
+            if (q >= 58) return 1;
+            int i = 0;
+            while (q > BodyAt[i + 1]) i++;
+            double h = BodyAt[i + 1] - BodyAt[i], t = (q - BodyAt[i]) / h, t2 = t * t, t3 = t2 * t;
+            return (2 * t3 - 3 * t2 + 1) * BodyShare[i] + (t3 - 2 * t2 + t) * h * BodySlope[i]
+                   + (3 * t2 - 2 * t3) * BodyShare[i + 1] + (t3 - t2) * h * BodySlope[i + 1];
+        }
+
+        // The wave's size at a place: its base, its height's share over the top's and the width of a unit of its outline.
+        private void Size(in Place place, double rest, out Wave wave)
+        {
+            wave = default;
+            double land = place.Land, u = Along(place.X, place.Z);
+            double n = 0.6 * Math.Sin(2 * Math.PI * u / 310 + 1) + 0.4 * Math.Sin(2 * Math.PI * u / 170 + 4);
+            wave.Base = Math.Min(Top, Math.Max(rest, place.G));
+            wave.K = 1 + (0.10 + 0.25 * place.Near) * (1 - 0.6 * land) * (1 + 0.5 * n);
+            wave.Sc = Math.Max(0.08, wave.K * (Top - wave.Base) / 42);
+            wave.Wide = wave.Sc * Mix(1.8 - 0.8 * place.Near, 1.4, land);
+            wave.Land = land;
         }
 
         private bool One(in Place place, double t, double rest, out Wave wave)
@@ -225,26 +301,15 @@ namespace Disasters.Weather
             if (clock < Ahead) return false;
             bool inside = place.At >= 0;
             double s = clock - (inside ? SurgeGround.Read(Map.Time, place.At, place.Ax, place.Az) : Map.Plane(place.X, place.Z));
-            if (s < Ahead) return false;
-            double land = place.Land, c = Map.Speed(place.G, Top);
-            double tau = Mix(220 - 175 * place.Near, 30, land) / c;
-
-            double r = SurgeMap.Smooth(0, tau, s);
-            if (land > 0)
-                r = Mix(r, 0.35 * SurgeMap.Smooth(0, 0.15 * tau, s) + 0.65 * SurgeMap.Smooth(0.1 * tau, tau, s), land);
-            double crest = 0;
-            if (land < 1)
-            {
-                // The water rears up as the front's top arrives, more by the shore.
-                double v = (s - tau) / (0.5 * tau + 0.3);
-                if (v > -6 && v < 6) crest = (0.1 + 0.25 * place.Near) * Math.Exp(-v * v) * (1 - land);
-            }
-            wave.Y = rest + (Top - rest) * (r + crest);
+            if (s <= 0) return false;
+            double pace = inside ? SurgeGround.Read(Map.Pace, place.At, place.Ax, place.Az) : SurgeMap.Open;
+            Size(place, rest, out wave);
+            double q = s * pace / wave.Wide, c = wave.K - 1;
+            double share = q < 58 ? wave.K * Body(q) : 1 + c * (1 - SurgeMap.Smooth(58, 170, q));
+            wave.Y = wave.Base + (Top - wave.Base) * share;
             wave.S = s;
-            wave.Tau = tau;
-            wave.Speed = c;
-            wave.R = r;
-            wave.Land = land;
+            wave.Q = q;
+            wave.Speed = pace;
             return true;
         }
     }
