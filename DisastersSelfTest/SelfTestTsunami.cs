@@ -473,9 +473,6 @@ namespace DisastersSelfTest
             {
                 yield return new WaitForFixedUpdate();
                 Character(1).SetPlayerPositionAndRotation(beach + Vector3.up * 1.5f, Character(1).GetPlayerRotation(), true);
-                // Or the fall speed builds up while he is held, and takes him through the ground when let go.
-                foreach (var part in Character(1).GetComponentsInChildren<Rigidbody>())
-                    if (!part.isKinematic) part.velocity = Vector3.zero;
                 float now = Time.realtimeSinceStartup;
                 if (!Physics.Raycast(beach + Vector3.up * 5f, Vector3.down, out _, 10f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) since = -1f;
                 else if (since < 0f) since = now;
