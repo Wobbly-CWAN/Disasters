@@ -287,6 +287,7 @@ namespace Disasters.Weather
             VehicleWake.WakeNear(vehicle);
             vehicle.AddNotAllowedOptimizationHandle(_handle);
             vehicle.SetIsOptimized(false);
+            if (owner) Water.Hanging.Watch(owner, vehicle, boat.Body);
         }
 
         private static void Hand(Boat boat)
@@ -807,6 +808,12 @@ namespace Disasters.Weather
             if (!vehicle || !Held.ContainsKey(vehicle.GetInstanceID())) return;
             Aboard.Add(player);
             Sat[player] = vehicle.GetInstanceID();
+        }
+
+        /// <summary>Our hold of this one, if any.</summary>
+        internal static void LetGo(PlayerVehicle vehicle)
+        {
+            if (vehicle && Held.TryGetValue(vehicle.GetInstanceID(), out var boat)) Release(boat);
         }
 
         private static void Release(Boat boat)

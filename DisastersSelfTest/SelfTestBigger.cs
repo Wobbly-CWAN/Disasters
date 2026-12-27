@@ -186,6 +186,9 @@ namespace DisastersSelfTest
             if (shot != null) yield return Shot(shot);
             KitProbe.Press(Presser, label);
             yield return Wait(0.3f);
+            // A greyed summon row opens no page, so there is no Start then.
+            KitProbe.Press(Presser, "Start");
+            yield return Wait(0.3f);
             if (ModMenu.IsOpen(Presser)) ModMenu.Close(Presser);
         }
 
@@ -585,7 +588,7 @@ namespace DisastersSelfTest
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
             yield return Stand(spot);
-            string[] order = { "Summon tornado", "Summon supertornado", "Summon tornado", "Summon supertornado", "Summon tornado" };
+            string[] order = { SummonPages.NormalName, SummonPages.SuperName, SummonPages.NormalName, SummonPages.SuperName, SummonPages.NormalName };
             for (int i = 0; i < order.Length; i++)
             {
                 yield return PressButton(order[i]);
@@ -596,7 +599,7 @@ namespace DisastersSelfTest
             const string full = "5 tornados are enough";
             string normal = Engine.Refusal(Presser), super = Engine.Refusal(Presser, TornadoKind.Super);
             Check("B132 both buttons refused at five", normal == full && super == full, $"{normal} / {super}");
-            yield return PressButton("Summon supertornado", "bigger-refused");
+            yield return PressButton(SummonPages.SuperName, "bigger-refused");
             Check("B132 a sixth press starts nothing", Engine.Vortexes.Count == 5, $"{Engine.Vortexes.Count}");
             Engine.End();
             yield return Frames(2);
@@ -1053,7 +1056,7 @@ namespace DisastersSelfTest
             string shown = string.Join(" | ", rows.Select(r => $"{r.Kind}:{r.Label}"));
             yield return Shot("bigger-menu");
             // B241: every entry has an icon that loaded, and no label is cut short beside it.
-            var icons = new[] { Icons.Root, Icons.Tornado, Icons.Supertornado, Icons.Stop };
+            var icons = new[] { Icons.Root, Icons.Tornado, Icons.Supertornado, Icons.Flood, Icons.Stop };
             Check("B241 every row has an icon and its whole label", rows.Count > 0 && rows.All(r => r.HasIcon && r.LabelFits),
                 string.Join(" | ", rows.Select(r => $"{r.Label}: icon={r.HasIcon} {r.LabelWidth:F0} of {r.LabelRoom:F0}")));
             Check("B241 the icons' pictures load", icons.All(i => i.Sprite != null), string.Join(" | ", icons.Where(i => i.Sprite == null).Select(i => i.Error)));
@@ -1063,8 +1066,8 @@ namespace DisastersSelfTest
             Check("B241 the Disasters entry has an icon", entry != null && entry.HasIcon);
             yield return Shot("bigger-menu-root");
             ModMenu.Close(Presser);
-            Check("B138 the mods menu has the three actions and nothing else",
-                string.Join("|", rows.Select(r => r.Label)) == "Summon tornado|Summon supertornado|Stop all", shown);
+            Check("B138 the mods menu has the four actions and nothing else",
+                string.Join("|", rows.Select(r => r.Label)) == $"{SummonPages.NormalName}|{SummonPages.SuperName}|{Disasters.Flood.FloodTexts.Button}|Stop all", shown);
 
             var pause = UnitySingleton<UIPauseMenuCanvas>.Instance;
             var pc = LocalPcs().First();

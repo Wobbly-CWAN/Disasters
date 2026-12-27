@@ -107,6 +107,9 @@ namespace Disasters.Water
         /// <summary>The car is in our hands.</summary>
         internal static bool Has(PlayerVehicle car) => car && Cars.ContainsKey(car.gameObject.GetInstanceID());
 
+        /// <summary>We hold some of it up.</summary>
+        internal static bool Carries(int id) => Held.TryGetValue(id, out var thing) && thing.Share > 0;
+
         /// <summary>For the self-test.</summary>
         internal static int CarCount => Cars.Count;
 
@@ -155,9 +158,11 @@ namespace Disasters.Water
             if (Held.TryGetValue(id, out var thing)) thing.F.Com = new V3(one.Old.x, one.Old.y, one.Old.z);
         }
 
-        internal static void UnweighAll()
+        /// <param name="keep">Those it says true for stay as they lie.</param>
+        internal static void UnweighAll(Func<int, bool> keep = null)
         {
-            foreach (int id in new List<int>(Weighed.Keys)) Unweigh(id);
+            foreach (int id in new List<int>(Weighed.Keys))
+                if (keep == null || !keep(id)) Unweigh(id);
         }
 
         internal static void Begin(uint seed)
@@ -329,6 +334,7 @@ namespace Disasters.Water
                 Weather.ModSea.WakeNear(one.Car);
                 one.Car.AddNotAllowedOptimizationHandle(_handle);
                 one.Car.SetIsOptimized(false);
+                if (one.Traffic) WetTraffic.Floated(one.Car);
             }
             catch (Exception e)
             {
@@ -503,7 +509,7 @@ namespace Disasters.Water
 
         /// <summary>The box round a body's solid colliders in its own space, in metres, and its centre of mass there.</summary>
         /// <param name="car">Boxes and meshes only, no wheels.</param>
-        private static bool Measure(Rigidbody body, bool car, out Floating floating)
+        internal static bool Measure(Rigidbody body, bool car, out Floating floating)
         {
             floating = default;
             var at = body.position;

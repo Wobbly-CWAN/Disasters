@@ -306,10 +306,6 @@ internal static class CatchTests
         var riding = Car();
         riding.Traffic = true;
         Is("B78 a passenger in traffic", riding, Verdict.Driven);
-        var kept = Car();
-        kept.NoKnockout = true;
-        Is("B78 No knockout leaves a car with a driver", kept, Verdict.Occupied);
-        Is("B78 No knockout doesn't keep an empty car", new ObjectFacts { Vehicle = true, Above = Road, NoKnockout = true }, Verdict.Car);
         var locked = Car();
         locked.Locked = true;
         Is("B78 a locked car with a driver", locked, Verdict.Locked);

@@ -11,7 +11,7 @@ internal static class IconTests
 {
     internal static void Run(Action<string, bool, string> check)
     {
-        string menu = Text("source/DisasterMenu.cs"), icons = Text("source/Icons.cs");
+        string menu = Text("source/DisasterMenu.cs") + Text("source/SummonPages.cs"), icons = Text("source/Icons.cs");
 
         // Each call that makes an entry: the root, page.AddButton and the like, and our own SummonButton.
         var bare = new List<string>();

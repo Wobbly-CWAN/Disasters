@@ -22,6 +22,11 @@ namespace Disasters.Weather
         internal static double WaveAnchor = 1;
         /// <summary>Whether people float in the waves (over 0.5); 0: they sink as in the game.</summary>
         internal static double WaveSwim = 1;
+        // Climbing out at ledges (0 or 1), and how high over the water a ledge may be.
+        internal static double WaveClimb = 1;
+        internal static double ClimbReach = 1.25;
+        // The swim animation: on (over 0.5), the body's lean forward in degrees, the strokes' speed, the arms' circle in degrees.
+        internal static double SwimPose = 1, SwimLean = 58, SwimRate = 1, SwimArms = 72;
         /// <summary>How loud the storm's own sound is.</summary>
         internal static double WaveSound = 1;
         /// <summary>How heavy big boats feel in the waves; 0: they bob like small ones.</summary>
@@ -37,6 +42,9 @@ namespace Disasters.Weather
         /// <summary>How high waves are in flooded streets (0: flat water there); the highest in open streets in a storm, in
         /// metres; how high for the water's depth; how much houses hold them back.</summary>
         internal static double WaveStreets = 1, WaveStreetHigh = 2.4, WaveStreetDeep = 0.8, WaveShelter = 1;
+        /// <summary>How much of the sea's big waves runs over flooded land (0: only the small ones), and how high they may be
+        /// for the water's depth.</summary>
+        internal static double WaveLand = 1, WaveLandDeep = 0.8;
         /// <summary>The small waves and ripples, the spray and how dark high waves look.</summary>
         internal static double WaveRipples = 1, WaveSpray = 1, WaveDark = 1;
     }

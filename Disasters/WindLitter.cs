@@ -14,11 +14,11 @@ namespace Disasters
         private struct Bit { internal Vector3 At; internal float Ground, Size, Speed, Hop, Phase, Turn, Age, Life, NextGround; internal int Colour; }
 
         private static readonly Bit[] Bits = new Bit[Cameras * Each];
-        private static readonly Color[] Colours =
+        internal static readonly Color[] Colours =
         {
             new Color(0.95f, 0.95f, 0.90f), new Color(0.95f, 0.95f, 0.90f), new Color(0.72f, 0.56f, 0.34f), new Color(0.42f, 0.52f, 0.22f), new Color(0.80f, 0.50f, 0.18f),
         };
-        private static readonly Color Night = new Color(0.62f, 0.65f, 0.80f);
+        internal static readonly Color Night = new Color(0.62f, 0.65f, 0.80f);
         private static readonly System.Random Luck = new System.Random();
         private static GameObject _holder;
         private static Puffs _puffs;

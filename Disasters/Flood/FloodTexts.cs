@@ -23,11 +23,17 @@ namespace Disasters.Flood
         internal const string Job = "The flood goes on. This job may fail";
         internal const string Joined = "The island is flooding. Get to high ground";
 
-        internal const string Button = "Summon flood";
+        internal const string AgainSirens = "Sirens! The water will rise again. Get to high ground";
+        internal const string Again = "The water will rise again. Get to high ground";
+        internal const string Lower = "The water goes down, but not all the way";
+        internal const string GoesOnHelp = "It goes on from the water's level now";
+
+        internal const string Button = "Flood";
         internal const string TornadoBeside = "With the flood on, a slow PC may stutter";
 
         internal const string QuestionTitle = "Summon a flood?";
         internal const string Question = "Someone is on a job. The water can make it fail.";
+        internal const string QuestionMountain = "Someone is on a job. The whole island goes under, so it can fail.";
         internal const string Start = "Start the flood";
         internal const string NotNow = "Not now";
 
@@ -36,11 +42,17 @@ namespace Disasters.Flood
         internal const string Off = "Floods are off in this world";
         internal const string Failed = "The flood stopped after an error. Load the world again to try again";
         internal const string NoMap = "The map of the sea bed didn't load";
-        internal const string Already = "It's already flooding";
+        internal const string Already = "Wait until the water goes down";
         internal const string Clearing = "The last flood is still being cleared up";
         internal const string NoPosition = "Wait until you are in the world";
         internal const string Dead = "Wait until you are back on your feet";
         internal const string Cutscene = "Not during a cutscene";
+
+        /// <summary>A flood's size by the place it reaches, on the summon page and in the world's settings. A world not yet
+        /// carried over may still hold Small.</summary>
+        internal static string SizeName(FloodSize size) =>
+            size == FloodSize.Random ? "Random" : size == FloodSize.Beach ? "Beach (small)" : size == FloodSize.Big ? "Farm (big)"
+            : size == FloodSize.Mountain ? "Mountain (huge)" : "City (medium)";
 
         /// <summary>The button's help. The minutes go by the "Flood length" setting.</summary>
         internal static string Help(double length)

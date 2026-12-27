@@ -1,6 +1,6 @@
-// The short compatibility run (Mode = compat), the same on every game version, about 4 minutes: the menu and the world's
+// The short compatibility run (Mode = compat), the same on every game version, about 6 minutes: the menu and the world's
 // page, a summoned one with a short warning and buildup (K2), a player and a car lifted and set down (K3), a summoned
-// super (K4), a room (K5), Stop all (K6) and the save before and after (K7). It uses only what old builds have too.
+// super (K4), a room (K5), Stop all (K6), a short flood with the storm sea (K8) and the save before and after (K7). It uses only what old builds have too.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -43,6 +43,8 @@ namespace DisastersSelfTest
             Step("K5 room");
             yield return Guard("K5 a room", CompatRoom(), 100f);
             yield return Guard("K5 done", BigDone(), 60f);
+            Step("K8 flood");
+            yield return Guard("K8 a short flood", ShortFlood("K8", false), 360f);
             Step("K7 save after");
             yield return Guard("K7 save after", SaveAfter(copies), 90f);
             UnhookLog();
@@ -69,7 +71,8 @@ namespace DisastersSelfTest
             foreach (var one in control) Info($"DATA K7 control {one.Key} {one.Value}");
             foreach (var one in changed) Info($"DATA K7 after {one.Key} {one.Value}");
             if (handOut != null) DropHandOut(changed, handOut);
-            var bad = SaveDiff.Unexplained(changed, control);
+            // A flood ran before (K8, or the waves of Mode = next): the weather it leaves is ordinary.
+            var bad = SaveDiff.Unexplained(changed, control, true);
             foreach (var one in bad) Info($"DATA K7 UNEXPLAINED {one}");
             Check("K7 the save is unchanged apart from normal play", bad.Count == 0,
                   bad.Count == 0 ? $"{changed.Count} changes, all ordinary" : string.Join("; ", bad.Take(8)));

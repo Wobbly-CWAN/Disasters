@@ -403,9 +403,9 @@ namespace Disasters.Weather
                     {
                         ref readonly var place = ref sheet.Place[k];
                         double depth = place.Depth, open = place.Open, lost;
-                        y = sea.Picture(wx, wz, turned, place, Rows[k], Leans[k], out gx, out gz, out lost, out var washed);
+                        y = sea.Picture(wx, wz, turned, place, Rows[k], Leans[k], out gx, out gz, out lost, out var washed, Step[k]);
                         // What hits a boat, from the big waves alone.
-                        double hits = SeaShape.White(y, gz, height) * washed.Sea;
+                        double hits = SeaShape.White(y, gz, height) * washed.Full;
                         if (lost > 1e-6)
                         {
                             double tall = Math.Sqrt(0.35 * lost) * Smooth(200, 500, away);
@@ -416,7 +416,7 @@ namespace Disasters.Weather
                             }
                         }
                         // The crest's measure, -1 in a trough and 1 on a crest, and the big waves' slope.
-                        double cu = height > 0 ? 2 * y * washed.Sea / height : 0, bgx = gx, bgz = gz;
+                        double cu = height > 0 ? 2 * y * washed.Full / height : 0, bgx = gx, bgz = gz;
                         if (k < NearPoints && away < ChopTo && depth > 0.05)
                         {
                             double close_ = 1 - Smooth(ChopFrom, ChopTo, away);
@@ -448,7 +448,9 @@ namespace Disasters.Weather
                             if (lit > 0) Over_(0.08, 0.47, 0.55, lit, ref r, ref g, ref b, ref alpha);
                             double white = Math.Max(cu > crestAt ? Smooth(crestAt, crestAt + 0.45, cu) * high * look.Foam : 0,
                                                     hits * Math.Max(look.Foam, 0.6));
-                            if (washed.Sea < 1) white = Math.Max(white, SeaShape.StreetWhite(washed, place, bgx, bgz, look.Foam));
+                            if (washed.Sea < 1)
+                                white = Math.Max(white, Math.Max(SeaShape.LandWhite(washed, bgx, bgz, look.Foam),
+                                                                 SeaShape.StreetWhite(washed, place, bgx, bgz, look.Foam)));
                             if (washed.B > 0 && k < NearPoints) white = Math.Max(white, SeaShape.EdgeWhite(washed.B, height, y - ground));
                             white = Math.Max(white > 1 ? 1 : white, stirred);
                             double up = eye.Y - y, shows = fog.Factor(Math.Sqrt(away * away + up * up));

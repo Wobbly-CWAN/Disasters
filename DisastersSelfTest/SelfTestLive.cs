@@ -46,6 +46,10 @@ namespace DisastersSelfTest
             foreach (var pc in LocalPcs()) pc.SetAllUIVisible(on);
         }
 
+        // Game Pass: getMeteringInfo can end the game (see SelfTestWind.cs), so nothing is metered there.
+#if NET6_0_OR_GREATER
+        private static float Rms(FMOD.ChannelGroup group) => -1f;
+#else
         private static float Rms(FMOD.ChannelGroup group)
         {
             if (group.getDSP(FMOD.CHANNELCONTROL_DSP_INDEX.HEAD, out var dsp) != FMOD.RESULT.OK) return -1f;
@@ -55,6 +59,7 @@ namespace DisastersSelfTest
             for (int i = 0; i < output.numchannels; i++) sum += output.rmslevel[i] * output.rmslevel[i];
             return output.numchannels > 0 ? Mathf.Sqrt(sum / output.numchannels) : 0f;
         }
+#endif
 
         // A camera is put by the foot's or the player's height, which can be under the ground where it stands.
         private static Vector3 Lifted(Vector3 eye)
@@ -132,7 +137,9 @@ namespace DisastersSelfTest
                 bool opened = KitProbe.OpenEntry(Presser, "Disasters");
                 yield return Wait(0.5f);
                 yield return Shot("menu");
-                bool pressed = KitProbe.Press(Presser, "Summon tornado");
+                bool pressed = KitProbe.Press(Presser, SummonPages.NormalName);
+                yield return Wait(0.5f);
+                pressed &= KitProbe.Press(Presser, "Start");
                 yield return Wait(0.5f);
                 Check("B7 the menu has the page and the button", opened && pressed, $"open={opened} press={pressed}");
                 Check("B7 the menu is closed afterwards", !ModMenu.IsOpen(Presser));
@@ -289,6 +296,9 @@ namespace DisastersSelfTest
 
         // ------------------------------------------------------------------ B6, B8, B9
 
+#if NET6_0_OR_GREATER
+        private static float Level(FMOD.Studio.EventInstance instance) => -1f;
+#else
         private static float Level(FMOD.Studio.EventInstance instance)
         {
             if (!instance.isValid() || instance.getChannelGroup(out var group) != FMOD.RESULT.OK) return -1f;
@@ -299,6 +309,7 @@ namespace DisastersSelfTest
             for (int i = 0; i < output.numchannels; i++) sum += output.rmslevel[i] * output.rmslevel[i];
             return output.numchannels > 0 ? Mathf.Sqrt(sum / output.numchannels) : 0f;
         }
+#endif
 
         // Pins the camera (and so the listener) this far from the funnel and reads the whole mix with the wind silenced
         // and with it, so the difference is the tornado's own.
@@ -423,12 +434,16 @@ namespace DisastersSelfTest
                 if (!listened && vortex.Life.Phase == TornadoPhase.Hold)
                 {
                     listened = true;
+#if NET6_0_OR_GREATER
+                    Skip("B8 the wind in the mix", "not metered on Game Pass");
+#else
                     float without = 0f, with = 0f, close = 0f, away = 0f;
                     yield return Listen(live, 20f, (a, b, c) => { without = a; with = b; close = c; });
                     yield return Listen(live, 200f, (a, b, c) => away = c);
                     Check("B8 the wind at least doubles the mix at 20 m", with >= 2f * without && close > 0.02f,
                         $"{with:F5} with, {without:F5} without");
                     Check("B8 it adds less at 200 m", away < close * 0.7f, $"{away:F5} against {close:F5}");
+#endif
                 }
                 if (!farShot && listened)
                 {

@@ -9,13 +9,14 @@ namespace Disasters.Water
     /// put-back.</summary>
     internal static class HighWater
     {
-        private const float StopOver = 30f;
+        // "Stop all" takes at least this long, and longer from high up, so that boats don't drop like stones.
+        private const float StopAtLeast = 30f, StopPerMetre = 1f / 3f;
 
         private static PatchGroup _group;
         private static PutBackRules _back;
-        private static bool _atOnce, _failed, _told;
+        private static bool _atOnce, _enough, _flat, _failed, _told;
         private static Exception _broke;
-        private static float _stopFrom = -1f;
+        private static float _stopFrom = -1f, _stopOver = StopAtLeast;
         private static double _stopLevel;
 
         /// <summary>From <see cref="Begin"/> until the last thing is back.</summary>
@@ -33,6 +34,9 @@ namespace Disasters.Water
 
         /// <summary>On its way down, or putting back.</summary>
         internal static bool Stopping => _stopFrom >= 0f || _back != null;
+
+        /// <summary>The sea is down and the floating things are let go, or there is no high water.</summary>
+        internal static bool Flattened => !On || _flat;
 
         /// <summary>For the self-test: the put-back's step, null when none runs.</summary>
         internal static string Putting => _back == null ? null : _back.Now.ToString();
@@ -80,12 +84,15 @@ namespace Disasters.Water
                 Wet = wet;
                 DryPlaces.Build();
                 Guard.Begin();
+                Hanging.NewWater();
                 OneWater.Begin();
                 Rate = 0;
                 DebrisFrom = double.NaN;
                 Currents.Reset();
                 Currents.Make(Weather.ModSea.Bed, Weather.ModSea.Open);
                 Floaters.Begin(seed);
+                _enough = _flat = false;
+                Mess.Begin(seed);
                 Debris.Begin();
                 Weather.ModSea.Drift = Currents.At;
                 Plugin.Write.LogInfo("high water: begun");
@@ -105,6 +112,22 @@ namespace Disasters.Water
             }
         }
 
+        /// <summary>The sea was going down and won't: whoever raised it gives the level again.</summary>
+        internal static bool Resume()
+        {
+            if (!On || _back != null || _broke != null || _failed) return false;
+            _stopFrom = -1f;
+            // Only its flags: what floats stays.
+            Debris.Begin();
+            Mess.Resume();
+            Hanging.NewWater();
+            return true;
+        }
+
+        /// <summary>Metres a second while "Stop all" takes it down, else 0.</summary>
+        internal static double StopSpeed =>
+            _stopFrom < 0f ? 0 : PutBackRules.EasedSpeed(_stopLevel, (Time.fixedTime - _stopFrom) / _stopOver, _stopOver);
+
         /// <summary>The sea to this height, in the physics step. Nothing once it is stopping.</summary>
         internal static void Level(double y)
         {
@@ -116,18 +139,26 @@ namespace Disasters.Water
             catch (Exception e) { Fail(e); }
         }
 
-        /// <summary>Down to the flat sea in half a minute from wherever it is, then put back without waiting.</summary>
+        /// <summary>Down to the flat sea in half a minute, more from high up (73 s from the mountain), then put back without waiting.</summary>
         internal static void StopSoon()
         {
-            // Also with high water over: our debris may still lie about.
+            // Also with high water over: our debris and the mess may still lie about.
             Debris.Stop();
+            Mess.Stop();
             if (!On) return;
             // Already putting back: asked to stop, it no longer waits for views.
             if (_back != null) _atOnce = true;
             if (_back != null || _stopFrom >= 0f) return;
             _stopFrom = Time.fixedTime;
             _stopLevel = Weather.ModSea.Level;
+            _stopOver = Mathf.Max(StopAtLeast, (float)(_stopLevel - GuardRules.Flat) * StopPerMetre);
             Plugin.Write.LogInfo($"high water: stopping from {_stopLevel:F1}");
+        }
+
+        /// <summary>The put-back waits for views no longer: what isn't home is left to the clean-up.</summary>
+        internal static void Enough()
+        {
+            if (On) _enough = true;
         }
 
         /// <summary>The sea flat and everything put back.</summary>
@@ -154,6 +185,7 @@ namespace Disasters.Water
             if (!On)
             {
                 if (Debris.Any) Debris.Step();
+                Mess.Step();
                 // What the last high water left waiting. No hooks and no sea any more, so a fault here is only told of.
                 if (Guard.Waits == 0) return;
                 try { Guard.Step(); }
@@ -178,7 +210,7 @@ namespace Disasters.Water
                 if (_back == null && Weather.ModSea.Failed) StopSoon();
                 if (_stopFrom >= 0f)
                 {
-                    double share = (Time.fixedTime - _stopFrom) / StopOver;
+                    double share = (Time.fixedTime - _stopFrom) / _stopOver;
                     if (share >= 1) End(true);
                     else if (!Weather.ModSea.Raise(PutBackRules.Eased(_stopLevel, share))) End(true);
                 }
@@ -190,6 +222,7 @@ namespace Disasters.Water
                 Currents.Step(Rate, Time.fixedDeltaTime, Time.fixedTime);
                 Floaters.Step();
                 Debris.Step();
+                Mess.Step();
                 if (_back == null) ClimbOn.Step();
                 if (_back == null) return;
                 _back.Run();
@@ -219,22 +252,24 @@ namespace Disasters.Water
                     ClimbOn.End();
                     Floaters.LetGo();
                     Weather.ModSea.Lower();
+                    _flat = true;
                     return true;
                 case PutBackRules.Step.MoveBack:
-                    return Guard.MoveBack(_atOnce);
+                    if (_atOnce) return Guard.MoveBack(true);
+                    return _enough || !Guard.AnyDisplaced();
                 case PutBackRules.Step.MoveSunk:
                     Guard.MoveSunk();
                     return true;
                 case PutBackRules.Step.Flags:
-                    Guard.GiveBack();
+                    Guard.GiveBack(_atOnce);
                     return true;
                 case PutBackRules.Step.DryPlaces:
                     DryPlaces.Drop();
                     return true;
                 default:
-                    Floaters.UnweighAll();
+                    Floaters.UnweighAll(Guard.IsDue);
                     Fired.On = false;
-                    _atOnce = false;
+                    _atOnce = _enough = _flat = false;
                     Wet = null;
                     Weather.ModSea.Drift = null;
                     Rate = 0;
@@ -252,6 +287,8 @@ namespace Disasters.Water
             Try(Floaters.LetGo);
             Try(Floaters.Forget);
             Try(ClimbOn.Forget);
+            Try(Mess.Clear);
+            Try(Hanging.End);
             Try(Debris.Clear);
             Try(() => Weather.ModSea.Drift = null);
             Rate = 0;
@@ -259,7 +296,7 @@ namespace Disasters.Water
             if (On)
             {
                 Try(Weather.ModSea.Lower);
-                if (quitting) Try(() => Guard.GiveBack());
+                if (quitting) Try(() => Guard.GiveBack(true));
                 Try(DryPlaces.DropWithWorld);
                 Try(SafeRespawn.Clear);
                 Try(OneWater.Clear);
@@ -270,7 +307,7 @@ namespace Disasters.Water
             Try(Guard.Forget);
             _back = null;
             _broke = null;
-            _atOnce = _failed = _told = false;
+            _atOnce = _enough = _flat = _failed = _told = false;
             _stopFrom = -1f;
             Wet = null;
         }

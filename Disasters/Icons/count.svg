@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Disasters: how many tornados. Original artwork, Wobbly-CWAN. -->
+  <defs><path id="p0" d="M10 18 L54 18 L44 42 L38 64 L30 82 L25 64 L19 42 Z"/><path id="p1" d="M74 18 L118 18 L108 42 L102 64 L94 82 L89 64 L83 42 Z"/><path id="p2" d="M40 44 L88.4 44 L77.4 70.4 L70.80000000000001 94.6 L62.0 114.4 L56.5 94.6 L49.9 70.4 Z"/></defs>
+  <g fill="#FFF7DC" stroke="#FFF7DC" stroke-width="15" stroke-linejoin="round"><use xlink:href="#p0"/><use xlink:href="#p1"/><use xlink:href="#p2"/></g>
+  <g fill="#17171C" stroke="#17171C" stroke-width="9" stroke-linejoin="round"><use xlink:href="#p0"/><use xlink:href="#p1"/><use xlink:href="#p2"/></g>
+  <use xlink:href="#p0" fill="#8DA9BF" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/><use xlink:href="#p1" fill="#8DA9BF" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/><use xlink:href="#p2" fill="#C3D6E4" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+  
+</svg>

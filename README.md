@@ -1,6 +1,6 @@
 # Disasters
 
-Tornados for Wobbly Life's island. They drag you, lift you and throw you, and they take loose things and cars with them. More disasters are planned.
+Tornados, floods and a storm sea for Wobbly Life's island. A tornado drags you, lifts you and throws you, and takes loose things and cars with it. A flood raises the sea over the streets, up to the snow village if you ask for it. In a storm the sea gets big waves, and boats roll on them.
 
 **Single player and split screen only for now.** In an online game the mod stays off.
 
@@ -9,13 +9,13 @@ Tornados for Wobbly Life's island. They drag you, lift you and throw you, and th
 - Wobbly Life on Steam, game version 1.2, 1.1, 1.0 or 0.9.6.5
 - BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.5.0 or later. CWAN installs both for you.
 
-Version 0.1.2 was tested in the game on each of these four.
+Version 0.2.0 was tested in the game on each of these four.
 
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
 The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). It was tested on game version 1.2 with ModdingToolkit 0.5.0. CWAN lists only the Steam version.
 
-## What happens
+## What happens in a tornado
 
 1. You get a warning, 40 seconds long. The sky darkens, the wind picks up, rain and thunder start, and air raid sirens sound all over the island.
 2. The tornado forms. That takes about a minute, or a minute and a half for a supertornado. It is dangerous already: the wind drags you from about half way on, and just before the funnel touches the ground it starts to lift. Aircraft are thrown as soon as they fly into what hangs from the cloud.
@@ -30,13 +30,19 @@ A normal tornado is about 145 to 325 m tall and throws you from 45 m up at most.
 
 **Flying:** planes and helicopters are taken too, parked or in the air: the wind hits them in blows that roll them and tear the nose round, harder the nearer they are. At the edge you can still turn away; close to the funnel you can't. Don't count on just flying past: the wind can draw a passing plane in. Inside you have no control: it whirls you round for 5 to 10 seconds, junk hits you, and it flings you out. Then try to save it. About one in three blows up in a normal tornado and one in two in a supertornado, fewer with a good pilot. A plane whose pilot does nothing usually crashes. You survive that. Parked ones with nobody inside usually end up wrecked. Fly above the funnel's top and you are safe. `config disasters aircraft 2` makes it rougher, `0` leaves aircraft alone.
 
-## The storm sea (unreleased)
+## The storm sea
 
-Not in a release yet. Rain and the game's storms, a tornado's storm among them, raise waves on the sea round the island, and clear weather lets it calm down. There is no button for it: the weather decides.
+Rain and the game's storms, a tornado's storm among them, raise waves on the sea round the island, and clear weather lets it calm down. There is no button for it: the weather decides, and a flood brings its own storm, with the waves you pick on its page.
 
 Nothing but the water moves a boat: its height, slope and speed. Big boats feel heavy and move less than the water. A steep wave from the side can roll a boat over, and an empty one that lies upside down turns up again after a while. A boat that a tornado or another mod has claimed is left to it.
 
+**Big waves on land:** the storm's big waves now run in over flooded land. The deeper the water the higher they are, houses hold them back until the crest goes over the roof, and in a big flood the streets get the full sea.
+
 **People float** in these waves, on this PC's players. You ride them, breakers dunk you, and in a disaster's sea one can now and then drown you. The stick swims at less than half walking speed, someone knocked out wakes after a few seconds in the water or on a deck (longer while holding on to something), and a swimmer at a hull gets "Climb aboard" from any side, on the game's interact key. In calm water you sink as in the game, and `waveswim 0` makes that so in waves too. Loose things that float near you ride along.
+
+**Climbing out:** a swimmer gets onto a ledge up to about 1.25 m over the water. Face it and jump or grab; holding the button or pressing a moment early works too, and a fixed ledge offers "Climb out". Tired swimmers can as well. `climbreach` sets the height, `waveclimb 0` turns it off.
+
+**Swimming:** a swimmer does a front crawl when moving, treads water when still and swims breaststroke under water, slower when tired. The speed is the same as without. `swimpose 0` turns it off; `swimlean`, `swimrate` and `swimarms` change how it looks.
 
 **The sea plane rides the waves too.** It climbs and leans with them, takes off from them and lands on them, and an empty one is held and anchored like a boat. In a full storm the waves can turn an empty one over, again and again.
 
@@ -50,15 +56,45 @@ It follows the world's "Disasters on in this world" switch and stays off in onli
 
 Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Disasters**.
 
-- **Summon tornado**
-- **Summon supertornado**
-- **Stop all** ends every tornado over a few seconds.
+- **Tornado**
+- **Supertornado**
+- **Flood**
+- **Stop all** ends every tornado over a few seconds, and a flood over about half a minute (from the mountain's height, a bit over a minute).
 
-If a button is greyed out, the text under it says why. It works anywhere on the island and the sea round it, but not in a cave or a closed room.
+You can summon a new flood while the last one goes down, during **Stop all** too. It goes on from the water's level: a higher one rises again after 20 seconds of warning, a lower one goes down to its own height and stays.
 
-In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`.
+**Tornado**, **Supertornado** and **Flood** each open a page. **Start** is its first row, so two presses summon one as before. The rows under it set up this one summon, with left and right:
 
-Tornados also come by themselves, in free roam and during many jobs. So do supertornados and floods, floods never during a job (in the next release).
+| Page | Rows |
+|---|---|
+| Tornado, supertornado | Size; How many (up to "Most tornados at once"); Stays (at least how long) |
+| Flood | How high; Waves (Low, Normal, Huge); Water rises (Slow, Normal, Fast); Stays high (1.5 to 10 minutes) |
+
+A flood is named by the place it reaches:
+
+| Height | What goes under |
+|---|---|
+| Beach (small) | The resort and the docks. The city stays dry |
+| City (medium) | Over the first floors in the city. The village goes under |
+| Farm (big) | Up to the farm. Only towers stick out |
+| Mountain (huge) | Nearly the whole island: the snow village and the peak stay dry. About 17 minutes. Only when you ask for it |
+| Random | Mostly City, sometimes Farm, never only the beach |
+
+Each flood comes out a bit higher or lower: a height is a range, not one line on the walls.
+
+Your picks stay until you close the game, **Back to normal** clears them, and each player in split screen has their own. They don't change the world's settings, or the disasters that come by themselves.
+
+If a button is greyed out, the text under it says why. Both work on the island and the sea round it. A tornado can't be summoned in a cave or a closed room. A flood can.
+
+In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`, and `flood`.
+
+Tornados and supertornados also come by themselves, in free roam and during many jobs. Floods come by themselves too, but never during a job.
+
+## In a flood
+
+A minute of warning, then the sea rises, stays high for a while and goes down again. Climb, get on a roof or take a boat. Swimmers tire after 40 seconds in a flood's water (a setting); holding on to something or standing rests you.
+
+Cars, planes and helicopters lose their drive while they float or are under water, and have it again half a second after they are out. Boats, sea planes and the flying car drive on. Afterwards the streets are left with mud and litter, which gets cleaned up over time, and things that drifted off are brought back.
 
 ## How often they come
 
@@ -103,6 +139,11 @@ Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
 | Most tornados at once | 5 | 1 to 5, supertornados included |
 | Supertornados | on | Off: no supertornados, not even from the button |
 | Air raid sirens | on | Off: the warning comes without sirens |
+| Floods | on | Off: no floods, not even from the button |
+| Flood size | Random | Random, Beach (small), City (medium) or Farm (big), see above |
+| Flood length | 1 | 0.5 to 2. 1 is about 12 minutes from the sirens to dry land |
+| Swimming in a flood | 40 s | How long you swim before you tire: 20 to 120 s, or never tired |
+| Floating things | Normal | Normal, Few or None. Fewer is lighter on a slow PC |
 
 ## Fine-tuning
 
@@ -128,7 +169,7 @@ These are for all your worlds on this PC. Each one for tornados is a multiplier,
 
 ## Your save
 
-The mod backs up your world before the first tornado each time you load it. The backup goes to `CWAN-backups`, next to your saves. A new world that was never saved has nothing to back up yet, so that happens at its first save.
+The mod backs up your world before the first disaster, tornado or flood, each time you load it. The backup goes to `CWAN-backups`, next to your saves. A new world that was never saved has nothing to back up yet, so that happens at its first save.
 
 ## Known limits
 
@@ -139,7 +180,11 @@ The mod backs up your world before the first tornado each time you load it. The 
 - Some things are left alone on purpose, such as puzzle pieces, money and finds.
 - Buildings are not damaged.
 - You can still see the storm from inside, through windows and doors.
-- With the Cheats Menu's "No knockout" on, a tornado never moves you.
+- After a flood a few loose props may be missing or moved until the game brings them back.
+- You can't climb out of the water while you hold something.
+- If you drown very deep, coming back can take over a minute.
+- A boat left hanging in the air with nobody near is put back where it belongs, or set down.
+- With the Cheats Menu's "No knockouts" on, a tornado still lifts and throws you. You are not knocked out: you go limp while it has you and get up when you land.
 
 ## Building
 

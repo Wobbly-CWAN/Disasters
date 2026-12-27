@@ -12,7 +12,7 @@ namespace Disasters
         private static readonly Pace[] Paces = { Pace.Off, Pace.VeryRare, Pace.Rare, Pace.Sometimes, Pace.Often, Pace.VeryOften };
 
         private static readonly Disasters.Flood.FloodSize[] FloodSizes =
-            { Disasters.Flood.FloodSize.Random, Disasters.Flood.FloodSize.Small, Disasters.Flood.FloodSize.Medium, Disasters.Flood.FloodSize.Big };
+            { Disasters.Flood.FloodSize.Random, Disasters.Flood.FloodSize.Beach, Disasters.Flood.FloodSize.Medium, Disasters.Flood.FloodSize.Big };
 
         private static readonly FloatingThings[] FloatingChoices = { FloatingThings.Normal, FloatingThings.Few, FloatingThings.None };
 
@@ -84,11 +84,11 @@ namespace Disasters
             MostAtOnce = File.Bind("Tornados", "MostTornados", 5, mostHelp, new AcceptableValueRange<int>(1, 5));
             const string floodsHelp = "Off: no floods at all, not even from the button. " +
                 "To keep the button but never get one by itself, set Chance of a flood to 0.";
-            const string sizeHelp = "Small: over your head in the city's streets. Medium: over its first floors. Big: up to the farm. " +
-                "The village lies lower and goes under in all of them. Random: mostly small.";
+            const string sizeHelp = "Beach: the resort and the docks. City: over the first floors, the village goes under. " +
+                "Farm: up to the farm, only towers stick out. Random: mostly the city's streets, never only the beach.";
             const string lengthHelp = "1 is about 12 minutes from the sirens to dry land.";
             const string swimHelp = "How long you can swim before you tire. Holding on to something or standing rests you.";
-            const string floatingHelp = "Cars, crates and other things that float in a flood. Fewer is lighter on a slow PC.";
+            const string floatingHelp = "Cars, crates, paper and other things that float in a flood. Fewer is lighter on a slow PC and leaves less behind.";
             Floating = File.Bind("Flood", "FloatingThings", FloatingThings.Normal, floatingHelp);
             Floods = File.Bind("Flood", "Floods", true, floodsHelp);
             FloodSize = File.Bind("Flood", "Size", Disasters.Flood.FloodSize.Random, sizeHelp);
@@ -121,7 +121,7 @@ namespace Disasters
                 page.Header("Flood");
                 page.Toggle("Floods", Floods);
                 page.Note(floodsHelp);
-                page.Choice("Flood size", FloodSize, FloodSizes);
+                page.Choice("Flood size", FloodSize, FloodSizes, FloodTexts.SizeName);
                 page.Note(sizeHelp);
                 page.Slider("Flood length", FloodLength, 0.5f, 2f);
                 page.Note(lengthHelp);
@@ -132,10 +132,13 @@ namespace Disasters
             });
         }
 
-        /// <summary>Once per world: a player's own choice from before becomes the nearest new level. The default needs nothing.</summary>
+        /// <summary>A player's own choices from before become the nearest new ones: the flood size always, as Small can't be
+        /// picked any more, and how often disasters come once per world. The default needs nothing.</summary>
         internal static void CarryOver()
         {
-            if (!File.IsLoaded || !File.CanEdit || Carried.Value || Old.Value == Frequency.Sometimes) return;
+            if (!File.IsLoaded || !File.CanEdit) return;
+            if (FloodSize.Value == Disasters.Flood.FloodSize.Small) FloodSize.Value = FloodChoice.CarriedOver(FloodSize.Value);
+            if (Carried.Value || Old.Value == Frequency.Sometimes) return;
             HowOften.Value = OldPace.From(Old.Value);
             Carried.Value = true;
         }

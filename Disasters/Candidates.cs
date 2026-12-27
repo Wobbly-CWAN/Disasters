@@ -158,7 +158,6 @@ namespace Disasters
             {
                 facts.Vehicle = true;
                 facts.Occupied = Occupied(vehicle);
-                facts.NoKnockout = facts.Occupied && PlayerCatch.NoKnockout.On(now);
                 // The game's own pin of a parked vehicle reads as locked too, until our hold has taken it off.
                 facts.Locked = ObjectCatch.Holding(vehicle) && vehicle.IsLockedMovement();
                 facts.Traffic = TrafficDriver(vehicle);

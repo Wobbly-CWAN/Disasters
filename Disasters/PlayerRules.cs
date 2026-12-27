@@ -23,12 +23,12 @@ namespace Disasters
         /// <summary>The hip.</summary>
         internal V3 Position;
         internal bool Seated, Dead, InCutscene, Locked, KnockedOut, Grounded;
-        /// <summary>The Cheats Menu's "No knockout" is on: nothing ever moves them.</summary>
-        internal bool NoKnockout;
         /// <summary>They are walking or running by their own input.</summary>
         internal bool Moving;
         /// <summary>Another mod holds them.</summary>
         internal bool Claimed;
+        /// <summary>The raised or stormy sea carries them.</summary>
+        internal bool Afloat;
     }
 
     internal struct PlayerMove
@@ -41,6 +41,8 @@ namespace Disasters
         internal bool Grabbed;
         /// <summary>A tornado would have reached them, but they are sheltered.</summary>
         internal bool Skipped;
+        /// <summary>Why a tornado that reaches them leaves them alone, for the log; null when it doesn't.</summary>
+        internal string Kept;
     }
 
     /// <summary>One local player's state. Nothing is shared between players.</summary>
@@ -54,6 +56,9 @@ namespace Disasters
         internal int Throws;
         /// <summary>The signal that last said "sheltered"; null once they are out.</summary>
         internal string Why;
+        /// <summary>What the log was told: why they are left alone, and that the wind pulls them.</summary>
+        internal string Kept = null;
+        internal bool Pulled = false;
         internal readonly Rng Luck;
         /// <summary>The way round what is over or beside them; new with each lift.</summary>
         internal Climb Way;
@@ -71,6 +76,41 @@ namespace Disasters
         {
             if (signal != null) { Sheltered = true; Why = signal; _uncovered = 0; }
             else if (++_uncovered >= 2) { Sheltered = Told = false; Why = null; }
+        }
+    }
+
+    internal enum LimpDo { Hold, Rise, Forget }
+
+    /// <summary>For one a tornado took whose knockout was refused (another mod's "no knockouts"): held limp by the game's own
+    /// voluntary ragdoll while it has them, and up at once when they are down or let go.</summary>
+    internal sealed class LimpRules
+    {
+        /// <summary>After the throw, before being down counts: the throw has to move them first.</summary>
+        internal const double Soonest = 0.3, Settle = 0.25, Latest = 20;
+        /// <summary>How far under the hip ground counts as theirs, and the speed under which they lie wherever it is.</summary>
+        internal const float Reach = 1.5f;
+        private const double Still = 0.7, Rising = 0.5, Dropping = -4;
+        private double _loose = -1, _down = -1;
+
+        internal static bool Down(bool afloat, bool groundUnder, double up, double speed) =>
+            afloat || speed < Still || groundUnder && up <= Rising && up >= Dropping;
+
+        /// <param name="knockedOut">By the game itself, as when the other mod's rule went off in the air.</param>
+        internal LimpDo Step(PlayerState state, PlayerFacts f, bool knockedOut, bool down, double now)
+        {
+            // The game's own knockout or death takes it from here.
+            if (knockedOut || f.Dead) return LimpDo.Forget;
+            if (state == PlayerState.Lifted)
+            {
+                _loose = _down = -1;
+                return LimpDo.Hold;
+            }
+            if (f.InCutscene || f.Seated || f.Claimed) return LimpDo.Rise;
+            if (_loose < 0) _loose = now;
+            if (now - _loose >= Latest) return LimpDo.Rise;
+            if (!down || now - _loose < Soonest) _down = -1;
+            else if (_down < 0) _down = now;
+            return _down >= 0 && now - _down >= Settle ? LimpDo.Rise : LimpDo.Hold;
         }
     }
 
@@ -103,12 +143,6 @@ namespace Disasters
         internal static PlayerMove Step(PlayerEntry e, PlayerFacts f, IReadOnlyList<Pulling> running, double now, Func<bool> knockout)
         {
             var move = default(PlayerMove);
-            if (f.NoKnockout)
-            {
-                // Switched on in mid-air, they are let go with no throw.
-                if (e.State == PlayerState.Lifted) e.State = PlayerState.Free;
-                return move;
-            }
             if (e.State == PlayerState.Thrown)
             {
                 if (now < e.RestUntil) return move;
@@ -127,8 +161,7 @@ namespace Disasters
                 double inner = Catch.LiftRadius(CatchKind.Player, t);
                 double drag = Math.Max(inner, Catch.PullRadius(CatchKind.Player, t)), reach = Math.Max(drag, Catch.WindRadius(t));
                 double d = Catch.Distance(t, f.Position), hold = Catch.Hold(d, inner, drag);
-                // Farther down a hillside the farther off, or it would reach nobody below it.
-                if (f.Position.Y < t.Foot.Y - Catch.Below(d) || f.Position.Y > t.Foot.Y + t.Top) continue;
+                if (!AtItsHeight(t, f, d)) continue;
                 // The wind counts only where nothing drags.
                 if (hold <= 0 && d <= reach && running[i].Gust > 0) hold = 1e-3 * (1 - d / reach);
                 if (hold <= deepest) continue;
@@ -151,9 +184,10 @@ namespace Disasters
                 if (now < e.RetryAt) return move;
                 if (!f.KnockedOut && !knockout())
                 {
-                    // "No knockout", or the game's own pause: they aren't moved at all.
+                    // The game's own pause, or it has their pose locked: they aren't moved at all.
                     e.RetryAt = now + Retry;
                     e.RefusedUntil = now + RefusedFor;
+                    move.Kept = "the game refused the knockout";
                     return move;
                 }
                 e.State = PlayerState.Lifted;
@@ -167,9 +201,14 @@ namespace Disasters
                 move.Grabbed = true;
                 return move;
             }
-            if (now >= e.RefusedUntil && (f.Grounded || f.Moving) && !f.KnockedOut) move.Act = PlayerAct.Outer;
+            if (now >= e.RefusedUntil && (f.Grounded || f.Moving || f.Afloat) && !f.KnockedOut) move.Act = PlayerAct.Outer;
             return move;
         }
+
+        // Farther down a hillside the farther off, or it would reach nobody below it. A swimmer is on the water the foot
+        // stands on, however deep a trough they are in.
+        private static bool AtItsHeight(Twister t, PlayerFacts f, double d) =>
+            (f.Afloat || f.Position.Y >= t.Foot.Y - Catch.Below(d)) && f.Position.Y <= t.Foot.Y + t.Top;
 
         private const double LightAccel = 3;
 
@@ -178,8 +217,8 @@ namespace Disasters
         /// <param name="level">The gust now times the warning's breeze.</param>
         internal static V3 LightPush(PlayerEntry e, PlayerFacts f, Twister ring, double level)
         {
-            if (f.NoKnockout || f.Seated || f.Dead || f.InCutscene || f.Locked || f.Claimed || f.KnockedOut || e.Sheltered
-                || e.State != PlayerState.Free || !(f.Grounded || f.Moving) || Borders.Outside(f.Position)) return default;
+            if (f.Seated || f.Dead || f.InCutscene || f.Locked || f.Claimed || f.KnockedOut || e.Sheltered
+                || e.State != PlayerState.Free || !(f.Grounded || f.Moving || f.Afloat) || Borders.Outside(f.Position)) return default;
             return Catch.WindWay(ring, f.Position) * (LightAccel * Math.Min(1, level) * Catch.WindShare(ring, Catch.Distance(ring, f.Position)));
         }
 

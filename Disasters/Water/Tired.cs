@@ -28,13 +28,30 @@ namespace Disasters.Water
             return 1;
         }
 
-        internal static void Clear() => Swimmers.Clear();
+        private static double _limit;
+
+        /// <summary>0 to 1, how tired the swimming looks; 0 for anyone unknown.</summary>
+        internal static double Weary(PlayerCharacter character)
+        {
+            int id = character.GetInstanceID();
+            foreach (var swimmer in Swimmers.Values)
+                if (swimmer.Character == id) return swimmer.Clock.Weary(_limit);
+            return 0;
+        }
+
+        internal static void Clear()
+        {
+            Swimmers.Clear();
+            Weather.ModSea.Weary = null;
+        }
 
         /// <summary>Once a physics step.</summary>
         /// <param name="limit">Seconds of swimming; 0 is never tired.</param>
         /// <param name="say">Told of a swimmer who is getting tired (false), and of one about spent (true).</param>
         internal static void Step(float seconds, double limit, Action<ModPlayer, bool> say)
         {
+            _limit = limit;
+            Weather.ModSea.Weary = Weary;
             foreach (var player in Net.LocalPlayers)
             {
                 var controller = ModInterop.As<PlayerController>(player.GameController);

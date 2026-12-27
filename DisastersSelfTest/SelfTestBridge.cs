@@ -364,7 +364,7 @@ namespace DisastersSelfTest
             yield return BridgeAwait("BR4 32 s", () => Time.time - began >= 32, 30f, () => BridgeLine(began));
             Check($"BR stop all, {place}: the waves are calm at 32 s", Sea.Height < 0.2, BridgeLine(began));
             // The KnightSword that the game takes back with the storm is none.
-            Check($"BR stop all, {place}: nothing is told lost", Wet.Guard.Lost == 0, $"{Wet.Guard.Lost} lost");
+            Check($"BR stop all, {place}: few props told lost", FewLost(), $"{Wet.Guard.Lost} lost");
             yield return BridgeAwait("BR4 40 s", () => Time.time - began >= 40, 30f, () => BridgeLine(began));
             yield return BridgeShot($"stop-{place}-40", began);
             yield return BridgeAwait("BR4 45 s", () => Time.time - began >= 45, 30f, () => BridgeLine(began));

@@ -23,9 +23,83 @@ internal static class PlayerTests
         B76();
         B77();
         AtTheEdge();
-        NoKnockout();
         ClaimedElsewhere();
         Occupied();
+        Swimmers();
+    }
+
+    // In a flood (B700 to B707): floating counts as standing for the pull, and a rule that keeps them safe is told.
+    private static void Swimmers()
+    {
+        var t = Twisting(45);
+        double inner = Catch.LiftRadius(CatchKind.Player, t), drag = Catch.PullRadius(CatchKind.Player, t);
+        var afloat = new PlayerFacts { Position = new V3((inner + drag) / 2, 1, 0), Afloat = true };
+        var hanging = afloat;
+        hanging.Afloat = false;
+        PlayerMove Step(PlayerFacts f, PlayerEntry e = null, Func<bool> knockout = null) =>
+            PlayerRules.Step(e ?? new PlayerEntry(700), f, One(t), 0, knockout ?? (() => true));
+
+        _check("B700 afloat and still in the drag: pulled; in the air there, not",
+               Step(afloat).Act == PlayerAct.Outer && Step(hanging).Act == PlayerAct.Nothing, $"{Step(afloat).Act}, {Step(hanging).Act}");
+
+        var close = afloat;
+        close.Position = new V3(inner / 2, 1, 0);
+        var taken = Step(close);
+        _check("B701 afloat inside the lift ring: lifted", taken.Act == PlayerAct.Lift && taken.Grabbed, $"{taken.Act}");
+
+        var down = afloat;
+        down.KnockedOut = true;
+        var claimed = afloat;
+        claimed.Claimed = true;
+        var seated = afloat;
+        seated.Seated = true;
+        var roofed = new PlayerEntry(702);
+        roofed.Read("a roof");
+        _check("B702 afloat but knocked out, sheltered, claimed or seated: not pulled",
+               new[] { Step(down), Step(afloat, roofed), Step(claimed), Step(seated) }.All(m => m.Act == PlayerAct.Nothing), "");
+
+        double Closed(bool water)
+        {
+            var e = new PlayerEntry(703);
+            var p = new V3(45, 1, 0);
+            var v = default(V3);
+            for (int step = 0; step < 100; step++)
+            {
+                var facts = new PlayerFacts { Position = p, Afloat = true };
+                var a = default(V3);
+                if (PlayerRules.Step(e, facts, One(t), step * Dt, () => true).Act == PlayerAct.Outer)
+                    a = Catch.Outer(CatchKind.Player, t, p, v, G);
+                if (water)
+                {
+                    var w = Disasters.Weather.PeopleRules.Push(0.7, default, 0, new Disasters.Weather.V3(v.X, 0, v.Z), G);
+                    a += new V3(w.X, 0, w.Z);
+                }
+                v += a.Flat * Dt;
+                p += v * Dt;
+            }
+            return 45 - Catch.Distance(t, p);
+        }
+        double dry = Closed(false), wet = Closed(true);
+        _check("B703 still water takes little of the pull: 85 % and 8 m or more in 2 s", wet >= 0.85 * dry && wet >= 8,
+               $"{wet:F1} m against {dry:F1} m");
+
+        var trough = new PlayerFacts { Position = new V3(5, -8, 0), Afloat = true };
+        var under = trough;
+        under.Afloat = false;
+        under.Grounded = true;
+        _check("B704 afloat in a trough under the foot: lifted; on land that low, not",
+               Step(trough).Act == PlayerAct.Lift && Step(under).Act == PlayerAct.Nothing, $"{Step(trough).Act}, {Step(under).Act}");
+
+        var refused = Step(new PlayerFacts { Position = new V3(5, 1, 0), Grounded = true }, knockout: () => false);
+        _check("B706 a refused knockout moves nobody, and says why",
+               refused.Act == PlayerAct.Nothing && refused.Kept != null && refused.Kept.Contains("refused"), $"{refused.Act}, '{refused.Kept}'");
+
+        var ring = Warning.Ring(new Twister { Height = 0.6 * 78 }, TornadoPlan.Summon(7, TornadoKind.Normal, new Point2(0, 0), 0, height: 78));
+        var still = new PlayerFacts { Position = new V3(60, 1, 0), Afloat = true };
+        var light = PlayerRules.LightPush(new PlayerEntry(707), still, ring, 1);
+        _check("B707 the warning pushes a still swimmer a little",
+               light.Length > 0 && light.Length <= 3.01,
+               $"{light.Length:F2} m/s2");
     }
 
     private static void Occupied()
@@ -51,51 +125,7 @@ internal static class PlayerTests
             && push.Y <= 0.6 * G + 1e-9 && push.Y > 0, $"{push.Flat.Length:F1} m/s2 sideways, {push.Y:F1} up");
     }
 
-    private static void NoKnockout()
-    {
-        var said = new List<string>();
-        var rule = new NoKnockoutRule(() => typeof(FakeCheats), said.Add);
-        FakeCheats.Value = false;
-        FakeCheats.Asked = 0;
-        bool off = rule.On(0);
-        FakeCheats.Value = true;
-        bool cached = rule.On(0.9), on = rule.On(1.0);
-        _check("No knockout is read from the Cheats Menu's class, once a second",
-            !off && !cached && on && FakeCheats.Asked == 2 && said.Count == 0, $"off {off}, at 0.9 s {cached}, at 1 s {on}, {FakeCheats.Asked} asks");
-
-        foreach (var (name, find) in new (string, Func<Type>)[]
-                 {
-                     ("not installed", () => null), ("no such method", () => typeof(string)),
-                     ("no such rule", () => typeof(FakeOtherCheats)), ("the lookup throws", () => throw new TypeLoadException("gone")),
-                     ("the rule throws", () => typeof(FakeBrokenCheats)),
-                 })
-        {
-            said.Clear();
-            rule.Rules = find;
-            bool any = rule.On(0) | rule.On(1.5) | rule.On(3);
-            _check($"No knockout with {name}: off, logged once", !any && said.Count == 1, $"{said.Count} lines");
-        }
-
-        // Every place round a tornado, the outer ring first, without one knockout ever tried.
-        int acts = 0, tries = 0;
-        foreach (double height in new[] { 25.0, 45, 160 })
-        {
-            var t = Twisting(height);
-            var e = new PlayerEntry(1);
-            for (double d = Catch.PullRadius(CatchKind.Player, t) + 2, now = 0; d > 0; d -= 0.5, now += Dt)
-                if (PlayerRules.Step(e, new PlayerFacts { Position = new V3(d, 1, 0), Grounded = true, NoKnockout = true }, One(t), now,
-                                     () => { tries++; return true; }).Act != PlayerAct.Nothing) acts++;
-        }
-        _check("No knockout: never pushed, the outer ring included", acts == 0 && tries == 0, $"{acts} acts, {tries} knockouts tried");
-
-        var near = new PlayerFacts { Position = new V3(5, 1, 0), Grounded = true };
-        var up = Up(Twisting(45), near, out var air);
-        air.NoKnockout = true;
-        var move = PlayerRules.Step(up, air, One(Twisting(45)), 0.5, () => true);
-        _check("No knockout switched on in mid-air: let go", move.Act == PlayerAct.Nothing && up.State == PlayerState.Free, move.Act.ToString());
-    }
-
-    // Another mod holds them, or "No knockout" does: what that means for a claim of ours.
+    // Another mod holds them: what that means for a claim of ours.
     private static void ClaimedElsewhere()
     {
         int acts = 0, tries = 0, light = 0;
@@ -120,19 +150,6 @@ internal static class PlayerTests
         bool kept = carried.Act == PlayerAct.Lift && up.State == PlayerState.Lifted;
         var thrown = PlayerRules.Step(up, air, One(Twisting(45)), 100, () => true);
         _check("B380 claimed while already lifted: still carried and thrown", kept && thrown.Act == PlayerAct.Throw, $"{carried.Act}, then {thrown.Act}");
-
-        var protectedOne = new PlayerEntry(2);
-        bool lifted = false;
-        for (double d = 20, now = 0; d > 0; d -= 0.5, now += Dt)
-        {
-            PlayerRules.Step(protectedOne, new PlayerFacts { Position = new V3(d, 1, 0), Grounded = true, NoKnockout = true }, One(Twisting(45)), now, () => true);
-            lifted |= protectedOne.State == PlayerState.Lifted;
-        }
-        var aloft = Up(Twisting(45), near, out var off);
-        off.NoKnockout = true;
-        PlayerRules.Step(aloft, off, One(Twisting(45)), 0.5, () => true);
-        _check("B381 No knockout: never lifted, and free in the step it comes on in the air",
-               !lifted && aloft.State == PlayerState.Free, $"lifted {lifted}, then {aloft.State}");
     }
 
     private static Twister Twisting(double height, double x = 0, double z = 0) => new Twister
@@ -531,26 +548,4 @@ internal static class PlayerTests
         // Lands 1.13 s after the throw: along the edge is the first turn that stays inside.
         _check("B77 not past the line before the wall", edge.X + back.X * 1.13 <= Borders.Line, $"throw turned to ({back.X:F1}, {back.Z:F1})");
     }
-}
-
-// Stand-ins for the Cheats Menu's internal class, and for ways it could have changed.
-internal enum FakeRule { InfiniteMoney, NoTimeLimits, NoKnockout }
-
-internal static class FakeCheats
-{
-    internal static bool Value;
-    internal static int Asked;
-    internal static bool On(FakeRule rule) { Asked++; return Value && rule == FakeRule.NoKnockout; }
-}
-
-internal enum FakeOtherRule { InfiniteMoney }
-
-internal static class FakeOtherCheats
-{
-    internal static bool On(FakeOtherRule rule) => rule == FakeOtherRule.InfiniteMoney;
-}
-
-internal static class FakeBrokenCheats
-{
-    internal static bool On(FakeRule rule) => throw new InvalidOperationException("not ready: " + rule);
 }

@@ -15,6 +15,9 @@ namespace Disasters.Water
         /// <summary>The line this step brings: 0 none, 1 getting tired, 2 about spent. Each once until rested.</summary>
         internal int Says { get; private set; }
 
+        /// <summary>How tired the swimming looks: 0 until the warning, 0.5 when the lift starts to go, 1 when it is gone.</summary>
+        internal double Weary(double limit) => limit <= 0 ? 0 : Math.Max(0, Math.Min(1, (For - (limit - Warns)) / (Warns + Fade)));
+
         /// <param name="resting">Holds something, sits, is in a dry place or dead.</param>
         /// <param name="limit">Seconds of swimming; 0 is never tired.</param>
         /// <returns>How much of the sea's lift is left, 0 to 1.</returns>

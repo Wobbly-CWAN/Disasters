@@ -14,7 +14,7 @@ namespace Disasters.Flood
         private sealed class Request
         {
             internal uint Seed;
-            internal FloodSize Size;
+            internal FloodWish Wish;
             internal double Fast;
             internal ModPlayer Presser;
         }
@@ -23,6 +23,8 @@ namespace Disasters.Flood
 
         private static Request _asked;
         private static FloodRun _run;
+        /// <summary>The storm the run has last asked of the sea.</summary>
+        private static double? _blows;
         private static StormAgain _storm;
         private static bool _siren, _failed, _onJob;
         private static Vector3 _from;
@@ -47,6 +49,14 @@ namespace Disasters.Flood
         internal static int Begun { get; private set; }
         /// <summary>No flood can be held in this world any more.</summary>
         internal static bool Broken => _failed || HighWater.Failed;
+        /// <summary>The next one would start from the water's level: the sea goes down and nothing is put back yet.</summary>
+        internal static bool GoesOn => _run != null && _run.GoesDown && HighWater.On && HighWater.Putting == null;
+
+        /// <summary>The sea as the next one would find it, or null.</summary>
+        internal static FloodStart? Now =>
+            GoesOn ? new FloodStart(Weather.ModSea.Level, _run.Stopped != FloodStop.None ? HighWater.StopSpeed : _run.Speed)
+                   : (FloodStart?)null;
+
         /// <summary>Why the last summon started nothing, or null.</summary>
         internal static string LastRefusal { get; private set; }
 
@@ -79,7 +89,8 @@ namespace Disasters.Flood
         private static FloodFacts Facts(ModPlayer presser) => new FloodFacts
         {
             Active = Settings.ActiveHere, Online = OnlineGate.Allows(out var reason) ? null : reason ?? "Not in this online game",
-            Island = ModWorld.Kind == WorldKind.Island, Floods = Settings.Floods.Value, Failed = _failed || HighWater.Failed,
+            Island = ModWorld.Kind == WorldKind.Island, Floods = Settings.Floods.Value,
+            Failed = _failed || HighWater.Failed || Weather.ModSea.Failed, GoingDown = _asked == null && _run != null && _run.GoesDown,
             Mapped = Weather.ModSea.Mapped, Live = Live, PuttingBack = HighWater.Putting != null || _run != null && _run.Phase == FloodPhase.After,
             HighWaterOn = HighWater.On, Asked = presser != null, Player = presser != null ? Engine.Read(presser) : default,
         };
@@ -87,12 +98,20 @@ namespace Disasters.Flood
         internal static bool Start(uint seed)
         {
             if (!CanStart(out _)) return false;
-            Ask(seed, Settings.FloodSize.Value, 1, null);
+            Ask(seed, AsSet(Settings.FloodSize.Value), 1, null);
             return true;
         }
 
-        /// <summary>A flood a player asked for. It begins in the next physics step.</summary>
-        internal static bool Summon(ModPlayer presser, uint? seed = null, FloodSize? size = null, double fast = 1)
+        /// <summary>The world's own flood, of this size.</summary>
+        private static FloodWish AsSet(FloodSize size) =>
+            new FloodWish { Size = size, Length = Settings.FloodLength.Value, High = FloodPlan.High, Waves = 2 };
+
+        /// <summary>A flood a player asked for, as the world has it but for the size. It begins in the next physics step.</summary>
+        internal static bool Summon(ModPlayer presser, uint? seed = null, FloodSize? size = null, double fast = 1) =>
+            Summon(presser, AsSet(size ?? Settings.FloodSize.Value), seed, fast);
+
+        /// <summary>The same with everything about it chosen.</summary>
+        internal static bool Summon(ModPlayer presser, FloodWish wish, uint? seed = null, double fast = 1)
         {
             LastRefusal = null;
             var refusal = Refusal(presser);
@@ -104,19 +123,23 @@ namespace Disasters.Flood
                 ModMenu.Refresh();
                 return false;
             }
-            Ask(seed ?? (uint)DateTime.UtcNow.Ticks, size ?? Settings.FloodSize.Value, fast, presser);
+            Ask(seed ?? (uint)DateTime.UtcNow.Ticks, wish, fast, presser);
             return true;
         }
 
-        private static void Ask(uint seed, FloodSize size, double fast, ModPlayer presser)
+        private static void Ask(uint seed, FloodWish wish, double fast, ModPlayer presser)
         {
-            _asked = new Request { Seed = seed, Size = size, Fast = fast, Presser = presser };
+            _asked = new Request { Seed = seed, Wish = wish, Fast = fast, Presser = presser };
+            // The last one's put-back ends first, in a few physics steps.
+            if (HighWater.Putting != null) HighWater.Enough();
             ModMenu.Refresh();
         }
 
         private static void Begin()
         {
             var asked = _asked;
+            // Before anything in the world changes; once per loaded world, whichever disaster comes first.
+            ObjectCatch.BackupOnce();
             if (!HighWater.Begin(at => Weather.ModSea.Depth(at.x, at.z) > 0.05, out var why, asked.Seed))
             {
                 _asked = null;
@@ -126,31 +149,63 @@ namespace Disasters.Flood
                 ModMenu.Refresh();
                 return;
             }
-            var plan = new FloodPlan(asked.Seed, asked.Size, Settings.FloodLength.Value);
+            var wish = asked.Wish;
+            Started(asked, new FloodPlan(asked.Seed, wish.Size, wish.Length, wish.High, wish.Waves), false);
+        }
+
+        // The sea is still up: only the run is replaced. High water stays on with all it remembers.
+        private static void TakeOver()
+        {
+            var asked = _asked;
+            // Read first: going on ends the stop whose speed it is.
+            var now = Now;
+            if (now == null || !HighWater.Resume())
+            {
+                _asked = null;
+                Plugin.Write.LogInfo("no flood: the water can't go on from here");
+                ModMenu.Refresh();
+                return;
+            }
+            var wish = asked.Wish;
+            Started(asked, new FloodPlan(asked.Seed, wish.Size, wish.Length, wish.High, wish.Waves, now), true);
+        }
+
+        /// <param name="again">It takes over from the one before.</param>
+        private static void Started(Request asked, FloodPlan plan, bool again)
+        {
+            var wish = asked.Wish;
+            var from = again ? $"goes on from {Weather.ModSea.Level:F1} at {plan.RateAt(0):F2} m/s, " : "";
             // Before there is a run: its own warning would count as one that is on.
-            _siren = Sirens.Free;
+            _siren = plan.WarningTime > 0 && Sirens.Free;
             _from = (asked.Presser?.Position ?? Net.LocalPlayers.Select(p => p.Position).FirstOrDefault(p => p.HasValue)) ?? Vector3.zero;
             _run = new FloodRun(plan, asked.Fast);
             Begun++;
             // The road: planks and crates come from a few decimetres of water in the street.
             HighWater.DebrisFrom = plan.Streets - 0.5;
-            _rateAt = Time.fixedTime;
-            _rateLevel = Weather.ModSea.Level;
+            if (!again)
+            {
+                _rateAt = Time.fixedTime;
+                _rateLevel = Weather.ModSea.Level;
+            }
             _asked = null;
             _storm = default;
             _onJob = Jobs.Now() != JobKind.None;
             _nextLook = 0f;
-            Known.Clear();
+            if (!again) Known.Clear();
             foreach (var player in Net.LocalPlayers) Known.Add(player.NetworkId);
-            SafeGround.Need = plan.Peak;
-            Weather.ModSea.Ask(2);
+            SafeGround.Need = Math.Max(plan.Peak, Weather.ModSea.Level);
+            _blows = plan.Storm(0);
+            Weather.ModSea.Ask(_blows);
             Weather.ModSea.Swim = Tired.Lift;
             Storm.Request();
-            All(_siren && Sirens.Audible ? FloodTexts.WarningSirens : FloodTexts.WarningQuiet);
-            Plugin.Write.LogInfo($"flood: {plan.Size}, seed {asked.Seed}, peak {plan.Peak:F1}, " +
-                $"length {Settings.FloodLength.Value:F2}{(asked.Fast > 1 ? $", x{Math.Min(asked.Fast, FloodRun.MostFast):F0} after the warning (testing)" : "")}; " +
+            bool heard = _siren && Sirens.Audible;
+            All(!again ? heard ? FloodTexts.WarningSirens : FloodTexts.WarningQuiet
+                : plan.Lowers ? FloodTexts.Lower : heard ? FloodTexts.AgainSirens : FloodTexts.Again);
+            Plugin.Write.LogInfo($"flood: {from}{plan.Size}, seed {asked.Seed}, peak {plan.Peak:F1}, " +
+                $"length {wish.Length:F2}, stays {plan.Stay:F0} s, waves {plan.Waves:F1}{(asked.Fast > 1 ? $", x{Math.Min(asked.Fast, FloodRun.MostFast):F0} after the warning (testing)" : "")}; " +
                 string.Join(", ", new[] { FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall, FloodPhase.After }
-                    .Select(p => $"{p} at {plan.Begins(p):F0} s")) + (_siren ? "; with sirens" : ""));
+                    .Select(p => $"{p} at {plan.Begins(p):F0} s")) + (_siren ? "; with sirens" : "")
+                + (again ? $"; {Guard.Count} things remembered" : ""));
             ModMenu.Refresh();
         }
 
@@ -161,7 +216,13 @@ namespace Disasters.Flood
         {
             try
             {
-                if (_asked != null) Begin();
+                if (_run != null && !HighWater.On) Over();
+                if (_asked != null)
+                {
+                    if (_run == null) Begin();
+                    else if (HighWater.Putting == null) TakeOver();
+                    // Else the last one's put-back ends first.
+                }
                 if (_run == null) return;
                 if (!HighWater.On)
                 {
@@ -173,7 +234,16 @@ namespace Disasters.Flood
                 // Our own storm stays in the sky through High, and alone would hold the sea up.
                 bool stopped = _run.Stopped != FloodStop.None;
                 bool tornado = Engine.Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue);
-                Weather.ModSea.Settle((stopped || _run.Phase >= FloodPhase.High) && Storm.State == StormState.Ours && !tornado, stopped ? 30 : 0);
+                // With less than the storm's own waves chosen, the storm in the sky would hold them up.
+                bool own = _run.Age >= _run.Plan.WavesUntil || _run.Plan.Waves < 2;
+                Weather.ModSea.Settle((stopped || own) && Storm.State == StormState.Ours && !tornado, stopped ? 30 : 0);
+                // Not once it is stopped: that has handed the waves back for good.
+                var blows = _run.Plan.Storm(_run.Age);
+                if (!stopped && blows != _blows)
+                {
+                    _blows = blows;
+                    Weather.ModSea.Ask(blows);
+                }
                 if (_run.Stopped == FloodStop.None && _run.Phase < FloodPhase.After) HighWater.Level(_run.Plan.LevelAt(_run.Age));
                 float past = Time.fixedTime - _rateAt;
                 if (past >= 1f)
@@ -183,12 +253,13 @@ namespace Disasters.Flood
                     _rateAt = Time.fixedTime;
                 }
                 if (HighWater.Putting == null) SafeGround.Need = _run.Need(Weather.ModSea.Level);
-                if (_run.Phase == FloodPhase.After && Time.fixedTime - _afterAt >= FloodRun.AfterAtMost) HighWater.End(true);
+                if (_run.Phase == FloodPhase.After && Time.fixedTime - _afterAt >= FloodRun.AfterAtMost) HighWater.Enough();
                 if (_failed) return;
                 Tired.Step(Time.fixedDeltaTime, Settings.FloodSwim.Value,
                            (player, spent) => Tell(player, spent ? FloodTexts.Spent : FloodTexts.Tired));
                 Townsfolk.Step();
-                if (Weather.ModSea.Level > _run.Plan.Streets - 1) WetTraffic.Stop();
+                // The city's streets, whatever the flood: a beach one leaves the city dry.
+                if (Weather.ModSea.Level > FloodPlan.CityStreets - 1) WetTraffic.Stop();
                 if (_storm.Due(Engine.Clock.Now) && StormWanted) Storm.Request();
             }
             catch (Exception e) { Fail(e); }
@@ -200,8 +271,9 @@ namespace Disasters.Flood
             switch (phase)
             {
                 case FloodPhase.High:
-                    Weather.ModSea.Ask(null);
-                    All(FloodTexts.High);
+                    Mess.Covered();
+                    // One that only went down to its peak never stopped rising.
+                    if (!_run.Plan.Lowers) All(FloodTexts.High);
                     break;
                 case FloodPhase.Fall:
                     // Read before the storm is released: with a tornado out or the game's own storm it isn't over.
@@ -251,7 +323,8 @@ namespace Disasters.Flood
                 _asked = null;
                 Plugin.Write.LogInfo("flood: called off before it began");
                 ModMenu.Refresh();
-                return;
+                // Asked for while the last one was still there: that one is stopped as well.
+                if (_run == null) return;
             }
             if (_run == null) return;
             if (_run.Phase == FloodPhase.After)
@@ -263,10 +336,12 @@ namespace Disasters.Flood
             if (!_run.Stop(why)) return;
             Plugin.Write.LogInfo($"flood: stopped ({why}) at age {_run.Age:F0}, level {Weather.ModSea.Level:F1}");
             Weather.ModSea.Ask(null);
+            // A warning with the water still up, as after a hand-over, has something to end.
+            bool flat = warning && Weather.ModSea.Level < 7.5;
             All(why == FloodStop.Error ? FloodTexts.Error
-                : why == FloodStop.Friend ? (warning ? FloodTexts.FriendInWarning : FloodTexts.Friend)
-                : warning ? FloodTexts.CalledOff : FloodTexts.Ending);
-            if (warning && Weather.ModSea.Level < 7.5) HighWater.End(true);
+                : why == FloodStop.Friend ? (flat ? FloodTexts.FriendInWarning : FloodTexts.Friend)
+                : flat ? FloodTexts.CalledOff : FloodTexts.Ending);
+            if (flat) HighWater.End(true);
             else HighWater.StopSoon();
             ModMenu.Refresh();
         }

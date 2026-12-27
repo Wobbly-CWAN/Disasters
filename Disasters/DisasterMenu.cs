@@ -8,8 +8,6 @@ namespace Disasters
     /// <summary>The actions in the in-game mods menu (settings are on the world's page), and the console command.</summary>
     internal static class DisasterMenu
     {
-        private const string SummonHelp = "A 40 s warning, then it forms near you. With you in about two and a quarter minutes";
-        private const string SuperHelp = "Huge, far off. With you in about three and a half minutes";
         // Metres of size; asked for and told as the height it stands.
         private const double LeastHeight = 10, MostHeight = 260, LeastSuper = 180, MostSuper = 520;
 
@@ -23,63 +21,60 @@ namespace Disasters
 
         private static void Build(MenuPage page)
         {
-            SummonButton(page, "Summon tornado", Icons.Tornado, TornadoKind.Normal, SummonHelp);
-            SummonButton(page, "Summon supertornado", Icons.Supertornado, TornadoKind.Super, SuperHelp);
+            SummonButton(page, SummonPages.NormalName, Icons.Tornado, TornadoKind.Normal, SummonPages.NormalHelp);
+            SummonButton(page, SummonPages.SuperName, Icons.Supertornado, TornadoKind.Super, SummonPages.SuperHelp);
             FloodButton(page);
             var stop = page.AddButton("Stop all", Icons.Stop, () =>
             {
                 Engine.StopAll();
                 ModMenu.Refresh();
             });
-            stop.Enabled = Engine.Phase == EnginePhase.Running || Water.HighWater.On || FloodEvent.Live;
+            stop.Enabled = Engine.Phase == EnginePhase.Running || Water.HighWater.On || FloodEvent.Live || Water.Mess.Any;
         }
 
         private static void FloodButton(MenuPage page)
         {
             var refusal = FloodEvent.Refusal(page.Player);
-            var button = page.AddButton(FloodTexts.Button, Icons.Flood, () => PressFlood(page.Player));
+            var button = page.AddSubMenu(FloodTexts.Button, Icons.Flood, SummonPages.Flood);
             button.Enabled = refusal == null;
-            button.Help = refusal ?? FloodTexts.Help(Settings.FloodLength.Value);
+            button.Help = refusal ?? (FloodEvent.GoesOn ? FloodTexts.GoesOnHelp : FloodTexts.Help(Settings.FloodLength.Value));
         }
 
-        // With someone on a job, a question first; then as the player says.
-        private static void PressFlood(ModPlayer player)
+        // With someone on a job, a question first; then as the player says, with the choices as they were at the press.
+        internal static void PressFlood(ModPlayer player, FloodWish wish)
         {
             if (Jobs.Now() == JobKind.None)
             {
-                if (FloodEvent.Summon(player)) ModMenu.Close(player);
+                if (FloodEvent.Summon(player, wish)) ModMenu.Close(player);
                 return;
             }
             ModMenu.Close(player);
-            ModNotify.Prompt(Plugin.Instance, player, FloodTexts.QuestionTitle, FloodTexts.Question,
+            ModNotify.Prompt(Plugin.Instance, player, FloodTexts.QuestionTitle,
+                             wish.Size == FloodSize.Mountain ? FloodTexts.QuestionMountain : FloodTexts.Question,
                              new[] { FloodTexts.Start, FloodTexts.NotNow }, answer =>
                              {
                                  // Asked again: things may have changed while the question stood.
-                                 if (answer.Choice == 0) FloodEvent.Summon(player);
+                                 if (answer.Choice == 0) FloodEvent.Summon(player, wish);
                              });
         }
 
         private static void SummonButton(MenuPage page, string label, ModIcon icon, TornadoKind kind, string help)
         {
             var refusal = Engine.Refusal(page.Player, kind);
-            var button = page.AddButton(label, icon, () =>
-            {
-                // Asked again: things may have changed since the page was built.
-                if (Summon(page.Player, kind: kind) != null) ModMenu.Close(page.Player);
-            });
+            var button = page.AddSubMenu(label, icon, sub => SummonPages.Tornado(sub, kind));
             if (kind == TornadoKind.Normal) Engine.Greyed(page.Player, refusal);
             button.Enabled = refusal == null;
-            string says = JobRules.Help(Jobs.Now()) ?? help;
-            button.Help = refusal ?? (FloodEvent.Live ? says + ". " + FloodTexts.TornadoBeside : says);
+            button.Help = refusal ?? help;
         }
 
-        internal static TornadoPlan Summon(ModPlayer player, uint? seed = null, TornadoKind? kind = null, double? height = null)
+        internal static TornadoPlan Summon(ModPlayer player, uint? seed = null, TornadoKind? kind = null, double? height = null,
+                                             double? stay = null, int count = 1)
         {
             var camera = ModCameras.All.FirstOrDefault(c => c.IsValid && c.LocalPlayerId == player.LocalPlayerId);
             var at = player.Position;
             if (camera == null || !at.HasValue) return Engine.Refuse(player, "Wait until you are in the world");
             var transform = camera.Camera.transform;
-            return Engine.Summon(player, transform.eulerAngles.y, transform.position, seed, kind, height);
+            return Engine.Summon(player, transform.eulerAngles.y, transform.position, seed, kind, height, stay, count);
         }
 
         // For testing, so it asks no question about jobs.

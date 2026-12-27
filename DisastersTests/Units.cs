@@ -35,7 +35,9 @@ internal static partial class Tests
         Add("rolls", 2, () => { B4(); B43(); });
         Add("catch", 15, () => CatchTests.Run(Check));
         Add("player", 25, () => PlayerTests.Run(Check));
+        Add("fairplay", 1, () => FairplayTests.Run(Check));
         Add("climb", 15, () => ClimbTests.Run(Check));
+        Add("swim", 3, () => SwimTests.Run(Check));
         Add("flying", 20, () => FlyingTests.Run(Check));
         Add("b49", 3, B49);
         Add("props-normal", 32, () => B50B51Checks(false, B50B51(false, 1, 200)));
@@ -57,10 +59,14 @@ internal static partial class Tests
         Add("longer", 25, () => LongerTests.Run(Check));
         Add("sound", 2, () => { IconTests.Run(Check); Loudness(); });
         Add("flood", 6, () => DisastersTests.FloodTests.Run(Check));
+        Add("summon", 8, () => DisastersTests.SummonTests.Run(Check));
+        Add("flood-again", 8, () => DisastersTests.FloodAgainTests.Run(Check));
         Add("flood-event", 8, () => DisastersTests.FloodEventTests.Run(Check));
         Add("weather-rule", 1, () => DisastersTests.Weather.RuleTests.Run(Check));
         Add("surge", 45, () => DisastersTests.Weather.SurgeTests.Run(Check));
         Add("float", 15, () => DisastersTests.FloatTests.Run(Check));
+        Add("climbout", 1, () => DisastersTests.Weather.ClimbOutTests.Run(Check));
+        Add("mess", 5, () => DisastersTests.MessTests.Run(Check));
         Add("shore", 5, () => DisastersTests.Weather.ShoreTests.Run(Check));
         Add("spout", 5, () => SpoutTests.Run(Check));
         Add("perf", 1, () => PerfTests.Run(Check));

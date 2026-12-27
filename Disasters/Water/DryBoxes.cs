@@ -23,11 +23,16 @@ namespace Disasters.Water
             "Cave_", "Junge_Tunnel", "Temple/TunnelAmbient", "Sewer_Main", "Sewer_OldSewer", "MuseumBasement", "City Tunnel", "Monkey_Room",
         };
         private static readonly string[] Not = { "Ambient_Museum", "CinemaSystem", "Mission Lights", "MountainBasePlayerArea", "Easter Egg" };
+        // The cellars over the farm, which only a mountain flood reaches. Asked first: the basement's triggers lie under
+        // "Mission Lights", which is on the list of those that aren't.
+        private static readonly string[] Cellars = { "Special_HauntedHouse_Basement/", "Special_Sewer_Puzzle_MountainWaterTap/", "Special_Mine/" };
 
         /// <summary>A trigger whose volume stays dry.</summary>
         /// <param name="sceneAndPath">The scene's name, a slash and the object's path in it.</param>
         internal static bool Listed(string sceneAndPath)
         {
+            foreach (var name in Cellars)
+                if (sceneAndPath.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) return true;
             foreach (var name in Not)
                 if (sceneAndPath.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) return false;
             foreach (var name in Under)

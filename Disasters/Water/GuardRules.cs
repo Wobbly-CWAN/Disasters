@@ -106,6 +106,10 @@ namespace Disasters.Water
             return kept || placeLoaded ? Why.Lost : Why.Left;
         }
 
+        /// <summary>A thing that isn't there is no loss: switched off and still there, or gone with what it was a part of.
+        /// </summary>
+        internal static bool Excused(bool exists, bool rides, bool carrierThere) => exists || rides && !carrierThere;
+
         /// <summary>Under this a thing isn't safe: the game deletes a car from <see cref="CarGoes"/> down.</summary>
         internal static double Low(bool car) => car ? Flat - 2.5 : Flat;
 
@@ -247,9 +251,10 @@ namespace Disasters.Water
         /// <param name="touched">A player has had it in their hands at some time.</param>
         /// <param name="strayed">It is in another chunk than it started in.</param>
         /// <param name="carried">It is a tornado's hold and nobody's hands.</param>
+        /// <param name="airborne"><see cref="Hanging"/> is letting it fall.</param>
         internal static Todo Look(Kept kept, bool present, bool sceneLoaded, bool asleep, bool atEdge, bool held, double seconds,
                                   bool touched = false, bool strayed = false,
-                                  bool carried = false)
+                                  bool carried = false, bool airborne = false)
         {
             if (!present)
             {
@@ -266,7 +271,8 @@ namespace Disasters.Water
             if (held && !carried || touched) kept.Owned = true;
             if (carried) kept.Thrown = true;
             var todo = Todo.Nothing;
-            if (!asleep && atEdge)
+            // What falls out of the air isn't stopped at the edge.
+            if (!asleep && atEdge && !airborne)
             {
                 kept.Stopped = true;
                 todo |= Todo.Stop;

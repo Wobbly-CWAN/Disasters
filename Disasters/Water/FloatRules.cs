@@ -328,6 +328,7 @@ namespace Disasters.Water
     internal sealed class Tiers
     {
         internal static readonly int[] Debris = { 8, 14, 24, 36 }, Cars = { 3, 5, 8, 12 }, Things = { 6, 10, 16, 24 };
+        internal static readonly int[] Dirt = { 24, 40, 60, 60 }, Bits = { 30, 50, 80, 100 };
         internal const double Window = 2, UpAfter = 5, DownAfter = 2, NoUp = 30;
         internal const double Quick = 0.014, Slow = 0.025, CheapStep = 0.25, DearStep = 0.5;
 

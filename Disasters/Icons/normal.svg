@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Disasters: back to normal. Original artwork, Wobbly-CWAN. -->
+  <defs><path id="p0" d="M40 20 L40 38 L70 38 C98 38 114 54 114 76 C114 98 98 112 72 112 L36 112 L36 90 L70 90 C84 90 92 86 92 76 C92 66 84 60 70 60 L40 60 L40 78 L10 49 Z"/></defs>
+  <g fill="#FFF7DC" stroke="#FFF7DC" stroke-width="15" stroke-linejoin="round"><use xlink:href="#p0"/></g>
+  <g fill="#17171C" stroke="#17171C" stroke-width="9" stroke-linejoin="round"><use xlink:href="#p0"/></g>
+  <use xlink:href="#p0" fill="#5F9FD0" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+  
+</svg>

@@ -15,10 +15,11 @@ namespace Disasters.Weather
             internal int Character;
             internal Rigidbody[] Bodies;
             internal double[] Halves, Shares;
+            internal bool[] Limbs;
         }
 
         /// <summary>Where the last step left a player.</summary>
-        internal enum Left { Unseen, Aboard, Dead, NotSea, NoHip, Sitting, Still, Masked, Noclip, Claimed, NoDepth, SwimOff, Deck, NoRagdoll, Dry, Stands, Floats }
+        internal enum Left { Unseen, Aboard, Dead, NotSea, NoHip, Sitting, Still, Masked, Noclip, Claimed, NoDepth, SwimOff, Deck, NoRagdoll, Dry, Stands, Floats, Climbs }
 
         private struct Note
         {
@@ -60,35 +61,47 @@ namespace Disasters.Weather
         /// <param name="waves">Off: nobody new is taken.</param>
         internal static void Step(bool waves)
         {
-            if (!waves && Floating.Count == 0 && Dead.Count == 0 && Down.Count == 0 && WaveBoats.Aboard.Count == 0) return;
+            if (!waves && Floating.Count == 0 && Dead.Count == 0 && Down.Count == 0 && WaveBoats.Aboard.Count == 0 && !ClimbOut.Any
+                && SwimBody.Count == 0) return;
             WaveBoats.ReadPlayers();
             if (_noMember) return;
             try
             {
                 foreach (var (player, character, controller, _) in WaveBoats.Players) Meet(waves, player, character, controller);
                 ForgetGone();
+                SwimBody.Finish();
             }
             catch (MissingFieldException e) { Lack(e); }
             catch (MissingMethodException e) { Lack(e); }
         }
 
+        /// <summary>Out of the water over a ledge: the deck rule may take them from here.</summary>
+        internal static void Climbed(ModPlayer player) => Floating.Remove(player);
+
         internal static void End()
         {
+            ClimbOut.End();
+            SwimBody.End();
             Floating.Clear();
             Dead.Clear();
             Down.Clear();
             Notes.Clear();
         }
 
+        private static bool Here(ModPlayer player)
+        {
+            foreach (var (other, _, _, _) in WaveBoats.Players)
+                if (other == player) return true;
+            return false;
+        }
+
         private static void ForgetGone()
         {
+            ClimbOut.Prune(Here);
+            SwimBody.Prune(Here);
             if (Down.Count == 0) return;
             foreach (var player in Down.Keys)
-            {
-                bool here = false;
-                foreach (var (other, _, _, _) in WaveBoats.Players) here |= other == player;
-                if (!here) Gone.Add(player);
-            }
+                if (!Here(player)) Gone.Add(player);
             foreach (var player in Gone) Down.Remove(player);
             Gone.Clear();
         }
@@ -96,6 +109,8 @@ namespace Disasters.Weather
         // Out of the waves' hands altogether, and why.
         private static void Drop(ModPlayer player, Left why)
         {
+            ClimbOut.Stop(player);
+            SwimBody.Drop(player);
             Floating.Remove(player);
             Down.Remove(player);
             Notes[player] = new Note { Left = why };
@@ -127,6 +142,8 @@ namespace Disasters.Weather
             bool ours = !water || Sea.IsSea(water);
             if (character.IsDead())
             {
+                ClimbOut.Stop(player);
+                SwimBody.Drop(player);
                 Down.Remove(player);
                 Notes[player] = new Note { Left = Left.Dead };
                 // Only who died while the waves had them.
@@ -143,8 +160,10 @@ namespace Disasters.Weather
             var interactor = controller.GetPlayerControllerInteractor();
             bool sitting = interactor && ModInterop.As<ActionEnterExitInteract>(interactor.GetEnteredAction()) != null;
             bool masked = movement.bInWaterMask || hip && Sea.IsDry(hip.position);
-            if (!ours || !hip || sitting || !waves && !Floating.ContainsKey(player) || masked || movement.bNoClip
-                || ModPhysics.IsClaimed(player) || Bare(hip.position.x, hip.position.z))
+            // Mid-climb, dry ground under the hip and no sea there are what success looks like.
+            bool climbing = ClimbOut.Busy(player);
+            if (!ours && !climbing || !hip || sitting || !waves && !Floating.ContainsKey(player) || masked && !climbing || movement.bNoClip
+                || ModPhysics.IsClaimed(player) || !climbing && Bare(hip.position.x, hip.position.z))
             {
                 Drop(player, !ours ? Left.NotSea : !hip ? Left.NoHip : sitting ? Left.Sitting : !waves && !Floating.ContainsKey(player) ? Left.Still
                     : masked ? Left.Masked : movement.bNoClip ? Left.Noclip : ModPhysics.IsClaimed(player) ? Left.Claimed : Left.NoDepth);
@@ -158,9 +177,10 @@ namespace Disasters.Weather
                 return;
             }
             var ragdoll = character.GetRagdollController();
-            if (OnDeck(Floating.ContainsKey(player), hip.position))
+            if (!climbing && OnDeck(Floating.ContainsKey(player), hip.position))
             {
                 // No buoyancy on a deck, but one knocked out there wakes too.
+                ClimbOut.Stop(player);
                 Floating.Remove(player);
                 if (ragdoll) Wake(player, character, ragdoll, Left.Deck, 0, waves);
                 return;
@@ -170,19 +190,32 @@ namespace Disasters.Weather
                 Drop(player, Left.NoRagdoll);
                 return;
             }
+            Notes.TryGetValue(player, out var last);
+            if (ClimbOut.Step(player, character, movement, ragdoll, hip, last.Share))
+            {
+                Down.Remove(player);
+                last.Left = Left.Climbs;
+                Notes[player] = last;
+                SwimBody.Step(player, character, movement, ragdoll, hip, true);
+                return;
+            }
             var swimmer = Of(player, character, head, hip);
-            double share = Buoy(swimmer, hip, Sea.Swim == null ? 1 : Sea.Swim(character));
+            double share = Buoy(swimmer, hip, Sea.Swim == null ? 1 : Sea.Swim(character), ClimbOut.Steady(player), SwimBody.Weight(player));
             bool active = ragdoll.IsActiveRagdoll(), grounded = movement.IsGrounded();
             var left = share <= 0 ? Left.Dry : !waves && active && grounded ? Left.Stands : Left.Floats;
             // Before the dry return: a hop out of the water only drains the time down.
             Wake(player, character, ragdoll, left, share, false);
+            // Also when they only stopped floating: the pose blends out. Never started by that.
+            if (left == Left.Floats || SwimBody.Weight(player) > 0) SwimBody.Step(player, character, movement, ragdoll, hip, left == Left.Floats);
+            bool leaning = SwimBody.Weight(player) > 0;
+            if (active && movement.bPlayerMoved && (left == Left.Floats && !grounded || leaning))
+                Swim(movement, hip, share, leaning, left == Left.Floats && !grounded);
             if (left != Left.Floats)
             {
                 Floating.Remove(player);
                 return;
             }
             Floating[player] = swimmer;
-            if (active && !grounded && movement.bPlayerMoved) Swim(movement, hip, share);
         }
 
         private static void Wake(ModPlayer player, PlayerCharacter character, RagdollController ragdoll, Left left, double share, bool deck)
@@ -234,12 +267,27 @@ namespace Disasters.Weather
             var parts = PeopleRules.Parts(joined, Index(head.GetRigidbody()), Index(hip));
             var halves = new double[parts.Length];
             for (int i = 0; i < parts.Length; i++) halves[i] = PeopleRules.HalfHeight(parts[i]);
-            return new Swimmer { Character = id, Bodies = bodies.ToArray(), Halves = halves, Shares = new double[parts.Length] };
+            var limbs = Array.ConvertAll(parts, part => part == BodyPart.Arm || part == BodyPart.UpperLeg || part == BodyPart.LowerLeg);
+            return new Swimmer { Character = id, Bodies = bodies.ToArray(), Halves = halves, Limbs = limbs, Shares = new double[parts.Length] };
         }
 
         // The sea is asked once, at the hip; the other parts lie on its slope there. Returns the mean share under.
-        private static double Buoy(Swimmer swimmer, Rigidbody hip, double lift)
+        /// <param name="posed">The swim pose's weight: by it the moving limbs meet the water with the swimmer's mean speed.</param>
+        private static double Buoy(Swimmer swimmer, Rigidbody hip, double lift, bool steady, double posed)
         {
+            var mean = new V3(0, 0, 0);
+            if (posed > 0)
+            {
+                int count = 0;
+                foreach (var part in swimmer.Bodies)
+                {
+                    if (!part) continue;
+                    var v = part.velocity;
+                    mean += new V3(v.x, v.y, v.z);
+                    count++;
+                }
+                if (count > 0) mean *= 1.0 / count;
+            }
             var at = hip.position;
             var sea = WaveField.Shape;
             Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
@@ -256,29 +304,49 @@ namespace Disasters.Weather
                 if (share <= 0) continue;
                 var speed = body.velocity;
                 var moving = new V3(speed.x, speed.y, speed.z);
+                if (posed > 0 && swimmer.Limbs[i]) moving = PeopleRules.Limb(moving, mean, posed);
                 var flow = BoatRules.Flow(water, surface - p.y, sea.Height, sea.CrestSpeed, speed.z) + drift;
                 var push = PeopleRules.Push(share, flow, PeopleRules.Rise(water, moving), moving, gravity);
-                // A tired swimmer's lift is what goes.
-                body.AddForce(new Vector3((float)push.X, (float)(push.Y * lift), (float)push.Z), ForceMode.Acceleration);
+                // A tired swimmer's lift is what goes. Just climbed out, the next crest doesn't sweep them off.
+                double side = steady ? 0 : 1;
+                body.AddForce(new Vector3((float)(push.X * side), (float)(push.Y * lift), (float)(push.Z * side)), ForceMode.Acceleration);
             }
             return swimmer.Bodies.Length == 0 ? 0 : sum / swimmer.Bodies.Length;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Swim(PlayerCharacterMovement movement, Rigidbody hip, double share)
+        private static void Swim(PlayerCharacterMovement movement, Rigidbody hip, double share, bool leaning, bool afloat)
         {
             // The input as the game reads it: its own copy is wiped while nobody stands on anything.
             var input = movement.playerInput;
             if (!input) return;
             var latest = input.GetLatestInput();
             var stick = movement.GetMovement(latest.horizontal, latest.vertical);
-            var to = hip.transform.forward * stick.y + hip.transform.right * stick.x;
-            var at = hip.position;
-            var sea = WaveField.Shape;
-            Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
-            var flow = BoatRules.Flow(water, Sea.Level + water.Y - at.y, sea.Height, sea.CrestSpeed, hip.velocity.z)
-                       + (Sea.DriftAt(at.x, at.z));
-            var add = PeopleRules.Stroke(share, flow, new V3(to.x, 0, to.z));
+            var led = hip.transform.forward * stick.y + hip.transform.right * stick.x;
+            var to = new V3(led.x, 0, led.z);
+            var add = new V3(0, 0, 0);
+            // A leaning swimmer's hip leads down and ahead: what that takes of the speed is given back.
+            if (leaning)
+            {
+                var ahead = hip.transform.forward;
+                var f = new V3(ahead.x, 0, ahead.z);
+                if (f.Length > 0.1)
+                {
+                    f *= 1 / f.Length;
+                    var flat = f * stick.y + new V3(f.Z, 0, -f.X) * stick.x;
+                    add = PeopleRules.Upright(flat, to, movement.GetSpeedMultiplier());
+                    to = flat;
+                }
+            }
+            if (afloat)
+            {
+                var at = hip.position;
+                var sea = WaveField.Shape;
+                Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
+                var flow = BoatRules.Flow(water, Sea.Level + water.Y - at.y, sea.Height, sea.CrestSpeed, hip.velocity.z)
+                           + (Sea.DriftAt(at.x, at.z));
+                add += PeopleRules.Stroke(share, flow, to);
+            }
             hip.AddForce(new Vector3((float)add.X, 0f, (float)add.Z), ForceMode.VelocityChange);
         }
 

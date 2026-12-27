@@ -144,16 +144,18 @@ namespace DisastersSelfTest
         // The clocks: these change by themselves.
         private static readonly string[] Clocks = { "timeOfDay", "time", "lastplayed", "playtime", "timestep" };
 
-        /// <summary>Every change over the tornado that isn't a clock, or the weather changing as it also did without one.
+        /// <summary>Every change over the tornado that isn't a clock, or the weather changing as it also did without one
+        /// (after a flood its change is ordinary either way).
         /// That the control changed a field too excuses nothing else: it is only said, with both values.</summary>
-        internal static List<string> Unexplained(SortedDictionary<string, string> withTornado, SortedDictionary<string, string> control)
+        internal static List<string> Unexplained(SortedDictionary<string, string> withTornado, SortedDictionary<string, string> control,
+                                                 bool flooded = false)
         {
             var bad = new List<string>();
             foreach (var change in withTornado)
             {
                 var field = Field(change.Key);
                 bool too = control.TryGetValue(change.Key, out var without);
-                if (Clocks.Contains(field, StringComparer.OrdinalIgnoreCase) || (field == "weatherIndex" && too)) continue;
+                if (Clocks.Contains(field, StringComparer.OrdinalIgnoreCase) || (field == "weatherIndex" && (too || flooded))) continue;
                 bad.Add(change.Key + " " + change.Value + (too ? $" (also in control: {without})" : ""));
             }
             return bad;

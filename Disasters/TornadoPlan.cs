@@ -79,10 +79,12 @@ namespace Disasters
         /// <param name="yaw">The camera's yaw in degrees, Unity's way: 0 is +z, 90 is +x.</param>
         /// <param name="clear">Whether the player can see the path's start; null for no test.</param>
         /// <param name="players">Every living local player, the presser included.</param>
+        /// <param name="stay">Seconds it stays at least; null for its own draw.</param>
         internal static TornadoPlan Summon(uint seed, TornadoKind kind, Point2 presser, double yaw, TerrainProbe terrain = null,
                                            Func<TornadoPath, bool> clear = null, double? height = null,
                                            IReadOnlyList<Point2> players = null, IReadOnlyList<Point2> avoid = null,
-                                           IReadOnlyList<double> arrivals = null, IReadOnlyList<double> avoidHeights = null)
+                                           IReadOnlyList<double> arrivals = null, IReadOnlyList<double> avoidHeights = null,
+                                           double? stay = null)
         {
             var plan = Start(seed, kind, true, height, out var d);
             var spec = plan.Spec;
@@ -91,7 +93,7 @@ namespace Disasters
                                  Math.Min(spec.SummonMissMaxOfHeight * plan.Height, spec.SummonMissMaxOfStart * start));
             plan.Buildup = spec.Buildup * d.Stretch * Tuning.Buildup;
             plan.Aim = presser;
-            plan.Draw(d, spec.Dissipation);
+            plan.Draw(d, spec.Dissipation, stay);
             plan.Path = PathBuilder.Summon(plan, presser, yaw, start, d.Speed, terrain, clear, players, avoid, avoidHeights);
             plan.PlannedArrival = plan.Path.ArrivalAge;
             if (arrivals != null) plan.Buildup += Wait(plan.Buildup + plan.PlannedArrival, arrivals);
@@ -153,10 +155,14 @@ namespace Disasters
             return best;
         }
 
-        private void Draw(Draws d, double dissipation)
+        private const double ChosenLeave = 1.1;
+
+        private void Draw(Draws d, double dissipation, double? stay = null)
         {
-            Stay = d.Stay * Tuning.Lifetime;
-            Leave = Stay * Spec.LeaveAfter;
+            Stay = stay ?? d.Stay * Tuning.Lifetime;
+            // A path may head out up to half a bend before its leave age. With a stay that was chosen, leave a little after it,
+            // or a supertornado could end before the stay is over.
+            Leave = Stay * (stay.HasValue ? Math.Max(ChosenLeave, Spec.LeaveAfter) : Spec.LeaveAfter);
             Dissipation = dissipation * Tuning.Ending;
         }
 

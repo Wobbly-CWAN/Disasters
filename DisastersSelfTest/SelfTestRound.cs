@@ -60,9 +60,23 @@ namespace DisastersSelfTest
                 { "bridge", (() => BridgeSection(), 1400f) },
                 { "highwater", (HighWaterRun, 1100f) },
                 { "shorecost", (() => ShoreSection("SH7"), 300f) },
+                { "land", (LandSection, 1500f) },
+                { "climbout", (ClimbSection, 1100f) },
                 { "flood5", (Flood5, 1500f) },
                 { "often", (() => OftenSection(), 240f) },
                 { "tcars", (LostSection, 600f) },
+                { "fplayer", (() => FloodPlayer(), 300f) },
+                { "summon", (() => SummonSection(), 900f) },
+                { "mess", (MessSection, 300f) },
+                { "hang", (() => Hang(), 420f) },
+                { "swim", (() => SwimSection(), 600f) },
+                // About 7 minutes.
+                { "mountain", (() => MountainSection(), 900f) },
+                // The top of the mountain flood alone: about 6 minutes.
+                { "top", (() => MountainTopSection(), 600f) },
+                { "fairplay", (() => FairPlay(), 600f) },
+                // Summon, hang and the floods summoned one after another: about 9 minutes.
+                { "floods", (FloodsSection, 900f) },
             };
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();
@@ -86,6 +100,8 @@ namespace DisastersSelfTest
                 yield return Guard(name, part.Run(), part.Limit);
                 Info($"DATA round {name} end at {DateTime.Now:HH:mm:ss}, {Time.realtimeSinceStartup - began:F0} s long");
                 yield return Guard(name + " cleanup", CleanUp(start), 400f);
+                // The cleanup sets the clock back, which starts a new day: what goes with that is after every row.
+                Info($"DATA round lost after {name}: {Wet.Guard.Lost}");
                 var still = new Outcome();
                 yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 120f, still);
                 Info($"DATA round wait after {name}: {(still.Ok ? "done" : "LIMIT")} after {still.Seconds:F1} of 120 s, flood {FloodEvent.Live}, raised {Wet.HighWater.On}");

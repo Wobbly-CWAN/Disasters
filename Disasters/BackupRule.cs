@@ -2,7 +2,7 @@ using System.IO;
 
 namespace Disasters
 {
-    /// <summary>When the world's save is copied: once each time a world is loaded, before its first tornado. A world that was
+    /// <summary>When the world's save is copied: once each time a world is loaded, before its first disaster. A world that was
     /// never saved has nothing to copy yet; then it is done at its first save.</summary>
     internal sealed class BackupRule
     {
@@ -17,7 +17,7 @@ namespace Disasters
         // By the ID of the loaded world; 0 is none.
         private int _done, _waits;
 
-        /// <summary>A tornado is about to start.</summary>
+        /// <summary>A tornado or a flood is about to start.</summary>
         internal Step Starting(int world, bool neverSaved)
         {
             if (world == _done) return Step.Nothing;
@@ -29,8 +29,11 @@ namespace Disasters
 
         internal bool Waits => _waits != 0;
 
+        /// <summary>That world has its copy.</summary>
+        internal bool Has(int world) => world != 0 && world == _done;
+
         /// <summary>Asked now and then while it <see cref="Waits"/>: whether the first save is there to copy. True only once,
-        /// so a copy that fails is tried again before the next tornado, not every time.</summary>
+        /// so a copy that fails is tried again before the next disaster, not every time.</summary>
         internal bool FirstSave(int world, bool neverSaved)
         {
             if (world == _waits && neverSaved) return false;

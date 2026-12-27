@@ -115,9 +115,12 @@ internal static class FloodEventTests
         Want("", true);
         Want("small x5 123", true, FloodSize.Small, 5, 123);
         Want("123 x5 small", true, FloodSize.Small, 5, 123);
-        Want("city x9", true, FloodSize.Small, 5);
+        Want("city x9", true, FloodSize.Medium, 5);
+        Want("beach", true, FloodSize.Beach);
+        Want("farm x2", true, FloodSize.Big, 2);
+        Want("beach farm", false);
         Want("x2 city big", true, FloodSize.Big, 2);
-        Want("city", true, FloodSize.Small);
+        Want("city", true, FloodSize.Medium);
         Want("small city x5", true, FloodSize.Small, 5);
         Want("city city", false);
         Want("village", false);
@@ -154,6 +157,14 @@ internal static class FloodEventTests
         if (FloodRefusals.Of(flood) != FloodTexts.Already) wrong.Add("flood in a flood: " + FloodRefusals.Of(flood));
         flood.PuttingBack = true;
         if (FloodRefusals.Of(flood) != FloodTexts.Clearing) wrong.Add("flood in the put-back: " + FloodRefusals.Of(flood));
+        // Going down: both refusals are lifted for a player who asks, and for nobody else.
+        flood.GoingDown = true;
+        if (FloodRefusals.Of(flood) != FloodTexts.Clearing) wrong.Add("by itself in the put-back: " + FloodRefusals.Of(flood));
+        flood.PuttingBack = false;
+        if (FloodRefusals.Of(flood) != FloodTexts.Already) wrong.Add("by itself while it goes down: " + FloodRefusals.Of(flood));
+        flood.Asked = true;
+        flood.Player = new TargetPlayer { HasPosition = true };
+        if (FloodRefusals.Of(flood) != null) wrong.Add("asked while it goes down: " + FloodRefusals.Of(flood));
         _check("B497 a flood is refused only by a flood and its put-back, a tornado only as without one", wrong.Count == 0,
                string.Join("; ", wrong));
     }
@@ -265,7 +276,7 @@ internal static class FloodEventTests
         int runs = 0;
         foreach (double step in new[] { 0.02, 0.4 })
             for (uint seed = 1; seed <= 200; seed++)
-                foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big })
+                foreach (var size in new[] { FloodSize.Random, FloodSize.Small, FloodSize.Medium, FloodSize.Big, FloodSize.Beach })
                     foreach (double length in new[] { 0.5, 1, 2 })
                     {
                         var plan = new FloodPlan(seed, size, length);
@@ -400,7 +411,7 @@ internal static class FloodEventTests
             ("Floods are off in this world", f => { f.Floods = false; return f; }),
             ("The flood stopped after an error. Load the world again to try again", f => { f.Failed = true; return f; }),
             ("The map of the sea bed didn't load", f => { f.Mapped = false; return f; }),
-            ("It's already flooding", f => { f.Live = true; return f; }),
+            ("Wait until the water goes down", f => { f.Live = true; return f; }),
             ("The last flood is still being cleared up", f => { f.HighWaterOn = true; return f; }),
             ("Wait until you are in the world", f => { f.Player.HasPosition = false; return f; }),
             ("Wait until you are back on your feet", f => { f.Player.Dead = true; return f; }),
@@ -435,7 +446,7 @@ internal static class FloodEventTests
             .Where(f => f.IsLiteral).Select(f => (f.Name, Text: (string)f.GetRawConstantValue())).ToList();
         var wrong = texts.Where(t => t.Text.Length > 90 || t.Text.Any(c => c < 32 || c > 126)).Select(t => t.Name).ToList();
         // The question is a sentence in a window; all else here is a headline, a button or a refusal.
-        wrong.AddRange(texts.Where(t => t.Name != nameof(FloodTexts.Question) && t.Text.EndsWith(".")).Select(t => t.Name + " ends in a full stop"));
+        wrong.AddRange(texts.Where(t => t.Name != nameof(FloodTexts.Question) && t.Name != nameof(FloodTexts.QuestionMountain) && t.Text.EndsWith(".")).Select(t => t.Name + " ends in a full stop"));
         // The menu button's help is two sentences, so longer than a headline.
         foreach (double length in new[] { 0.5, 1, 2 })
         {
@@ -458,7 +469,7 @@ internal static class FloodEventTests
         foreach (var part in new[]
         {
             "Carried(Record r) => r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Carrying(r.Car);",
-            "Held(Record r) => InHands(r) || Carried(r);",
+            "Held(Record r) => InHands(r) || Carried(r) || r.Owner && Hanging.Falling(r.Owner);",
             "held = hands || carried",
             "if (r.Care != GuardRules.Care.Movable || !r.Present || r.Put) return;",
             "if (Held(r))",

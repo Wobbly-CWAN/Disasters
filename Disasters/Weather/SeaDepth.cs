@@ -5,7 +5,7 @@ using System.IO.Compression;
 namespace Disasters.Weather
 {
     /// <summary>How deep the sea is, from a map of the bed baked out of game 1.2's terrain: points 5 m apart, the bed's height
-    /// in tenths of a metre over y -25, capped at y 80, and after it how open to the sea each point is.</summary>
+    /// in tenths of a metre over y -25, up to the peak, and after it how open to the sea each point is.</summary>
     internal static class SeaDepth
     {
         /// <summary>The depth past the map at the flat level.</summary>
@@ -16,8 +16,10 @@ namespace Disasters.Weather
         private const double FullSlope = 0.15, GentlestRun = 0.35;
         // In water this deep no run-up reaches: 2.5 of the highest.
         private const double ShoreDeep = 5;
+        // y 80 in the map's tenths over Lowest.
+        private const int PavedTo = 1050;
         private static ushort[] _bed;
-        private static byte[] _open, _reach, _paving;
+        private static byte[] _open, _reach, _paving, _swell, _roof, _shade;
         private static ushort[] _way;
         private static float[] _steep;
         private static bool _tried;
@@ -27,6 +29,9 @@ namespace Disasters.Weather
 
         /// <summary>Why there is no map of the ways into the streets, or null.</summary>
         internal static string WayError { get; private set; }
+
+        /// <summary>Why there is no map of the roofs, or null.</summary>
+        internal static string RoofError { get; private set; }
 
         /// <summary>The map of the ways is there.</summary>
         internal static bool Ways => _way != null;
@@ -55,6 +60,7 @@ namespace Disasters.Weather
             }
             catch (Exception e) { Error = e.Message; }
             LoadWays();
+            LoadRoofs();
         }
 
         // How steep the ground is for the run-up, a factor per point: the bed's slope over 30 m, 0 at the map's rim, then the
@@ -106,12 +112,78 @@ namespace Disasters.Weather
                     for (int i = 0; i < way.Length; i++) way[i] = (ushort)(map[2 * i] | map[2 * i + 1] << 8);
                     Array.Copy(map, 2 * way.Length, reach, 0, reach.Length);
                     Array.Copy(map, 3 * way.Length, paving, 0, paving.Length);
+                    // The roads' map was baked with the ground cut off at y 80: over that it has nothing to say.
+                    var bed = _bed;
+                    for (int i = 0; bed != null && i < paving.Length; i++)
+                        if (bed[i] > PavedTo) paving[i] = 0;
                     _reach = reach;
                     _paving = paving;
                     _way = way;
                 }
             }
             catch (Exception e) { WayError = e.Message; }
+        }
+
+        // Three planes: how much of the sea's waves comes past the houses (x 255), the roof's top, and how high the houses
+        // round about stand, both as 1 + 4 x (y - 6.5), 0 for none.
+        private static void LoadRoofs()
+        {
+            try
+            {
+                using (var packed = typeof(SeaDepth).Assembly.GetManifestResourceStream("roof.bin.gz"))
+                using (var stream = new GZipStream(packed, CompressionMode.Decompress))
+                {
+                    var map = new byte[Side * Side * 3];
+                    for (int at = 0, read; at < map.Length; at += read)
+                        if ((read = stream.Read(map, at, map.Length - at)) == 0) throw new InvalidDataException($"only {at} bytes");
+                    var swell = new byte[Side * Side];
+                    var roof = new byte[Side * Side];
+                    var shade = new byte[Side * Side];
+                    Array.Copy(map, 0, swell, 0, swell.Length);
+                    Array.Copy(map, swell.Length, roof, 0, roof.Length);
+                    Array.Copy(map, 2 * swell.Length, shade, 0, shade.Length);
+                    _roof = roof;
+                    _shade = shade;
+                    _swell = swell;
+                }
+            }
+            catch (Exception e) { RoofError = e.Message; }
+        }
+
+        /// <summary>How much of the sea's big waves comes to a place, houses left out, 0 to 1; without the map,
+        /// <see cref="Reach"/>.</summary>
+        internal static double Swell(double x, double z) => _swell == null ? Reach(x, z) : Plane(_swell, x, z, 1) / 255;
+
+        /// <summary>How high the houses round about a place stand, y; 0 for none.</summary>
+        internal static double Shade(double x, double z)
+        {
+            var shade = _shade;
+            if (shade == null || !Find(x, z, out int at, out double ax, out double az)) return 0;
+            return (RoofY(shade[at]) * (1 - az) + RoofY(shade[at + 1]) * az) * (1 - ax)
+                   + (RoofY(shade[at + Side]) * (1 - az) + RoofY(shade[at + Side + 1]) * az) * ax;
+        }
+
+        /// <summary>How much of a place is under a roof, 0 to 1, and the roof's top there, y; both 0 where there is none.
+        /// </summary>
+        internal static void House(double x, double z, out double share, out double top)
+        {
+            share = top = 0;
+            var roof = _roof;
+            if (roof == null || !Find(x, z, out int at, out double ax, out double az)) return;
+            Corner(roof[at], (1 - ax) * (1 - az), ref share, ref top);
+            Corner(roof[at + 1], (1 - ax) * az, ref share, ref top);
+            Corner(roof[at + Side], ax * (1 - az), ref share, ref top);
+            Corner(roof[at + Side + 1], ax * az, ref share, ref top);
+            top = share > 0 ? top / share : 0;
+        }
+
+        private static double RoofY(byte b) => b == 0 ? 0 : Sea.Flat + (b - 1) / 4.0;
+
+        private static void Corner(byte b, double weight, ref double share, ref double top)
+        {
+            if (b == 0) return;
+            share += weight;
+            top += weight * RoofY(b);
         }
 
         /// <summary>The path from today's sea to a place, round the houses, in metres.</summary>
@@ -170,6 +242,7 @@ namespace Disasters.Weather
         internal static void Refresh(double x, double z, double level, ref ShorePoint s)
         {
             bool raised = level > Sea.Flat;
+            s.Level = level;
             s.Depth = At(x, z, level);
             s.Paving = raised ? Paving(x, z) : 0;
             if (raised) s.Depth = Math.Max(0, s.Depth - s.Paving);
@@ -181,6 +254,9 @@ namespace Disasters.Weather
             s.Ways = true;
             s.Way = Way(x, z);
             s.Reach = Reach(x, z);
+            s.Swell = Swell(x, z);
+            s.Shade = Shade(x, z);
+            House(x, z, out s.House, out s.Top);
             // How the path grows, not made one long: the chain rule.
             s.Wx = (Way(x + Cell, z) - Way(x - Cell, z)) / (2 * Cell);
             s.Wz = (Way(x, z + Cell) - Way(x, z - Cell)) / (2 * Cell);

@@ -130,9 +130,8 @@ internal static class WarningTests
               && Catch.PullRadius(CatchKind.Prop, own) == 0 && Catch.LiftRadius(CatchKind.Player, own) == 0, $"{full:F2} at 60 m");
         var facts = new PlayerFacts { Position = at, Grounded = true };
         var push = PlayerRules.LightPush(new PlayerEntry(1), facts, ring, 1);
-        facts.NoKnockout = true;
-        check("B208 players get a light push at most, none with No knockout, and no lift or drag",
-              push.Length > 1 && push.Length <= 3.01 && push.Y == 0 && PlayerRules.LightPush(new PlayerEntry(1), facts, ring, 1).Length == 0
+        check("B208 players get a light push at most, and no lift or drag",
+              push.Length > 1 && push.Length <= 3.01 && push.Y == 0
               && PlayerRules.Step(new PlayerEntry(1), new PlayerFacts { Position = at }, new List<Pulling>(), 0, () => true).Act == PlayerAct.Nothing,
               $"{push.Length:F1} m/s2");
     }

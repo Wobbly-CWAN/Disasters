@@ -30,6 +30,12 @@ namespace Disasters.Weather
             Add(mod, "waveacross", 0f, 2f, "How much a drifting boat turns its side to the waves in a high sea. 0: as the game has it." + Live, v => Tuning.WaveAcross = v);
             Add(mod, "waveanchor", 0f, 2f, "Empty boats lie at anchor in the waves: how hard the line pulls. 0: they drift off." + Live, v => Tuning.WaveAnchor = v);
             Add(mod, "waveswim", 0f, 1f, "People float in the waves; 0: they sink as in the game. Under 0.5 counts as 0." + Live, v => Tuning.WaveSwim = v);
+            Add(mod, "waveclimb", 0f, 1f, "Swimmers climb out at ledges on jump or grab. Under 0.5 counts as 0, and waveswim 0 turns it off too." + Live, v => Tuning.WaveClimb = v);
+            Add(mod, "climbreach", 0.5f, 2f, "How high over the water a ledge may be to climb out at, in metres." + Live, v => Tuning.ClimbReach = v, 1.25f);
+            Add(mod, "swimpose", 0f, 1f, "Swimmers move their arms and legs; 0: they float as they stand. Under 0.5 counts as 0." + Live, v => Tuning.SwimPose = v);
+            Add(mod, "swimlean", 0f, 75f, "How far a swimmer leans forward, in degrees." + Live, v => Tuning.SwimLean = v, 58f);
+            Add(mod, "swimrate", 0.5f, 2f, "How fast the strokes are." + Live, v => Tuning.SwimRate = v);
+            Add(mod, "swimarms", 40f, 78f, "How wide the arms circle, in degrees." + Live, v => Tuning.SwimArms = v, 72f);
             Add(mod, "wavesound", 0f, 2f, "How loud the storm's wind, sea and breaking crests are. 0: none of it." + Live, v => Tuning.WaveSound = v);
             Add(mod, "waveweight", 0f, 2f, "How much big boats ignore small waves." + Live, v => Tuning.WaveWeight = v);
             Add(mod, "waveright", 5f, 120f, "Seconds until an empty boat that lies upside down turns up again." + Live, v => Tuning.WaveRight = v, 20f);
@@ -38,6 +44,8 @@ namespace Disasters.Weather
             Add(mod, "wavestreethigh", 0f, 5f, "The highest waves in open streets in a storm, in metres." + Live, v => Tuning.WaveStreetHigh = v, 2.4f);
             Add(mod, "wavestreetdeep", 0.2f, 1f, "How high they may be for the water's depth." + Live, v => Tuning.WaveStreetDeep = v, 0.8f);
             Add(mod, "waveshelter", 0f, 2f, "How much houses hold waves back. 0: not at all." + Live, v => Tuning.WaveShelter = v);
+            Add(mod, "waveland", 0f, 1.5f, "How much of the sea's big waves runs over flooded land. 0: only small ones." + Live, v => Tuning.WaveLand = v);
+            Add(mod, "wavelanddeep", 0.4f, 1f, "How high they may be for the water's depth." + Live, v => Tuning.WaveLandDeep = v, 0.8f);
             Add(mod, "waveripples", 0f, 2f, "How strong the small waves and ripples are. Boats don't feel them." + Live, v => Tuning.WaveRipples = v);
             Add(mod, "wavefoam", 0f, 2f, "How much white: tops, foam and streaks." + Live, v => Tuning.WaveFoam = v, 1.4f);
             Add(mod, "wavespray", 0f, 2f, "How much spray flies off the waves and boats." + Live, v => Tuning.WaveSpray = v);
