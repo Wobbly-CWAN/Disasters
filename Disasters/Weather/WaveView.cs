@@ -121,6 +121,10 @@ namespace Disasters.Weather
         private static bool _saidNoTexture;
         private static double _jobMs;
         private static int _jobs;
+        /// <summary>For the self-test: the fog's end and the far plane a camera last drew with, and the storm's own fog held
+        /// under a surge, to be timed against.</summary>
+        internal static float SeenEnd, SeenFar;
+        internal static bool HoldFog;
 
         /// <summary>There is a tile to stand in for, and the hooks are on.</summary>
         internal static bool Ready => _before != null && _tile;
@@ -583,7 +587,7 @@ namespace Disasters.Weather
                 _fogSaved = true;
                 float end = Mathf.Lerp(game, far, share);
                 var surge = Sea.Surging;
-                float open = surge == null ? 0 : (float)surge.Open(Sea.PictureTime);
+                float open = surge == null || HoldFog ? 0 : (float)surge.Open(Sea.PictureTime);
                 if (open > 0)
                 {
                     // A surge's front is seen coming from far off, over land too; the far plane goes out with the fog, as far
@@ -595,6 +599,8 @@ namespace Disasters.Weather
                     _lens = glass;
                 }
                 RenderSettings.fogEndDistance = end;
+                SeenEnd = end;
+                SeenFar = camera.Camera.farClipPlane;
             }
             catch (Exception e) { Sea.Fail(e); }
         }

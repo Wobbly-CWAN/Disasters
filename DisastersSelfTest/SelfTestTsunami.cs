@@ -44,6 +44,45 @@ namespace DisastersSelfTest
         private Vector3 _tsuSpot, _tsuBoatLast;
         // The empty car in the street, and the one the second player sits in on the beach.
         private PlayerVehicle _tsuBoat, _tsuCar, _tsuDriven;
+        private int _tsuSteps;
+        // When the front reaches the empty car and the one on the beach, and when the empty one is first floated.
+        private double _tsuCarFront, _tsuDrivenFront, _tsuCarUp;
+        private float _tsuCarNear;
+        private bool _tsuCarEarly;
+
+        private sealed class TsuFloat
+        {
+            internal string Name;
+            internal PlayerVehicle Boat;
+            internal Vector3 From;
+            internal double Front = double.NaN, Up = double.NaN, Lowest = double.MaxValue, LowSurface;
+            internal float Near = float.NaN;
+        }
+
+        private readonly List<TsuFloat> _tsuFloats = new List<TsuFloat>();
+
+        private static float TsuNearest(Vector3 at) =>
+            Enumerable.Range(0, 2).Where(i => Character(i)).Select(i => Vector3.Distance(Character(i).GetPlayerPosition(), at)).DefaultIfEmpty(float.NaN).Min();
+
+        private static double TsuFront(TsunamiPlan plan, Vector3 at) => plan.Launch + Sea.Built.Arrival(at.x, at.z);
+
+        // What lies where the sea was is beached by the draw-down and is to come up with the front.
+        private void TsuFloats(TsunamiPlan plan, double age)
+        {
+            foreach (var one in _tsuFloats)
+            {
+                if (!one.Boat) continue;
+                var com = one.Boat.GetComponent<Rigidbody>().worldCenterOfMass;
+                if (double.IsNaN(one.Front)) one.Front = TsuFront(plan, one.From);
+                if (age < one.Front)
+                {
+                    if (age > plan.Launch && com.y < one.Lowest) { one.Lowest = com.y; one.LowSurface = ModSea.Surface(com.x, com.z); }
+                    continue;
+                }
+                if (float.IsNaN(one.Near)) one.Near = TsuNearest(com);
+                if (double.IsNaN(one.Up) && ModSea.Depth(com.x, com.z) > 3 && Math.Abs(com.y - ModSea.Surface(com.x, com.z)) <= 3) one.Up = age;
+            }
+        }
 
         private static FloodRun TsuRun => FloodEvent.Run;
         private static TsunamiPlan TsuPlan => FloodEvent.Run?.Plan as TsunamiPlan;
@@ -109,7 +148,20 @@ namespace DisastersSelfTest
                 if (run.Phase < FloodPhase.High) one.AtHigh = hip;
                 one.Last = hip;
             }
-            if (_tsuCar) _tsuCarFloated |= Wet.Floaters.Has(_tsuCar);
+            _tsuSteps++;
+            if (Sea.Built != null && ModSea.SurgeReady)
+            {
+                TsuFloats(plan, age);
+                if (_tsuCar && double.IsNaN(_tsuCarFront)) _tsuCarFront = TsuFront(plan, _tsuCar.transform.position);
+                if (_tsuDriven && double.IsNaN(_tsuDrivenFront)) _tsuDrivenFront = TsuFront(plan, _tsuDriven.transform.position);
+            }
+            if (_tsuCar && !_tsuCarFloated && Wet.Floaters.Has(_tsuCar))
+            {
+                _tsuCarFloated = true;
+                _tsuCarUp = age;
+                _tsuCarNear = TsuNearest(_tsuCar.transform.position);
+                _tsuCarEarly = run.Phase < FloodPhase.Streets;
+            }
             // Only a vehicle with a driver is looked at.
             if (_tsuDriven) _tsuCarStalled |= Wet.Stalled.Has(_tsuDriven);
             if (_tsuBoat) _tsuBoatLast = _tsuBoat.transform.position;
@@ -130,18 +182,99 @@ namespace DisastersSelfTest
         private IEnumerator TsuFrames()
         {
             long ours = TsuOurs();
+            var second = new TsuSecondOfFrames();
+            var held = new List<float>[] { new List<float>(), new List<float>() };
+            bool asked = false;
             while (_tsuHear)
             {
                 yield return null;
                 long now = TsuOurs();
                 var run = TsuRun;
                 var plan = TsuPlan;
-                if (run != null && plan != null && run.Age >= plan.Launch && run.Phase < FloodPhase.Fall && !_tsuPicturing)
+                // The frame that counted the bodies is the test's own.
+                if (run != null && plan != null && run.Age >= plan.Launch && run.Phase < FloodPhase.Fall && !_tsuPicturing && !asked)
                 {
-                    _tsuFrames.Add(Time.unscaledDeltaTime * 1000f);
+                    float ms = Time.unscaledDeltaTime * 1000f;
+                    _tsuFrames.Add(ms);
                     _tsuOurs += (now - ours) * 1000.0 / Stopwatch.Frequency;
+                    // Ten seconds as they are and ten with the storm's own fog and far plane, after the pictures of the wave.
+                    bool hold = run.Age >= TsuHoldFrom && run.Age < TsuHoldFrom + 10;
+                    if (hold) held[1].Add(ms);
+                    else if (run.Age >= TsuHoldFrom - 10 && run.Age < TsuHoldFrom) held[0].Add(ms);
+                    Disasters.Weather.WaveView.HoldFog = hold;
+                    second.Add(ms, (now - ours) * 1000.0 / Stopwatch.Frequency);
                 }
+                else if (!asked) second.Skip();
+                asked = second.Due(_tsuSteps);
+                if (asked) Info($"DATA tsunami second at age {run?.Age ?? -1:F0}: {second.Line(_tsuSteps)}{(Disasters.Weather.WaveView.HoldFog ? ", FOG HELD" : "")}");
                 ours = now;
+            }
+            Disasters.Weather.WaveView.HoldFog = false;
+            if (held[0].Count > 0 && held[1].Count > 0)
+                Info($"DATA tsunami fog and far plane: as they are {held[0].Average():F1} ms a frame (p95 {TsuP95(held[0]):F1}, {held[0].Count} frames), "
+                     + $"held at the storm's {held[1].Average():F1} ms (p95 {TsuP95(held[1]):F1}, {held[1].Count} frames)");
+        }
+
+        private const double TsuHoldFrom = 165;
+
+        // One second's frames and what the sea's parts and the physics did in them.
+        private sealed class TsuSecondOfFrames
+        {
+            private int _frames, _steps, _jobs;
+            private double _ms, _worst, _ours, _jobMs, _mesh, _hook, _spoilt, _until;
+
+            internal TsuSecondOfFrames() => Begin(0);
+
+            private static double Mesh() => Disasters.Weather.WaveView.MeshMs[0] + Disasters.Weather.WaveView.MeshMs[1];
+            private static double Hook() => SeaCost.EverOf((int)SeaCost.Slot.WaveView) * 1000.0 / Stopwatch.Frequency;
+
+            private void Begin(int steps)
+            {
+                _frames = 0;
+                _ms = _worst = _ours = 0;
+                _steps = steps;
+                _jobs = Disasters.Weather.WaveView.Jobs;
+                _jobMs = Disasters.Weather.WaveView.JobMs;
+                _mesh = Mesh();
+                _hook = Hook();
+                _until = Time.realtimeSinceStartup + 1;
+            }
+
+            internal void Add(double ms, double ours)
+            {
+                _frames++;
+                _ms += ms;
+                _ours += ours;
+                if (ms > _worst) _worst = ms;
+            }
+
+            // A second with pictures in it says nothing.
+            internal void Skip() => _spoilt = 1;
+
+            internal bool Due(int steps)
+            {
+                if (Time.realtimeSinceStartup < _until) return false;
+                if (_frames > 0 && _spoilt == 0) return true;
+                _spoilt = 0;
+                Begin(steps);
+                return false;
+            }
+
+            internal string Line(int steps)
+            {
+                int awake = 0, bodies = 0;
+                foreach (var body in UnityEngine.Object.FindObjectsOfType<Rigidbody>())
+                {
+                    bodies++;
+                    if (!body.isKinematic && !body.IsSleeping()) awake++;
+                }
+                int jobs = Disasters.Weather.WaveView.Jobs - _jobs, n = _frames;
+                double jobMs = Disasters.Weather.WaveView.JobMs - _jobMs;
+                var line = $"{n} frames, {_ms / n:F1} ms a frame (worst {_worst:F1}), ours {_ours / n:F2}, {jobs} fills of {(jobs > 0 ? jobMs / jobs : 0):F1} ms on the worker, "
+                           + $"mesh upload {(Mesh() - _mesh) / n:F2} and camera hook {(Hook() - _hook) / n:F2} ms a frame, {(steps - _steps) / (double)n:F2} physics steps a frame, "
+                           + $"far plane {Disasters.Weather.WaveView.SeenFar:F0}, fog end {Disasters.Weather.WaveView.SeenEnd:F0}, {awake} of {bodies} bodies awake";
+                Begin(steps);
+                return line;
             }
         }
 
@@ -257,9 +390,17 @@ namespace DisastersSelfTest
 
         private IEnumerator TsuPlace(Vector3 street, Vector3 beach)
         {
-            var two = Character(1);
-            two.SetPlayerPositionAndRotation(beach + Vector3.up * 1.5f, two.GetPlayerRotation(), true);
             yield return Teleport(street);
+            // Player 2 after player 1, or it doesn't stay: and again, for the beach may only now be there to stand on.
+            for (int i = 0; i < 2; i++)
+            {
+                var two = Character(1);
+                if (Vector3.Distance(two.GetPlayerPosition(), beach) < 10f) break;
+                two.SetPlayerPositionAndRotation(beach + Vector3.up * 1.5f, two.GetPlayerRotation(), true);
+                yield return Wait(8f);
+            }
+            yield return Wait(2f);
+            Info($"DATA tsunami player 2 at {Character(1).GetPlayerPosition():F0}, {Vector3.Distance(Character(1).GetPlayerPosition(), beach):F0} m from the sand");
         }
 
         private IEnumerator TsuFirst(List<Tracked> made)
@@ -275,14 +416,18 @@ namespace DisastersSelfTest
             Info($"DATA tsunami places: street {F23Street:F0}, shore {beach:F0}, boat {deep:F0} ({ModSea.Depth(deep.x, deep.z):F1} m deep), north coast {north:F0}");
             var street = new Vector3(F23Street.x, Character().GetCenterFeetPosition().y, F23Street.z);
             var way = new Vector3(10f, 0f, 4f).normalized;
-            Tracked car = null, driven = null, barrel = null, boat = null;
+            Tracked car = null, driven = null, barrel = null, boat = null, beached = null;
+            // In a metre of water by the sand: the draw-down leaves it on the bare bed.
+            float shallow = beach.z;
+            for (int i = 0; i < 40 && ModSea.Depth(beach.x - 14f, shallow) < 1; i++) shallow -= 1f;
             string address = VehicleAddress(PlainCar);
             if (address == null) Skip("tsunami the car", "no car loaded to copy");
             else yield return F23Make("tsunami", address, street + way * 8f + Vector3.up * 0.3f, "car", t => car = t);
             yield return F23Make("tsunami", Barrel, street - way * 4f + Vector3.up * 0.3f, "barrel", t => barrel = t);
             yield return F23Make("tsunami", MotorBoat, deep, "motorboat", t => boat = t);
+            yield return F23Make("tsunami", MotorBoat, new Vector3(beach.x - 14f, 7f, shallow - 2f), "beach motorboat", t => beached = t);
             if (address != null) yield return F23Make("tsunami", address, park + Vector3.up * 0.5f, "driver's car", t => driven = t);
-            made.AddRange(new[] { car, driven, barrel, boat }.Where(t => t != null));
+            made.AddRange(new[] { car, driven, barrel, boat, beached }.Where(t => t != null));
             yield return Wait(4f);
             _tsuCar = car?.Original ? car.Original.GetComponent<PlayerVehicle>() : null;
             _tsuBoat = boat?.Original ? boat.Original.GetComponent<PlayerVehicle>() : null;
@@ -299,6 +444,13 @@ namespace DisastersSelfTest
                 yield return Wait(2f);
             }
             Vector3 carAt = _tsuCar ? _tsuCar.transform.position : default, boatAt = _tsuBoat ? _tsuBoat.transform.position : default;
+            _tsuFloats.Clear();
+            foreach (var (name, one) in new[] { ("boat at the beach", beached), ("boat in deeper water", boat) })
+            {
+                var vehicle = one?.Original ? one.Original.GetComponent<PlayerVehicle>() : null;
+                if (vehicle) _tsuFloats.Add(new TsuFloat { Name = name, Boat = vehicle, From = vehicle.transform.position });
+                Check($"tsunami the {name} is there at the start", vehicle, vehicle ? $"at {vehicle.transform.position:F1}, {ModSea.Depth(vehicle.transform.position.x, vehicle.transform.position.z):F1} m of water" : "gone");
+            }
             _tsuBoatLast = boatAt;
             Info($"DATA tsunami boat at {boatAt:F1}, chunk loaded {Wet.Guard.Loaded(boatAt)}, sand {beach:F1}, driver's car at {(_tsuDriven ? _tsuDriven.transform.position : default):F1}");
             TsuBoatData("at the start");
@@ -333,7 +485,10 @@ namespace DisastersSelfTest
             _tsuDryAt = _tsuMetAt = _tsuMapAt = double.NaN;
             _tsuBoatOff = _tsuOurs = 0;
             _tsuBoatSeen = 0;
-            _tsuCarFloated = _tsuCarStalled = false;
+            _tsuCarFloated = _tsuCarStalled = _tsuCarEarly = false;
+            _tsuCarFront = _tsuDrivenFront = _tsuCarUp = double.NaN;
+            _tsuCarNear = float.NaN;
+            _tsuSteps = 0;
             _tsuFrames.Clear();
             F4Told.Clear();
             var parts = new[] { Disasters.Cost.Slot.HighWater, Disasters.Cost.Slot.Hanging, Disasters.Cost.Slot.Mess };
@@ -357,6 +512,7 @@ namespace DisastersSelfTest
             Check("tsunami the surge's maps are there", ModSea.SurgeReady, FloodEvent.Debug());
             Info($"DATA tsunami seed {TsuSeed}: peak {plan.Peak:F1}, launch {plan.Launch:F0}, shore {plan.Shore:F0}, covered {plan.Covered:F0}; told {string.Join(" | ", F4Told)}");
             Check("tsunami the message is told", F4Told.Contains(TsunamiTexts.Warning), string.Join(" | ", F4Told));
+            Check("tsunami the sirens sound at the start", Sirens.Sounding, $"at age {TsuRun.Age:F0}, {Sirens.Debug()}");
 
             // Step 2: the sea goes back, and the front comes. Beach pictures from the sand, plane pictures looking south.
             var onSand = beach + Vector3.up * 3f;
@@ -373,13 +529,14 @@ namespace DisastersSelfTest
                 {
                     yield return TsuAge("age 41", () => 41, 30f);
                     Check("tsunami the sea is at -1.5 by age 41", _tsuDryAt <= 41, $"at {_tsuDryAt:F1} s, level {ModSea.Level:F2}");
+                    Check("tsunami the sirens are ordered off after 30 s", !Sirens.Sounding && FloodEvent.Warned, $"at age {TsuRun?.Age ?? -1:F0}, {Sirens.Debug()}");
                 }
             }
             double meets = _tsuMapAt;
-            if (_tsuBoat && Sea.Built != null)
+            if (_tsuFloats.Count > 0 && Sea.Built != null)
             {
-                double atBoat = plan.Launch + Sea.Built.Arrival(boatAt.x, boatAt.z);
-                yield return TsuAge("the front at the boat", () => atBoat + 3, 120f);
+                double last = _tsuFloats.Where(f => !double.IsNaN(f.Front)).Select(f => f.Front).DefaultIfEmpty(plan.Launch + plan.Shore).Max();
+                yield return TsuAge("the front at the boats", () => last + 3, 120f);
                 TsuBoatData("as the front has passed");
                 if (_tsuBoat)
                 {
@@ -388,7 +545,18 @@ namespace DisastersSelfTest
                     from.y = Mathf.Max(at.y + 8f, (float)Math.Max(ModSea.Surface(from.x, from.z), ModSea.Surface(at.x, at.z)) + 6f);
                     yield return TsuShot("boat-front", from, at);
                 }
+                yield return TsuAge("the boats up", () => last + 11, 60f);
+                foreach (var one in _tsuFloats)
+                    Check($"tsunami the {one.Name} floats up with the front", one.Up - one.Front <= 10 && one.Near <= 120,
+                          $"front at {one.Front:F1}, up at {one.Up:F1}, a player {one.Near:F0} m off at the front; lowest before it {one.Lowest:F1} with the water at {one.LowSurface:F1}, there {(bool)one.Boat}{(one.Boat ? $", now {one.Boat.transform.position:F0}" : "")}");
             }
+            if (_tsuDriven)
+            {
+                yield return TsuAge("the front at the beach car", () => (double.IsNaN(_tsuDrivenFront) ? plan.Launch + plan.Shore : _tsuDrivenFront) + 8, 120f);
+                Check("tsunami the driven car has a dead engine in the water", _tsuCarStalled,
+                      $"stalled {_tsuCarStalled}, front at {_tsuDrivenFront:F1}, car there {(bool)_tsuDriven} at {(_tsuDriven ? _tsuDriven.transform.position : default):F1}, seated {PlayerAt(1).IsSeated}");
+            }
+            else if (driven != null) Check("tsunami the driven car has a dead engine in the water", false, "the car was gone before the front");
             if (roofed)
             {
                 yield return TsuAge("the roof's picture", () => meets - 10, 180f);
@@ -420,6 +588,12 @@ namespace DisastersSelfTest
                 Info($"DATA tsunami player 1 at y {hip.y:F1}, water {ModSea.LevelAt(hip.x, hip.z):F1}");
                 yield return TsuShot("afloat", from, hip);
             }
+            if (car != null)
+            {
+                yield return TsuAge("the front at the car", () => (double.IsNaN(_tsuCarFront) ? meets : _tsuCarFront) + 6, 60f);
+                Check("tsunami the car floats within 5 s of the front", _tsuCarFloated && _tsuCarUp - _tsuCarFront <= 5 && _tsuCarEarly && _tsuCarNear <= 70,
+                      $"front at {_tsuCarFront:F1}, floated {(_tsuCarFloated ? $"at {_tsuCarUp:F1}" : "never")}, a player {_tsuCarNear:F0} m off then, before Streets {_tsuCarEarly}, there {(bool)_tsuCar}");
+            }
 
             // The hand-over, with its picture over the sea from the north coast.
             yield return TsuAge("the hand-over", () => plan.Begins(FloodPhase.Streets) + 6, 200f);
@@ -436,8 +610,6 @@ namespace DisastersSelfTest
             Check("tsunami player 1 is swept 20 to 400 m", Flat(first.AtHigh - first.From) >= 20 && Flat(first.AtHigh - first.From) <= 400, $"{Flat(first.AtHigh - first.From):F0} m");
             Check("tsunami nobody jumps over 0.5 m at the hand-over", _tsuPlayers.All(p => p.HandOverStep <= 0.5),
                   string.Join(", ", _tsuPlayers.Select(p => $"{p.HandOverStep:F2}")));
-            if (driven != null) Check("tsunami the driven car has a dead engine in the water", _tsuCarStalled,
-                                      $"stalled {_tsuCarStalled}, car there {(bool)_tsuDriven} at {(_tsuDriven ? _tsuDriven.transform.position : default):F1}, seated {PlayerAt(1).IsSeated}");
             if (boat != null) Check("tsunami the boat stays within 3 m of the surface in deep water", _tsuBoat && _tsuBoatSeen > 100 && _tsuBoatOff <= 3,
                                 $"{_tsuBoatOff:F2} m at most over {_tsuBoatSeen} steps, there {(bool)_tsuBoat}, last at {_tsuBoatLast:F1}");
             if (_tsuDriven && PlayerAt(1).IsSeated == true)
@@ -445,15 +617,6 @@ namespace DisastersSelfTest
                 _tsuDriven.GetActionEnterExitInteract().RequestExit(LocalPc(1));
                 yield return Until(() => PlayerAt(1).IsSeated != true, 10f, new Outcome());
             }
-            // Things float only near a player, and the front has swept both far from the street.
-            if (_tsuCar && Character() && !Character().IsDead())
-            {
-                var at = _tsuCar.transform.position;
-                Character().SetPlayerPositionAndRotation(new Vector3(at.x + 6f, (float)ModSea.Level + 1f, at.z), Character().GetPlayerRotation(), true);
-                yield return Until(() => _tsuCarFloated, 8f, new Outcome());
-            }
-            if (car != null) Check("tsunami the car floats", _tsuCarFloated, $"floated {_tsuCarFloated}, there {(bool)_tsuCar}");
-
             // One player held under drowns by the game and comes back dry.
             yield return TsuDrown(1);
 
@@ -477,7 +640,26 @@ namespace DisastersSelfTest
             // What somebody stood by or looked at goes home with the clean-up, as after a flood.
             yield return Tidy("tsunami");
             yield return Wait(5f);
-            if (_tsuCar) Check("tsunami the car is home", Vector3.Distance(_tsuCar.transform.position, carAt) <= 5f, $"{Vector3.Distance(_tsuCar.transform.position, carAt):F1} m off");
+            if (_tsuCar)
+            {
+                float off = Vector3.Distance(_tsuCar.transform.position, carAt);
+                string said = $"{off:F1} m off with the players where the run left them";
+                if (off > 5f)
+                {
+                    var at = _tsuCar.transform.position;
+                    Info($"DATA tsunami car not home: at {at:F1}, home {carAt:F1}, a player {TsuNearest(at):F0} m from it and {TsuNearest(carAt):F0} m from home, "
+                         + $"in view {MessInView(at)}/{MessInView(carAt)}, due {Wet.Guard.IsDue(_tsuCar.gameObject.GetInstanceID())}, part loaded {Wet.Guard.Loaded(at)}");
+                    // Out of the clean-up's way, and near enough for both parts to stay loaded.
+                    for (int i = 0; i < 2; i++)
+                        if (Character(i)) Character(i).SetPlayerPositionAndRotation(carAt + new Vector3(70f + 3f * i, 30f, 0f), Quaternion.Euler(0f, 90f, 0f), true);
+                    yield return Wait(5f);
+                    yield return Tidy("tsunami");
+                    yield return Wait(5f);
+                    off = _tsuCar ? Vector3.Distance(_tsuCar.transform.position, carAt) : float.NaN;
+                    said += $", {off:F1} m with both 70 m away";
+                }
+                Check("tsunami the car is home", off <= 5f, said);
+            }
             if (_tsuBoat) Check("tsunami the boat is home", Vector3.Distance(_tsuBoat.transform.position, boatAt) <= 5f, $"{Vector3.Distance(_tsuBoat.transform.position, boatAt):F1} m off");
             Check("tsunami few props are lost", FewLost(lost), $"{Wet.Guard.Lost - lost} lost, {Wet.Guard.LostOwn} of a player's own");
         }
