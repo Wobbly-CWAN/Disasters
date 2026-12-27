@@ -21,7 +21,7 @@ internal static class SprayTests
             field.Move(1 / 60.0);
             clock.Restart();
             for (int camera = 0; camera < 2; camera++)
-                field.Crests(camera, 12, height, -950 + 40 * camera, -950, 0.3, 1 / 60.0, 2);
+                field.Crests(camera, 12, height, (x, z) => 0, -950 + 40 * camera, -950, 0.3, 1 / 60.0, 2);
             took += clock.Elapsed.TotalMilliseconds;
             // Hits on top of the crests, far more than there is room for.
             if (frame % 10 == 0) field.Burst(new V3(0, 1, 0), 1, 0, 24, 6, 3.1);
@@ -40,7 +40,7 @@ internal static class SprayTests
         {
             t = frame / 60.0;
             calm.Move(1 / 60.0);
-            calm.Crests(0, 2.4, height, -950, -950, 0, 1 / 60.0, 2);
+            calm.Crests(0, 2.4, height, (x, z) => 0, -950, -950, 0, 1 / 60.0, 2);
         }
         var point = new HullPoint();
         SprayField.Hit(ref point, false, 5, 0, 2.4, 1);

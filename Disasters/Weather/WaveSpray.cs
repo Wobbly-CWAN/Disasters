@@ -24,6 +24,7 @@ namespace Disasters.Weather
         // By watching camera, read once a frame: where its eye is and its fog.
         private static readonly V3[] Eyes = new V3[SprayField.Cameras];
         private static readonly WaveFog[] Fogs = new WaveFog[SprayField.Cameras];
+        private static readonly FrontEdge[] Edges = new FrontEdge[SprayField.Cameras];
 #if NET6_0_OR_GREATER
         // The game's own array, kept: ours would be copied whole into a new one every frame.
         private static Il2CppStructArray<ParticleSystem.Particle> _kept;
@@ -31,6 +32,9 @@ namespace Disasters.Weather
         // By boat: its five hull points.
         private static readonly Dictionary<int, HullPoint[]> Hulls = new Dictionary<int, HullPoint[]>();
         private static readonly Func<double, double, double> Height = (x, z) => WaveField.Height(x, z, Sea.PictureTime);
+        private static readonly Func<double, double, double> Level = (x, z) => Sea.LevelAt(x, z, Sea.PictureTime);
+        private static readonly Func<double, double, double> Ground = (x, z) => Sea.Ground(x, z);
+        private static readonly Func<double, double, double> Pace = FrontPace;
         private static ParticleSystem _system;
         private static Material _material;
         private static Texture2D _picture;
@@ -57,7 +61,8 @@ namespace Disasters.Weather
             if (_failed) return;
             try
             {
-                if (!Sea.Waves || !WaveView.Ready || SprayField.Share(Sea.Height, Tuning.WaveSpray) <= 0)
+                // A surge's front throws spray however low the sea's own waves are.
+                if (!Sea.Waves || !WaveView.Ready || Tuning.WaveSpray <= 0 || !Sea.SurgeLive && SprayField.Share(Sea.Height, Tuning.WaveSpray) <= 0)
                 {
                     Hide();
                     return;
@@ -96,11 +101,31 @@ namespace Disasters.Weather
             {
                 var view = Watching[i].Camera.transform;
                 var eye = view.position;
-                Field.Crests(i, sea, Height, eye.x, eye.z, view.eulerAngles.y * Mathf.Deg2Rad, seconds, setting);
+                Field.Crests(i, sea, Height, Level, eye.x, eye.z, view.eulerAngles.y * Mathf.Deg2Rad, seconds, setting);
             }
             Hits(sea, setting * Tuning.WaveBoatSpray);
+            Front();
             Fill();
             return true;
+        }
+
+        private static void Front()
+        {
+            var surge = Sea.Surging;
+            if (surge == null || !(surge.Left >= 0.5)) return;
+            for (int i = 0; i < Watching.Count; i++)
+            {
+                var eye = Watching[i].Camera.transform.position;
+                Eyes[i] = new V3(eye.x, eye.y, eye.z);
+                Edges[i] = WaveView.EdgeOf(Watching[i].Camera);
+            }
+            Field.Front(Edges, Eyes, Watching.Count, Pace, Ground);
+        }
+
+        private static double FrontPace(double x, double z)
+        {
+            var surge = Sea.Surging;
+            return surge != null && surge.Surge.Front(x, z, surge.At(Sea.PictureTime), out _, out _, out double pace) ? pace : 0;
         }
 
         // The four corners of each held boat at its waterline, and the bow.
@@ -130,7 +155,7 @@ namespace Disasters.Weather
                     double closing = water.Uy + speed.x * water.Gx + speed.z * water.Gz - speed.y;
                     int count = SprayField.Hit(ref points[i], Sea.Level + water.Y > p.y, closing, now, sea, setting);
                     if (count == 0) continue;
-                    var at3 = new V3(p.x, water.Y, p.z);
+                    var at3 = new V3(p.x, Sea.Level + water.Y, p.z);
                     if (i == 4)
                     {
                         // The bow's goes to both sides, not up in front of the camera.
@@ -162,7 +187,7 @@ namespace Disasters.Weather
             foreach (var puff in Field.Puffs)
             {
                 if (!puff.Alive) continue;
-                var at = new Vector3 { x = (float)puff.Place.X, y = (float)(Sea.Level + puff.Place.Y), z = (float)puff.Place.Z };
+                var at = new Vector3 { x = (float)puff.Place.X, y = (float)puff.Place.Y, z = (float)puff.Place.Z };
                 var place = new V3(at.x, at.y, at.z);
                 int nearest = SprayField.Nearest(Eyes, Watching.Count, place, out double away);
                 SprayField.Look(puff, away, out double size, out double alpha);

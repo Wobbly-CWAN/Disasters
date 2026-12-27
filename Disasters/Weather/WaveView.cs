@@ -83,6 +83,8 @@ namespace Disasters.Weather
         private sealed class Front
         {
             internal readonly WaveStrip Strip = new WaveStrip();
+            // The strip's toe and crest as last handed over, for the spray.
+            internal readonly FrontEdge Edge = new FrontEdge();
             internal readonly Vector3[] Vertices = new Vector3[WaveFront.Points];
             internal readonly Color32[] Colours = new Color32[WaveFront.Points];
             internal readonly int[] Triangles = new int[Indices(WaveFront.Stride)],
@@ -198,9 +200,14 @@ namespace Disasters.Weather
             }
         }
 
+        /// <summary>The front's toe and crest as this camera draws them; null without a sea of its own.</summary>
+        internal static FrontEdge EdgeOf(Camera camera) => Views.TryGetValue(camera.GetInstanceID(), out var view) ? view.Front.Edge : null;
+
         private static void HandFront(Front front)
         {
+            front.Edge.Count = 0;
             if (front.Count == 0) return;
+            front.Edge.Take(front.Strip);
             long from = Stopwatch.GetTimestamp();
             bool changed = front.Changed;
             front.Changed = false;

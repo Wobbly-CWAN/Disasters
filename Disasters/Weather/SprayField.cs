@@ -2,14 +2,15 @@ using System;
 
 namespace Disasters.Weather
 {
-    /// <summary>One puff of spray; heights are over the sea's level.</summary>
+    /// <summary>One puff of spray; its height is the world's.</summary>
     internal struct Puff
     {
         internal V3 Place, Velocity;
         internal double Age, Life, Size, Strength;
         /// <summary>How many times its size it has grown by at its end.</summary>
         internal double Grow;
-        /// <summary>The camera (0 or 1) it was thrown for, or <see cref="SprayField.Boats"/>.</summary>
+        /// <summary>The camera (0 or 1) it was thrown for, or <see cref="SprayField.Boats"/> or
+        /// <see cref="SprayField.Fronts"/>.</summary>
         internal int Owner;
         internal bool Alive => Age < Life;
     }
@@ -21,10 +22,42 @@ namespace Disasters.Weather
         internal double Next;
     }
 
-    /// <summary>The rules of the spray, without Unity: torn off the crests downwind, and thrown where a boat hits a wave.</summary>
+    /// <summary>The toe and crest of a drawn strip's columns in the world, copied on the main thread: the worker refills the
+    /// strip.</summary>
+    internal sealed class FrontEdge
+    {
+        internal int Count;
+        internal readonly V3[] Toe = new V3[FrontLine.Columns], Crest = new V3[FrontLine.Columns];
+        internal readonly double[] Sc = new double[FrontLine.Columns], Step = new double[FrontLine.Columns],
+            Nx = new double[FrontLine.Columns], Nz = new double[FrontLine.Columns];
+
+        internal void Take(WaveStrip strip)
+        {
+            Count = strip.Count;
+            var line = strip.Line;
+            float[] p = strip.Positions;
+            V3 At(int k) => new V3(strip.CentreX + p[k * 3], p[k * 3 + 1], strip.CentreZ + p[k * 3 + 2]);
+            for (int c = 0; c < Count; c++)
+            {
+                int toe = c * WaveFront.Stride + WaveFront.Apron;
+                Toe[c] = At(toe);
+                Crest[c] = At(toe + WaveFront.Crest);
+                Sc[c] = strip.Sc[c];
+                Step[c] = line.Step[c];
+                Nx[c] = line.Nx[c];
+                Nz[c] = line.Nz[c];
+            }
+        }
+    }
+
+    /// <summary>The rules of the spray, without Unity: torn off the crests downwind, thrown where a boat hits a wave, and off
+    /// a surge's front.</summary>
     internal sealed class SprayField
     {
-        internal const int PerCamera = 260, Cameras = 2, Most = PerCamera * Cameras, Boats = Cameras;
+        internal const int PerCamera = 260, Cameras = 2, Most = PerCamera * Cameras, Boats = Cameras, Fronts = Cameras + 1;
+        /// <summary>A surge's front has at most so many puffs, thrown within so far of a camera.</summary>
+        internal const int FrontMost = 80;
+        private const double FrontNear = 250, FrontGrow = 1.2;
         /// <summary>Random spots a camera looks at, a second.</summary>
         private const double Tries = 2400;
         private const double Near = 8, Far = 118, Spread = 0.8, Fall = 6, Above = 0.4, Crest = 0.95, Broken = 0.3, LongestStep = 0.1;
@@ -34,14 +67,14 @@ namespace Disasters.Weather
         private const int HitMost = 16;
 
         internal readonly Puff[] Puffs = new Puff[Most];
-        private readonly int[] _count = new int[Cameras + 1];
+        private readonly int[] _count = new int[Fronts + 1];
         private readonly double[] _tries = new double[Cameras];
         private readonly Random _luck;
 
         internal SprayField(int seed) => _luck = new Random(seed);
 
         internal int Count(int owner) => _count[owner];
-        internal int Total => _count[0] + _count[1] + _count[2];
+        internal int Total => _count[0] + _count[1] + _count[2] + _count[3];
 
         /// <summary>0 to 1: how much spray a sea of this height has at this setting.</summary>
         internal static double Share(double height, double setting) => Math.Min(1, Math.Max(0, setting) * SeaShape.Smooth(Calm, Full, height));
@@ -71,8 +104,9 @@ namespace Disasters.Weather
 
         /// <summary>Spray off the crests in front of one camera.</summary>
         /// <param name="height">The water over the sea's level at a place.</param>
+        /// <param name="level">The sea's level at a place, a surge's lift and all.</param>
         /// <param name="yaw">The view's direction, radians from +z toward +x.</param>
-        internal void Crests(int camera, double sea, Func<double, double, double> height, double x, double z, double yaw, double seconds, double setting)
+        internal void Crests(int camera, double sea, Func<double, double, double> height, Func<double, double, double> level, double x, double z, double yaw, double seconds, double setting)
         {
             double want = PerCamera * Share(sea, setting);
             _tries[camera] += Tries * Math.Min(LongestStep, Math.Max(0, seconds));
@@ -90,10 +124,53 @@ namespace Disasters.Weather
                 }
                 // Downwind, which is toward +z.
                 var velocity = new V3((_luck.NextDouble() - 0.5) * 3, 2 + 2.5 * _luck.NextDouble(), (9 + sea) * (0.8 + 0.4 * _luck.NextDouble()));
-                if (!Add(camera, new V3(px, h + Above, pz), velocity, 0.8 + 0.9 * _luck.NextDouble(), 1.4 + 2.6 * _luck.NextDouble(),
+                if (!Add(camera, new V3(px, level(px, pz) + h + Above, pz), velocity, 0.8 + 0.9 * _luck.NextDouble(), 1.4 + 2.6 * _luck.NextDouble(),
                          0.12 + 0.16 * _luck.NextDouble(), CrestGrow)) return;
             }
         }
+
+        /// <summary>Spray off a surge's front: from columns near a camera, the longer the more often, two thirds on the crest
+        /// and one third ahead of the toe, flying with the front.</summary>
+        /// <param name="edges">By camera, the strip it draws; null where it has none.</param>
+        /// <param name="pace">How fast the front runs at a place, m/s; 0 where it isn't passing.</param>
+        /// <param name="ground">The ground's height at a place: no puff starts under it.</param>
+        internal void Front(FrontEdge[] edges, V3[] eyes, int cameras, Func<double, double, double> pace, Func<double, double, double> ground)
+        {
+            int want = FrontMost - _count[Fronts];
+            if (want <= 0) return;
+            double total = 0;
+            for (int i = 0; i < cameras; i++)
+                for (int c = 0; edges[i] != null && c < edges[i].Count; c++)
+                    if (Close(edges[i].Toe[c], eyes[i])) total += edges[i].Step[c];
+            if (!(total > 0)) return;
+            for (int n = 0; n < want; n++)
+            {
+                double left = _luck.NextDouble() * total;
+                FrontEdge edge = null;
+                int column = 0;
+                for (int i = 0; i < cameras && left >= 0; i++)
+                    for (int c = 0; edges[i] != null && c < edges[i].Count && left >= 0; c++)
+                    {
+                        if (!Close(edges[i].Toe[c], eyes[i])) continue;
+                        left -= edges[i].Step[c];
+                        edge = edges[i];
+                        column = c;
+                    }
+                V3 crest = edge.Crest[column], toe = edge.Toe[column];
+                double speed = pace(crest.X, crest.Z), sc = edge.Sc[column], nx = edge.Nx[column], nz = edge.Nz[column];
+                if (!(speed > 0)) continue;
+                bool top = _luck.NextDouble() < 2.0 / 3;
+                var place = top ? crest : new V3(toe.X - 3 * sc * nx, toe.Y, toe.Z - 3 * sc * nz);
+                place.Y = Math.Max(place.Y, ground(place.X, place.Z));
+                double up = ((top ? 3 : 1) + (top ? 4 : 2) * _luck.NextDouble()) * Math.Max(0.4, sc);
+                // The column's way back from the front, turned round.
+                var velocity = new V3(-0.9 * speed * nx, up, -0.9 * speed * nz);
+                if (!Add(Fronts, place, velocity, 0.8 + 0.9 * _luck.NextDouble(), Math.Max(0.8, (2.2 + 4.5 * _luck.NextDouble()) * sc), 0.25,
+                         FrontGrow)) return;
+            }
+        }
+
+        private static bool Close(V3 at, V3 eye) => (at.X - eye.X) * (at.X - eye.X) + (at.Z - eye.Z) * (at.Z - eye.Z) < FrontNear * FrontNear;
 
         /// <summary>A look at one hull point: how many puffs it throws now.</summary>
         /// <param name="closing">How fast the water and the point come together, m/s.</param>

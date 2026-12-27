@@ -22,6 +22,7 @@ internal static class SurgeSeaTests
         Drawn921();
         HandOver();
         Carried937();
+        Spray938();
     }
 
     private const double Side = 195, Top = 50, Low = -1.5;
@@ -110,6 +111,50 @@ internal static class SurgeSeaTests
         }
         _check("B921 and the strip is, where its lip is nothing", rows >= 500 && faces > 100 && off <= 0.05,
                $"{rows} places, {faces} in the front, off by {off:F4} m at most");
+        Calm();
+    }
+
+    // The spray off the front, from a real strip, for two cameras by the beach and the street.
+    private static void Spray938()
+    {
+        const double now = 500;
+        var surge = Order(Low);
+        var strip = new WaveStrip();
+        var edges = new[] { new FrontEdge(), new FrontEdge() };
+        var field = new SprayField(938);
+        var places = new[] { (60.0, -425.0), (-283.6, -212.5), (60.0, -785.0) };
+        int most = 0, under = 0, odd = 0, seen = 0;
+        foreach (var (x, z) in places)
+        {
+            double s = surge.Arrival(x, z) - 1;
+            var eyes = new[] { new V3(x, 40, z), new V3(x + 30, 40, z) };
+            field.Clear();
+            for (int frame = 0; frame < 180; frame++)
+            {
+                double at = s + frame / 60.0;
+                Sea.SurgeTime(at, 1, now);
+                if (frame % 6 == 0)
+                {
+                    var look = new WaveLook { Level = Sea.Level, Surge = Sea.Surging, Eye = eyes[0] };
+                    WaveFront.Fill(strip, WaveField.Shape, x, z, now, look);
+                    foreach (var edge in edges) edge.Take(strip);
+                }
+                field.Move(1 / 60.0);
+                field.Front(edges, eyes, 2, (px, pz) => surge.Front(px, pz, at, out _, out _, out double pace) ? pace : 0,
+                            (px, pz) => Sea.Ground(px, pz));
+                most = Math.Max(most, field.Count(SprayField.Fronts));
+                foreach (var puff in field.Puffs)
+                {
+                    if (!puff.Alive) continue;
+                    seen++;
+                    if (double.IsNaN(puff.Place.X + puff.Place.Y + puff.Place.Z + puff.Velocity.Length + puff.Size)) odd++;
+                    if (puff.Age == 0 && puff.Place.Y < Sea.Ground(puff.Place.X, puff.Place.Z) - 1e-6) under++;
+                }
+            }
+        }
+        _check("B938 the front's spray is never over 80, none starts under the ground, none is NaN",
+               most > 20 && most <= SprayField.FrontMost && under == 0 && odd == 0,
+               $"{most} at most, {under} under the ground, {odd} NaN, {seen} looks at puffs");
         Calm();
     }
 
