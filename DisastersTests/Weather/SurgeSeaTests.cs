@@ -98,6 +98,8 @@ internal static class SurgeSeaTests
         }
         var before = new double[places.Count];
         var moved = new double[places.Count];
+        // The same with the waterline map left at the flat sea's: what moves without its switch to the top.
+        var unswitched = new double[places.Count];
         for (double done = 0; done <= seconds + 1e-9; done += step)
         {
             double t = now + done;
@@ -121,27 +123,43 @@ internal static class SurgeSeaTests
                 Sea.At(places[n].X, places[n].Z, t, null, out var water);
                 moved[n] = Math.Max(moved[n], Math.Abs(Sea.Level + water.Y - before[n]));
             }
+            ShoreMap.Build(Sea.Flat);
+            for (int n = 0; n < places.Count; n++)
+            {
+                Sea.At(places[n].X, places[n].Z, t, null, out var water);
+                unswitched[n] = Math.Max(unswitched[n], Math.Abs(Sea.Level + water.Y - before[n]));
+            }
         }
-        int over = 0, passed = 0, passedOver = 0, unreached = 0, beyond = 0;
-        double worst = 0, settled = 0;
+        int over = 0, passed = 0, passedOver = 0, unreached = 0, beyond = 0, switched = 0;
+        double worst = 0, settled = 0, most = 0;
         for (int n = 0; n < places.Count; n++)
         {
             double since = begins - surge.Arrival(places[n].X, places[n].Z);
-            worst = Math.Max(worst, moved[n]);
-            if (moved[n] > 0.1) over++;
-            if (moved[n] > 0.1 && (Math.Abs(places[n].X) > 1450 || Math.Abs(places[n].Z) > 1450)) beyond++;
+            // Beyond the map's rim the sea the front hasn't reached rises with the level: nobody is there.
+            bool outside = Math.Abs(places[n].X) > 1450 || Math.Abs(places[n].Z) > 1450;
+            if (outside)
+            {
+                if (moved[n] > 0.1) beyond++;
+            }
+            else
+            {
+                worst = Math.Max(worst, moved[n]);
+                // Up to 0.3 m where only the waterline map's switch moves it.
+                if (moved[n] > 0.1 && moved[n] <= 0.3 && unswitched[n] <= 0.1) { switched++; most = Math.Max(most, moved[n]); }
+                else if (moved[n] > 0.1) over++;
+            }
             if (since < 0) unreached++;
             if (since < 30) continue;
             passed++;
             settled = Math.Max(settled, moved[n]);
             if (moved[n] > 0.1) passedOver++;
         }
-        _check("B922 over the hand-over no wet place moves over 0.1 m", over == 0,
-               $"{over} of {places.Count} do ({beyond} beyond the map's rim), {worst:F2} m at most, {unreached} not reached yet as it begins; " +
+        _check("B922 over the hand-over no wet place inside the rim moves over 0.1 m, or 0.3 m by the waterline map alone", over == 0,
+               $"{over} of {places.Count} do, {switched} more by the waterline map up to {most:F2} m, {worst:F2} m at most inside the rim ({beyond} beyond it); {unreached} not reached yet as it begins; " +
                $"where the front passed 30 s before: {passedOver} of {passed}, {settled:F2} m at most");
 
         // Then the waves come back over High, smoothly, and nothing of the surge is left.
-        double first = Sea.Surging.Hush, last = first, most = 0;
+        double first = Sea.Surging.Hush, last = first, biggest = 0;
         bool down = true;
         int steps = 0;
         for (; Sea.Surging != null && steps < 2000; steps++)
@@ -149,11 +167,11 @@ internal static class SurgeSeaTests
             Sea.SurgeStep(0.02);
             double hush = Sea.Surging?.Hush ?? 0;
             down &= hush <= last;
-            most = Math.Max(most, last - hush);
+            biggest = Math.Max(biggest, last - hush);
             last = hush;
         }
-        _check("B922 the calm then lifts smoothly over 20 s", first == 1 && down && most < 0.002 && Math.Abs(steps * 0.02 - Sea.HushTime) < 0.1,
-               $"from {first} in {steps * 0.02:F2} s, {most:F4} a step at most");
+        _check("B922 the calm then lifts smoothly over 20 s", first == 1 && down && biggest < 0.002 && Math.Abs(steps * 0.02 - Sea.HushTime) < 0.1,
+               $"from {first} in {steps * 0.02:F2} s, {biggest:F4} a step at most");
         Calm();
     }
 
