@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0
+## 0.2.0 (2026-12-27)
 
 - New: floods. Choose how high: the beach, the city, the farm, or Mountain (huge), which leaves little more than the snow village dry. Your world is backed up first, as before a tornado.
 - New: a storm sea. Rain and storms raise big waves that run over flooded land, and boats climb, roll and can tip over.
