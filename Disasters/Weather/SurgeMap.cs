@@ -70,25 +70,19 @@ namespace Disasters.Weather
         internal const double Level = 6.5;
         /// <summary>The front's speed in the open sea, m/s.</summary>
         internal const double Open = 26;
-        /// <summary>The open sea's wave over the sea's level, metres, at gain 1.</summary>
-        internal const double Rise = 45.5;
         /// <summary>A time no front ever comes; anything near it is a place the wave never reaches.</summary>
         internal const float Never = 1e9f;
         private const float Reached = 1e8f;
-        private const int Side = SurgeGround.Side, Count = SurgeGround.Count, DryRings = 4, Smoothings = 3;
-        private const double Edge = SurgeGround.Edge, Cell = SurgeGround.Cell, MostBack = 400, SeaBack = 150;
+        private const int Side = SurgeGround.Side, Count = SurgeGround.Count, DryRings = 4;
+        private const double Edge = SurgeGround.Edge, Cell = SurgeGround.Cell;
 
         /// <summary>Seconds until the front arrives, on a clock where the straight front passes the map's first corner at 0.</summary>
         internal readonly float[] Time = new float[Count];
-        /// <summary>The height the water reaches, y. In a dry square next to wet ones, 0.3 m under its ground.</summary>
-        internal readonly float[] Top = new float[Count];
-        /// <summary>Metres of flooded land behind a place that drain through it.</summary>
-        internal readonly float[] Back = new float[Count];
+        /// <summary>The height the water reaches, y: the same everywhere.</summary>
+        internal readonly double Top;
         /// <summary>The way the wave runs.</summary>
         internal readonly double Dx, Dz;
-        /// <summary>The open sea's height, y.</summary>
-        internal readonly double OpenTop;
-        private readonly double _start, _landSpeed;
+        private readonly double _start;
 
         /// <summary>When the straight front would pass, were there no land.</summary>
         internal double Plane(double x, double z) => (x * Dx + z * Dz - _start) / Open;
@@ -104,7 +98,7 @@ namespace Disasters.Weather
             }
             double w = (top - g) / 12;
             w = w < 0 ? 0 : w > 1 ? 1 : w;
-            double land = 11 * _landSpeed * Math.Sqrt(w);
+            double land = 11 * Math.Sqrt(w);
             return land < 3 ? 3 : land;
         }
 
@@ -116,32 +110,23 @@ namespace Disasters.Weather
         }
 
         /// <summary><paramref name="from"/> is the side the wave comes from, degrees: 0 from the north, 90 from the east.</summary>
-        internal SurgeMap(SurgeGround ground, double from, double gain, double landSpeed = 1)
+        internal SurgeMap(SurgeGround ground, double from, double top)
         {
             double a = from * Math.PI / 180;
             Dx = -Math.Sin(a);
             Dz = -Math.Cos(a);
             _start = -Edge * (Math.Abs(Dx) + Math.Abs(Dz));
-            _landSpeed = landSpeed;
-            OpenTop = Level + gain * Rise;
-
-            var order = new int[Count];
-            var parent = new int[Count];
-            int reached = March(ground, gain, order, parent);
-            Drain(ground, order, parent, reached);
-            Dry(ground);
+            Top = top;
+            March(ground);
+            Dry();
         }
 
-        private int March(SurgeGround ground, double gain, int[] order, int[] parent)
+        private void March(SurgeGround ground)
         {
             var heap = new Heap(Count * 4);
             var done = new bool[Count];
             var h = ground.Height;
-            for (int k = 0; k < Count; k++)
-            {
-                Time[k] = Never;
-                parent[k] = -1;
-            }
+            for (int k = 0; k < Count; k++) Time[k] = Never;
             for (int i = 0; i < Side; i++)
                 for (int j = 0; j < Side; j++)
                     if (i == 0 || j == 0 || i == Side - 1 || j == Side - 1)
@@ -150,17 +135,13 @@ namespace Disasters.Weather
                         Time[k] = (float)Plane(-Edge + Cell * i, -Edge + Cell * j);
                         heap.Push(Time[k], k);
                     }
-            int reached = 0;
+            double top = Top;
             while (heap.Count > 0)
             {
                 heap.Pop(out float at, out int k);
                 if (done[k] || at > Time[k]) continue;
                 done[k] = true;
-                order[reached++] = k;
                 int i = k / Side, j = k % Side;
-                double lag = (float)Math.Max(0, Time[k] - Plane(-Edge + Cell * i, -Edge + Cell * j));
-                Top[k] = (float)(Level + gain * Rise * (1 - 0.45 * Smooth(0, 90, lag)));
-                double top = Top[k];
                 for (int n = 0; n < 4; n++)
                 {
                     int x = i + (n == 0 ? 1 : n == 1 ? -1 : 0), y = j + (n == 2 ? 1 : n == 3 ? -1 : 0);
@@ -178,70 +159,36 @@ namespace Disasters.Weather
                     if (t < Time[to])
                     {
                         Time[to] = (float)t;
-                        parent[to] = k;
                         heap.Push(Time[to], to);
                     }
                 }
             }
-            return reached;
         }
 
-        // Each square passes what lies behind it, and itself, to the one it was reached from, the last reached first.
-        private void Drain(SurgeGround ground, int[] order, int[] parent, int reached)
-        {
-            for (int n = reached - 1; n >= 0; n--)
-            {
-                int k = order[n], to = parent[k];
-                if (to >= 0) Back[to] = Math.Max(Back[to], Math.Min((float)MostBack, Back[k] + (float)Cell));
-            }
-            var was = new float[Count];
-            for (int pass = 0; pass < Smoothings; pass++)
-            {
-                Array.Copy(Back, was, Count);
-                for (int i = 0; i < Side; i++)
-                    for (int j = 0; j < Side; j++)
-                    {
-                        float sum = 0;
-                        int count = 0;
-                        for (int x = Math.Max(0, i - 1); x <= Math.Min(Side - 1, i + 1); x++)
-                            for (int y = Math.Max(0, j - 1); y <= Math.Min(Side - 1, j + 1); y++, count++) sum += was[x * Side + y];
-                        Back[i * Side + j] = sum / count;
-                    }
-            }
-            for (int k = 0; k < Count; k++)
-                if (ground.Shore[k] > 0) Back[k] *= (float)(1 - Smooth(0, SeaBack, ground.Shore[k]));
-        }
-
-        // Dry squares next to wet ones get a time and a top under their ground, so that reading between squares never invents water.
-        private void Dry(SurgeGround ground)
+        // Dry squares next to wet ones get a time, so that reading between squares doesn't end the water at the last wet one.
+        private void Dry()
         {
             var time = new float[Count];
-            var top = new float[Count];
             for (int ring = 0; ring < DryRings; ring++)
             {
                 Array.Copy(Time, time, Count);
-                Array.Copy(Top, top, Count);
                 for (int i = 1; i < Side - 1; i++)
                     for (int j = 1; j < Side - 1; j++)
                     {
                         int k = i * Side + j;
                         if (!(Time[k] > Reached)) continue;
-                        double a = 0, b = 0;
+                        double a = 0;
                         int count = 0;
                         for (int n = 0; n < 4; n++)
                         {
                             int to = k + (n == 0 ? Side : n == 1 ? -Side : n == 2 ? 1 : -1);
                             if (!(Time[to] < Reached)) continue;
                             a += Time[to];
-                            b += Top[to];
                             count++;
                         }
-                        if (count == 0) continue;
-                        time[k] = (float)(a / count + 1);
-                        top[k] = (float)Math.Min(b / count, ground.Height[k] - 0.3);
+                        if (count > 0) time[k] = (float)(a / count + 1);
                     }
                 Array.Copy(time, Time, Count);
-                Array.Copy(top, Top, Count);
             }
         }
 
