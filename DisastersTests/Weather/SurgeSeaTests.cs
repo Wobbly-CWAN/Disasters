@@ -65,7 +65,7 @@ internal static class SurgeSeaTests
             for (int n = 0, taken = 0; n < 400 && taken < 25; n++)
             {
                 int k = random.Next(WaveGrid.NearPoints);
-                if (WaveGrid.StepOf(k) != WaveGrid.Cell) continue;
+                if (WaveGrid.StepOf(k) != WaveGrid.Cell || sheet.Hidden[k]) continue;
                 double x = sheet.Wx[k], z = sheet.Wz[k];
                 Sea.At(x, z, now, null, out var water);
                 worst = Math.Max(worst, Math.Abs(sheet.Positions[k * 3 + 1] - water.Y));
@@ -75,8 +75,36 @@ internal static class SurgeSeaTests
                 places++;
             }
         }
-        _check("B921 the drawn sea is where Sea.At has it, during a front", places >= 500 && fronts > 250 && worst <= 0.05,
+        _check("B921 the drawn sea is where Sea.At has it, during a front", places >= 500 && fronts > 100 && worst <= 0.05,
                $"{places} places, {fronts} in the front, lifted up to {lifted:F1} m, off by {worst:F4} m at most");
+
+        // And the strip, where its lip is nothing.
+        var strip = new WaveStrip();
+        int rows = 0, faces = 0;
+        double off = 0;
+        for (int tries = 0; rows < 500 && tries < 4000; tries++)
+        {
+            double cx = -600 + 1200 * random.NextDouble(), cz = -900 + 900 * random.NextDouble();
+            double s = surge.Arrival(cx, cz) + 8 * random.NextDouble();
+            if (s > surge.Covered) continue;
+            Sea.SurgeTime(s, 1, now);
+            var look = new WaveLook { Level = Sea.Level, Surge = Sea.Surging, Eye = new V3(cx, 80, cz), People = new V3[0] };
+            WaveFront.Fill(strip, WaveField.Shape, cx, cz, now, look);
+            for (int n = 0, taken = 0; n < 200 && taken < 25 && strip.Count > 0; n++)
+            {
+                int c = random.Next(strip.Count), j = random.Next(WaveFront.Stride), r = j - WaveFront.Apron;
+                if (r >= 0 && r <= WaveFront.Crest && strip.Lip[c] > 0) continue;
+                int k = (c * WaveFront.Stride + j) * 3;
+                double x = cx + strip.Positions[k], z = cz + strip.Positions[k + 2];
+                Sea.At(x, z, now, null, out var water);
+                off = Math.Max(off, Math.Abs(strip.Positions[k + 1] - (Sea.Level + water.Y)));
+                if (surge.InFront(x, z, s)) faces++;
+                taken++;
+                rows++;
+            }
+        }
+        _check("B921 and the strip is, where its lip is nothing", rows >= 500 && faces > 100 && off <= 0.05,
+               $"{rows} places, {faces} in the front, off by {off:F4} m at most");
         Calm();
     }
 
