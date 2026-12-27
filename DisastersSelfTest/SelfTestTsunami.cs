@@ -391,15 +391,16 @@ namespace DisastersSelfTest
         private IEnumerator TsuPlace(Vector3 street, Vector3 beach)
         {
             yield return Teleport(street);
-            // Player 2 after player 1, or it doesn't stay: and again, for the beach may only now be there to stand on.
-            for (int i = 0; i < 2; i++)
+            // Player 2 after player 1, and held there while the beach loads round it: set down once, a player just joined
+            // falls through or is put elsewhere.
+            Info($"DATA tsunami player 2 before at {Character(1).GetPlayerPosition():F0}");
+            float held = Time.realtimeSinceStartup;
+            while (Character(1) && (Time.realtimeSinceStartup - held < 10f || !Wet.Guard.Loaded(beach) && Time.realtimeSinceStartup - held < 30f))
             {
-                var two = Character(1);
-                if (Vector3.Distance(two.GetPlayerPosition(), beach) < 10f) break;
-                two.SetPlayerPositionAndRotation(beach + Vector3.up * 1.5f, two.GetPlayerRotation(), true);
-                yield return Wait(8f);
+                yield return new WaitForFixedUpdate();
+                Character(1).SetPlayerPositionAndRotation(beach + Vector3.up * 1.5f, Character(1).GetPlayerRotation(), true);
             }
-            yield return Wait(2f);
+            yield return Wait(5f);
             Info($"DATA tsunami player 2 at {Character(1).GetPlayerPosition():F0}, {Vector3.Distance(Character(1).GetPlayerPosition(), beach):F0} m from the sand");
         }
 
