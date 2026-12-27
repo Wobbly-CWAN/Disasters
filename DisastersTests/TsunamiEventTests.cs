@@ -75,13 +75,14 @@ internal static class TsunamiEventTests
         _check("B925 the tsunami's refusals are the table's", wrong.Count == 0, string.Join("; ", wrong));
     }
 
-    // The stop as the event and high water make it: the surge's water goes over 30 s while the level eases to the flat sea.
+    // The stop as the event and high water make it: the surge's water goes over 29 s while the level eases to the flat sea.
     private static void Stops()
     {
         const double step = 0.02, now = 500;
         string water = Outside("Water/HighWater.cs"), events = Outside("Flood/FloodEvent.cs");
         _check("B924 the stop is the one modelled here",
-            water.Contains("StopAtLeast = 30f, StopPerMetre = 1f / 3f;") && events.Contains("if (surging) Weather.ModSea.SurgeEnd(30);"), "");
+            water.Contains("StopAtLeast = 30f, StopPerMetre = 1f / 3f;") && events.Contains("if (surging) Weather.ModSea.SurgeEnd(TsunamiPlan.StopOver);")
+            && events.Contains("else if (wave) HighWater.StopSoon(TsunamiPlan.StopOver);"), "");
         var random = new Random(924);
         var places = new (double X, double Z)[120];
         for (int n = 0; n < places.Length; n++)
@@ -112,9 +113,9 @@ internal static class TsunamiEventTests
                 if (Sea.SurgeLive)
                 {
                     live++;
-                    Sea.SurgeEnd(30);
+                    Sea.SurgeEnd(TsunamiPlan.StopOver);
                 }
-                double over = Math.Max(30, (from - Sea.Flat) / 3);
+                double over = Math.Max(TsunamiPlan.StopOver, (from - Sea.Flat) / 3);
                 longest = Math.Max(longest, over);
                 for (int k = 1; k <= 1501; k++)
                 {

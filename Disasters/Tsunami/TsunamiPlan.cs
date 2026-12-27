@@ -76,6 +76,9 @@ namespace Disasters.Tsunami
             return FloodPhase.Warning;
         }
 
+        /// <summary>Seconds "Stop all" takes to have the sea flat: under the 30 promised, for it is counted in steps.</summary>
+        internal const float StopOver = 29f;
+
         internal override double LevelAt(double age)
         {
             var phase = PhaseAt(age);

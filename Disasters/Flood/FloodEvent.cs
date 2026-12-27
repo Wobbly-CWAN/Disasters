@@ -444,12 +444,13 @@ namespace Disasters.Flood
             // A warning with the water still up, as after a hand-over, has something to end. So has a surge, whatever the
             // level under it says.
             bool flat = warning && !surging && Weather.ModSea.Level < 7.5;
-            if (surging) Weather.ModSea.SurgeEnd(30);
+            if (surging) Weather.ModSea.SurgeEnd(TsunamiPlan.StopOver);
             All(why == FloodStop.Error ? (wave ? TsunamiTexts.Error : FloodTexts.Error)
                 : why == FloodStop.Friend ? (flat ? (wave ? TsunamiTexts.FriendInWarning : FloodTexts.FriendInWarning)
                                                   : wave ? TsunamiTexts.Friend : FloodTexts.Friend)
                 : flat ? (wave ? TsunamiTexts.CalledOff : FloodTexts.CalledOff) : wave ? TsunamiTexts.Ending : FloodTexts.Ending);
             if (flat) HighWater.End(true);
+            else if (wave) HighWater.StopSoon(TsunamiPlan.StopOver);
             else HighWater.StopSoon();
             ModMenu.Refresh();
         }

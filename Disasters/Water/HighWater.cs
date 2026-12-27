@@ -140,7 +140,8 @@ namespace Disasters.Water
         }
 
         /// <summary>Down to the flat sea in half a minute, more from high up (73 s from the mountain), then put back without waiting.</summary>
-        internal static void StopSoon()
+        /// <param name="atLeast">The shortest it takes.</param>
+        internal static void StopSoon(float atLeast = StopAtLeast)
         {
             // Also with high water over: our debris and the mess may still lie about.
             Debris.Stop();
@@ -151,7 +152,7 @@ namespace Disasters.Water
             if (_back != null || _stopFrom >= 0f) return;
             _stopFrom = Time.fixedTime;
             _stopLevel = Weather.ModSea.Level;
-            _stopOver = Mathf.Max(StopAtLeast, (float)(_stopLevel - GuardRules.Flat) * StopPerMetre);
+            _stopOver = Mathf.Max(atLeast, (float)(_stopLevel - GuardRules.Flat) * StopPerMetre);
             Plugin.Write.LogInfo($"high water: stopping from {_stopLevel:F1}");
         }
 
