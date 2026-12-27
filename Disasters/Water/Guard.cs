@@ -892,7 +892,8 @@ namespace Disasters.Water
                     if (r.Name.IndexOf('/') >= 0) names = null;
             var sought = new List<(DynamicObject Loose, PlayerVehicle Car, Transform At, string Scene, string Path)>();
             foreach (var one in Object.FindObjectsOfType<DynamicObject>()) Seek(one, null, names, sought);
-            foreach (var car in Cars) Seek(null, car, names, sought);
+            // A surge's round is spread over steps: a car may be gone since it was gathered.
+            foreach (var car in Cars) if (car) Seek(null, car, names, sought);
             foreach (bool nearest in new[] { false, true })
             {
                 if (Gone.Count == 0) return;

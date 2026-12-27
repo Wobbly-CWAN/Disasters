@@ -361,6 +361,11 @@ namespace DisastersSelfTest
             return sand;
         }
 
+        private static string TsuBoatsNear(Vector3 at) => "motorboats within 60 m: " + string.Join(", ",
+            ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Where(v => v && v.GetComponent<PlayerBoatMovement>() && (v.transform.position - at).sqrMagnitude < 3600f)
+                .Select(v => $"{v.name} at {v.transform.position:F0}"));
+
         private void TsuBoatData(string when)
         {
             if (!_tsuBoat) { Info($"DATA tsunami boat {when}: gone, last at {_tsuBoatLast:F1}"); return; }
@@ -468,6 +473,9 @@ namespace DisastersSelfTest
             {
                 yield return new WaitForFixedUpdate();
                 Character(1).SetPlayerPositionAndRotation(beach + Vector3.up * 1.5f, Character(1).GetPlayerRotation(), true);
+                // Or the fall speed builds up while he is held, and takes him through the ground when let go.
+                foreach (var part in Character(1).GetComponentsInChildren<Rigidbody>())
+                    if (!part.isKinematic) part.velocity = Vector3.zero;
                 float now = Time.realtimeSinceStartup;
                 if (!Physics.Raycast(beach + Vector3.up * 5f, Vector3.down, out _, 10f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) since = -1f;
                 else if (since < 0f) since = now;
@@ -550,6 +558,8 @@ namespace DisastersSelfTest
                 }
             }
             _tsuNormal = _tsuNormalSeen > 0 ? _tsuNormal / _tsuNormalSeen : double.NaN;
+            Info($"DATA tsunami after the minute: player 1 at {Character().GetPlayerPosition():F0}, player 2 at {Character(1).GetPlayerPosition():F0}, {_tsuNormalSeen} looks at the deep boat, "
+                 + $"driver's car at {(_tsuDriven ? _tsuDriven.transform.position : default):F1}; {TsuBoatsNear(deep)}");
             foreach (var one in _tsuFloats)
             {
                 if (!one.Boat) continue;
@@ -849,6 +859,7 @@ namespace DisastersSelfTest
             if (one != null) made.Add(one);
             yield return Wait(4f);
             var boat = one?.Original ? one.Original.GetComponent<PlayerVehicle>() : null;
+            Info($"DATA tsunami ride: player 1 at {Character().GetPlayerPosition():F0}, chunk loaded {Wet.Guard.Loaded(spot)}, the spawned boat is there {(bool)boat}; {TsuBoatsNear(spot)}");
             Check("tsunami the ride's boat is there", boat, $"at {spot:F0}, {ModSea.Depth(spot.x, spot.z):F1} m deep");
             if (!boat) yield break;
             Character().SetPlayerPositionAndRotation(boat.transform.position + Vector3.up * 2.5f, boat.transform.rotation, true);
