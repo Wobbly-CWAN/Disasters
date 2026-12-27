@@ -25,6 +25,9 @@ namespace Disasters.Tsunami
         /// <summary>For the self-test: how many knockouts were asked for since the last tsunami began.</summary>
         internal static int Count => Knocked.Count;
 
+        /// <summary>For the self-test.</summary>
+        internal static bool Reached(uint id) => Knocked.Contains(id);
+
         internal static void Clear()
         {
             Last.Clear();

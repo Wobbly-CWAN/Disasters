@@ -146,6 +146,9 @@ namespace Disasters.Flood
             return true;
         }
 
+        /// <summary>For the self-test: the seed of a tsunami summoned without one, as from the menu.</summary>
+        internal static uint? TestSeed = null;
+
         /// <summary>A tsunami a player asked for. It begins in the next physics step.</summary>
         internal static bool SummonTsunami(ModPlayer presser, TsunamiSize size, uint? seed = null)
         {
@@ -161,7 +164,7 @@ namespace Disasters.Flood
             }
             Ask(new Request
             {
-                Kind = WaterKind.Tsunami, Size = size, Seed = seed ?? (uint)DateTime.UtcNow.Ticks, Fast = 1, Presser = presser,
+                Kind = WaterKind.Tsunami, Size = size, Seed = seed ?? TestSeed ?? (uint)DateTime.UtcNow.Ticks, Fast = 1, Presser = presser,
             });
             return true;
         }

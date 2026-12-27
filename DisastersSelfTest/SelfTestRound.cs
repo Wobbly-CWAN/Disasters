@@ -77,6 +77,8 @@ namespace DisastersSelfTest
                 { "fairplay", (() => FairPlay(), 600f) },
                 // Summon, hang and the floods summoned one after another: about 9 minutes.
                 { "floods", (FloodsSection, 900f) },
+                // Two tsunamis in split screen: about 12 minutes.
+                { "tsunami", (TsunamiSection, 900f) },
             };
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();
