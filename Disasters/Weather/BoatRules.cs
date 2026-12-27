@@ -183,6 +183,44 @@ namespace Disasters.Weather
         internal static double MostRise(double uy, double vx, double vz, double ux, double uz, double gx, double gz) =>
             Math.Min(Math.Max(0, uy + (vx - ux) * gx + (vz - uz) * gz), 6 + Math.Max(0, uy)) + 1.5;
 
+        /// <summary>The most a boat carried by a surge's front keeps of the front's pace.</summary>
+        private const double CarriedPace = 0.4;
+        private static readonly double CarriedSlope = Math.Tan(30 * Math.PI / 180);
+
+        /// <summary>The velocity of a boat that a surge's front carries: it rises with the water, which floats can't follow
+        /// there, and never runs away with the front.</summary>
+        /// <param name="y">Its centre's height.</param>
+        /// <param name="surface">The water's there.</param>
+        /// <param name="ride">How far over the water its centre floats.</param>
+        /// <param name="dx">The way the front runs.</param>
+        /// <param name="pace">How fast it runs.</param>
+        internal static V3 Carry(V3 velocity, double y, double surface, double ride, in WavePoint water, double dx, double dz,
+                                 double pace)
+        {
+            double x = velocity.X, z = velocity.Z, over = x * dx + z * dz - CarriedPace * pace;
+            if (over > 0)
+            {
+                x -= over * dx;
+                z -= over * dz;
+            }
+            return new V3(x, water.Uy + x * water.Gx + z * water.Gz + Clamp((surface + ride - y) / 0.25, -6, 6), z);
+        }
+
+        /// <summary>The angular velocity that lays a carried boat on the surface, its slope cut to 30 degrees; at most 2 rad/s.
+        /// </summary>
+        internal static V3 CarrySpin(V3 up, double gx, double gz)
+        {
+            double slope = Math.Sqrt(gx * gx + gz * gz);
+            if (slope > CarriedSlope)
+            {
+                gx *= CarriedSlope / slope;
+                gz *= CarriedSlope / slope;
+            }
+            var spin = Cross(up, Normal(gx, gz)) * 4;
+            double size = spin.Length;
+            return size > 2 ? spin * (2 / size) : spin;
+        }
+
         /// <summary>The angular velocity of the water's surface, from its normal now and a step ago, both of length 1.</summary>
         internal static V3 SurfaceTurn(V3 before, V3 now, double seconds) => Cross(before, (now - before) * (1 / seconds));
 

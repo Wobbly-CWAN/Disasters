@@ -21,6 +21,7 @@ internal static class SurgeSeaTests
         AsBefore();
         Drawn921();
         HandOver();
+        Carried937();
     }
 
     private const double Side = 195, Top = 50, Low = -1.5;
@@ -109,6 +110,51 @@ internal static class SurgeSeaTests
         }
         _check("B921 and the strip is, where its lip is nothing", rows >= 500 && faces > 100 && off <= 0.05,
                $"{rows} places, {faces} in the front, off by {off:F4} m at most");
+        Calm();
+    }
+
+    // A point boat: carried in the front as the boats are, else floating by their own lift on the spot.
+    private static void Carried937()
+    {
+        const double gravity = 9.81, draft = 1, now = 500;
+        var surge = Order(Low);
+        foreach (var (name, x, z) in new[] { ("deep sea", 60.0, -900.0), ("beach", 60.0, -425.0), ("street", -283.6, -212.5) })
+            foreach (double step in new[] { 0.02, 0.05 })
+            {
+                double ground = Sea.Ground(x, z), arrives = surge.Arrival(x, z), from = arrives - 5;
+                Sea.SurgeTime(from, 1, now);
+                double y = Math.Max(ground, Sea.Surface(x, z, now)), vy = 0, off = 0, own = 0, passed = double.NaN;
+                bool afloat = false;
+                int carried = 0;
+                for (double t = now; t < now + 40; t += step)
+                {
+                    Sea.At(x, z, t, null, out var water);
+                    double surface = Sea.Level + water.Y, s = from + t - now;
+                    if (surge.Front(x, z, s, out double dx, out double dz, out double pace) && surface >= y - 0.3)
+                    {
+                        vy = BoatRules.Carry(new V3(0, vy, 0), y, surface, 0, water, dx, dz, pace).Y;
+                        carried++;
+                    }
+                    else vy += 4 * BoatRules.Lift(surface - y, draft, vy, water.Uy, gravity) * step;
+                    vy -= gravity * step;
+                    y += vy * step;
+                    if (y < ground)
+                    {
+                        y = ground;
+                        vy = 0;
+                    }
+                    surge.Read(x, z, s + step, Sea.Level, out _, out double q, out _, out _, out _);
+                    Sea.At(x, z, t + step, null, out water);
+                    surface = Sea.Level + water.Y;
+                    afloat |= surface > ground + 0.5 && y >= surface - 0.5;
+                    if (double.IsNaN(passed) && q > 75) passed = t;
+                    if (afloat) off = Math.Max(off, Math.Abs(y - surface));
+                    if (t >= passed + 1 && t < passed + 4) own = Math.Max(own, Math.Abs(vy - water.Uy));
+                }
+                _check($"B937 a boat rides the front, {name}, steps of {step} s",
+                       afloat && carried > 0 && off <= 1 && !double.IsNaN(passed) && own <= 2,
+                       $"{carried} steps carried, {off:F2} m off the surface at most, {own:F2} m/s of its own after it, ground {ground:F1}");
+            }
         Calm();
     }
 

@@ -128,6 +128,17 @@ namespace Disasters.Weather
             return One(place, t, 0, out var wave) && wave.Q > 0 && wave.Q < 75;
         }
 
+        /// <summary><see cref="InFront"/>, and there the way the front runs and how fast, m/s.</summary>
+        internal bool Front(double x, double z, double t, out double dx, out double dz, out double pace)
+        {
+            var place = new Place(this, x, z);
+            dx = dz = pace = 0;
+            if (!(One(place, t, 0, out var wave) && wave.Q > 0 && wave.Q < 75)) return false;
+            Way(x, z, out dx, out dz);
+            pace = wave.Speed;
+            return true;
+        }
+
         /// <summary>Everything a mesh's fill asks of one place, worked out once: the surface (never under
         /// <paramref name="rest"/>), where in the wave's outline the place is (under 0 before the front), the metres a unit of
         /// it is wide, the wave's size beside the wall at the beach, and what is left of the storm's waves.</summary>

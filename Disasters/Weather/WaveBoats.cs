@@ -44,6 +44,8 @@ namespace Disasters.Weather
             internal float NextWake;
             internal Righting Right;
             internal double Centre;
+            /// <summary>How far over the water its centre floats; 0 until known.</summary>
+            internal double Ride;
             internal int PutBacks;
             // What the floats were asked before ours.
             internal bool[] Flows, Normals;
@@ -433,11 +435,19 @@ namespace Disasters.Weather
             }
             var flow = BoatRules.Flow(water, Sea.Level + centre - com.y, sea.Height, sea.CrestSpeed, velocity.z);
             Tell(boat, sea, water, flow, t, depth, was, deck);
+            bool front = InFront(com, t, out double dx, out double dz, out double pace);
+            if (!front && wet) boat.Ride += (com.y - (Sea.Level + centre) - boat.Ride) * Math.Min(1.0, step);
             var normal = BoatRules.Normal(water.Gx, water.Gz);
             var surface = boat.HasSurface ? BoatRules.SurfaceTurn(boat.Surface, normal, step) : default;
             bool turned = boat.HasSurface;
             boat.Surface = normal;
             boat.HasSurface = true;
+
+            if (front && !flown && Carry(boat, com, t, dx, dz, pace))
+            {
+                boat.Right.Stop();
+                return;
+            }
 
             if (boat.Right.Step(step, tilt, aboard, sea.Height, Tuning.WaveRight, boat.Heavy))
             {
@@ -496,6 +506,32 @@ namespace Disasters.Weather
             }
             // The climb limit would hold down a take-off.
             if (!flown || !WavePlanes.Lifting(boat)) HoldDown(boat, water, flow);
+        }
+
+        // Whether a surge's front is passing here, and the way it runs.
+        private static bool InFront(Vector3 at, double t, out double dx, out double dz, out double pace)
+        {
+            dx = dz = pace = 0;
+            var now = Sea.Surging;
+            return now != null && now.Left > 0 && now.Surge.Front(at.x, at.z, now.At(t), out dx, out dz, out pace);
+        }
+
+        // In a surge's front a boat is carried: its floats can't follow water that rises this fast. A beached one waits for the
+        // water.
+        private static bool Carry(Boat boat, Vector3 com, double t, double dx, double dz, double pace)
+        {
+            if (Sea.IsDry(com)) return false;
+            Sea.At(com.x, com.z, t, null, out var whole);
+            double surface = Sea.Level + whole.Y;
+            if (!(surface + boat.Ride >= com.y - 0.3)) return false;
+            var body = boat.Body;
+            var was = body.velocity;
+            var velocity = BoatRules.Carry(new V3(was.x, was.y, was.z), com.y, surface, boat.Ride, whole, dx, dz, pace);
+            body.velocity = new Vector3((float)velocity.X, (float)velocity.Y, (float)velocity.Z);
+            var up = body.transform.up;
+            var spin = BoatRules.CarrySpin(new V3(up.x, up.y, up.z), whole.Gx, whole.Gz);
+            body.angularVelocity = new Vector3((float)spin.X, body.angularVelocity.y, (float)spin.Z);
+            return true;
         }
 
         private static Vector3 BowOf(Boat boat) => boat.Points == null ? boat.Body.worldCenterOfMass
