@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using ModdingToolkit;
 using UnityEngine;
 
@@ -24,6 +25,48 @@ namespace Disasters.Weather
         /// time.</summary>
         internal static void Settle(bool ignoreWeather, double seconds) => Sea.Settle(ignoreWeather, seconds);
 
+        /// <summary>A surge's side for a seed, between 150 and 240 degrees.</summary>
+        internal static double SurgeSide(uint seed) => Weather.Surge.Side(seed);
+
+        /// <summary>Orders a surge from a side (degrees, 0 from the north) with its water up to <paramref name="top"/>: its
+        /// maps are made on a worker. Any other goes. See <see cref="SurgeReady"/>.</summary>
+        internal static void Surge(double from, double top)
+        {
+            int order = Sea.SurgeOrder();
+            // Without the bed map it never gets ready.
+            if (SeaDepth.Error != null) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { Sea.SurgeBuild(order, from, top); }
+                catch (Exception e) { WeatherModule.Write.LogError($"waves: no surge: {e}"); }
+            });
+        }
+
+        /// <summary>The ordered surge's maps are made, and it hasn't ended.</summary>
+        internal static bool SurgeReady => Sea.Built != null;
+
+        /// <summary>The surge's seconds since its launch, under 0 before it, and how fast they run; each physics step. The
+        /// front, and all that rides it, is where this says.</summary>
+        internal static void SurgeTime(double t, double pace) => Sea.SurgeTime(t, pace, Sea.StepTime);
+
+        /// <summary>Ends the surge's water over these seconds; 0 at once, for <see cref="Level"/> to stand in its place, the
+        /// storm's waves coming back over 20 s. <see cref="Lower"/> ends all of it at once.</summary>
+        internal static void SurgeEnd(double seconds) => Sea.SurgeEnd(seconds);
+
+        /// <summary>A surge is ordered or its water is still there.</summary>
+        internal static bool SurgeLive => Sea.SurgeLive;
+
+        /// <summary>When the front reaches the city's shore, or where its water never does, the first shore; seconds since
+        /// the launch. NaN until ready.</summary>
+        internal static double SurgeShore => Sea.Built?.Shore ?? double.NaN;
+
+        /// <summary>When the front has reached 99 % of the land under its top; NaN until ready.</summary>
+        internal static double SurgeCovered => Sea.Built?.Covered ?? double.NaN;
+
+        /// <summary>The surface at a place without the storm's waves, as of this physics step: <see cref="Level"/> and a
+        /// surge's lift.</summary>
+        internal static double LevelAt(double x, double z) => Sea.LevelAt(x, z, Sea.StepTime);
+
         /// <summary>The whole sea to this height, -1.5 to 225; in the physics step. False if the game's sea tiles aren't there.
         /// </summary>
         internal static bool Raise(double level) => RaisedSea.Raise(level);
@@ -37,10 +80,10 @@ namespace Disasters.Weather
         /// <summary>The sea's level now, waves aside.</summary>
         internal static double Level => Sea.Level;
 
-        /// <summary>The level plus the wave at a place, as of this physics step.</summary>
+        /// <summary><see cref="LevelAt"/> plus the wave at a place, as of this physics step.</summary>
         internal static double Surface(double x, double z) => Sea.Surface(x, z, Sea.StepTime);
 
-        /// <summary>Metres from the level down to the bed; 0 where it is dry.</summary>
+        /// <summary>Metres from <see cref="LevelAt"/> down to the bed; 0 where it is dry.</summary>
         internal static double Depth(double x, double z) => Sea.Depth(x, z);
 
         /// <summary>The same from what lies on the ground, road and all: 0 on a street that is still dry.</summary>
