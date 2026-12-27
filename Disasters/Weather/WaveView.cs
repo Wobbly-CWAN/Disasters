@@ -113,6 +113,8 @@ namespace Disasters.Weather
         private static float _ripplesSince, _linesSince, _streaksSince;
         private static MaterialPropertyBlock _block;
         private static MeshRenderer _tile;
+        // What the game's own camera reads off the sea's tile when its eye is under it.
+        private static WaterDataScriptableObject _seaData;
         private static bool _searched, _hid, _was;
         // The tile's reflection probe; not typed as one, so that this class loads on a game without them.
         private static Component _probe;
@@ -164,6 +166,7 @@ namespace Disasters.Weather
         internal static void Forget()
         {
             _tile = null;
+            _seaData = null;
             _probe = null;
             _searched = false;
         }
@@ -285,10 +288,17 @@ namespace Disasters.Weather
 
         private static void NoWater(GameplayCameraWater __instance, ref WaterDataScriptableObject __0)
         {
-            if (Dried.Count == 0 || !__instance) return;
-            // Higher than the sea is a pond's business.
-            if (Dried.TryGetValue(__instance.gameObject.GetInstanceID(), out bool dry) && dry
-                && __instance.transform.position.y < Sea.Level + 0.1) __0 = null;
+            if (!__instance) return;
+            if (Dried.TryGetValue(__instance.gameObject.GetInstanceID(), out bool dry) && dry)
+            {
+                // Higher than the sea is a pond's business.
+                if (__instance.transform.position.y < Sea.Level + 0.1) __0 = null;
+                return;
+            }
+            // A surge's water stands over the game's tile until the level takes it over, so the game finds none there.
+            if (__0 || Sea.Surging == null) return;
+            var eye = __instance.transform.position;
+            if (eye.y >= Sea.Level && eye.y < Sea.LevelAt(eye.x, eye.z, Sea.PictureTime) && !Sea.IsDry(eye)) __0 = _seaData;
         }
 
         /// <summary>The fog of this camera as last noted.</summary>
@@ -316,6 +326,7 @@ namespace Disasters.Weather
                 var box = water.GetComponentInChildren<BoxCollider>();
                 if (!box || Mathf.Abs(box.bounds.center.x) > box.bounds.extents.x || Mathf.Abs(box.bounds.center.z) > box.bounds.extents.z) continue;
                 _tile = water.GetComponentInChildren<MeshRenderer>();
+                _seaData = water.GetWaterDataScriptableObject();
                 break;
             }
             if (!_tile)
