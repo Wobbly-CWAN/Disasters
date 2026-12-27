@@ -64,6 +64,9 @@ namespace Disasters
         /// <summary>A part's longest call, ms, since the last <see cref="Reset"/>. For the self-test.</summary>
         internal static double WorstOf(Slot slot) => Worst[(int)slot] * 1000.0 / Stopwatch.Frequency;
 
+        /// <summary>A part's calls over 5 ms since the last <see cref="Reset"/>. For the self-test.</summary>
+        internal static int LongOf(Slot slot) => Long[(int)slot];
+
         internal static void Reset()
         {
             Array.Clear(Total, 0, Slots);
