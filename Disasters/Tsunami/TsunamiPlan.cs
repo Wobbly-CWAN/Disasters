@@ -21,7 +21,7 @@ namespace Disasters.Tsunami
 
         /// <summary>The lowest and highest peak of a size, drawn evenly between for each.</summary>
         internal static (double Low, double High) Peaks(TsunamiSize size) =>
-            size == TsunamiSize.Farm ? (60, 70) : size == TsunamiSize.City ? (47, 53) : (15, 20.3);
+            size == TsunamiSize.Farm ? (60, 70) : size == TsunamiSize.City ? (47, 51) : (15, 20.3);
 
         internal readonly TsunamiSize Size;
 

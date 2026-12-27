@@ -92,7 +92,7 @@ internal static class SurgeTests
         if (city.Count == 0) { Console.WriteLine("SKIP B531: no city ground in the map"); return; }
         var shares = new List<string>();
         double least = 1;
-        foreach (double top in new[] { 47.0, 53, 65 })
+        foreach (double top in new[] { 47.0, 51, 65 })
             for (int side = 150; side <= 240; side += 15)
             {
                 var map = new SurgeMap(ground, side, top);
@@ -100,7 +100,7 @@ internal static class SurgeTests
                 least = Math.Min(least, share);
                 shares.Add($"{top}/{side}: {share:P1}");
             }
-        _check("B531 99.5 % of the city's street-level ground gets wet at 47, 53 and 65 from 150 to 240 degrees", least >= 0.995,
+        _check("B531 99.5 % of the city's street-level ground gets wet at 47, 51 and 65 from 150 to 240 degrees", least >= 0.995,
             $"{city.Count} squares, least {least:P2}; {string.Join(", ", shares)}");
     }
 
@@ -114,7 +114,7 @@ internal static class SurgeTests
         var gate = new object();
         Parallel.For(1, seeds + 1, new ParallelOptions { MaxDegreeOfParallelism = 4 }, seed =>
         {
-            var surge = new Surge(ground, Surge.Side((uint)seed), 47 + 6 * (seed % 7) / 6.0);
+            var surge = new Surge(ground, Surge.Side((uint)seed), 47 + 4 * (seed % 7) / 6.0);
             var random = new Random(seed);
             double out_ = 0, in_ = 0;
             long count = 0;
@@ -154,7 +154,7 @@ internal static class SurgeTests
     private static void Bounds(SurgeGround ground)
     {
         // The city's highest; the crest at sea rears over it, so ground is what stays dry.
-        const double Peak = 53;
+        const double Peak = 51;
         var high = new List<(double X, double Z)>();
         for (int i = 0; i < SurgeGround.Side - 1; i++)
             for (int j = 0; j < SurgeGround.Side - 1; j++)
@@ -163,7 +163,7 @@ internal static class SurgeTests
                     double x = -SurgeGround.Edge + SurgeGround.Cell * (i + at.Item1), z = -SurgeGround.Edge + SurgeGround.Cell * (j + at.Item2);
                     if (ground.At(x, z) > Peak) high.Add((x, z));
                 }
-        if (high.Count == 0) { Console.WriteLine("SKIP B533: no ground over 53 in the map"); return; }
+        if (high.Count == 0) { Console.WriteLine("SKIP B533: no ground over 51 in the map"); return; }
         long wet = 0, under = 0, looked = 0;
         double highest = 0;
         foreach (int side in new[] { 150, 180, 195, 210, 240 })
@@ -198,7 +198,7 @@ internal static class SurgeTests
     {
         double slowest = 0;
         var each = new List<string>();
-        foreach (var (side, top) in new[] { (180.0, 47.0), (180, 53), (180, 65), (150, 50), (240, 50) })
+        foreach (var (side, top) in new[] { (180.0, 47.0), (180, 51), (180, 65), (150, 50), (240, 50) })
         {
             double fastest = double.MaxValue;
             for (int n = 0; n < 6; n++)

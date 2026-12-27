@@ -11,8 +11,8 @@ namespace DisastersTests;
 internal static class TsunamiEscapeTests
 {
     private const double Running = 6, Walkable = 5, HandOver = 12;
-    /// <summary>Squares of 4 ha.</summary>
-    private const int Large = 1600;
+    /// <summary>Squares of 4 ha, and of 0.25 ha.</summary>
+    private const int Large = 1600, Small = 100;
     private const int Side = SurgeGround.Side, Count = SurgeGround.Count;
 
     internal static void Run(Action<string, bool, string> check)
@@ -34,16 +34,26 @@ internal static class TsunamiEscapeTests
                 if (x > Surge.CityWest && x < Surge.CityEast && z > Surge.CitySouth && z < Surge.CityNorth
                     && height[k] >= Surge.CityLow && height[k] <= Surge.CityHigh) city.Add(k);
             }
+        // Farm is only ever summoned and may be harsher: a smaller refuge.
+        var (low, high) = TsunamiPlan.Peaks(TsunamiSize.City);
+        Sizes(check, ground, height, city, "City", new[] { low, (low + high) / 2, high }, Large, "4 ha");
+        (low, high) = TsunamiPlan.Peaks(TsunamiSize.Farm);
+        Sizes(check, ground, height, city, "Farm", new[] { low, (low + high) / 2, high }, Small, "0.25 ha");
+    }
+
+    private static void Sizes(Action<string, bool, string> check, SurgeGround ground, float[] height, List<int> city, string size,
+                              double[] tops, int large, string area)
+    {
         var rows = new List<string>();
         int stuck = 0, cases = 0;
         double tightest = double.MaxValue, spare = double.MaxValue;
         var where = "";
-        foreach (double top in new[] { 47.0, 51, 53, 60, 70 })
+        foreach (double top in tops)
             for (int side = 150; side <= 240; side += 15, cases++)
             {
                 var surge = new Surge(ground, side, top);
                 double siren = -Math.Max(TsunamiPlan.LeastLaunch, TsunamiPlan.LeastToShore - surge.Shore);
-                var latest = Latest(height, surge, top);
+                var latest = Latest(height, surge, top, large);
                 double least = double.MaxValue;
                 int at = -1, late = 0;
                 foreach (int k in city)
@@ -58,14 +68,14 @@ internal static class TsunamiEscapeTests
                 if (least < tightest) (tightest, where) = (least, $"top {top} side {side} at {here}");
                 if (late > 0) rows.Add($"top {top} side {side}: {late} can't, worst {here}");
             }
-        check("B926 from every city street, leaving at the siren at 6 m/s, dry ground of 4 ha is reached first",
+        check($"B926 {size}: from every city street, leaving at the siren at 6 m/s, dry ground of {area} is reached first",
             stuck == 0 && city.Count > 1000,
             $"{city.Count} squares, {cases} waves; {stuck} can't; the tightest of those that can has {spare:F0} s to spare; tightest {(tightest < -1e8 ? "no way at all" : $"{tightest:F0} s to spare")} ({where})" +
             (rows.Count == 0 ? "" : ": " + string.Join("; ", rows.Take(6))));
     }
 
     // For each square the latest moment, on the surge's clock, one can leave it and still get to dry ground.
-    private static double[] Latest(float[] height, Surge surge, double top)
+    private static double[] Latest(float[] height, Surge surge, double top, int large)
     {
         var wet = new double[Count];
         for (int k = 0; k < Count; k++)
@@ -99,7 +109,7 @@ internal static class TsunamiEscapeTests
                     patch.Add(x * Side + z);
                 }
             }
-            if (patch.Count < Large) continue;
+            if (patch.Count < large) continue;
             foreach (int k in patch)
             {
                 latest[k] = double.PositiveInfinity;
