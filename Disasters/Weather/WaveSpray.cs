@@ -173,7 +173,7 @@ namespace Disasters.Weather
                 Put(ref Particles[count++], at, across, (float)size,
                     new Color32 { r = Byte(0.86f * dim), g = Byte(0.91f * dim), b = Byte(0.94f * dim), a = Byte((float)alpha) });
             }
-            if (tile) _material.renderQueue = tile.sharedMaterial.renderQueue + 8;
+            if (tile) _material.renderQueue = tile.sharedMaterial.renderQueue + 11;
             Hand(count);
             Shown = count;
             MostShown = Math.Max(MostShown, count);

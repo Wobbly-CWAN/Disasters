@@ -16,10 +16,12 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Vectors = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<UnityEngine.Vector3>;
 using Coordinates = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<UnityEngine.Vector2>;
 using Tints = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<UnityEngine.Color32>;
+using Numbers = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int>;
 #else
 using Vectors = UnityEngine.Vector3[];
 using Coordinates = UnityEngine.Vector2[];
 using Tints = UnityEngine.Color32[];
+using Numbers = System.Int32[];
 #endif
 
 namespace Disasters.Weather
@@ -54,6 +56,212 @@ namespace Disasters.Weather
             }
         }
 
+        // One foam layer of a surge's strip: some of each column's points with their own picture places.
+        private sealed class FrontSkin
+        {
+            internal readonly Vector3[] Vertices;
+            internal readonly Vector2[] Uv;
+            internal readonly Color32[] Colours;
+            internal readonly int[] Triangles;
+            internal Mesh Mesh;
+            internal Vectors KeptVertices;
+            internal Coordinates KeptUv;
+            internal Tints KeptColours;
+            internal Numbers KeptTriangles;
+
+            internal FrontSkin(int layer)
+            {
+                int rows = WaveStrip.LayerRows[layer], count = FrontLine.Columns * rows;
+                Vertices = new Vector3[count];
+                Uv = new Vector2[count];
+                Colours = new Color32[count];
+                Triangles = new int[Indices(rows)];
+            }
+        }
+
+        // The strip along a surge's front, beside a view's sheet: the strip, the depth it writes first, and its foam.
+        private sealed class Front
+        {
+            internal readonly WaveStrip Strip = new WaveStrip();
+            internal readonly Vector3[] Vertices = new Vector3[WaveFront.Points];
+            internal readonly Color32[] Colours = new Color32[WaveFront.Points];
+            internal readonly int[] Triangles = new int[Indices(WaveFront.Stride)],
+                Depth = new int[Indices(WaveFront.Solid + 1)];
+            internal readonly FrontSkin[] Layers = { new FrontSkin(0), new FrontSkin(1), new FrontSkin(2), new FrontSkin(3), new FrontSkin(4) };
+            internal Mesh Mesh, DepthMesh;
+            internal Vectors KeptVertices, KeptDepth;
+            internal Tints KeptColours;
+            internal Numbers KeptTriangles, KeptDepthTriangles;
+            // What the index arrays were made for; and whether they have to be handed over again.
+            internal readonly bool[] Break = new bool[FrontLine.Columns];
+            internal int Columns = -1, Count;
+            internal bool Changed;
+            internal double Ms;
+        }
+
+        private static int Indices(int rows) => (FrontLine.Columns - 1) * (rows - 1) * 6;
+
+        // Two triangles for every quad of the columns in use; the rest are points.
+        private static void Join(int[] into, int stride, int first, int rows, int count, bool[] breaks)
+        {
+            Array.Clear(into, 0, into.Length);
+            for (int c = 0; c + 1 < count; c++)
+            {
+                if (breaks[c]) continue;
+                int at = c * (rows - 1) * 6;
+                for (int r = 0; r + 1 < rows; r++, at += 6)
+                {
+                    int a = c * stride + first + r, b = a + stride;
+                    into[at] = a;
+                    into[at + 1] = b;
+                    into[at + 2] = b + 1;
+                    into[at + 3] = a;
+                    into[at + 4] = b + 1;
+                    into[at + 5] = a + 1;
+                }
+            }
+        }
+
+        // On the worker, after the sheet.
+        private static void FillFront(Front front, SeaShape waves, double cx, double cz, double time, in WaveLook look)
+        {
+            var clock = Stopwatch.StartNew();
+            var strip = front.Strip;
+            WaveFront.Fill(strip, waves, cx, cz, time, look);
+            int count = strip.Count;
+            front.Count = count;
+            if (count == 0) return;
+            float[] p = strip.Positions;
+            byte[] c = strip.Colours;
+            for (int i = 0; i < count * WaveFront.Stride; i++)
+            {
+                front.Vertices[i] = new Vector3 { x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2] };
+                front.Colours[i] = new Color32 { r = c[i * 4], g = c[i * 4 + 1], b = c[i * 4 + 2], a = c[i * 4 + 3] };
+            }
+            var dim = (byte)(255 * (1 - 0.75 * look.Night) + 0.5);
+            for (int q = 0; q < WaveStrip.Layers; q++)
+            {
+                var layer = front.Layers[q];
+                int rows = WaveStrip.LayerRows[q];
+                float[] laid = strip.Uv[q];
+                byte[] opacity = strip.Alpha[q];
+                for (int column = 0; column < count; column++)
+                    for (int r = 0; r < rows; r++)
+                    {
+                        int i = column * rows + r;
+                        layer.Vertices[i] = front.Vertices[column * WaveFront.Stride + WaveFront.Apron + r];
+                        layer.Colours[i] = new Color32 { r = dim, g = dim, b = dim, a = opacity[i] };
+                        layer.Uv[i] = new Vector2 { x = laid[i * 2], y = laid[i * 2 + 1] };
+                    }
+            }
+            bool same = front.Columns == count;
+            for (int i = 0; same && i < count; i++) same = front.Break[i] == strip.Line.Break[i];
+            if (!same)
+            {
+                front.Columns = count;
+                Array.Copy(strip.Line.Break, front.Break, count);
+                Join(front.Triangles, WaveFront.Stride, 0, WaveFront.Stride, count, front.Break);
+                Join(front.Depth, WaveFront.Stride, WaveFront.Apron, WaveFront.Solid + 1, count, front.Break);
+                for (int q = 0; q < WaveStrip.Layers; q++)
+                    Join(front.Layers[q].Triangles, WaveStrip.LayerRows[q], 0, WaveStrip.LayerRows[q], count, front.Break);
+                front.Changed = true;
+            }
+            front.Ms = clock.Elapsed.TotalMilliseconds;
+        }
+
+        private static Mesh NewMesh(string name, Vector3[] vertices)
+        {
+            var mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = name };
+            mesh.MarkDynamic();
+            mesh.vertices = vertices;
+            return mesh;
+        }
+
+        // The strip's meshes, with no triangles until there is a front.
+        private static void Make(Front front)
+        {
+            front.Mesh = NewMesh("Disasters front", front.Vertices);
+            front.DepthMesh = NewMesh("Disasters front depth", front.Vertices);
+            front.KeptVertices = Keep(front.Vertices);
+            front.KeptDepth = Keep(front.Vertices);
+            front.KeptColours = Keep(front.Colours);
+            front.KeptTriangles = Keep(front.Triangles);
+            front.KeptDepthTriangles = Keep(front.Depth);
+            for (int q = 0; q < WaveStrip.Layers; q++)
+            {
+                var layer = front.Layers[q];
+                layer.Mesh = NewMesh("Disasters front layer " + q, layer.Vertices);
+                layer.KeptVertices = Keep(layer.Vertices);
+                layer.KeptColours = Keep(layer.Colours);
+                layer.KeptUv = Keep(layer.Uv);
+                layer.KeptTriangles = Keep(layer.Triangles);
+            }
+        }
+
+        private static void HandFront(Front front)
+        {
+            if (front.Count == 0) return;
+            long from = Stopwatch.GetTimestamp();
+            bool changed = front.Changed;
+            front.Changed = false;
+            front.Mesh.vertices = Hand(front.Vertices, front.KeptVertices);
+            front.Mesh.colors32 = Hand(front.Colours, front.KeptColours);
+            front.DepthMesh.vertices = Hand(front.Vertices, front.KeptDepth);
+            if (changed)
+            {
+                front.Mesh.triangles = Hand(front.Triangles, front.KeptTriangles);
+                front.DepthMesh.triangles = Hand(front.Depth, front.KeptDepthTriangles);
+            }
+            var around = new Bounds(Vector3.zero, Vector3.one * (float)(4 * WaveGrid.Rim));
+            front.Mesh.bounds = front.DepthMesh.bounds = around;
+            foreach (var layer in front.Layers)
+            {
+                layer.Mesh.vertices = Hand(layer.Vertices, layer.KeptVertices);
+                layer.Mesh.colors32 = Hand(layer.Colours, layer.KeptColours);
+                layer.Mesh.uv = Hand(layer.Uv, layer.KeptUv);
+                if (changed) layer.Mesh.triangles = Hand(layer.Triangles, layer.KeptTriangles);
+                layer.Mesh.bounds = around;
+            }
+            FrontFills++;
+            FrontMs += front.Ms;
+            FrontMost = Math.Max(FrontMost, front.Ms);
+            FrontMeshMs += (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
+        }
+
+        // After everything the sheet draws: the depth, the strip, the streaks, the foot's foam and the cap's.
+        private static void DrawFront(View view, int layer, Camera camera, int queue)
+        {
+            var front = view.Front;
+            var surge = Sea.Surging;
+            if (front.Count == 0 || surge == null || !(surge.Left > 0) || !_front) return;
+            var at = new Vector3(view.X, 0f, view.Z);
+            if (_frontDepth)
+            {
+                _frontDepth.renderQueue = queue + 6;
+                Submit(front.DepthMesh, at, _frontDepth, layer, camera, null);
+            }
+            _front.renderQueue = queue + 7;
+            Submit(front.Mesh, at, _front, layer, camera, null);
+            for (int q = 0; q < WaveStrip.Layers; q++)
+            {
+                int picture = q == WaveStrip.Streaks ? FaceAt : q < WaveStrip.CapBig ? FootAt : BreakerAt;
+                if (_uploaded <= picture) continue;
+                var material = _frontLayers[q];
+                material.renderQueue = queue + (q == WaveStrip.Streaks ? 8 : q < WaveStrip.CapBig ? 9 : 10);
+                Submit(front.Layers[q].Mesh, at, material, layer, camera, null);
+            }
+        }
+
+        // The pictures a surge's strip wears, by layer.
+        private static void Dress()
+        {
+            for (int q = 0; q < WaveStrip.Layers; q++)
+            {
+                int picture = q == WaveStrip.Streaks ? FaceAt : q < WaveStrip.CapBig ? FootAt : BreakerAt;
+                if (_frontLayers[q] && _uploaded > picture) _frontLayers[q].mainTexture = Textures[picture];
+            }
+        }
+
         // One per camera: its mesh, and the one job that fills the next.
         private sealed class View
         {
@@ -66,6 +274,10 @@ namespace Disasters.Weather
             internal Vectors KeptVertices, KeptNormals;
             internal Coordinates KeptUv;
             internal Tints KeptColours;
+            internal readonly Front Front = new Front();
+            internal readonly V3[] People = new V3[16];
+            // The sea's level the mesh was filled at, and the next one's.
+            internal float Level, NextLevel;
             internal bool Relaid;
             internal bool Busy;
             internal volatile bool Done;
@@ -96,12 +308,14 @@ namespace Disasters.Weather
         private static PatchGroup _underwater;
         private static MethodBase _setWater;
         private static bool _patched;
-        private static Material _crest, _depth, _lace, _streaks;
+        private static Material _crest, _depth, _lace, _streaks, _front, _frontDepth;
+        private static readonly Material[] _frontLayers = new Material[WaveStrip.Layers];
         // By set, near then far, and by the older and the newer of the two pictures shown at once.
         private static readonly Material[] Ripple = new Material[4];
         private static bool _saidNoDepth;
         // The foam lines, the streaks, then both ripple sets. Kept for the process: made once, on a worker, one upload a frame.
-        private const int LinesAt = 0, StreaksAt = 1, RipplesAt = 2, PictureCount = RipplesAt + 2 * WavePictures.RippleFrames;
+        private const int LinesAt = 0, StreaksAt = 1, BreakerAt = 2, FootAt = 3, FaceAt = 4, RipplesAt = 5,
+                          PictureCount = RipplesAt + 2 * WavePictures.RippleFrames;
         private static readonly Texture2D[] Textures = new Texture2D[PictureCount];
         private static readonly Color32[][] Pixels = new Color32[PictureCount][];
         private static volatile int _painted;
@@ -133,6 +347,21 @@ namespace Disasters.Weather
         internal static double JobMs => _jobMs;
         internal static int Jobs => _jobs;
         internal static double MeanJobMs => _jobs == 0 ? 0 : _jobMs / _jobs;
+        /// <summary>The strips filled, the worker's time and its most, and the main thread's handing them over.</summary>
+        internal static int FrontFills { get; private set; }
+        internal static double FrontMs { get; private set; }
+        internal static double FrontMost { get; private set; }
+        internal static double FrontMeshMs { get; private set; }
+        /// <summary>For the self-test: the columns a camera's strip has.</summary>
+        internal static int FrontColumns
+        {
+            get
+            {
+                int most = 0;
+                foreach (var view in Views.Values) most = Math.Max(most, view.Front.Count);
+                return most;
+            }
+        }
         /// <summary>By whether the centre had moved (1) or not (0): the worker's fills, their time, and the main thread's time
         /// handing the meshes over.</summary>
         internal static readonly int[] Fills = new int[2];
@@ -147,6 +376,8 @@ namespace Disasters.Weather
 
         internal static void ResetTimes()
         {
+            FrontFills = 0;
+            FrontMs = FrontMost = FrontMeshMs = 0;
             for (int i = 0; i < 2; i++)
             {
                 Fills[i] = 0;
@@ -191,6 +422,9 @@ namespace Disasters.Weather
                 for (int i = 0; i < Ripple.Length; i++) Ripple[i] = Layered(shader);
                 if (_uploaded > LinesAt) _lace.mainTexture = Textures[LinesAt];
                 if (_uploaded > StreaksAt) _streaks.mainTexture = Textures[StreaksAt];
+                _front = Layered(shader);
+                for (int q = 0; q < WaveStrip.Layers; q++) _frontLayers[q] = Layered(shader);
+                Dress();
                 Pictures();
             }
             else WeatherModule.Write.LogWarning("waves: no crests, the shader is missing");
@@ -205,6 +439,8 @@ namespace Disasters.Weather
                 _depth.SetInt("_ZTest", (int)CompareFunction.LessEqual);
                 _depth.SetInt("_Cull", (int)CullMode.Off);
                 _depth.SetFloat("_ZBias", 1f);
+                // The strip's own copy: its draw is queued later.
+                _frontDepth = new Material(_depth) { hideFlags = HideFlags.DontUnloadUnusedAsset };
             }
             else if (!_saidNoDepth)
             {
@@ -245,6 +481,10 @@ namespace Disasters.Weather
                 if (view.Mesh) Object.Destroy(view.Mesh);
                 foreach (var layer in view.Layers)
                     if (layer.Mesh) Object.Destroy(layer.Mesh);
+                if (view.Front.Mesh) Object.Destroy(view.Front.Mesh);
+                if (view.Front.DepthMesh) Object.Destroy(view.Front.DepthMesh);
+                foreach (var layer in view.Front.Layers)
+                    if (layer.Mesh) Object.Destroy(layer.Mesh);
             }
             Views.Clear();
             foreach (var mesh in LidMeshes)
@@ -257,7 +497,12 @@ namespace Disasters.Weather
             foreach (var material in Ripple)
                 if (material) Object.Destroy(material);
             Array.Clear(Ripple, 0, Ripple.Length);
-            _crest = _depth = _lace = _streaks = null;
+            if (_front) Object.Destroy(_front);
+            if (_frontDepth) Object.Destroy(_frontDepth);
+            foreach (var material in _frontLayers)
+                if (material) Object.Destroy(material);
+            Array.Clear(_frontLayers, 0, _frontLayers.Length);
+            _crest = _depth = _lace = _streaks = _front = _frontDepth = null;
         }
 
         // The game blurs and tints any camera under its flat sea level, also one in a trough of ours.
@@ -317,6 +562,7 @@ namespace Disasters.Weather
         {
             Mode = RenderSettings.fog ? (int)RenderSettings.fogMode : WaveFog.None,
             Start = RenderSettings.fogStartDistance, End = RenderSettings.fogEndDistance, Density = RenderSettings.fogDensity,
+            R = RenderSettings.fogColor.r, G = RenderSettings.fogColor.g, B = RenderSettings.fogColor.b,
         };
 
         // The middle one of the game's sea tiles.
@@ -419,6 +665,7 @@ namespace Disasters.Weather
                     skin.KeptColours = Keep(skin.Colours);
                     skin.KeptUv = Keep(skin.Uv);
                 }
+                Make(view.Front);
                 view.Done = true;
             }
             if (view.Done)
@@ -438,6 +685,8 @@ namespace Disasters.Weather
                     skin.Mesh.colors32 = Hand(skin.Colours, skin.KeptColours);
                     if (view.Relaid) skin.Mesh.uv = Hand(skin.Uv, skin.KeptUv);
                 }
+                view.Level = view.NextLevel;
+                HandFront(view.Front);
                 double handed = (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
                 int moved = view.Relaid ? 1 : 0;
                 Fills[moved]++;
@@ -448,7 +697,7 @@ namespace Disasters.Weather
                 view.X = view.NextX;
                 view.Z = view.NextZ;
                 // Centred where the tile's are: Unity picks probes and sorts the see-through by that point.
-                view.Mesh.bounds = new Bounds(_tile.bounds.center - new Vector3(view.X, _tile.transform.position.y, view.Z),
+                view.Mesh.bounds = new Bounds(_tile.bounds.center - new Vector3(view.X, Height(view), view.Z),
                                               Vector3.one * (float)(4 * WaveGrid.Rim));
                 foreach (var skin in view.Layers) skin.Mesh.bounds = view.Mesh.bounds;
             }
@@ -463,7 +712,7 @@ namespace Disasters.Weather
             // A camera whose after-hook never came would otherwise leave our own "hidden" to be remembered as the tile's.
             Restore();
             Hide();
-            var at = new Vector3(view.X, _tile.transform.position.y, view.Z);
+            var at = new Vector3(view.X, Height(view), view.Z);
             // The game's slow bob while the waves are low, so that the hand-back can't be seen.
             if (sea.HasProperty("_WaveMovement"))
                 at.y += sea.GetFloat("_WaveMovement") * Mathf.Sin(Time.timeSinceLevelLoad) * (float)(1 - SeaShape.Smooth(0.2, 1, Sea.Height));
@@ -491,8 +740,12 @@ namespace Disasters.Weather
             }
             Upload();
             DrawLayers(view, at + Vector3.up * Over, layer, camera, sea.renderQueue);
+            DrawFront(view, layer, camera, sea.renderQueue);
             Draws++;
         }
+
+        // Where the sheet is drawn: at the tile, whose level a surge's hand-over moves faster than the jobs follow.
+        private static float Height(View view) => Sea.Surging != null ? view.Level : _tile.transform.position.y;
 
         // The game's own mesh, its hole over the tunnel and all, drawn where the tile is. The waves' bob stays the game's.
         private static void Flat(Camera camera)
@@ -729,8 +982,10 @@ namespace Disasters.Weather
             var eye = camera.transform.position;
             // Before the first note, the fog as it is now.
             if (!Fogs.TryGetValue(camera.GetInstanceID(), out var fog)) fog = Fog();
+            view.NextLevel = (float)Sea.Level;
             var look = new WaveLook
             {
+                People = view.People, PeopleCount = Gather(view.People, eye), Bare = _uploaded <= FaceAt,
                 Level = Sea.Level, Surge = Sea.Surging, H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark, Keep = Kept(),
                 Focal = camera.pixelHeight / (2 * Math.Tan(camera.fieldOfView * Math.PI / 360)),
                 Dt = Mathf.Min(LongestGap, (float)Sea.PictureTime - view.Filled), Eye = new V3(eye.x, eye.y - Sea.Level, eye.z), Dry = dry, Fog = fog,
@@ -770,10 +1025,35 @@ namespace Disasters.Weather
                         }
                     }
                     view.Ms = clock.Elapsed.TotalMilliseconds;
+                    FillFront(view.Front, waves, cx, cz, time, look);
                 }
                 catch (Exception e) { view.Error = e; }
                 view.Done = true;
             };
+        }
+
+        // Who a surge's lip folds into foam for: this camera, the players and the held boats. On the main thread.
+        private static int Gather(V3[] into, Vector3 eye)
+        {
+            var surge = Sea.Surging;
+            if (surge == null || !(surge.Left > 0)) return 0;
+            int count = 0;
+            into[count++] = new V3(eye.x, eye.y, eye.z);
+            foreach (var player in Net.LocalPlayers)
+            {
+                var controller = ModInterop.As<PlayerController>(player.GameController);
+                var character = controller != null ? controller.GetPlayerCharacter() : null;
+                if (!character || count >= into.Length) continue;
+                var at = character.GetPlayerPosition();
+                into[count++] = new V3(at.x, at.y, at.z);
+            }
+            foreach (var boat in WaveBoats.All)
+            {
+                if (!boat.Vehicle || !boat.Body || count >= into.Length) continue;
+                var at = boat.Body.transform.position;
+                into[count++] = new V3(at.x, at.y, at.z);
+            }
+            return count;
         }
 
         // The sea's pictures take seconds, so a worker makes them.
@@ -787,6 +1067,9 @@ namespace Disasters.Weather
                 {
                     Paint(LinesAt, WavePictures.FoamLines());
                     Paint(StreaksAt, WavePictures.Streaks());
+                    Paint(BreakerAt, WavePictures.Breaker());
+                    Paint(FootAt, WavePictures.Foot());
+                    Paint(FaceAt, WavePictures.Face());
                     for (int set = 0; set < 2; set++)
                     {
                         var ripples = new WavePictures.Ripples(set);
@@ -822,9 +1105,12 @@ namespace Disasters.Weather
             _uploadedIn = Time.frameCount;
             long from = Stopwatch.GetTimestamp();
             bool ripple = slot >= RipplesAt;
-            int size = ripple ? WavePictures.RippleSize : WavePictures.Size;
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            bool foam = slot >= BreakerAt && !ripple;
+            int size = ripple ? WavePictures.RippleSize : WavePictures.Size, high = foam ? WavePictures.FoamHigh : size;
+            var texture = new Texture2D(size, high, TextureFormat.RGBA32, true)
             { hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Repeat };
+            // A surge's foam repeats along the wave only.
+            if (foam) texture.wrapModeV = TextureWrapMode.Clamp;
             try { Sharpen(texture); }
             catch (Exception e)
             {
@@ -832,7 +1118,7 @@ namespace Disasters.Weather
             }
             texture.SetPixels32(Pixels[slot]);
             // A quarter of the memory for the many ripple pictures.
-            long bytes = (long)size * size * 4 * 4 / 3;
+            long bytes = (long)size * high * 4 * 4 / 3;
             if (ripple)
             {
                 texture.Apply(true, false);
@@ -864,6 +1150,7 @@ namespace Disasters.Weather
                 _streaks.mainTexture = texture;
                 _streaksSince = Time.unscaledTime;
             }
+            Dress();
             if (_uploaded == PictureCount) _ripplesSince = Time.unscaledTime;
             double ms = (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
             PictureMs += ms;
