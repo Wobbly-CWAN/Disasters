@@ -94,6 +94,8 @@ internal static class SurgeSeaTests
             {
                 int c = random.Next(strip.Count), j = random.Next(WaveFront.Stride), r = j - WaveFront.Apron;
                 if (r >= 0 && r <= WaveFront.Crest && strip.Lip[c] > 0) continue;
+                // The fading rows are drawn over the sheet on purpose, and the sheet is exact there.
+                if (r > WaveFront.Solid - 2) continue;
                 // Only near the player: from 120 m on the strip leaves the formula for a clean outline, on purpose.
                 if (Math.Pow(strip.Line.X[c] - cx, 2) + Math.Pow(strip.Line.Z[c] - cz, 2) > 120 * 120) continue;
                 int k = (c * WaveFront.Stride + j) * 3;

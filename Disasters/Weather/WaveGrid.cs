@@ -677,7 +677,7 @@ namespace Disasters.Weather
                 sheet.Calm[k] = 1 - hush * (1 - calm);
                 sheet.Hidden[k] = cover != null && cover.Hides(wx, wz, spans[k]);
                 // Under the strip's rim, where it can't be hidden: low, so that it never stands through the face.
-                if (cover != null && !sheet.Hidden[k] && (cover.At(wx, wz) == 3 || q > 0 && q < 60 && cover.At(wx, wz) != 0)) sheet.Lift[k] = 0;
+                if (cover != null && !sheet.Hidden[k] && (cover.At(wx, wz) == 4 || q > 0 && q < 60 && cover.At(wx, wz) != 0)) sheet.Lift[k] = 0;
             }
             sheet.Lifted = true;
         }

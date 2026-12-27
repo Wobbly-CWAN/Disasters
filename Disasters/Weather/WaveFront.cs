@@ -44,7 +44,7 @@ namespace Disasters.Weather
     /// as the strip is solid. The sheet hides by this and by nothing else, so it is never hidden where no strip is.</summary>
     internal sealed class WaveCover
     {
-        private const double Square = 4;
+        private const double Square = 4, Spare = 3.5;
         private const int Half = 475, Across = 2 * Half;
         private readonly byte[] _at = new byte[Across * Across];
         private double _cx, _cz;
@@ -58,14 +58,15 @@ namespace Disasters.Weather
         /// <summary>Whether everything within a sheet's cell of a place behind the toe is covered.</summary>
         internal bool Hides(double x, double z, double span)
         {
-            if (At(x, z) < 2) return false;
+            if (At(x, z) < 3) return false;
             // The squares know a place to 3 m only.
             span += 3;
-            int steps = span > 15 ? 2 : 1;
+            // Near the eye no square is stepped over.
+            int steps = span < 12 ? (int)Math.Ceiling(span / Square) : span > 15 ? 2 : 1;
             double each = span / steps;
             for (int i = -steps; i <= steps; i++)
                 for (int j = -steps; j <= steps; j++)
-                    if (At(x + i * each, z + j * each) == 0) return false;
+                    if (At(x + i * each, z + j * each) < 2) return false;
             return true;
         }
 
@@ -78,9 +79,10 @@ namespace Disasters.Weather
             for (int c = 0; c + 1 < strip.Count; c++)
             {
                 if (line.Break[c]) continue;
-                Quad(line, strip.Fore[c], 0, strip.Fore[c + 1], 0, c, 1);
-                Quad(line, 0, strip.Firm[c], 0, strip.Firm[c + 1], c, 2);
-                Quad(line, 0, 60 * strip.Wide[c], 0, 60 * strip.Wide[c + 1], c, 3);
+                Quad(line, strip.Fore[c], 0, strip.Fore[c + 1], 0, c, 2);
+                Quad(line, 0, strip.Firm[c] + Spare, 0, strip.Firm[c + 1] + Spare, c, 1);
+                Quad(line, 0, strip.Firm[c] - Spare, 0, strip.Firm[c + 1] - Spare, c, 3);
+                Quad(line, 0, 60 * strip.Wide[c], 0, 60 * strip.Wide[c + 1], c, 4);
             }
         }
 
@@ -129,7 +131,7 @@ namespace Disasters.Weather
         internal const int Rows = 40, Crest = 25, Apron = 3, Stride = Rows + Apron, Points = FrontLine.Columns * Stride;
         /// <summary>The last of a column's points the depth pass draws: the rest of the back fades.</summary>
         internal const int Solid = 34;
-        private const double Toe = 58, Past = 60, FarFrom = 120, FarFull = 200;
+        private const double Lift = 0.5, Toe = 58, Past = 60, FarFrom = 120, FarFull = 200;
         private static readonly double[] Ahead = { 1.5, 0.8, 0.3 };
 
         // The outline of a breaking wave seen from the side: the outline's units behind the toe, the share of the height.
@@ -220,7 +222,7 @@ namespace Disasters.Weather
                 surge.Sized(tx + nx * Toe * first, tz + nz * Toe * first, level, out double ground, out double high, out double wide,
                             out double sc, out double land);
                 double cell = WaveGrid.CellAt(Math.Max(Math.Abs(tx - cx), Math.Abs(tz - cz)));
-                double end = Past * wide + 3 * cell + 10, crest = Toe * wide;
+                double end = Past * wide + 3 * cell + 17, crest = Toe * wide;
                 double fold = Clamp01(0.75 + 0.45 * Math.Sin(2 * Math.PI * u / 230) + 0.3 * Math.Sin(2 * Math.PI * u / 90 + 2));
                 double nearest = double.MaxValue;
                 for (int i = 0; i < look.PeopleCount; i++)
@@ -264,6 +266,7 @@ namespace Disasters.Weather
                         y = ideal + (y - ideal) * own;
                     }
                     if (own > 0 && calm * sea.Height > 0.05) y += Storm(sea, x, z, t, y, 1 - now.Hush * (1 - calm));
+                    if (own > 0 && r > Solid - 2) y += Lift * left * SurgeMap.Smooth(Solid - 2, Solid + 1, r);
                     if (r >= 0 && r <= Crest && lip > 0)
                     {
                         x += (tx + nx * LipX[r] * wide - x) * lip;
@@ -300,7 +303,7 @@ namespace Disasters.Weather
                     double behind = d - crest;
                     if (behind > 0)
                     {
-                        double b = SurgeMap.Smooth(20, 70, behind / sc);
+                        double b = SurgeMap.Smooth(5, 45, behind / sc);
                         red = Mix(red, 21, b);
                         green = Mix(green, 66, b);
                         blue = Mix(blue, 112, b);
@@ -340,7 +343,7 @@ namespace Disasters.Weather
             }
             double top = arc[Crest], tip = arc[TipRow], down = 14 * sc;
             // On land, where the lip is weak, the cap reaches far down the face.
-            double white = SurgeMap.Smooth(0.3, 0.7, land) * (1 - SurgeMap.Smooth(0.2, 0.4, lip));
+            double white = SurgeMap.Smooth(0.3, 0.7, land) * (1 - SurgeMap.Smooth(0.1, 0.5, lip));
             down += (0.75 * tip - down) * white;
             double big = SurgeMap.Smooth(0.35, 0.6, sc);
             for (int r = 0; r < Rows; r++)
@@ -353,7 +356,7 @@ namespace Disasters.Weather
                 Set(strip, WaveStrip.CapBig, c, r, u96, cap, big * shows);
                 Set(strip, WaveStrip.CapSmall, c, r, u24, cap, (1 - big) * shows);
                 if (r > Crest) continue;
-                float foot = (float)(arc[r] / (26 * sc));
+                float foot = (float)(arc[r] / (26 * sc * (1 + land)));
                 Set(strip, WaveStrip.FootBig, c, r, u96, foot, big * shows);
                 Set(strip, WaveStrip.FootSmall, c, r, u24, foot, (1 - big) * shows);
                 Set(strip, WaveStrip.Streaks, c, r, u96, (float)((top - arc[r]) / (50 * sc)), r == 0 || r == Crest ? 0 : 0.3 * shows);
