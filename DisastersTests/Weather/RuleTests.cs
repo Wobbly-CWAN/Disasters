@@ -43,7 +43,7 @@ internal static class RuleTests
               reached.Count == 0 ? "and WeatherModule from Plugin" : string.Join(", ", reached));
 
         var events = inside.SelectMany(f => Regex.Matches(f.Value, @"Flood|Tsunami|Tornado").Select(m => f.Key + ": " + m.Value)).Distinct().ToList();
-        check("weather rule: the weather names no disaster", events.Count == 0,
+        check("B927 weather rule: the weather names no disaster", events.Count == 0,
               events.Count == 0 ? $"{inside.Count} files" : string.Join(", ", events));
 
         var water = outside.Where(f => f.Key.StartsWith("Water/", StringComparison.Ordinal)).ToList();

@@ -41,8 +41,8 @@ namespace Disasters.Weather
         /// <summary>The water's height behind the front, y.</summary>
         internal readonly double Top;
         internal readonly SurgeMap Map;
-        /// <summary>When the front reaches the city's shore, seconds since the launch; about 1e9 if its water never does.
-        /// </summary>
+        /// <summary>When the front reaches the city's shore, seconds since the launch; where its water never gets there, when
+        /// it first reaches any shore.</summary>
         internal readonly double Shore;
         /// <summary>When the front has reached 99 % of the land it gets to under its top.</summary>
         internal readonly double Covered;
@@ -63,7 +63,7 @@ namespace Disasters.Weather
             From = from;
             Top = top;
             Map = new SurgeMap(ground, from, top);
-            Shore = Arrival(ShoreX, ShoreZ);
+            Shore = FirstShore(ground);
 
             var land = new float[SurgeGround.Count];
             int count = 0;
@@ -74,6 +74,21 @@ namespace Disasters.Weather
             }
             Array.Sort(land, 0, count);
             Covered = count > 0 ? Lead + land[(int)(Share * (count - 1))] : Lead;
+        }
+
+        // The march's own rule for what the water gets to: a time alone may be a dry square's next to a wet one.
+        private bool Gets(SurgeGround ground, int k) => Map.Time[k] < 1e8f && !(Top < ground.Height[k] + NearTop);
+
+        private double FirstShore(SurgeGround ground)
+        {
+            int city = (int)((ShoreX + SurgeGround.Edge) / SurgeGround.Cell) * SurgeGround.Side
+                       + (int)((ShoreZ + SurgeGround.Edge) / SurgeGround.Cell);
+            if (Gets(ground, city)) return Arrival(ShoreX, ShoreZ);
+            float first = SurgeMap.Never;
+            for (int k = 0; k < SurgeGround.Count; k++)
+                if (ground.Height[k] >= SurgeMap.Level && Map.Time[k] < first && Gets(ground, k)) first = Map.Time[k];
+            // A top over no shore at all.
+            return first < 1e8f ? Lead + first : Lead;
         }
 
         /// <summary>When the front reaches a place, seconds since the launch; about 1e9 if never.</summary>
