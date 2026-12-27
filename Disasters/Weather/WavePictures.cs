@@ -8,6 +8,13 @@ namespace Disasters.Weather
     internal static class WavePictures
     {
         internal const int Size = 1024;
+        /// <summary>A surge's foam pictures: <see cref="Size"/> wide, this high, repeating along only.</summary>
+        internal const int FoamHigh = 512;
+        /// <summary>The metres of wave a foam picture is wide, and by picture how many it is high: the cap's, from 14 m under
+        /// the crest to 45 m behind; the foot's, from the toe up; the face's, from the crest down.</summary>
+        private const double Wide = 96, CapUnder = 14, CapHigh = 59, FootTall = 26, FaceTall = 50;
+        // A noise's period down a picture: never met.
+        private const int Far = 1 << 20;
         // A cell's edge is nearer the sides than along: how far apart two places count, across and along.
         private const double Across = 0.28, Along = 2.2;
         // The preview draws all its pictures from one row of random numbers: both ripple sets, the foam lines, the streaks.
@@ -224,6 +231,199 @@ namespace Disasters.Weather
                     edges[py * Size + px] = (float)(1 - SeaShape.Smooth(0, width, Math.Sqrt(second) - Math.Sqrt(first)));
                 }
             return edges;
+        }
+
+        // Noise that repeats every (px, py) cells, as a picture does.
+        private static double Place(int x, int y, int s)
+        {
+            unchecked
+            {
+                uint h = (uint)x * 374761393u + (uint)y * 668265263u + (uint)s * 2147483647u;
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0xffffff) / 16777216.0;
+            }
+        }
+
+        private static int Round(int a, int m)
+        {
+            a %= m;
+            return a < 0 ? a + m : a;
+        }
+
+        private static double Value(double x, double y, int px, int py, int s)
+        {
+            double fx = Math.Floor(x), fy = Math.Floor(y);
+            int i = (int)fx, j = (int)fy;
+            x -= fx;
+            y -= fy;
+            x = x * x * x * (x * (x * 6 - 15) + 10);
+            y = y * y * y * (y * (y * 6 - 15) + 10);
+            int i0 = Round(i, px), i1 = Round(i + 1, px), j0 = Round(j, py), j1 = Round(j + 1, py);
+            double a = Place(i0, j0, s), b = Place(i1, j0, s), c = Place(i0, j1, s), d = Place(i1, j1, s);
+            double low = a + (b - a) * x, high = c + (d - c) * x;
+            return low + (high - low) * y;
+        }
+
+        /// <summary>Three octaves of noise, 0 to 1, repeating every <paramref name="px"/> and <paramref name="py"/>.</summary>
+        internal static double Fbm(double x, double y, int px, int py, int s) =>
+            0.55 * Value(x, y, px, py, s) + 0.3 * Value(2 * x, 2 * y, 2 * px, 2 * py, s + 1) + 0.15 * Value(4 * x, 4 * y, 4 * px, 4 * py, s + 2);
+
+        // The whole number of cells across a picture nearest to cells this wide, m.
+        private static int Cells(double metres) => Math.Max(1, (int)Math.Round(Wide / metres, MidpointRounding.AwayFromZero));
+
+        // Noise at u metres along the wave with cells this wide, and y cells down.
+        private static double Noise(double u, double metres, double y, int s)
+        {
+            int n = Cells(metres);
+            return Fbm(u * n / Wide, y, n, Far, s);
+        }
+
+        // Noise at so many times a place x of n cells across, the times taken so that it still repeats.
+        private static double Scaled(double x, int n, double y, double by, int s)
+        {
+            int m = Math.Max(1, (int)Math.Round(n * by, MidpointRounding.AwayFromZero));
+            return Fbm(x * m / n, y * by, m, Far, s);
+        }
+
+        // Round cells: how much farther the second nearest point is than the nearest, turned into 1 on the net's lines.
+        private static double Net(double x, double y, int px, int s)
+        {
+            int i = (int)Math.Floor(x), j = (int)Math.Floor(y);
+            double first = 9, second = 9;
+            for (int a = -1; a < 2; a++)
+                for (int b = -1; b < 2; b++)
+                {
+                    int p = Round(i + a, px), q = j + b;
+                    double dx = x - (i + a + 0.15 + 0.7 * Place(p, q, s)), dy = y - (j + b + 0.15 + 0.7 * Place(p, q, s + 7));
+                    double d = Math.Sqrt(dx * dx + dy * dy);
+                    if (d < first)
+                    {
+                        second = first;
+                        first = d;
+                    }
+                    else if (d < second) second = d;
+                }
+            return 1 - (second - first) * 2.2;
+        }
+
+        private static double Lace(double u, double metres, double y, int s)
+        {
+            // Ten cells at least, so that the bending's noise repeats too.
+            int n = Math.Max(1, (int)Math.Round(Cells(metres) / 10.0, MidpointRounding.AwayFromZero)) * 10, m = n * 7 / 10;
+            double x = u * n / Wide, bx = x * m / n;
+            return Net(x + 0.8 * Fbm(bx, y * 0.7, m, Far, s + 3), y + 0.8 * Fbm(bx, y * 0.7, m, Far, s + 9), n, s);
+        }
+
+        private struct Tone
+        {
+            internal double R, G, B;
+
+            internal Tone(double r, double g, double b)
+            {
+                R = r / 255;
+                G = g / 255;
+                B = b / 255;
+            }
+
+            internal static Tone Mix(Tone a, Tone b, double by) =>
+                new Tone { R = a.R + (b.R - a.R) * by, G = a.G + (b.G - a.G) * by, B = a.B + (b.B - a.B) * by };
+        }
+
+        private static readonly Tone White = new Tone(234, 242, 246), Pale = new Tone(196, 218, 231), Blue = new Tone(150, 188, 211),
+                                     Light = new Tone(118, 186, 204), Deep = new Tone(10, 46, 84);
+
+        // Soft heaps: white tops, pale undersides; bent so that no two are alike. u in metres, y in cells.
+        private static Tone Heaps(double u, double metres, double y, double dark)
+        {
+            int n = Cells(metres);
+            double x = u * n / Wide;
+            double qx = x + 2.6 * (Scaled(x, n, y, 0.31, 3) - 0.5), qy = y + 2.2 * (Scaled(x, n, y, 0.27, 6) - 0.5);
+            double h = Scaled(qx, n, qy, 0.62, 31), g = Scaled(qx, n, qy + 0.22, 0.62, 31);
+            double l = 0.60 + (g - h) * 2.6 + 0.55 * (h - 0.5) - dark;
+            return l > 0.44 ? Tone.Mix(Pale, White, SeaShape.Smooth(0.44, 0.54, l)) : Tone.Mix(Blue, Pale, SeaShape.Smooth(0.06, 0.30, l));
+        }
+
+        // Over a threshold, the edge a little soft.
+        private static double Over(double value, double limit) => SeaShape.Smooth(limit - 0.03, limit + 0.03, value);
+
+        private static void Put(byte[] pixels, int at, Tone c, double alpha)
+        {
+            pixels[at * 4] = Byte(c.R);
+            pixels[at * 4 + 1] = Byte(c.G);
+            pixels[at * 4 + 2] = Byte(c.B);
+            pixels[at * 4 + 3] = Byte(alpha);
+        }
+
+        /// <summary>The cap of a breaking wave: heaps of foam at the crest, the lower edge hanging in fingers with holes near it,
+        /// thinning into patches toward the back.</summary>
+        internal static byte[] Breaker()
+        {
+            var pixels = new byte[Size * FoamHigh * 4];
+            for (int py = 0; py < FoamHigh; py++)
+                for (int px = 0; px < Size; px++)
+                {
+                    // dc: metres under the crest, under 0 behind it.
+                    double u = (px + 0.5) * Wide / Size, dc = CapUnder - (py + 0.5) * CapHigh / FoamHigh, alpha = 0;
+                    var colour = Pale;
+                    double w = 0.7 * (Noise(u, 7, dc / 26, 11) - 0.5), finger = Noise(u, 5.5, 3.3, 23), big = Noise(u, 31, 7.7, 27);
+                    double inside = 8 * (0.45 + 1.5 * big) * (0.6 + 1.5 * finger * finger) + w * 4 - dc;
+                    if (dc > -40 && inside > 0)
+                    {
+                        alpha = inside < 3.5 ? Over(Lace(u, 4.2, dc / 6, 77), 0.18 + 0.5 * (1 - inside / 3.5)) : 1;
+                        if (dc < -10)
+                        {
+                            int n = Cells(13), m = Cells(20);
+                            double bent = u * n / Wide + Fbm(u * m / Wide, dc / 20, m, Far, 41);
+                            alpha *= Over(Fbm(bent, dc / 9, n, Far, 43), 0.28 + 0.42 * SeaShape.Smooth(10, 45, -dc));
+                        }
+                        alpha *= 0.97;
+                        colour = Heaps(u, 3.6, dc / 3.0, dc > 0 ? 0 : 0.02);
+                    }
+                    else if (dc > 0 && inside > -14) alpha = 0.7 * Over(Lace(u, 5, dc / 17, 79), 0.55 + 0.45 * (-inside / 14));
+                    Put(pixels, py * Size + px, colour, alpha * SeaShape.Smooth(0, 1.5, CapUnder - dc));
+                }
+            return pixels;
+        }
+
+        /// <summary>The foam at a breaking wave's foot.</summary>
+        internal static byte[] Foot()
+        {
+            var pixels = new byte[Size * FoamHigh * 4];
+            int n = Cells(3.6), m = Cells(9);
+            for (int py = 0; py < FoamHigh; py++)
+                for (int px = 0; px < Size; px++)
+                {
+                    double u = (px + 0.5) * Wide / Size, s = py * FootTall / FoamHigh, alpha = 0;
+                    var colour = Pale;
+                    double edge = 13 * (0.45 + 0.9 * Noise(u, 17, 1.2, 37) + 0.55 * (Noise(u, 5, s / 9, 39) - 0.5));
+                    if (s < edge * 2)
+                    {
+                        colour = Heaps(u, 3.6, s / 2.8, 0.02);
+                        double bent = u * n / Wide + 0.8 * Fbm(u * m / Wide, s / 9, m, Far, 45);
+                        double grain = Fbm(bent, s / 5, n, Far, 83);
+                        alpha = 0.96 * (s < edge ? Over(grain, -0.1 + 0.5 * SeaShape.Smooth(0.55, 1, s / edge)) : Over(grain, 0.52 + 0.2 * (s / edge - 1)));
+                    }
+                    Put(pixels, py * Size + px, colour, alpha * (1 - SeaShape.Smooth(22, FootTall - 0.2, s)));
+                }
+            return pixels;
+        }
+
+        /// <summary>Streaks up a breaking wave's face, light and dark, bending.</summary>
+        internal static byte[] Face()
+        {
+            var pixels = new byte[Size * FoamHigh * 4];
+            int n = Cells(3.4), m = Cells(40);
+            for (int py = 0; py < FoamHigh; py++)
+                for (int px = 0; px < Size; px++)
+                {
+                    double v = (py + 0.5) / FoamHigh, u = (px + 0.5) * Wide / Size, dc = v * FaceTall;
+                    double bent = u * n / Wide + 2.2 * Fbm(u * m / Wide, dc / 35, m, Far, 13);
+                    double streak = Fbm(bent, dc / 34, n, Far, 17);
+                    double light = SeaShape.Smooth(0.60, 0.66, streak),
+                           dark = SeaShape.Smooth(0.42, 0.36, streak) * (1 - 0.5 * (1 - v)) * (0.28 / 0.42);
+                    Put(pixels, py * Size + px, light > 0 ? Light : dark > 0 ? Deep : Pale, light > 0 ? light : dark);
+                }
+            return pixels;
         }
 
         private static byte Byte(double v) => (byte)((v < 0 ? 0 : v > 1 ? 1 : v) * 255 + 0.5);

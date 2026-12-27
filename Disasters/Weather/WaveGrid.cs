@@ -38,6 +38,9 @@ namespace Disasters.Weather
         // By point, while a surge's water is there: how far over the sea's level it has the surface, and whether any is set.
         internal readonly float[] Lift = new float[WaveGrid.Points];
         internal bool Lifted;
+        // With it: what is left of the storm's waves, and whether the point is pulled under the ground, the strip being there.
+        internal readonly double[] Calm = new double[WaveGrid.Points];
+        internal readonly bool[] Hidden = new bool[WaveGrid.Points];
         /// <summary>The centre the places, coordinates and patches were worked out for: they depend on the place alone.</summary>
         internal double LaidX = double.NaN, LaidZ = double.NaN, LaidLevel = double.NaN;
         /// <summary>Whether the last fill worked them out again.</summary>
@@ -51,6 +54,8 @@ namespace Disasters.Weather
         /// <summary>One of the above; Unity's <c>FogMode</c> numbers.</summary>
         internal int Mode;
         internal double Start, End, Density;
+        /// <summary>Its colour.</summary>
+        internal double R, G, B;
 
         /// <summary>How much of a thing at this distance still shows.</summary>
         internal double Factor(double distance)
@@ -83,6 +88,11 @@ namespace Disasters.Weather
         /// <summary>0 to 1: how far the water before the camera is kept under it.</summary>
         internal double Dry;
         internal WaveFog Fog;
+        /// <summary>Where players, held boats and this camera are: a surge's lip folds into foam near them.</summary>
+        internal V3[] People;
+        internal int PeopleCount;
+        /// <summary>The foam's pictures aren't up yet.</summary>
+        internal bool Bare;
     }
 
     /// <summary>One picture's part of the near mesh: only as far out as the picture is seen.</summary>
@@ -99,6 +109,8 @@ namespace Disasters.Weather
     internal static class WaveGrid
     {
         internal const double Cell = 1.25, Rim = 5000;
+        // A hidden point's height over the level, and how far from the eye one may be: the strip's front is cut a bit farther.
+        private const double HiddenY = -3, HideWithin = 1800;
         // Waves fade out toward the last ring's edge, and toward the rim of the world.
         private const double Reach = 2000, EdgeFrom = 0.75 * Reach, EdgeTo = 0.97 * Reach, WorldFade = 4700;
         // A crest this high, measured as -1 in a trough and 1 on a crest, gets a white top.
@@ -153,6 +165,14 @@ namespace Disasters.Weather
 
         /// <summary>The cell the waves are weighed for at a point short of the rim.</summary>
         internal static double StepOf(int point) => Step[point];
+
+        /// <summary>The cell this far from the mesh's centre, along x or z, whichever is more.</summary>
+        internal static double CellAt(double reach)
+        {
+            foreach (var (size, _, to) in Rings)
+                if (reach < to * Cell) return size * Cell;
+            return Rings[Rings.Length - 1].Size * Cell;
+        }
 
         /// <summary>A ring's cell in metres: its points are on multiples of it in the world.</summary>
         internal static double CellOf(int point) => Cell * Rings[Ring[point]].Size;
@@ -391,10 +411,11 @@ namespace Disasters.Weather
             // A surge can take the level to 0 and under it.
             double level = surge != null || look.Level != 0 ? look.Level : Sea.Flat;
             bool lifts = surge != null && surge.Left > 0;
-            if (lifts) Lift(sheet, surge, t, level);
+            if (lifts) Lift(sheet, surge, t, level, eye);
             else if (sheet.Lifted)
             {
                 Array.Clear(sheet.Lift, 0, Points);
+                Array.Clear(sheet.Hidden, 0, Points);
                 sheet.Lifted = false;
             }
             // Under a surge the depth moves from place to place with every fill.
@@ -413,8 +434,9 @@ namespace Disasters.Weather
                 wz = sheet.Wz[k];
                 double ex = eye.X - wx, ez = eye.Z - wz, away = Math.Sqrt(ex * ex + ez * ez);
                 // y, gx and gz are the storm's own until the end of the point, where a surge's are added.
-                double lift = sheet.Lift[k], calm = surge == null ? 1 : surge.Calm(wx, wz, t);
-                if (k < Inner)
+                double lift = sheet.Lift[k], calm = lifts ? sheet.Calm[k] : surge == null ? 1 : surge.Calm(wx, wz, t);
+                bool hidden = lifts && sheet.Hidden[k];
+                if (k < Inner && !hidden)
                 {
                     if (away < PastFog * fogEnd)
                     {
@@ -505,20 +527,17 @@ namespace Disasters.Weather
                         }
                     }
                 }
-                if (lifts)
-                {
-                    y += lift;
-                    if (lift > 0)
-                    {
-                        surge.Surge.Gradient(wx, wz, surge.At(t), level, out double sx, out double sz);
-                        gx += surge.Left * sx;
-                        gz += surge.Left * sz;
-                    }
-                }
+                if (lifts) y += lift;
                 if (k < Inner && look.Dry > 0)
                 {
                     double most = Lowered(eye.Y, away);
                     if (y > most) y += (most - y) * look.Dry;
+                }
+                // Under the ground where the strip stands instead.
+                if (hidden)
+                {
+                    y = HiddenY;
+                    gx = gz = 0;
                 }
                 double flat = 1 / Math.Sqrt(gx * gx + 1 + gz * gz);
                 p[k * 3] = (float)(wx - cx);
@@ -551,6 +570,15 @@ namespace Disasters.Weather
                 n[mid * 3 + 1] = y / long_;
                 n[mid * 3 + 2] = z / long_;
                 for (int c = 0; c < 4; c++) colours[mid * 4 + c] = (byte)((colours[a * 4 + c] + colours[b * 4 + c]) / 2);
+                if (lifts && (sheet.Hidden[a] || sheet.Hidden[b]))
+                {
+                    p[mid * 3 + 1] = (float)HiddenY;
+                    colours[mid * 4 + 3] = 0;
+                    if (mid >= NearPoints) continue;
+                    sheet.White[mid] = 0;
+                    foreach (var opacity in sheet.Alpha) opacity[mid] = 0;
+                    continue;
+                }
                 if (mid >= NearPoints) continue;
                 sheet.White[mid] = (byte)((sheet.White[a] + sheet.White[b]) / 2);
                 foreach (var opacity in sheet.Alpha) opacity[mid] = (byte)((opacity[a] + opacity[b]) / 2);
@@ -616,9 +644,19 @@ namespace Disasters.Weather
         }
 
         // Every point's place as the sea asks about it, at a level: again only when either or the map of the waterline moved.
-        private static void Lift(WaveSheet sheet, SurgeNow surge, double t, double level)
+        // Behind the front, as far as the strip reaches and near enough to the eye to have one, the point is hidden.
+        private static void Lift(WaveSheet sheet, SurgeNow surge, double t, double level, V3 eye)
         {
-            for (int k = 0; k < Points; k++) sheet.Lift[k] = (float)(surge.LevelAt(sheet.Wx[k], sheet.Wz[k], t, level) - level);
+            double at = surge.At(t), left = surge.Left, hush = surge.Hush;
+            for (int k = 0; k < Points; k++)
+            {
+                double wx = sheet.Wx[k], wz = sheet.Wz[k];
+                surge.Surge.Read(wx, wz, at, level, out double y, out double q, out double wide, out _, out double calm);
+                sheet.Lift[k] = (float)(left * (y - level));
+                sheet.Calm[k] = 1 - hush * (1 - calm);
+                double behind = q * wide, ex = wx - eye.X, ez = wz - eye.Z;
+                sheet.Hidden[k] = behind > 0 && behind < 60 * wide + CellOf(k) && ex * ex + ez * ez < HideWithin * HideWithin;
+            }
             sheet.Lifted = true;
         }
 
