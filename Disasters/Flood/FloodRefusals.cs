@@ -6,6 +6,10 @@ namespace Disasters.Flood
         internal bool Active, Island, Floods, Failed, Mapped, Live, PuttingBack, HighWaterOn;
         /// <summary>The flood that runs is on its way down, and nothing else is asked for.</summary>
         internal bool GoingDown;
+        /// <summary>It is a tsunami that is asked about.</summary>
+        internal bool Tsunami;
+        /// <summary>A surge's front or its water is there: nothing takes over from it.</summary>
+        internal bool SurgeLive;
         /// <summary>Why not in this online game, or null.</summary>
         internal string Online;
         /// <summary>A player asks for it.</summary>
@@ -26,7 +30,9 @@ namespace Disasters.Flood
             if (f.Failed) return FloodTexts.Failed;
             if (!f.Mapped) return FloodTexts.NoMap;
             // A player may summon the next one while the last goes down; one that comes by itself may not.
-            bool again = f.Asked && f.GoingDown;
+            // A tsunami starts from the flat sea only.
+            if (f.Tsunami && f.GoingDown) return FloodTexts.Clearing;
+            bool again = f.Asked && f.GoingDown && !f.SurgeLive;
             if (f.Live && !f.PuttingBack && !again) return FloodTexts.Already;
             if (f.HighWaterOn && !again) return FloodTexts.Clearing;
             if (!f.Asked) return null;

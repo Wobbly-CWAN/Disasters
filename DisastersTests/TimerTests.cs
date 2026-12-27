@@ -381,12 +381,8 @@ internal static class TimerTests
         var odd = Literals(source).Where(l => l.Any(c => c > 126)).ToList();
         _check("B660 the page's texts are ASCII", odd.Count == 0 && Literals(source).Count > 30, string.Join(" ", odd));
 
-        var assembly = typeof(TimerTests).Assembly;
-        var files = assembly.GetManifestResourceNames()
-            .Where(n => n.EndsWith(".cs") && (n.StartsWith("rule/outside/") && !n.StartsWith("rule/outside/Water/") || n.StartsWith("source/")))
-            .ToList();
-        var named = files.Where(f => Literals(Source(f)).Any(l => l.IndexOf("tsunami", StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
-        _check("B660 no text names a tsunami", files.Count > 50 && named.Count == 0, $"{files.Count} sources; {string.Join(", ", named)}");
+        var named = Literals(source).Where(l => l.IndexOf("tsunami", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+        _check("B660 the settings' texts name no tsunami: it has none yet", named.Count == 0, string.Join(" ", named));
     }
 
     private static void Kinds()

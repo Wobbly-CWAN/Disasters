@@ -1,18 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Disasters.Tsunami;
 using Disasters.Water;
 using ModdingToolkit;
 using UnityEngine;
 
 namespace Disasters.Flood
 {
-    /// <summary>The flood on the game's side: asked for in a frame, begun and run in the physics step, over when the last
+    internal enum WaterKind { Flood, Tsunami }
+
+    /// <summary>The flood, or the tsunami that is one whose rise is a wave front, on the game's side: asked for in a frame, begun and run in the physics step, over when the last
     /// thing is back.</summary>
     internal static class FloodEvent
     {
         private sealed class Request
         {
+            internal WaterKind Kind;
+            internal TsunamiSize Size;
             internal uint Seed;
             internal FloodWish Wish;
             internal double Fast;
@@ -20,6 +25,8 @@ namespace Disasters.Flood
         }
 
         private const float Shown = 6f;
+        /// <summary>A tsunami's age waits here for its surge's maps, and no longer than these seconds.</summary>
+        private const double AgeUntilReady = 4, SurgeAtMost = 10;
 
         private static Request _asked;
         private static FloodRun _run;
@@ -31,6 +38,14 @@ namespace Disasters.Flood
         private static float _afterAt, _nextLook, _rateAt;
         private static double _rateLevel;
         private static readonly HashSet<uint> Known = new HashSet<uint>();
+        /// <summary>The tsunami has its surge's own times; else when its surge was ordered.</summary>
+        private static bool _timed;
+        private static float _ordered;
+
+        private static TsunamiPlan Wave => _run?.Plan as TsunamiPlan;
+
+        /// <summary>What runs, or is asked for.</summary>
+        internal static WaterKind Kind => (_run != null ? Wave != null : _asked?.Kind == WaterKind.Tsunami) ? WaterKind.Tsunami : WaterKind.Flood;
 
         /// <summary>For the self-test: the one that runs, or null.</summary>
         internal static FloodRun Run => _run;
@@ -50,7 +65,7 @@ namespace Disasters.Flood
         /// <summary>No flood can be held in this world any more.</summary>
         internal static bool Broken => _failed || HighWater.Failed;
         /// <summary>The next one would start from the water's level: the sea goes down and nothing is put back yet.</summary>
-        internal static bool GoesOn => _run != null && _run.GoesDown && HighWater.On && HighWater.Putting == null;
+        internal static bool GoesOn => _run != null && _run.GoesDown && HighWater.On && HighWater.Putting == null && !Weather.ModSea.SurgeLive;
 
         /// <summary>The sea as the next one would find it, or null.</summary>
         internal static FloodStart? Now =>
@@ -83,13 +98,17 @@ namespace Disasters.Flood
         /// <summary>Why none can be called now, or null. Changes nothing.</summary>
         internal static string Refusal(ModPlayer presser) => FloodRefusals.Of(Facts(presser));
 
+        /// <summary>Why no tsunami can be summoned now, or null. Changes nothing.</summary>
+        internal static string TsunamiRefusal(ModPlayer presser) => FloodRefusals.Of(Facts(presser, WaterKind.Tsunami));
+
         /// <summary>For one that comes by itself.</summary>
         internal static bool CanStart(out string why) => FloodRefusals.CanStart(Facts(null), Jobs.Now(), out why);
 
-        private static FloodFacts Facts(ModPlayer presser) => new FloodFacts
+        private static FloodFacts Facts(ModPlayer presser, WaterKind kind = WaterKind.Flood) => new FloodFacts
         {
+            Tsunami = kind == WaterKind.Tsunami, SurgeLive = Weather.ModSea.SurgeLive,
             Active = Settings.ActiveHere, Online = OnlineGate.Allows(out var reason) ? null : reason ?? "Not in this online game",
-            Island = ModWorld.Kind == WorldKind.Island, Floods = Settings.Floods.Value,
+            Island = ModWorld.Kind == WorldKind.Island, Floods = kind == WaterKind.Tsunami || Settings.Floods.Value,
             Failed = _failed || HighWater.Failed || Weather.ModSea.Failed, GoingDown = _asked == null && _run != null && _run.GoesDown,
             Mapped = Weather.ModSea.Mapped, Live = Live, PuttingBack = HighWater.Putting != null || _run != null && _run.Phase == FloodPhase.After,
             HighWaterOn = HighWater.On, Asked = presser != null, Player = presser != null ? Engine.Read(presser) : default,
@@ -127,9 +146,32 @@ namespace Disasters.Flood
             return true;
         }
 
-        private static void Ask(uint seed, FloodWish wish, double fast, ModPlayer presser)
+        /// <summary>A tsunami a player asked for. It begins in the next physics step.</summary>
+        internal static bool SummonTsunami(ModPlayer presser, TsunamiSize size, uint? seed = null)
         {
-            _asked = new Request { Seed = seed, Wish = wish, Fast = fast, Presser = presser };
+            LastRefusal = null;
+            var refusal = TsunamiRefusal(presser);
+            if (refusal != null)
+            {
+                LastRefusal = refusal;
+                Plugin.Write.LogInfo($"no tsunami: {refusal}");
+                if (presser != null) Tell(presser, refusal);
+                ModMenu.Refresh();
+                return false;
+            }
+            Ask(new Request
+            {
+                Kind = WaterKind.Tsunami, Size = size, Seed = seed ?? (uint)DateTime.UtcNow.Ticks, Fast = 1, Presser = presser,
+            });
+            return true;
+        }
+
+        private static void Ask(uint seed, FloodWish wish, double fast, ModPlayer presser) =>
+            Ask(new Request { Seed = seed, Wish = wish, Fast = fast, Presser = presser });
+
+        private static void Ask(Request asked)
+        {
+            _asked = asked;
             // The last one's put-back ends first, in a few physics steps.
             if (HighWater.Putting != null) HighWater.Enough();
             ModMenu.Refresh();
@@ -144,9 +186,21 @@ namespace Disasters.Flood
             {
                 _asked = null;
                 LastRefusal = why;
-                Plugin.Write.LogInfo($"no flood: {why}");
-                if (asked.Presser != null) Tell(asked.Presser, FloodTexts.NoFlood + why);
+                bool wave = asked.Kind == WaterKind.Tsunami;
+                Plugin.Write.LogInfo($"no {(wave ? "tsunami" : "flood")}: {why}");
+                if (asked.Presser != null) Tell(asked.Presser, (wave ? TsunamiTexts.NoTsunami : FloodTexts.NoFlood) + why);
                 ModMenu.Refresh();
+                return;
+            }
+            if (asked.Kind == WaterKind.Tsunami)
+            {
+                var plan = new TsunamiPlan(asked.Seed, asked.Size);
+                // Before anything goes by it: its maps take a while on their worker.
+                Weather.ModSea.Surge(Weather.ModSea.SurgeSide(asked.Seed), plan.Peak);
+                _timed = false;
+                _ordered = Time.fixedTime;
+                TsunamiFront.Clear();
+                Started(asked, plan, false);
                 return;
             }
             var wish = asked.Wish;
@@ -171,9 +225,9 @@ namespace Disasters.Flood
         }
 
         /// <param name="again">It takes over from the one before.</param>
-        private static void Started(Request asked, FloodPlan plan, bool again)
+        private static void Started(Request asked, WaterPlan plan, bool again)
         {
-            var wish = asked.Wish;
+            var wave = plan as TsunamiPlan;
             var from = again ? $"goes on from {Weather.ModSea.Level:F1} at {plan.RateAt(0):F2} m/s, " : "";
             // Before there is a run: its own warning would count as one that is on.
             _siren = plan.WarningTime > 0 && Sirens.Free;
@@ -199,15 +253,22 @@ namespace Disasters.Flood
             Weather.ModSea.Swim = Tired.Lift;
             Storm.Request();
             bool heard = _siren && Sirens.Audible;
-            All(!again ? heard ? FloodTexts.WarningSirens : FloodTexts.WarningQuiet
+            All(wave != null ? TsunamiTexts.Warning
+                : !again ? heard ? FloodTexts.WarningSirens : FloodTexts.WarningQuiet
                 : plan.Lowers ? FloodTexts.Lower : heard ? FloodTexts.AgainSirens : FloodTexts.Again);
-            Plugin.Write.LogInfo($"flood: {from}{plan.Size}, seed {asked.Seed}, peak {plan.Peak:F1}, " +
-                $"length {wish.Length:F2}, stays {plan.Stay:F0} s, waves {plan.Waves:F1}{(asked.Fast > 1 ? $", x{Math.Min(asked.Fast, FloodRun.MostFast):F0} after the warning (testing)" : "")}; " +
-                string.Join(", ", new[] { FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall, FloodPhase.After }
-                    .Select(p => $"{p} at {plan.Begins(p):F0} s")) + (_siren ? "; with sirens" : "")
+            string what = plan is FloodPlan flood
+                ? $"flood: {from}{flood.Size}, seed {asked.Seed}, peak {plan.Peak:F1}, length {asked.Wish.Length:F2}, "
+                : $"tsunami: {asked.Size}, seed {asked.Seed}, from {Weather.ModSea.SurgeSide(asked.Seed):F0} degrees, peak {plan.Peak:F1}, ";
+            Plugin.Write.LogInfo(what +
+                $"stays {plan.Stay:F0} s, waves {plan.Waves:F1}{(asked.Fast > 1 ? $", x{Math.Min(asked.Fast, FloodRun.MostFast):F0} after the warning (testing)" : "")}; " +
+                Phases(plan) + (_siren ? "; with sirens" : "")
                 + (again ? $"; {Guard.Count} things remembered" : ""));
             ModMenu.Refresh();
         }
+
+        private static string Phases(WaterPlan plan) =>
+            string.Join(", ", new[] { FloodPhase.Climb, FloodPhase.Streets, FloodPhase.High, FloodPhase.Fall, FloodPhase.After }
+                .Select(p => $"{p} at {plan.Begins(p):F0} s"));
 
         // ------------------------------------------------------------------ running
 
@@ -230,7 +291,16 @@ namespace Disasters.Flood
                     return;
                 }
                 if (HighWater.Failed) Stop(FloodStop.Error);
-                if (_run.Step(Time.fixedDeltaTime)) Entered(_run.Phase);
+                double seconds = Time.fixedDeltaTime;
+                if (Wave != null && !_timed && _run.Stopped == FloodStop.None) seconds = SurgeTimes(Wave, seconds);
+                if (_run.Step(seconds)) Entered(_run.Phase);
+                var wave = Wave;
+                // Once stopped, the front runs on by itself while its water goes.
+                if (wave != null && _timed && _run.Stopped == FloodStop.None && _run.Phase < FloodPhase.High)
+                {
+                    Weather.ModSea.SurgeTime(_run.Age - wave.Launch, 1);
+                    if (Weather.ModSea.SurgeLive) TsunamiFront.Step();
+                }
                 // Our own storm stays in the sky through High, and alone would hold the sea up.
                 bool stopped = _run.Stopped != FloodStop.None;
                 bool tornado = Engine.Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue);
@@ -246,7 +316,14 @@ namespace Disasters.Flood
                 }
                 if (_run.Stopped == FloodStop.None && _run.Phase < FloodPhase.After) HighWater.Level(_run.Plan.LevelAt(_run.Age));
                 float past = Time.fixedTime - _rateAt;
-                if (past >= 1f)
+                // A surge's water moves by itself, and the level's hand-over to it is no current.
+                if (Weather.ModSea.SurgeLive)
+                {
+                    HighWater.Rate = 0;
+                    _rateLevel = Weather.ModSea.Level;
+                    _rateAt = Time.fixedTime;
+                }
+                else if (past >= 1f)
                 {
                     HighWater.Rate = (Weather.ModSea.Level - _rateLevel) / past;
                     _rateLevel = Weather.ModSea.Level;
@@ -258,19 +335,42 @@ namespace Disasters.Flood
                 Tired.Step(Time.fixedDeltaTime, Settings.FloodSwim.Value,
                            (player, spent) => Tell(player, spent ? FloodTexts.Spent : FloodTexts.Tired));
                 Townsfolk.Step();
-                // The city's streets, whatever the flood: a beach one leaves the city dry.
-                if (Weather.ModSea.Level > FloodPlan.CityStreets - 1) WetTraffic.Stop();
+                // The city's streets, whatever the flood: a beach one leaves the city dry. A tsunami's from its siren on.
+                if (Wave != null || Weather.ModSea.Level > FloodPlan.CityStreets - 1) WetTraffic.Stop();
                 if (_storm.Due(Engine.Clock.Now) && StormWanted) Storm.Request();
             }
             catch (Exception e) { Fail(e); }
         }
 
+        /// <summary>The tsunami takes its surge's times once the maps are there; until then its age waits.</summary>
+        /// <returns>The seconds its age may run this step.</returns>
+        private static double SurgeTimes(TsunamiPlan wave, double seconds)
+        {
+            if (Weather.ModSea.SurgeReady)
+            {
+                wave.Set(Weather.ModSea.SurgeShore, Weather.ModSea.SurgeCovered);
+                _timed = true;
+                Plugin.Write.LogInfo($"tsunami: the surge is ready after {Time.fixedTime - _ordered:F1} s, shore {wave.Shore:F0} s, " +
+                    $"covered {wave.Covered:F0} s after its launch at {wave.Launch:F0} s; {Phases(wave)}");
+                return seconds;
+            }
+            if (Time.fixedTime - _ordered > SurgeAtMost)
+            {
+                Plugin.Write.LogError($"tsunami: no surge after {SurgeAtMost:F0} s");
+                Stop(FloodStop.Error);
+            }
+            return Math.Max(0, Math.Min(seconds, AgeUntilReady - _run.Age));
+        }
+
         private static void Entered(FloodPhase phase)
         {
-            Plugin.Write.LogInfo($"flood: {phase} at age {_run.Age:F0}, level {Weather.ModSea.Level:F1}");
+            var wave = Wave;
+            Plugin.Write.LogInfo($"{(wave != null ? "tsunami" : "flood")}: {phase} at age {_run.Age:F0}, level {Weather.ModSea.Level:F1}");
             switch (phase)
             {
                 case FloodPhase.High:
+                    // The hand-over is done: the level is the water now.
+                    if (wave != null) Weather.ModSea.SurgeEnd(0);
                     Mess.Covered();
                     // One that only went down to its peak never stopped rising.
                     if (!_run.Plan.Lowers) All(FloodTexts.High);
@@ -283,7 +383,7 @@ namespace Disasters.Flood
                 case FloodPhase.After:
                     _afterAt = Time.fixedTime;
                     HighWater.End(false);
-                    All(FloodTexts.Over);
+                    All(wave != null ? TsunamiTexts.Over : FloodTexts.Over);
                     break;
             }
             ModMenu.Refresh();
@@ -301,11 +401,11 @@ namespace Disasters.Flood
                 if (Time.unscaledTime < _nextLook) return;
                 _nextLook = Time.unscaledTime + 1f;
                 foreach (var player in Net.LocalPlayers)
-                    if (Known.Add(player.NetworkId)) Tell(player, FloodTexts.Joined);
+                    if (Known.Add(player.NetworkId)) Tell(player, Wave != null ? TsunamiTexts.Joined : FloodTexts.Joined);
                 bool onJob = Jobs.Now() != JobKind.None;
                 if (onJob && !_onJob)
                     foreach (var player in Net.LocalPlayers)
-                        if (Jobs.Working(player)) Tell(player, FloodTexts.Job);
+                        if (Jobs.Working(player)) Tell(player, Wave != null ? TsunamiTexts.Job : FloodTexts.Job);
                 _onJob = onJob;
                 long began = System.Diagnostics.Stopwatch.GetTimestamp();
                 WetTraffic.Look();
@@ -334,13 +434,18 @@ namespace Disasters.Flood
             }
             bool warning = _run.Phase == FloodPhase.Warning;
             if (!_run.Stop(why)) return;
-            Plugin.Write.LogInfo($"flood: stopped ({why}) at age {_run.Age:F0}, level {Weather.ModSea.Level:F1}");
+            var wave = Wave != null;
+            Plugin.Write.LogInfo($"{(wave ? "tsunami" : "flood")}: stopped ({why}) at age {_run.Age:F0}, level {Weather.ModSea.Level:F1}");
             Weather.ModSea.Ask(null);
-            // A warning with the water still up, as after a hand-over, has something to end.
-            bool flat = warning && Weather.ModSea.Level < 7.5;
-            All(why == FloodStop.Error ? FloodTexts.Error
-                : why == FloodStop.Friend ? (flat ? FloodTexts.FriendInWarning : FloodTexts.Friend)
-                : flat ? FloodTexts.CalledOff : FloodTexts.Ending);
+            bool surging = Weather.ModSea.SurgeLive;
+            // A warning with the water still up, as after a hand-over, has something to end. So has a surge, whatever the
+            // level under it says.
+            bool flat = warning && !surging && Weather.ModSea.Level < 7.5;
+            if (surging) Weather.ModSea.SurgeEnd(30);
+            All(why == FloodStop.Error ? (wave ? TsunamiTexts.Error : FloodTexts.Error)
+                : why == FloodStop.Friend ? (flat ? (wave ? TsunamiTexts.FriendInWarning : FloodTexts.FriendInWarning)
+                                                  : wave ? TsunamiTexts.Friend : FloodTexts.Friend)
+                : flat ? (wave ? TsunamiTexts.CalledOff : FloodTexts.CalledOff) : wave ? TsunamiTexts.Ending : FloodTexts.Ending);
             if (flat) HighWater.End(true);
             else HighWater.StopSoon();
             ModMenu.Refresh();
@@ -356,6 +461,8 @@ namespace Disasters.Flood
         private static void Over()
         {
             if (_run == null) return;
+            Try(() => Weather.ModSea.SurgeEnd(0));
+            Try(TsunamiFront.Clear);
             Try(() => Weather.ModSea.Ask(null));
             Try(() => Weather.ModSea.Settle(false, 0));
             Try(() => Weather.ModSea.Swim = null);
@@ -367,6 +474,7 @@ namespace Disasters.Flood
             _storm = default;
             Known.Clear();
             Plugin.Write.LogInfo("flood: over");
+            _timed = false;
             Try(() => ModMenu.Refresh());
         }
 
@@ -385,6 +493,7 @@ namespace Disasters.Flood
             _asked = null;
             // Nothing of it looks after swimmers any more, so nobody stays tired.
             Try(() => Weather.ModSea.Swim = null);
+            Try(() => Weather.ModSea.SurgeEnd(0));
             Try(() => Stop(FloodStop.Error));
         }
 
@@ -399,8 +508,8 @@ namespace Disasters.Flood
             ModNotify.Show(Plugin.Instance, player, ModNotifyPlace.UpperCenter, text, new ModNotifyOptions { Seconds = Shown });
 
         internal static string Debug() =>
-            _run == null ? (_asked != null ? "flood: asked for" : "flood: none")
-            : $"flood: {_run.Phase} age {_run.Age:F0}, level {Weather.ModSea.Level:F2}, {_run.Plan.RateAt(_run.Age):F3} m/s, peak {_run.Plan.Peak:F1}" +
+            _run == null ? (_asked != null ? $"{(Kind == WaterKind.Tsunami ? "tsunami" : "flood")}: asked for" : "flood: none")
+            : $"{(Wave != null ? "tsunami" : "flood")}: {_run.Phase} age {_run.Age:F0}, level {Weather.ModSea.Level:F2}, {_run.Plan.RateAt(_run.Age):F3} m/s, peak {_run.Plan.Peak:F1}" +
               (_run.Stopped != FloodStop.None ? $", stopped ({_run.Stopped})" : "") +
               $"; {Townsfolk.Count} people hidden, {WetTraffic.Taken} cars taken; swimming: {Tired.Debug()}";
     }

@@ -58,7 +58,7 @@ namespace Disasters.Water
             if (!person) return;
             var at = person.transform.position;
             // The still level: a crest must not hide someone standing in knee-deep water.
-            double over = Weather.ModSea.Level - at.y;
+            double over = Weather.ModSea.LevelAt(at.x, at.z) - at.y;
             bool dry = Weather.ModSea.Dry?.Invoke(at) == true;
             int id = person.GetInstanceID();
             if (Away.TryGetValue(id, out var hidden))
