@@ -1,6 +1,6 @@
 // The big breaker's look (Mode = round, part "tsufront", about 4 minutes): a City tsunami from the console with a fixed seed,
-// one player on a roof, and from cameras that stand still 8 pictures of each place, 0.4 or 0.5 s apart, and two films:
-// the game at a fifth of its speed, a frame every 0.1 s of its time, to be played at 10 a second. The pictures
+// one player on a roof, and from cameras that stand still 8 pictures of each place, 0.4 or 0.5 s apart, and three films:
+// the game at a tenth of its speed, a frame every 0.05 s of its time, to be played at 20 a second. The pictures
 // "tsufront-*" are for an Opus to look at. Where two of the places would be wanted at once, another tsunami is
 // summoned for the later one. Test copies only.
 using System;
@@ -130,6 +130,7 @@ namespace DisastersSelfTest
                 var look = sand - d * 100f + Vector3.down * 5f;
                 views.Add(new TsfView { Name = "beach-near", Eye = sand, Look = look, At = Comes(sand, 110f) });
                 views.Add(new TsfView { Name = "film", Eye = sand, Look = look, At = Comes(sand, 160f), End = Comes(sand, 40f) });
+                views.Add(new TsfView { Name = "film-plane", Eye = sand + Vector3.up * 65f, Look = sand - d * 180f, At = Comes(sand, 250f), End = Comes(sand, 110f) });
             }
             var street = TsfClear("street", F23Street, 150f, 10f, 5f, 38f, 42f, 60f, -d);
             if (street is Vector3 road)
@@ -138,7 +139,7 @@ namespace DisastersSelfTest
                 var look = road - d * 60f + Vector3.down * 5f;
                 views.Add(new TsfView { Name = "street", Eye = road, Look = road - d * 60f, At = Comes(road, 70f), Apart = 0.5f });
                 views.Add(new TsfView { Name = "street-above", Eye = above, Look = look, At = Comes(road, 70f), Apart = 0.5f });
-                views.Add(new TsfView { Name = "film-above", Eye = above, Look = look, At = Comes(road, 160f), End = Comes(road, 40f) });
+                views.Add(new TsfView { Name = "film-above", Eye = above, Look = look, At = Comes(road, 160f), End = Comes(road, 100f) });
             }
             return views;
         }
@@ -214,21 +215,21 @@ namespace DisastersSelfTest
                  + $"front nearest {nearest:F0} m from the eye, strip of {Disasters.Weather.WaveView.FrontColumns} columns, spray {Disasters.Weather.WaveSpray.Shown}");
         }
 
-        // The game at a fifth of its speed, so that a screenshot every 0.1 s of its time can keep up.
+        // The game at a tenth of its speed, so that a screenshot every 0.05 s of its time can keep up.
         private IEnumerator TsfFilm(TsfView view, Surge surge, FrontLine line)
         {
-            const float Apart = 0.1f;
+            const float Apart = 0.05f;
             float speed = Time.timeScale, first = Time.time, last = first, most = 0f;
             int frames = 0;
             try
             {
-                Time.timeScale = 0.2f;
-                while (frames < 200 && (TsfTime() < view.End || Time.time - first < 3f))
+                Time.timeScale = 0.1f;
+                while (frames < 260 && (TsfTime() < view.End || Time.time - first < 3f))
                 {
                     while (Time.time < first + frames * Apart) yield return null;
                     most = Mathf.Max(most, Time.time - last);
                     last = Time.time;
-                    if (frames % 10 == 0) TsfSay(view, surge, line, frames, Time.time - first);
+                    if (frames % 20 == 0) TsfSay(view, surge, line, frames, Time.time - first);
                     yield return Shot($"tsufront-{view.Name}-f{frames:000}");
                     frames++;
                 }
