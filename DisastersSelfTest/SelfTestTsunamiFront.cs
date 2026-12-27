@@ -1,5 +1,5 @@
 // The big breaker's look (Mode = round, part "tsufront", about 4 minutes): a City tsunami from the console with a fixed seed,
-// one player on a roof, and from cameras that stand still 8 pictures of each place, 0.4 s apart (the hand-over's 1.5 s). The
+// one player on a roof, and from cameras that stand still 8 pictures of each place, 0.4 to 1.5 s apart. The
 // pictures "tsufront-*" are for an Opus to look at. Where two of the places would be wanted at once, a second tsunami is
 // summoned for the later one. Test copies only.
 using System;
@@ -50,7 +50,7 @@ namespace DisastersSelfTest
                 yield return Wait(3f);
 
                 List<TsfView> views = null;
-                for (int round = 1; round <= 3 && (views == null || views.Any(v => !v.Done)); round++)
+                for (int round = 1; round <= 4 && (views == null || views.Any(v => !v.Done)); round++)
                 {
                     var began = new Outcome();
                     yield return TsfSummon(began);
@@ -117,22 +117,56 @@ namespace DisastersSelfTest
         {
             var d = new Vector3((float)surge.Map.Dx, 0f, (float)surge.Map.Dz);
             double Comes(Vector3 at, float off) => surge.Arrival(at.x - d.x * off, at.z - d.z * off);
-            var beach = new Vector3(60f, 21f, -425f);
-            var beachLook = new Vector3(60f, 7f, -585f);
-            var plane = new Vector3(120f, 130f, -255f);
-            var street = new Vector3(-283.6f, 45f, -212.5f);
-            var sand = TsuShore(100f, -900f, 5f);
-            var roof = _f4Roof + Vector3.up * 8f;
-            double streets = plan.Begins(FloodPhase.Streets) - 1 - plan.Launch;
-            return new List<TsfView>
+            var views = new List<TsfView>();
+            var beach = TsfClear("beach", new Vector3(60f, 0f, -425f), 120f, 15f, 12f, 7f, 30f, 100f, -d);
+            if (beach is Vector3 sand)
             {
-                new TsfView { Name = "beach-far", Eye = beach, Look = beachLook, At = Comes(beach, 500f) },
-                new TsfView { Name = "beach-near", Eye = beach, Look = beachLook, At = Comes(beach, 100f) },
-                new TsfView { Name = "plane", Eye = plane, Look = new Vector3(60f, 10f, -785f), At = Comes(plane, 400f) },
-                new TsfView { Name = "landfall", Eye = new Vector3(250f, 40f, -430f), Look = new Vector3(50f, 10f, -430f), At = Comes(sand, 40f) },
-                new TsfView { Name = "street", Eye = street, Look = new Vector3(-263.6f, 40.5f, -204.5f), At = Comes(street, 60f) },
-                new TsfView { Name = "handover", Eye = roof, Look = new Vector3(_f4Roof.x, _f4Roof.y - 6f, _f4Roof.z - 90f), At = streets, Apart = 1.5f },
-            };
+                var look = sand - d * 100f + Vector3.down * 5f;
+                views.Add(new TsfView { Name = "beach-far", Eye = sand, Look = look, At = Comes(sand, 400f) });
+                views.Add(new TsfView { Name = "beach-near", Eye = sand, Look = look, At = Comes(sand, 110f) });
+            }
+            var plane = new Vector3(120f, 130f, -255f);
+            views.Add(new TsfView { Name = "plane", Eye = plane, Look = new Vector3(60f, 10f, -785f), At = Comes(plane, 400f) });
+            // Over the top, so it can't go under.
+            views.Add(new TsfView { Name = "landfall", Eye = new Vector3(330f, 75f, -330f), Look = new Vector3(60f, 10f, -480f), At = 84, Apart = 1f });
+            var street = TsfClear("street", F23Street, 150f, 10f, 5f, 38f, 42f, 60f, -d);
+            if (street is Vector3 road)
+            {
+                views.Add(new TsfView { Name = "street", Eye = road, Look = road - d * 60f, At = Comes(road, 70f), Apart = 0.5f });
+                views.Add(new TsfView { Name = "street-above", Eye = road + Vector3.up * 45f, Look = road - d * 60f + Vector3.down * 5f, At = Comes(road, 70f), Apart = 0.5f });
+            }
+            double streets = plan.Begins(FloodPhase.Streets) - 1 - plan.Launch;
+            views.Add(new TsfView { Name = "handover", Eye = new Vector3(350f, 120f, 650f), Look = new Vector3(600f, 10f, 1000f), At = streets, Apart = 1.5f });
+            return views;
+        }
+
+        // The place round an area with the longest free view against the wave: over a grid, on ground between two heights, the
+        // eye so far over it; rays straight and 12 degrees to each side, the shortest of the three counts, 150 m at most. Of
+        // equal places the one nearest the middle. Null, and a failed check, where even the best is under what is needed.
+        private Vector3? TsfClear(string name, Vector3 area, float half, float step, float up, float low, float high, float need, Vector3 way)
+        {
+            const float Most = 150f;
+            Vector3 best = default;
+            float score = -1f, middle = float.MaxValue;
+            for (float x = -half; x <= half; x += step)
+                for (float z = -half; z <= half; z += step)
+                {
+                    if (!Physics.Raycast(new Vector3(area.x + x, 200f, area.z + z), Vector3.down, out var ground, 250f, Disasters.Ground.Solid,
+                                         QueryTriggerInteraction.Ignore) || ground.point.y < low || ground.point.y > high) continue;
+                    var eye = ground.point + Vector3.up * up;
+                    float free = Most;
+                    foreach (float turn in new[] { -12f, 0f, 12f })
+                        if (Physics.Raycast(eye, Quaternion.Euler(0f, turn, 0f) * way, out var hit, Most, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                            free = Mathf.Min(free, hit.distance);
+                    float from = x * x + z * z;
+                    if (free < score || free == score && from >= middle) continue;
+                    score = free;
+                    middle = from;
+                    best = eye;
+                }
+            Info($"DATA tsufront clear {name}: eye {best:F1}, free {score:F0} m");
+            Check($"tsufront a clear place for {name}", score >= need, $"best is {score:F0} m free at {best:F0}, {need:F0} wanted");
+            return score >= need ? best : (Vector3?)null;
         }
 
         private IEnumerator TsfSequence(TsfView view, Surge surge)
