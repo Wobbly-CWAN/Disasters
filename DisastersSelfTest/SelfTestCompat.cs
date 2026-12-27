@@ -1,6 +1,7 @@
 // The short compatibility run (Mode = compat), the same on every game version, about 6 minutes: the menu and the world's
 // page, a summoned one with a short warning and buildup (K2), a player and a car lifted and set down (K3), a summoned
-// super (K4), a room (K5), Stop all (K6), a short flood with the storm sea (K8) and the save before and after (K7). It uses only what old builds have too.
+// super (K4), a room (K5), Stop all (K6), a short flood with the storm sea (K8), a short tsunami (K9, about 6 minutes more)
+// and the save before and after (K7). It uses only what old builds have too.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -45,6 +46,8 @@ namespace DisastersSelfTest
             yield return Guard("K5 done", BigDone(), 60f);
             Step("K8 flood");
             yield return Guard("K8 a short flood", ShortFlood("K8", false), 360f);
+            Step("K9 tsunami");
+            yield return Guard("K9 a short tsunami", ShortTsunami("K9"), 700f);
             Step("K7 save after");
             yield return Guard("K7 save after", SaveAfter(copies), 90f);
             UnhookLog();

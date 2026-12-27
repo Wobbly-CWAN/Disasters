@@ -1,10 +1,12 @@
 // The release checks that stay short: one flood with the storm sea (in Mode = compat as K8), and Mode = gpshort for Game
-// Pass: the menu's pages, that flood with a swim in it, and a tornado with "No knockouts". About 5 minutes.
+// Pass: the menu's pages, that flood with a swim in it, and a tornado with "No knockouts". Both then run a beach tsunami
+// on the southern shore (about 6 minutes more).
 using System;
 using System.Collections;
 using System.Linq;
 using Disasters;
 using Disasters.Flood;
+using Disasters.Tsunami;
 using Disasters.Weather;
 using HarmonyLib;
 using ModdingToolkit;
@@ -155,6 +157,70 @@ namespace DisastersSelfTest
             }
         }
 
+        // A beach tsunami from the southern shore: the front reaches the player, the level takes over from it, Stop all, and
+        // the sea is as before.
+        private IEnumerator ShortTsunami(string id)
+        {
+            yield return Teleport(City);
+            var weather = ReadWeathers();
+            Check($"{id} the weathers can be read", weather != null);
+            if (weather == null) yield break;
+            bool off = Sky.Off;
+            int tires = Settings.FloodSwim.Value;
+            try
+            {
+                Settings.FloodSwim.Value = 0;
+                Sky.Off = false;
+                weather.Set(weather.Calm, 1800f);
+                yield return Wait(2f);
+                var sand = TsuSand();
+                yield return Teleport(sand + Vector3.up);
+                yield return Wait(5f);
+                var alive = new Outcome();
+                yield return Until(() => Character() && !Character().IsDead(), 30f, alive);
+                bool summoned = FloodEvent.SummonTsunami(Presser, TsunamiSize.Beach, TsuSeed);
+                Check($"{id} a beach tsunami is summoned", summoned, FloodEvent.LastRefusal ?? "");
+                if (!summoned) yield break;
+                yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
+                var run = FloodEvent.Run;
+                var plan = run?.Plan as TsunamiPlan;
+                Check($"{id} the tsunami runs", plan != null && plan.Size == TsunamiSize.Beach, FloodEvent.Debug());
+                if (plan == null) yield break;
+                bool Over() => FloodEvent.Run != run || run.Stopped != FloodStop.None;
+                var met = new Outcome();
+                yield return Until(() => Over() || ModSea.LevelAt(sand.x, sand.z) > sand.y + 0.3, 240f, met);
+                Check($"{id} the front passes the shore", met.Ok && !Over() && run.Phase < FloodPhase.Streets,
+                      $"at age {run.Age:F0}, sand {sand.y:F1}, water {ModSea.LevelAt(sand.x, sand.z):F1}, {FloodEvent.Debug()}");
+                uint player = PlayerAt(0).NetworkId;
+                var reached = new Outcome();
+                yield return Until(() => Over() || TsunamiFront.Reached(player), 10f, reached);
+                Check($"{id} the front knocks the player down", TsunamiFront.Reached(player), $"{TsunamiFront.Count} knocked");
+                yield return F4Shot($"{id}-tsunami", sand + new Vector3(0f, 30f, 60f), sand);
+                var high = new Outcome();
+                yield return Until(() => Over() || run.Phase >= FloodPhase.High, 300f, high);
+                Check($"{id} the hand-over happens", high.Ok && !Over() && Math.Abs(ModSea.Level - plan.Peak) < 0.1,
+                      $"at age {run.Age:F0}, {run.Phase}, level {ModSea.Level:F2}, peak {plan.Peak:F2}");
+                yield return PressButton("Stop all");
+                var over = new Outcome();
+                yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 120f, over);
+                Check($"{id} Stop all ends the tsunami", over.Ok, $"after {over.Seconds:F0} s, live {FloodEvent.Live}, raised {Wet.HighWater.On}");
+                yield return Wait(3f);
+                Check($"{id} the sea is back at its level", Math.Abs(ModSea.Level - 6.5) < 0.05 && !ModSea.SurgeLive,
+                      $"{ModSea.Level:F2} m, surge {ModSea.SurgeLive}");
+                yield return Until(() => Character() && !Character().IsDead(), 60f, alive);
+                Check($"{id} the player is alive afterwards", alive.Ok);
+            }
+            finally
+            {
+                FloodEvent.Stop(FloodStop.Asked);
+                if (Wet.HighWater.On) Wet.HighWater.End(true);
+                Settings.FloodSwim.Value = tires;
+                Sky.Off = off;
+                Unpin();
+                ShowUi(true);
+            }
+        }
+
         private sealed class Spell
         {
             internal float Seconds, Died = -1f, Speed, Weight, Lowest = 99f, Under, Out = -1f, Trough = 99f, Crest = -99f;
@@ -287,7 +353,7 @@ namespace DisastersSelfTest
             var opened = new Outcome();
             yield return SummonOpen(null, opened);
             var root = PageRows();
-            Check("S1 the menu's four rows, each with an icon", opened.Ok && root.Count == 4 && root.All(r => r.HasIcon && r.LabelFits),
+            Check("S1 the menu's five rows, each with an icon", opened.Ok && root.Count == 5 && root.All(r => r.HasIcon && r.LabelFits),
                   string.Join(" | ", root.Select(r => $"{r.Label}: icon={r.HasIcon} fits={r.LabelFits}")));
             yield return Shot("short-menu");
             yield return SummonOpen(SummonPages.NormalName, opened);
@@ -296,6 +362,8 @@ namespace DisastersSelfTest
             yield return SummonLook("short-supertornado", "Start", "Size", "How many", "Stays", "Back to normal");
             yield return SummonOpen(FloodTexts.Button, opened);
             yield return SummonLook("short-flood", "Start", "Random", "Waves", "Water rises", "Stays high", "Back to normal");
+            yield return SummonOpen(TsunamiTexts.Button, opened);
+            yield return SummonLook("short-tsunami", "Start", TsunamiTexts.SizeName(TsunamiSize.City));
             ModMenu.Close(Presser);
         }
 
@@ -316,6 +384,7 @@ namespace DisastersSelfTest
             yield return Teleport(City);
             yield return Guard("no knockouts", FairOnFoot(true), 120f);
             yield return PlayerDone();
+            yield return Guard("a short tsunami", ShortTsunami("T1"), 700f);
             CheckShaders("gpshort");
             UnhookLog();
             Check("gpshort no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
