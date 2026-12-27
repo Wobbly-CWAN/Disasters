@@ -447,7 +447,7 @@ namespace Disasters.Weather
                 return;
             }
             // In high waves the weight sits higher. Not on the jet ski, which balances itself, or without a hull.
-            SeaDepth.Shore(com.x, com.z, Sea.Level, out var place);
+            SeaDepth.Shore(com.x, com.z, Sea.LevelAt(com.x, com.z, Sea.StepTime), out var place);
             // Over the sea itself the boat's depth, as it was; in the streets the place's own.
             double rough = place.Open < 1 && place.Ways ? sea.Rough(place) : BoatRules.Rough(sea.Height, depth, place.Open);
             // A plane is top-heavy as it is.

@@ -159,7 +159,7 @@ namespace Disasters.Weather
             if (boat.Points != null)
                 foreach (var p in boat.Points)
                     low = Math.Min(low, (at + turn * new Vector3((float)p.X, (float)p.Y, (float)p.Z)).y);
-            if (low < Sea.Level) plane.OnEnteredWater(tile, box);
+            if (low < Sea.LevelAt(at.x, at.z, Sea.StepTime)) plane.OnEnteredWater(tile, box);
             else if (plane.bIsOnWater) plane.OnExitedWater(tile, box);
         }
     }

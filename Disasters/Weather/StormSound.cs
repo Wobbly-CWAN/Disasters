@@ -94,7 +94,7 @@ namespace Disasters.Weather
                     }
                     bool inside = camera.InAmbientTrigger || Indoors(camera);
                     bool under = eye.y < Sea.Surface(eye.x, eye.z, Sea.PictureTime);
-                    var loops = StormMix.Loops(height, StormMix.Near(ear.Wet, eye.y - Sea.Level), StormMix.Gust(Time.time), inside, under, other);
+                    var loops = StormMix.Loops(height, StormMix.Near(ear.Wet, eye.y - Sea.LevelAt(eye.x, eye.z, Sea.PictureTime)), StormMix.Gust(Time.time), inside, under, other);
                     if (loops.Wind > wind) (wind, windPitch) = (loops.Wind, loops.Pitch);
                     if (loops.Sea > surf) (surf, surfPitch) = (loops.Sea, loops.Pitch);
                     if (crests && !under) Break(ear.Crests, eye, height, inside, loud);
