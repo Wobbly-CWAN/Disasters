@@ -245,7 +245,7 @@ namespace Disasters.Weather
                     if (!held && (!take || Refused.TryGetValue(id, out float until) && now < until)) continue;
                     // One flown far up, or parked on land, is left alone.
                     var place = body.position;
-                    if (plane && !PlaneRules.Near(held, place.y - Sea.Level, Sea.Depth(place.x, place.z))) continue;
+                    if (plane && !PlaneRules.Near(held, place.y - Sea.LevelAt(place.x, place.z, Sea.StepTime), Sea.Depth(place.x, place.z))) continue;
                     // With nobody to measure from, what is held stays held; the world's end lets it go.
                     float distance = held && Players.Count == 0 ? 0f : Distance(body.position);
                     if (distance <= (held ? Keep : Take)) Found.Add((distance, vehicle));

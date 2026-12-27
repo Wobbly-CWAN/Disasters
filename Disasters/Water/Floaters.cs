@@ -55,7 +55,8 @@ namespace Disasters.Water
     internal static class Floaters
     {
         private const float Every = 0.5f;
-        private const float Take = 70f, Keep = 80f, Close = 45f, SeenTo = 300f;
+        internal const float Take = 70f;
+        private const float Keep = 80f, Close = 45f, SeenTo = 300f;
 
         /// <summary>A car in our hands: its colliders kept on until we let it go.</summary>
         internal sealed class Car

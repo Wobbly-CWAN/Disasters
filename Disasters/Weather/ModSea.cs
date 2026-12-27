@@ -117,6 +117,11 @@ namespace Disasters.Weather
             };
         }
 
+        /// <summary>The colliders within a sphere, into <paramref name="into"/>; how many. As the sea's own things are looked
+        /// for, on every game version.</summary>
+        internal static int Within(Vector3 at, float radius, Collider[] into, int mask) =>
+            SeaTouch.Sphere(at, radius, into, mask, QueryTriggerInteraction.Ignore);
+
         /// <summary>The bed's height at a place.</summary>
         internal static double Bed(double x, double z) => SeaDepth.Bed(x, z);
 

@@ -47,7 +47,7 @@ namespace Disasters
             bool snap = !_grounded || Age < 0;
             _base = Ground.Base(at, _base, snap, seconds);
             // In a flood the funnel's foot is on the water.
-            if (Weather.ModSea.Raised) _base = Math.Max(_base, (float)Weather.ModSea.Level);
+            if (Weather.ModSea.Raised) _base = Math.Max(_base, (float)Weather.ModSea.LevelAt(at.X, at.Z));
             _grounded = true;
             Foot = new Vector3((float)at.X, _base, (float)at.Z);
             double tall = life.Height * plan.Spec.Stretch;

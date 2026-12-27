@@ -150,7 +150,7 @@ namespace Disasters.Weather
         private static void LetGo(PlayerCharacterMovement movement) => movement.RemoveStopMovement(Handle);
 
         // The level a ledge's reach and depth are counted from.
-        private static double Calm(double x, double z) => Sea.Level;
+        private static double Calm(double x, double z) => Sea.LevelAt(x, z, Sea.StepTime);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool Move(ModPlayer player, PlayerCharacter character, PlayerCharacterMovement movement,
@@ -351,7 +351,7 @@ namespace Disasters.Weather
             Withdraw(state);
             movement.AddStopMovement(Handle);
             Started++;
-            WeatherModule.Write.LogInfo($"waves: a player climbs out, ledge at {spot.Point.y:F2}, level {Sea.Level:F2}");
+            WeatherModule.Write.LogInfo($"waves: a player climbs out, ledge at {spot.Point.y:F2}, level {Calm(spot.Point.x, spot.Point.z):F2}");
         }
 
         private static Vector3 At(State state) =>

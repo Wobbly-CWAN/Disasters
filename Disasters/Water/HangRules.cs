@@ -73,6 +73,14 @@ namespace Disasters.Water
         /// <summary>The highest of the three; NaN is left out, and three of them give NaN.</summary>
         internal static double Highest(double a, double b, double c) => Larger(Larger(a, b), c);
 
+        /// <summary>The water under a thing while a surge is live, NaN for none: what floated on the flat sea isn't hanging,
+        /// for the drawn-back sea comes again.</summary>
+        internal static double SurgeWater(double levelAt, double bed)
+        {
+            double y = Math.Max(GuardRules.Flat, levelAt);
+            return y - bed > 0.1 ? y : double.NaN;
+        }
+
         private static double Larger(double a, double b) => double.IsNaN(a) ? b : double.IsNaN(b) ? a : Math.Max(a, b);
 
         /// <summary>Where a thing falling over an unloaded part is stopped.</summary>

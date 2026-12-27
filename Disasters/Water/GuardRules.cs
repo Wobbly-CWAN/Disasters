@@ -167,6 +167,10 @@ namespace Disasters.Water
 
         /// <summary>The game's sea level.</summary>
         internal const double Flat = 6.5;
+
+        /// <summary>Whether a surge's water has a thing: the game's own tile isn't up there to meet it.</summary>
+        /// <param name="water">Metres of water over the ground there.</param>
+        internal static bool UnderSurge(double water, double level, double y) => water > 0.3 && level > y;
         /// <summary>The game deletes a car from this deep.</summary>
         internal const float CarGoes = 3f;
         /// <summary>A floating thing this near an unloaded chunk stops.</summary>

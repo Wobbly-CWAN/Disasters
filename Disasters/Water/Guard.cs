@@ -574,15 +574,53 @@ namespace Disasters.Water
         private static void LookRound()
         {
             Gather();
+            // A surge's water stands far over the game's tile until the level takes it over: what it covers is asked here.
+            bool surge = Weather.ModSea.SurgeLive;
             foreach (var car in Cars)
             {
+                if (Candidates.TrafficDriver(car)) continue;
                 var movement = car.GetVehicleMovementBase();
-                if (movement && movement.IsInWater() && InSea(movement) && !Candidates.TrafficDriver(car)) Remember(null, car);
+                if (movement && movement.IsInWater() && InSea(movement)) Remember(null, car);
+                else if (surge && Met(car.transform.position))
+                {
+                    try { Remember(null, car); }
+                    catch (Exception e) { Tell(car.name, e); }
+                }
             }
+            if (surge) LookSurge();
             if (!Missing()) return;
             long began = Stopwatch.GetTimestamp();
             Find();
             Cost.Add(Cost.Slot.Find, began);
+        }
+
+        private static bool Met(Vector3 at) =>
+            GuardRules.UnderSurge(Weather.ModSea.Water(at.x, at.z), Weather.ModSea.LevelAt(at.x, at.z), at.y)
+            && Weather.ModSea.Dry?.Invoke(at) != true;
+
+        private static readonly Collider[] Round = new Collider[512];
+
+        // The loose things the surge has over them, as far round a player as anything floats: each gets what the game's tile
+        // gives one that enters it.
+        private static void LookSurge()
+        {
+            int mask = LayerMask.GetMask("DynamicObject");
+            foreach (var player in Net.LocalPlayers)
+            {
+                if (!(player.Position is Vector3 at)) continue;
+                int hits = Weather.ModSea.Within(at, Floaters.Take, Round, mask);
+                for (int i = 0; i < hits; i++)
+                {
+                    var loose = Round[i] ? Round[i].GetComponentInParent<DynamicObject>() : null;
+                    if (!loose || ByObject.ContainsKey(loose.gameObject.GetInstanceID())) continue;
+                    try
+                    {
+                        if (loose.GetComponentInParent<PlayerVehicle>() || !Met(loose.transform.position)) continue;
+                        if (Remember(loose, null) != null) loose.SetOverrideDestroyInWater(true);
+                    }
+                    catch (Exception e) { Tell(loose.name, e); }
+                }
+            }
         }
 
         private static bool Missing()

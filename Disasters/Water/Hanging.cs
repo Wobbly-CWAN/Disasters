@@ -79,8 +79,10 @@ namespace Disasters.Water
             item.Home = at.position;
             item.HomeTurn = at.rotation;
             item.Was = main.position;
-            item.HomeLevel = Weather.ModSea.Level;
-            item.HomeWet = Weather.ModSea.Depth(item.Home.x, item.Home.z) > 0.1;
+            // A surge's draw-down and front are not where its home's water stood.
+            item.HomeLevel = Math.Max(GuardRules.Flat, Weather.ModSea.Level);
+            item.HomeWet = Weather.ModSea.SurgeLive ? Weather.ModSea.Bed(item.Home.x, item.Home.z) < item.HomeLevel - 0.1
+                : Weather.ModSea.Depth(item.Home.x, item.Home.z) > 0.1;
             Items[id] = item;
             All.Add(item);
         }
@@ -309,10 +311,17 @@ namespace Disasters.Water
             PutBack(item, position, bottom, support);
         }
 
+        // The water under a place, NaN for none.
+        private static double WaterAt(double x, double z)
+        {
+            if (Weather.ModSea.SurgeLive) return HangRules.SurgeWater(Weather.ModSea.LevelAt(x, z), Weather.ModSea.Bed(x, z));
+            return Weather.ModSea.Depth(x, z) > 0.1 ? Weather.ModSea.Level : double.NaN;
+        }
+
         private static double Mapped(double x, double z)
         {
             double ground = Math.Max(Island.Height(x, z), Weather.ModSea.Bed(x, z) + Weather.ModSea.Paving(x, z));
-            double water = Weather.ModSea.Depth(x, z) > 0.1 ? Weather.ModSea.Level : double.NaN;
+            double water = WaterAt(x, z);
             return HangRules.Highest(ground, water, double.NaN);
         }
 
@@ -323,7 +332,7 @@ namespace Disasters.Water
             bool players = item.Owned || item.Vehicle.IsPersonalVehicle() || Guard.Of(owner.gameObject).Owned;
             bool home = HangRules.GoesHome(!Guard.Spawned(owner), players, Guard.Loaded(item.Home), Free(item), item.Sent);
             var to = position + Vector3.down * (float)(bottom - support);
-            if (home) to = item.Home + Vector3.up * (float)(item.HomeWet ? Weather.ModSea.Level - item.HomeLevel : 0);
+            if (home) to = item.Home + Vector3.up * (float)(item.HomeWet && !Weather.ModSea.SurgeLive ? Weather.ModSea.Level - item.HomeLevel : 0);
             // The clean-up's own "nobody is looking", of where it is and where it goes.
             Floaters.ReadPlayers();
             var (radius, tall) = MessRules.Size(MessKind.Car);
@@ -471,7 +480,7 @@ namespace Disasters.Water
             bottom = box.min.y;
             var middle = box.center;
             double x = middle.x, z = middle.z;
-            double water = Weather.ModSea.Depth(x, z) > 0.1 ? Weather.ModSea.Level : double.NaN;
+            double water = WaterAt(x, z);
             if (Ground.Lake(x, z)) water = HangRules.Highest(water, Ground.Level(x, z), double.NaN);
             double solid = double.NaN;
             if (loaded)

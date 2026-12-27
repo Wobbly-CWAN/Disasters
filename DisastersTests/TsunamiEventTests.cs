@@ -18,10 +18,49 @@ internal static class TsunamiEventTests
     {
         _check = check;
         Refusals();
+        Covered();
         SeaDepth.Load();
         if (SeaDepth.Error != null) check("B924 the bed map is there to run over", false, SeaDepth.Error);
-        else Stops();
+        else
+        {
+            Stops();
+            ClimbUnderTheSurge();
+        }
     }
+
+    private static void Covered()
+    {
+        _check("B929 a surge's water has what stands 9 m under it, and not what is over it or on damp ground",
+            GuardRules.UnderSurge(9, 48, 39) && !GuardRules.UnderSurge(9, 48, 49) && !GuardRules.UnderSurge(0.2, 48, 39), "");
+        // A moored boat at the flat sea over a bed at 0.8, drawn back; one riding at 48; land the drawn-back sea never had.
+        double drawn = HangRules.SurgeWater(TsunamiPlan.Low, 0.8), riding = HangRules.SurgeWater(48, 0.8), land = HangRules.SurgeWater(-1.5, 39);
+        _check("B930 during a surge a boat at the flat sea or on the wave has water under it, and dry land none",
+            drawn == Sea.Flat && riding == 48 && double.IsNaN(land), $"{drawn:F1}, {riding:F1}, {land:F1}");
+    }
+
+    // A surge stands 48 m over a street while the level is still the drawn-back one.
+    private static void ClimbUnderTheSurge()
+    {
+        const double street = 39, roof = 48.5, x = -284, z = -213, now = 1000;
+        var plan = new TsunamiPlan(12, TsunamiSize.City);
+        Sea.SurgeBuild(Sea.SurgeOrder(), Surge.Side(12), plan.Peak);
+        Sea.SetLevel(TsunamiPlan.Low);
+        Sea.SurgeTime(Sea.Built.Arrival(x, z) + 25, 1, now);
+        double calm = Sea.LevelAt(x, z, now);
+        var ledges = new[]
+        {
+            Ledge(street), Ledge(street), Ledge(roof), Ledge(roof),
+        };
+        int under = ClimbRules.Pick(ledges, ledges.Length, roof + 1, TsunamiPlan.Low, out _);
+        int picked = ClimbRules.Pick(ledges, ledges.Length, roof + 1, calm, out _);
+        Sea.SurgeDrop();
+        Sea.SetLevel(Sea.Flat);
+        _check("B928 under a surge a climb takes the roof at the water and never the street under it",
+            calm > 45 && under == 0 && picked == 2,
+            $"water {calm:F1} over a street at {street}: by the level it picks ledge {under}, by the water {picked}");
+    }
+
+    private static ClimbRules.Sample Ledge(double top) => new ClimbRules.Sample { Hit = true, Top = top, Up = 1, Room = true };
 
     private static string Outside(string name)
     {

@@ -55,7 +55,7 @@ namespace Disasters
             ground = DustGround.Water;
             if (!Physics.Raycast(new Vector3((float)x, (float)from, (float)z), Vector3.down, out var hit, 90f, Solid, QueryTriggerInteraction.Ignore)) return false;
             // The sea, also a raised one and over the streets: its waves' height there.
-            if (Weather.ModSea.Depth(x, z) > 0.1 && Weather.ModSea.Level > hit.point.y)
+            if (Weather.ModSea.Depth(x, z) > 0.1 && Weather.ModSea.LevelAt(x, z) > hit.point.y)
             {
                 height = Weather.ModSea.Surface(x, z);
                 return true;
