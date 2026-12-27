@@ -13,6 +13,11 @@ namespace Disasters.Flood
         /// <summary>Seconds of its warning.</summary>
         internal abstract double WarningTime { get; }
 
+        /// <summary>Seconds of the warning the sirens sound for; the rest of it is without them.</summary>
+        internal virtual double SirenFor => double.PositiveInfinity;
+
+        internal bool SirensAt(double age) => PhaseAt(age) == FloodPhase.Warning && age < SirenFor;
+
         /// <summary>The age a phase begins at, when nothing ends it early.</summary>
         internal abstract double Begins(FloodPhase phase);
 

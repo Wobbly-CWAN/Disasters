@@ -48,6 +48,10 @@ namespace Disasters.Tsunami
         /// <summary>The age the surge's own clock starts at.</summary>
         internal double Launch => Math.Max(LeastLaunch, LeastToShore - Shore);
 
+        /// <summary>The sirens sound while the sea pulls back and are silent from then on, so that the sea is heard coming.
+        /// </summary>
+        internal override double SirenFor => 30;
+
         internal override double Peak { get; }
         internal override double Streets => Size == TsunamiSize.Beach ? FloodPlan.BeachStreets : FloodPlan.CityStreets;
         internal override double WarningTime => Begins(FloodPhase.Climb);

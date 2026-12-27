@@ -19,6 +19,7 @@ internal static class TsunamiEventTests
         _check = check;
         Refusals();
         Covered();
+        Sirens();
         SeaDepth.Load();
         if (SeaDepth.Error != null) check("B924 the bed map is there to run over", false, SeaDepth.Error);
         else
@@ -36,6 +37,31 @@ internal static class TsunamiEventTests
         double drawn = HangRules.SurgeWater(TsunamiPlan.Low, 0.8), riding = HangRules.SurgeWater(48, 0.8), land = HangRules.SurgeWater(-1.5, 39);
         _check("B930 during a surge a boat at the flat sea or on the wave has water under it, and dry land none",
             drawn == Sea.Flat && riding == 48 && double.IsNaN(land), $"{drawn:F1}, {riding:F1}, {land:F1}");
+    }
+
+    private static void Sirens()
+    {
+        var wrong = new List<string>();
+        var sides = new HashSet<int>();
+        foreach (TsunamiSize size in Enum.GetValues(typeof(TsunamiSize)))
+            for (uint seed = 1; seed <= 24; seed++)
+            {
+                sides.Add((int)(Surge.Side(seed) / 30));
+                var plan = new TsunamiPlan(seed, size);
+                // The nominal times, and a shore so far out that the launch waits for nothing.
+                foreach (var shore in new[] { TsunamiPlan.NominalShore, 150.0 })
+                {
+                    plan.Set(shore, shore + 100);
+                    for (double age = 0; age < plan.Begins(FloodPhase.After) + 10; age += 0.5)
+                        if (plan.SirensAt(age) != age < 30) { wrong.Add($"{size} seed {seed} at {age:F1}"); break; }
+                    if (plan.Begins(FloodPhase.Climb) < TsunamiPlan.LeastToShore) wrong.Add($"{size} seed {seed}: warning too short");
+                }
+            }
+        var flood = new FloodPlan(1, FloodSize.Big);
+        double last = flood.Begins(FloodPhase.Climb) - 0.5;
+        if (!flood.SirensAt(last) || flood.SirensAt(last + 1)) wrong.Add("the flood's don't last its warning");
+        _check("B931 a tsunami's sirens sound from 0 to 30 s only, every size and side; a flood's as long as its warning",
+            wrong.Count == 0 && sides.Count >= 3, $"{sides.Count} sides; " + string.Join(", ", wrong.Take(4)));
     }
 
     // A surge stands 48 m over a street while the level is still the drawn-back one.

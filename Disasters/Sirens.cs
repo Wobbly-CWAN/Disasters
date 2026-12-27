@@ -105,7 +105,7 @@ namespace Disasters
                 foot = v.Foot;
                 return true;
             }
-            if (!Flood.FloodEvent.Warned || !Flood.FloodEvent.Siren) return false;
+            if (!Flood.FloodEvent.Sirening) return false;
             foot = Flood.FloodEvent.From;
             return true;
         }

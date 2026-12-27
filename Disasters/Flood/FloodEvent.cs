@@ -59,6 +59,8 @@ namespace Disasters.Flood
         internal static double StormNeeded => StormWanted ? _run.Plan.Begins(FloodPhase.Fall) - _run.Age : 0;
         /// <summary>Its warning has the sirens, and from where they start.</summary>
         internal static bool Siren => _siren;
+        /// <summary>The sirens are ordered on.</summary>
+        internal static bool Sirening => _siren && Warned && _run.Plan.SirensAt(_run.Age);
         internal static Vector3 From => _from;
         /// <summary>How many have begun, ever: one asked for has begun when this has grown.</summary>
         internal static int Begun { get; private set; }
