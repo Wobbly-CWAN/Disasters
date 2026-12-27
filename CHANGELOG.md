@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- New: tsunamis. Start one from the Disasters menu, in three sizes: Beach (small), City (medium) or Farm (big).
+- The sirens sound and the sea pulls back. Then one giant breaking wave comes in and turns into a flood. Time to run!
+- The wave knocks you down and sweeps you off. You can't drown until the water has got as far as it goes.
+- Boats ride the wave, and can flip.
+- Known limits: tsunamis don't come by themselves yet, and the wave has no sound of its own yet. A Farm (big) one can't be outrun from everywhere.
+
+Game versions: 1.2, 1.1, 1.0 and 0.9.6.5.
+
 ## 0.2.0 (2026-12-27)
 
 - New: floods. Choose how high: the beach, the city, the farm, or Mountain (huge), which leaves little more than the snow village dry. Your world is backed up first, as before a tornado.

@@ -1,6 +1,6 @@
 # Disasters
 
-Tornados, floods and a storm sea for Wobbly Life's island. A tornado drags you, lifts you and throws you, and takes loose things and cars with it. A flood raises the sea over the streets, up to the snow village if you ask for it. In a storm the sea gets big waves, and boats roll on them.
+Tornados, floods, tsunamis and a storm sea for Wobbly Life's island. A tornado drags you, lifts you and throws you, and takes loose things and cars with it. A flood raises the sea over the streets, up to the snow village if you ask for it. A tsunami sends one giant wave in from the sea. In a storm the sea gets big waves, and boats roll on them.
 
 **Single player and split screen only for now.** In an online game the mod stays off.
 
@@ -9,7 +9,7 @@ Tornados, floods and a storm sea for Wobbly Life's island. A tornado drags you, 
 - Wobbly Life on Steam, game version 1.2, 1.1, 1.0 or 0.9.6.5
 - BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.5.0 or later. CWAN installs both for you.
 
-Version 0.2.0 was tested in the game on each of these four.
+Version 0.3.0 was tested in the game on each of these four.
 
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
@@ -59,16 +59,18 @@ Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Dis
 - **Tornado**
 - **Supertornado**
 - **Flood**
-- **Stop all** ends every tornado over a few seconds, and a flood over about half a minute (from the mountain's height, a bit over a minute).
+- **Tsunami**
+- **Stop all** ends every tornado over a few seconds, and a flood or tsunami over about half a minute (from the mountain's height, a bit over a minute).
 
 You can summon a new flood while the last one goes down, during **Stop all** too. It goes on from the water's level: a higher one rises again after 20 seconds of warning, a lower one goes down to its own height and stays.
 
-**Tornado**, **Supertornado** and **Flood** each open a page. **Start** is its first row, so two presses summon one as before. The rows under it set up this one summon, with left and right:
+**Tornado**, **Supertornado**, **Flood** and **Tsunami** each open a page. **Start** is its first row, so two presses summon one as before. The rows under it set up this one summon, with left and right:
 
 | Page | Rows |
 |---|---|
 | Tornado, supertornado | Size; How many (up to "Most tornados at once"); Stays (at least how long) |
 | Flood | How high; Waves (Low, Normal, Huge); Water rises (Slow, Normal, Fast); Stays high (1.5 to 10 minutes) |
+| Tsunami | How high: Beach (small), City (medium) or Farm (big) |
 
 A flood is named by the place it reaches:
 
@@ -86,7 +88,7 @@ Your picks stay until you close the game, **Back to normal** clears them, and ea
 
 If a button is greyed out, the text under it says why. Both work on the island and the sea round it. A tornado can't be summoned in a cave or a closed room. A flood can.
 
-In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`, and `flood`.
+In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`, `flood`, and `tsunami` (`tsunami beach`, `city` or `farm`).
 
 Tornados and supertornados also come by themselves, in free roam and during many jobs. Floods come by themselves too, but never during a job.
 
@@ -95,6 +97,14 @@ Tornados and supertornados also come by themselves, in free roam and during many
 A minute of warning, then the sea rises, stays high for a while and goes down again. Climb, get on a roof or take a boat. Swimmers tire after 40 seconds in a flood's water (a setting); holding on to something or standing rests you.
 
 Cars, planes and helicopters lose their drive while they float or are under water, and have it again half a second after they are out. Boats, sea planes and the flying car drive on. Afterwards the streets are left with mud and litter, which gets cleaned up over time, and things that drifted off are brought back.
+
+## In a tsunami
+
+The sirens sound for half a minute while the sea pulls back. Then it goes quiet, and one giant breaking wave comes in from the south and turns into a flood. You have about a minute and a half until it reaches the shore, so run for high ground.
+
+The wave knocks you down and sweeps you off. You can't drown until the water has got as far as it goes, which leaves time to swim to a roof. Boats ride the wave and can flip.
+
+Tsunamis only come when you summon one, and only while no flood is under way. The wave has no sound of its own yet. From a Farm (big) one you can't run from everywhere.
 
 ## How often they come
 
