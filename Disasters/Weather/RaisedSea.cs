@@ -67,6 +67,7 @@ namespace Disasters.Weather
         /// <summary>Back to the game's flat sea at once. Safe twice, and with the tiles already gone.</summary>
         internal static void Lower()
         {
+            Sea.SurgeDrop();
             if (!Up) return;
             Up = false;
             Try(Open);

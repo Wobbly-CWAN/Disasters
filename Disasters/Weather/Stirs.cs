@@ -112,22 +112,22 @@ namespace Disasters.Weather
         }
 
         /// <summary>A height over the sea's level with what is stirred there.</summary>
-        internal static double Height(double x, double z, double t, double y)
+        internal static double Height(double x, double z, double t, double level, double y)
         {
             var all = _all;
             if (!Near(all, x, z)) return y;
             double gx = 0, gz = 0;
-            Apply(all, x, z, t, Sea.Level, 0, ref y, ref gx, ref gz, out _);
+            Apply(all, x, z, t, level, 0, ref y, ref gx, ref gz, out _);
             return y;
         }
 
         /// <summary>The same for the whole answer to a question about a place's water.</summary>
-        internal static void At(double x, double z, double t, ref WavePoint p)
+        internal static void At(double x, double z, double t, double level, ref WavePoint p)
         {
             var all = _all;
             if (!Near(all, x, z)) return;
             double y = p.Y, gx = p.Gx, gz = p.Gz;
-            Apply(all, x, z, t, Sea.Level, 0, ref y, ref gx, ref gz, out double calm);
+            Apply(all, x, z, t, level, 0, ref y, ref gx, ref gz, out double calm);
             p.Y = y;
             p.Gx = gx;
             p.Gz = gz;

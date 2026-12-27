@@ -115,11 +115,12 @@ namespace Disasters.Weather
         internal static void FixedTick()
         {
             if (_failed) { End(); return; }
+            SurgeStep(Time.fixedDeltaTime);
             // A raised sea without waves still carries people.
             if (!_live && !RaisedSea.Up) return;
             try
             {
-                if (Waves) ShoreMap.Want(Sea.Level);
+                if (Waves) ShoreMap.Want(ShoreLevel);
                 long began = Stopwatch.GetTimestamp();
                 if (Waves || WaveBoats.Righting) WaveBoats.Step(Waves);
                 else if (WaveBoats.Count > 0) WaveBoats.ReleaseAll();
@@ -149,6 +150,7 @@ namespace Disasters.Weather
         {
             if (_failed) return;
             _failed = true;
+            SurgeDrop();
             WeatherModule.Write.LogError($"The waves stopped after an error: {e}");
         }
 
@@ -168,6 +170,7 @@ namespace Disasters.Weather
         internal static void End()
         {
             if (!_live) return;
+            SurgeDrop();
             _live = false;
             Waves = false;
             Try(WaveBoats.ReleaseAll);

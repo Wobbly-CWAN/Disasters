@@ -18,11 +18,15 @@ namespace Disasters.Weather
             if (flat || wavelength != now.Stretch || Math.Abs(height - now.Height) > 0.01) _shape = new SeaShape(height, wavelength);
         }
 
-        /// <summary>Metres over the sea's level.</summary>
+        /// <summary>The storm's part alone, metres over <see cref="Sea.LevelAt"/>.</summary>
         internal static double Height(double x, double z, double t)
         {
-            SeaDepth.Shore(x, z, Sea.Level, out var place);
-            return Stirs.Height(x, z, t, _shape.HeightAt(x, z, t, place));
+            var now = Sea.Surging;
+            double level = now == null ? Sea.Level : now.LevelAt(x, z, t, Sea.Level);
+            SeaDepth.Shore(x, z, level, out var place);
+            double y = _shape.HeightAt(x, z, t, place);
+            if (now != null) y *= now.Calm(x, z, t);
+            return Stirs.Height(x, z, t, level, y);
         }
 
         /// <summary>For the small waves: less near the shore, where the trough never goes below 0.4 of the depth.</summary>
