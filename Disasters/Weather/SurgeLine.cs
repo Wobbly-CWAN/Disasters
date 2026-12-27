@@ -35,7 +35,7 @@ namespace Disasters.Weather
         /// <summary>No front farther than this from the eye gets columns; one off the map is carried on straight this far.
         /// </summary>
         internal const double Near = 1900, On = 2600;
-        private const int Short = 12, BorderSquares = 5, Fit = 250;
+        private const int Short = 12, BorderSquares = 5, Fit = 250, Inward = 10;
         private const double Finest = 2, Widest = 60, PerMetre = 25;
 
         internal static void Trace(Surge surge, double t, V3 eye, FrontLine into)
@@ -182,7 +182,10 @@ namespace Disasters.Weather
                 int i = end == 0 ? 0 : length - 1;
                 double x = f.ChainX[i], z = f.ChainZ[i];
                 if (Math.Abs(x) < rim && Math.Abs(z) < rim) continue;
-                double sign = x * surge.Ax + z * surge.Az >= 0 ? 1 : -1, dx = sign * surge.Ax, dz = sign * surge.Az;
+                // The way the chain was going as it reached the border.
+                int back = end == 0 ? Math.Min(Inward, length - 1) : Math.Max(length - 1 - Inward, 0);
+                double sign = (x - f.ChainX[back]) * surge.Ax + (z - f.ChainZ[back]) * surge.Az >= 0 ? 1 : -1,
+                       dx = sign * surge.Ax, dz = sign * surge.Az;
                 double rx = x - eye.X, rz = z - eye.Z, b = rx * dx + rz * dz, c = rx * rx + rz * rz - On * On;
                 if (c >= 0) continue;
                 double far = -b + Math.Sqrt(b * b - c);

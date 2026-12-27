@@ -135,29 +135,30 @@ namespace Disasters.Weather
         }
 
         // Passes of a 3 x 3 mean, only over reached squares and counting only such neighbours, the outer squares left alone.
+        // Summed along z first and then over the three lines, which is the same mean for a third of the reads.
         private static void Blur(float[] map, float[] reached)
         {
-            var was = new float[Count];
+            var sum = new float[Count];
+            var count = new byte[Count];
+            var taken = new byte[Count];
+            for (int k = 0; k < Count; k++) taken[k] = (byte)(reached[k] < Reached ? 1 : 0);
             for (int pass = 0; pass < Passes; pass++)
             {
-                Array.Copy(map, was, Count);
-                for (int i = Untouched; i < Side - Untouched; i++)
-                    for (int j = Untouched; j < Side - Untouched; j++)
+                for (int i = Untouched - 1; i <= Side - Untouched; i++)
+                {
+                    int line = i * Side;
+                    for (int k = line + Untouched; k < line + Side - Untouched; k++)
                     {
-                        int k = i * Side + j;
-                        if (!(reached[k] < Reached)) continue;
-                        double sum = 0;
-                        int count = 0;
-                        for (int a = -Side; a <= Side; a += Side)
-                            for (int b = -1; b <= 1; b++)
-                            {
-                                int n = k + a + b;
-                                if (!(reached[n] < Reached)) continue;
-                                sum += was[n];
-                                count++;
-                            }
-                        map[k] = (float)(sum / count);
+                        sum[k] = (taken[k - 1] != 0 ? map[k - 1] : 0) + (taken[k] != 0 ? map[k] : 0) + (taken[k + 1] != 0 ? map[k + 1] : 0);
+                        count[k] = (byte)(taken[k - 1] + taken[k] + taken[k + 1]);
                     }
+                }
+                for (int i = Untouched; i < Side - Untouched; i++)
+                {
+                    int line = i * Side;
+                    for (int k = line + Untouched; k < line + Side - Untouched; k++)
+                        if (taken[k] != 0) map[k] = (sum[k - Side] + sum[k] + sum[k + Side]) / (count[k - Side] + count[k] + count[k + Side]);
+                }
             }
         }
 

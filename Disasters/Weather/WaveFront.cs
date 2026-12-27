@@ -147,7 +147,7 @@ namespace Disasters.Weather
                     double x = tx + nx * d, z = tz + nz * d;
                     surge.Read(x, z, at, level, out double y, out double q, out _, out _, out double calm);
                     y = level + left * (y - level);
-                    if (r < 0 || r > Crest || q > Toe) y += Storm(sea, x, z, t, y, 1 - now.Hush * (1 - calm));
+                    if (calm > 0) y += Storm(sea, x, z, t, y, 1 - now.Hush * (1 - calm));
                     if (r >= 0 && r <= Crest && lip > 0)
                     {
                         x += (tx + nx * LipX[r] * wide - x) * lip;
@@ -255,7 +255,8 @@ namespace Disasters.Weather
         {
             if (calm <= 0 || sea.Height <= 0) return 0;
             SeaDepth.Shore(x, z, level, out var place);
-            return sea.HeightAt(x, z, t, place) * calm;
+            sea.At(x, z, t, place, null, out var p);
+            return p.Y * calm;
         }
 
         private static double Mix(double from, double to, double by) => from + (to - from) * by;
