@@ -105,7 +105,7 @@ namespace DisastersSelfTest
             Check("J2 the console sets the length", Mathf.Approximately(Settings.FloodLength.Value, 0.5f), $"{Settings.FloodLength.Value}");
             yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
             var run = FloodEvent.Run;
-            Check("J2 the console starts the flood", run != null && run.Plan.Size == FloodSize.Small, FloodEvent.LastRefusal ?? "");
+            Check("J2 the console starts the flood", (run?.Plan as FloodPlan)?.Size == FloodSize.Small, FloodEvent.LastRefusal ?? "");
             if (run == null) yield break;
             float t0 = Time.realtimeSinceStartup;
             var phases = new List<FloodPhase> { FloodPhase.Warning };

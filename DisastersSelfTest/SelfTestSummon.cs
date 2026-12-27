@@ -170,7 +170,7 @@ namespace DisastersSelfTest
             var run = FloodEvent.Run;
             Check("S2 Start begins the flood and closes the menu", pressed && run != null && !ModMenu.IsOpen(Presser), FloodEvent.LastRefusal ?? "");
             if (run == null) yield break;
-            var plan = run.Plan;
+            var plan = (FloodPlan)run.Plan;
             double length = Math.Max(0.5, Settings.FloodLength.Value * 0.5);
             Check("S2 it has the choices", plan.Size == FloodSize.Medium && plan.Waves == 3 && plan.Stay == 180
                   && Math.Abs(plan.Begins(FloodPhase.After) - new FloodPlan(0, FloodSize.Medium, length, 180, 3).Begins(FloodPhase.After)) < 30,
@@ -223,7 +223,7 @@ namespace DisastersSelfTest
             yield return Wait(2f);
             bool came = FloodEvent.Start(77u);
             yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
-            var wild = FloodEvent.Run?.Plan;
+            var wild = FloodEvent.Run?.Plan as FloodPlan;
             var usual = new FloodPlan(77u, Settings.FloodSize.Value, Settings.FloodLength.Value);
             Check("S5 a natural flood is as the world is set", came && wild != null && wild.Size == usual.Size && wild.Peak == usual.Peak
                   && wild.Waves == 2 && wild.Stay == 90 && wild.Size != FloodSize.Beach,
@@ -253,7 +253,7 @@ namespace DisastersSelfTest
             KitProbe.Press(Presser, "Start");
             yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
             var run = FloodEvent.Run;
-            Check($"S6 {name} starts from the page", run != null && run.Plan.Size == size, FloodEvent.LastRefusal ?? run?.Plan.Size.ToString());
+            Check($"S6 {name} starts from the page", (run?.Plan as FloodPlan)?.Size == size, FloodEvent.LastRefusal ?? (run?.Plan as FloodPlan)?.Size.ToString());
             if (run == null) yield break;
             run.TestFast = 5;
             var top = new Outcome();

@@ -21,7 +21,7 @@ namespace Disasters.Flood
     }
 
     /// <summary>One flood without the game: the sea's level as a function of the seed and the age in seconds alone.</summary>
-    internal sealed class FloodPlan
+    internal sealed class FloodPlan : WaterPlan
     {
         internal const double Flat = 6.5, Highest = 225, CityStreets = 39.3, BeachStreets = 11.5, MostSpeed = 0.4;
         /// <summary>A mountain flood's own limit: at 0.4 m/s it would rise for 20 minutes.</summary>
@@ -49,15 +49,15 @@ namespace Disasters.Flood
 
         /// <summary>The size drawn, never Random.</summary>
         internal readonly FloodSize Size;
-        internal readonly double Peak, Streets;
+        internal override double Peak { get; }
+        internal override double Streets { get; }
 
         private readonly double _climb, _surging, _down, _out, _phase1, _phase2, _whole, _high, _waves;
         // Taking over: the level and the speed it began with, how long it brakes, where it comes to rest and where the streets'
         // part starts from.
         private readonly bool _moving;
         private readonly double _warning = Warning, _from, _speed, _brake, _base, _foot;
-        /// <summary>Took over above its peak: it goes on down to it.</summary>
-        internal readonly bool Lowers;
+        internal override bool Lowers { get; }
         // An early end: from what age, what level and in how long. From infinity, there is none.
         private readonly double _endAt = double.PositiveInfinity, _endFrom, _endTakes;
 
@@ -154,11 +154,9 @@ namespace Disasters.Flood
         // A whole number of swings to a stay, so that the fall starts from the peak: 45 s with the usual 90.
         private double SwingPeriod => _high / Math.Max(1, Math.Round(_high / SwingTime));
 
-        /// <summary>Seconds of its warning.</summary>
-        internal double WarningTime => _warning;
+        internal override double WarningTime => _warning;
 
-        /// <summary>The age a phase begins at, when nothing ends the flood early.</summary>
-        internal double Begins(FloodPhase phase)
+        internal override double Begins(FloodPhase phase)
         {
             double t = 0;
             if (phase == FloodPhase.Warning) return t;
@@ -176,7 +174,7 @@ namespace Disasters.Flood
         /// <summary>The same flood ending now: eased from the level it has to the flat sea.</summary>
         internal FloodPlan Fall(double ageNow, double seconds) => new FloodPlan(this, ageNow, seconds);
 
-        internal FloodPhase PhaseAt(double age)
+        internal override FloodPhase PhaseAt(double age)
         {
             if (age >= _endAt) return age < _endAt + _endTakes ? FloodPhase.Fall : FloodPhase.After;
             for (var phase = FloodPhase.After; phase > FloodPhase.Warning; phase--)
@@ -186,18 +184,15 @@ namespace Disasters.Flood
 
         /// <summary>The age until which the waves are the flood's own: the top with the usual stay, and with a longer one 90 s
         /// before the fall.</summary>
-        internal double WavesUntil => Begins(FloodPhase.High) + (_high - High);
+        internal override double WavesUntil => Begins(FloodPhase.High) + (_high - High);
 
-        /// <summary>The strength of storm the flood was made with.</summary>
-        internal double Waves => _waves;
+        internal override double Waves => _waves;
 
-        /// <summary>Seconds it stays at its peak.</summary>
-        internal double Stay => _high;
+        internal override double Stay => _high;
 
-        /// <summary>The strength of storm the flood asks of the sea, null once it has handed the storm back.</summary>
-        internal double? Storm(double age) => PhaseAt(age) < FloodPhase.Fall && age < WavesUntil ? _waves : (double?)null;
+        internal override double? Storm(double age) => PhaseAt(age) < FloodPhase.Fall && age < WavesUntil ? _waves : (double?)null;
 
-        internal double LevelAt(double age)
+        internal override double LevelAt(double age)
         {
             if (age >= _endAt)
             {
@@ -221,8 +216,7 @@ namespace Disasters.Flood
             }
         }
 
-        /// <summary>Metres a second the level rises, under 0 while it falls.</summary>
-        internal double RateAt(double age)
+        internal override double RateAt(double age)
         {
             if (age >= _endAt)
             {

@@ -350,7 +350,7 @@ namespace DisastersSelfTest
             }
             yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
             var run = FloodEvent.Run;
-            Check("gpsea 5 the flood starts, no hook refused", run != null && run.Plan.Size == FloodSize.Small, FloodEvent.LastRefusal ?? "");
+            Check("gpsea 5 the flood starts, no hook refused", (run?.Plan as FloodPlan)?.Size == FloodSize.Small, FloodEvent.LastRefusal ?? "");
             if (run == null) yield break;
             float t0 = Time.realtimeSinceStartup;
             var phases = new List<FloodPhase> { FloodPhase.Warning };

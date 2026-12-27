@@ -100,7 +100,7 @@ namespace DisastersSelfTest
             ModConsole.Execute(this, Presser, "flood mountain x5 " + MountainSeed, (text, error) => replies.Add((error ? "ERROR " : "") + text));
             yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
             var run = FloodEvent.Run;
-            Check("top the console starts a mountain flood", run != null && run.Plan.Size == FloodSize.Mountain,
+            Check("top the console starts a mountain flood", (run?.Plan as FloodPlan)?.Size == FloodSize.Mountain,
                   FloodEvent.LastRefusal ?? string.Join(" | ", replies));
             if (run == null) yield break;
             run.TestFast = 20;
@@ -339,7 +339,7 @@ namespace DisastersSelfTest
             ModConsole.Execute(this, Presser, "flood mountain x5 " + MountainSeed, (text, error) => replies.Add((error ? "ERROR " : "") + text));
             yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
             var run = FloodEvent.Run;
-            Check("M2 the console starts a mountain flood", run != null && run.Plan.Size == FloodSize.Mountain,
+            Check("M2 the console starts a mountain flood", (run?.Plan as FloodPlan)?.Size == FloodSize.Mountain,
                   FloodEvent.LastRefusal ?? string.Join(" | ", replies));
             if (run == null) yield break;
             float t0 = Time.realtimeSinceStartup;

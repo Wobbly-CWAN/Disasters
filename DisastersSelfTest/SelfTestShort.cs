@@ -45,7 +45,7 @@ namespace DisastersSelfTest
                 yield return PressButton(FloodTexts.Button);
                 yield return Until(() => FloodEvent.Run != null, 5f, new Outcome());
                 var run = FloodEvent.Run;
-                Check($"{id} the flood is summoned", run != null && run.Plan.Size == FloodSize.Beach, FloodEvent.LastRefusal ?? run?.Plan.Size.ToString());
+                Check($"{id} the flood is summoned", (run?.Plan as FloodPlan)?.Size == FloodSize.Beach, FloodEvent.LastRefusal ?? (run?.Plan as FloodPlan)?.Size.ToString());
                 if (run == null) yield break;
                 // In compat a tornado came first; in gpshort the flood is the world's first disaster.
                 // A world with no save yet has nothing to copy: the mod's log says so, and copies its first save.

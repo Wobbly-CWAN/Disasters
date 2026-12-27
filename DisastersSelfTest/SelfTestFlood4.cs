@@ -287,7 +287,7 @@ namespace DisastersSelfTest
             if (!started.Ok) yield break;
             FloodEvent.Run.TestFast = 5;
             var run = FloodEvent.Run;
-            var plan = run.Plan;
+            var plan = (FloodPlan)run.Plan;
             Check("G1 the flood is as the settings say", plan.Size == FloodSize.Small, $"{plan.Size}, peak {plan.Peak:F1}");
             bool warned = false, risen = false, fell = false, ended = false;
             float t0 = Time.realtimeSinceStartup, lastSiren = 0f;

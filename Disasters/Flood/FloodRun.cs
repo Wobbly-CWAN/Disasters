@@ -20,13 +20,13 @@ namespace Disasters.Flood
         internal double? TestWarn = null;
 
         /// <param name="fast">How much faster the age runs after the warning, 1 to 5: for testing.</param>
-        internal FloodRun(FloodPlan plan, double fast)
+        internal FloodRun(WaterPlan plan, double fast)
         {
             Plan = plan;
             _fast = Math.Max(1, Math.Min(MostFast, fast));
         }
 
-        internal FloodPlan Plan { get; }
+        internal WaterPlan Plan { get; }
         internal double Age { get; private set; }
         internal FloodPhase Phase { get; private set; }
         internal FloodStop Stopped { get; private set; }
