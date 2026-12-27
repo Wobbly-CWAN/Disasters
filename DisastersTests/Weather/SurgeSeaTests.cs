@@ -19,6 +19,142 @@ internal static class SurgeSeaTests
             return;
         }
         AsBefore();
+        Drawn921();
+        HandOver();
+    }
+
+    private const double Side = 195, Top = 50, Low = -1.5;
+
+    // A surge of the city's size with its maps made, over a stormy sea.
+    private static Surge Order(double level)
+    {
+        WaveField.Set(12, 1);
+        Sea.SetLevel(level);
+        Sea.SurgeBuild(Sea.SurgeOrder(), Side, Top);
+        return Sea.Built;
+    }
+
+    private static void Calm()
+    {
+        Sea.SurgeDrop();
+        Level(Sea.Flat);
+        WaveField.Set(0, 1);
+    }
+
+    private static void Drawn921()
+    {
+        var surge = Order(Low);
+        ShoreMap.Build(Sea.Flat);
+        var sheet = new WaveSheet();
+        var random = new Random(921);
+        int places = 0, fronts = 0, centres = 0;
+        double worst = 0, lifted = 0;
+        const double now = 500;
+        while (places < 500 && centres < 4000)
+        {
+            double cx = -600 + 1200 * random.NextDouble(), cz = -900 + 900 * random.NextDouble();
+            double s = surge.Arrival(cx, cz) + 8 * random.NextDouble();
+            centres++;
+            if (s > surge.Covered || !surge.InFront(cx, cz, s)) continue;
+            Sea.SurgeTime(s, 1, now);
+            var look = new WaveLook
+            {
+                H = 12, Foam = 1, Dark = 1, Dt = 0.03, Focal = 935, Level = Sea.Level, Surge = Sea.Surging, Eye = new V3(cx, 80, cz),
+            };
+            WaveGrid.Fill(sheet, WaveField.Shape, cx, cz, now, look);
+            for (int n = 0, taken = 0; n < 400 && taken < 25; n++)
+            {
+                int k = random.Next(WaveGrid.NearPoints);
+                if (WaveGrid.StepOf(k) != WaveGrid.Cell) continue;
+                double x = sheet.Wx[k], z = sheet.Wz[k];
+                Sea.At(x, z, now, null, out var water);
+                worst = Math.Max(worst, Math.Abs(sheet.Positions[k * 3 + 1] - water.Y));
+                lifted = Math.Max(lifted, Sea.LevelAt(x, z, now) - Sea.Level);
+                if (surge.InFront(x, z, s)) fronts++;
+                taken++;
+                places++;
+            }
+        }
+        _check("B921 the drawn sea is where Sea.At has it, during a front", places >= 500 && fronts > 250 && worst <= 0.05,
+               $"{places} places, {fronts} in the front, lifted up to {lifted:F1} m, off by {worst:F4} m at most");
+        Calm();
+    }
+
+    private static void HandOver()
+    {
+        const double step = 0.5, seconds = 12, now = 500;
+        var surge = Order(Low);
+        double begins = surge.Covered;
+        Sea.SurgeTime(begins, 1, now);
+        var random = new Random(922);
+        var places = new System.Collections.Generic.List<(double X, double Z)>();
+        while (places.Count < 6000)
+        {
+            // Half in the city and round it, half anywhere the sea is drawn.
+            bool near = places.Count % 2 == 0;
+            double x = near ? -600 + 1200 * random.NextDouble() : -2500 + 5000 * random.NextDouble();
+            double z = near ? -700 + 900 * random.NextDouble() : -2500 + 5000 * random.NextDouble();
+            if (Sea.LevelAt(x, z, now) > Sea.Ground(x, z)) places.Add((x, z));
+        }
+        var before = new double[places.Count];
+        var moved = new double[places.Count];
+        for (double done = 0; done <= seconds + 1e-9; done += step)
+        {
+            double t = now + done;
+            // What would be there had the hand-over not begun.
+            Sea.SurgeDrop();
+            Order(Low);
+            Sea.SurgeTime(begins + done, 1, t);
+            ShoreMap.Build(Sea.ShoreLevel);
+            for (int n = 0; n < places.Count; n++)
+            {
+                Sea.At(places[n].X, places[n].Z, t, null, out var water);
+                before[n] = Sea.Level + water.Y;
+            }
+            double level = Low + (Top - Low) * SurgeMap.Smooth(0, seconds, done);
+            Sea.SetLevel(level);
+            // The last step is the switch: the level is the top, and stands in the surge's place.
+            if (done >= seconds) Sea.SurgeEnd(0);
+            ShoreMap.Build(Sea.ShoreLevel);
+            for (int n = 0; n < places.Count; n++)
+            {
+                Sea.At(places[n].X, places[n].Z, t, null, out var water);
+                moved[n] = Math.Max(moved[n], Math.Abs(Sea.Level + water.Y - before[n]));
+            }
+        }
+        int over = 0, passed = 0, passedOver = 0, unreached = 0, beyond = 0;
+        double worst = 0, settled = 0;
+        for (int n = 0; n < places.Count; n++)
+        {
+            double since = begins - surge.Arrival(places[n].X, places[n].Z);
+            worst = Math.Max(worst, moved[n]);
+            if (moved[n] > 0.1) over++;
+            if (moved[n] > 0.1 && (Math.Abs(places[n].X) > 1450 || Math.Abs(places[n].Z) > 1450)) beyond++;
+            if (since < 0) unreached++;
+            if (since < 30) continue;
+            passed++;
+            settled = Math.Max(settled, moved[n]);
+            if (moved[n] > 0.1) passedOver++;
+        }
+        _check("B922 over the hand-over no wet place moves over 0.1 m", over == 0,
+               $"{over} of {places.Count} do ({beyond} beyond the map's rim), {worst:F2} m at most, {unreached} not reached yet as it begins; " +
+               $"where the front passed 30 s before: {passedOver} of {passed}, {settled:F2} m at most");
+
+        // Then the waves come back over High, smoothly, and nothing of the surge is left.
+        double first = Sea.Surging.Hush, last = first, most = 0;
+        bool down = true;
+        int steps = 0;
+        for (; Sea.Surging != null && steps < 2000; steps++)
+        {
+            Sea.SurgeStep(0.02);
+            double hush = Sea.Surging?.Hush ?? 0;
+            down &= hush <= last;
+            most = Math.Max(most, last - hush);
+            last = hush;
+        }
+        _check("B922 the calm then lifts smoothly over 20 s", first == 1 && down && most < 0.002 && Math.Abs(steps * 0.02 - Sea.HushTime) < 0.1,
+               $"from {first} in {steps * 0.02:F2} s, {most:F4} a step at most");
+        Calm();
     }
 
     // The bits of the sea without a surge, as taken before the surge was put into it. A change of the storm's waves on purpose

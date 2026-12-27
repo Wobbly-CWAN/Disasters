@@ -112,8 +112,7 @@ namespace Disasters.Weather
             bool there = One(place, t, rest, out var wave) && wave.Y > rest;
             if (there) point.Y = wave.Y;
             point.Uy = (Height(x, z, t + Step, rest) - point.Y) / Step;
-            point.Gx = (Height(x + Apart, z, t, rest) - Height(x - Apart, z, t, rest)) / (2 * Apart);
-            point.Gz = (Height(x, z + Apart, t, rest) - Height(x, z - Apart, t, rest)) / (2 * Apart);
+            Gradient(x, z, t, rest, out point.Gx, out point.Gz);
 
             double h = point.Y - place.G;
             if (!there || h <= 0) return point;
@@ -130,6 +129,13 @@ namespace Disasters.Weather
             point.Ux = speed * dx;
             point.Uz = speed * dz;
             return point;
+        }
+
+        /// <summary>The surface's slope along x and z, from heights 1 m apart.</summary>
+        internal void Gradient(double x, double z, double t, double rest, out double gx, out double gz)
+        {
+            gx = (Height(x + Apart, z, t, rest) - Height(x - Apart, z, t, rest)) / (2 * Apart);
+            gz = (Height(x, z + Apart, t, rest) - Height(x, z - Apart, t, rest)) / (2 * Apart);
         }
 
         // The way a front runs at a place: the slope of its arrival times over 3 squares.

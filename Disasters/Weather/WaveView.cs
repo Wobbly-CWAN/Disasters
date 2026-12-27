@@ -89,8 +89,10 @@ namespace Disasters.Weather
         // By camera: how much of the storm's farther fog it has, 0 to 1; the game's fog end while a camera draws with ours.
         private static readonly Dictionary<int, float> Shares = new Dictionary<int, float>();
         private static ModCameraHook _farther, _fartherBack;
-        private static float _savedFog;
+        private const float SurgeFog = 1800, FarPast = 300, FarPerMetre = 10;
+        private static float _savedFog, _savedFar;
         private static bool _fogSaved;
+        private static Camera _lens;
         private static PatchGroup _underwater;
         private static MethodBase _setWater;
         private static bool _patched;
@@ -361,7 +363,7 @@ namespace Disasters.Weather
                 long began = Stopwatch.GetTimestamp();
                 var clock = Stopwatch.StartNew();
                 var eye = camera.Camera.transform.position;
-                double over = eye.y - Sea.Level;
+                double over = eye.y - Sea.LevelAt(eye.x, eye.z, Sea.PictureTime);
                 var player = camera.Player;
                 double dry = WaveGrid.Dry(over, over - WaveField.Height(eye.x, eye.z, Sea.PictureTime),
                                           player != null && WaveBoats.Aboard.Contains(player));
@@ -454,10 +456,11 @@ namespace Disasters.Weather
             // The game's own material, never written to; its block carries the reflection, and the game's bob is off.
             _tile.GetPropertyBlock(_block);
             _block.SetFloat("_WaveMovement", 0f);
-            Darken(sea);
+            Darken(sea, camera);
             Mirror(camera);
             _block.SetFloat("_PlanarReflectionsVisible", _block.GetFloat("_PlanarReflectionsVisible")
-                * (float)WaveGrid.Reflection(Sea.Height, camera.transform.position.y - Sea.Level));
+                * (float)WaveGrid.Reflection(Sea.Height,
+                camera.transform.position.y - LevelBy(camera)));
             if (DepthFirst && _depth)
             {
                 _depth.renderQueue = sea.renderQueue - 1;
@@ -486,7 +489,7 @@ namespace Disasters.Weather
             Hide();
             var sea = _tile.sharedMaterial;
             _tile.GetPropertyBlock(_block);
-            Darken(sea);
+            Darken(sea, camera);
             Mirror(camera);
             Submit(mesh, _tile.localToWorldMatrix, sea, _tile.gameObject.layer, camera, _block);
         }
@@ -527,13 +530,20 @@ namespace Disasters.Weather
         private static T[] Hand<T>(T[] ours, T[] kept) => kept;
 #endif
 
+        // The level where a camera is.
+        private static double LevelBy(Camera camera)
+        {
+            var at = camera.transform.position;
+            return Sea.LevelAt(at.x, at.z, Sea.PictureTime);
+        }
+
         // The storm's water is darker. In the block only, which is read afresh from the tile every frame.
-        private static void Darken(Material sea)
+        private static void Darken(Material sea, Camera camera)
         {
             float storm = (float)Sea.Share * Mathf.Clamp01((float)Tuning.WaveDark);
             if (!(storm > 0) || !sea.HasProperty("_WaterColour") || !sea.HasProperty("_EdgeColour") || !sea.HasProperty("_FoamColour")) return;
             // Not _WaterDepth: the shader's opacity comes from it.
-            float deep = (float)SeaColour.Deep(RaisedSea.Up, Sea.Level, Sea.Height);
+            float deep = (float)SeaColour.Deep(RaisedSea.Up, LevelBy(camera), Sea.Height);
             _block.SetColor("_WaterColour", Color.Lerp(sea.GetColor("_WaterColour"), new Color(0f, 0.30f * deep, 0.64f * deep), storm));
             _block.SetColor("_EdgeColour", Color.Lerp(sea.GetColor("_EdgeColour"), new Color(0.04f * deep, 0.34f * deep, 0.68f * deep), storm));
             var foam = sea.GetColor("_FoamColour");
@@ -560,7 +570,20 @@ namespace Disasters.Weather
                 float far = (float)WaveGrid.FogEnd(game, Sea.Height, Tuning.WaveFog, camera.Camera.farClipPlane);
                 _savedFog = game;
                 _fogSaved = true;
-                RenderSettings.fogEndDistance = Mathf.Lerp(game, far, share);
+                float end = Mathf.Lerp(game, far, share);
+                var surge = Sea.Surging;
+                float open = surge == null ? 0 : (float)surge.Open(Sea.PictureTime);
+                if (open > 0)
+                {
+                    // A surge's front is seen coming from far off, over land too; the far plane goes out with the fog, as far
+                    // as the game sets it past its own.
+                    end = Mathf.Lerp(end, Mathf.Max(end, SurgeFog), open);
+                    var glass = camera.Camera;
+                    _savedFar = glass.farClipPlane;
+                    glass.farClipPlane = Mathf.Max(_savedFar, end + FarPast + FarPerMetre * Mathf.Max(0, eye.y));
+                    _lens = glass;
+                }
+                RenderSettings.fogEndDistance = end;
             }
             catch (Exception e) { Sea.Fail(e); }
         }
@@ -570,6 +593,8 @@ namespace Disasters.Weather
             if (!_fogSaved) return;
             _fogSaved = false;
             RenderSettings.fogEndDistance = _savedFog;
+            if (_lens) _lens.farClipPlane = _savedFar;
+            _lens = null;
         }
 
         // An open boat's floor lies above the calm sea, but a crest inside its hull stands higher. A flat lid at the rail, seen
@@ -689,7 +714,7 @@ namespace Disasters.Weather
             if (!Fogs.TryGetValue(camera.GetInstanceID(), out var fog)) fog = Fog();
             var look = new WaveLook
             {
-                Level = Sea.Level, H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark, Keep = Kept(),
+                Level = Sea.Level, Surge = Sea.Surging, H = waves.Height, Night = Daylight.NightShare(), Ripples = Tuning.WaveRipples, Foam = Tuning.WaveFoam, Dark = Tuning.WaveDark, Keep = Kept(),
                 Focal = camera.pixelHeight / (2 * Math.Tan(camera.fieldOfView * Math.PI / 360)),
                 Dt = Mathf.Min(LongestGap, (float)Sea.PictureTime - view.Filled), Eye = new V3(eye.x, eye.y - Sea.Level, eye.z), Dry = dry, Fog = fog,
             };
