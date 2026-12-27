@@ -36,7 +36,7 @@ namespace Disasters.Weather
             Left > 0 ? level + Left * (Surge.Height(x, z, At(t), level) - level) : level;
 
         /// <summary>What is left of the storm's waves at a place.</summary>
-        internal double Calm(double x, double z, double t) => 1 - Hush * (1 - Surge.Calm(x, z, At(t)));
+        internal double Calm(double x, double z, double t) => 1 - Hush * (1 - Surge.Calm(x, z, At(t), Sea.Level));
 
         /// <summary>How far the fog has opened toward the surge, 0 to 1.</summary>
         internal double Open(double t)

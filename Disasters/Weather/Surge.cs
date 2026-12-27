@@ -108,10 +108,10 @@ namespace Disasters.Weather
 
         /// <summary>What is left of the storm's waves at a place: they go calm in front of the surge, are gone on its face and
         /// come back to 0.3 behind it.</summary>
-        internal double Calm(double x, double z, double t)
+        internal double Calm(double x, double z, double t, double rest)
         {
             var place = new Place(this, x, z);
-            return One(place, t, 0, out var wave) ? Behind(wave.Q) : Before(t - Arrival(x, z));
+            return One(place, t, rest, out var wave) ? Behind(wave.Q) : Before(t - Arrival(x, z));
         }
 
         // The calm begins before the front is near enough to be worked out.
@@ -166,7 +166,7 @@ namespace Disasters.Weather
         internal SurgePoint At(double x, double z, double t, double rest)
         {
             var place = new Place(this, x, z);
-            var point = new SurgePoint { Y = rest, Calm = Calm(x, z, t) };
+            var point = new SurgePoint { Y = rest, Calm = Calm(x, z, t, rest) };
             bool there = One(place, t, rest, out var wave) && wave.Y > rest;
             if (there) point.Y = wave.Y;
             point.Uy = (Height(x, z, t + Step, rest) - point.Y) / Step;
