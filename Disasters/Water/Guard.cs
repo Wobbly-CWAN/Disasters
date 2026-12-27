@@ -250,6 +250,7 @@ namespace Disasters.Water
             PutOut.Clear();
             Gone.Clear();
             _turn = 0;
+            EndRound();
             Lost = LostOwn = 0;
             ResetWaiting();
         }
@@ -436,13 +437,7 @@ namespace Disasters.Water
             }
             if (!On) return;
             PutBackRules.Each(Cars, HoldCar, CarFailed);
-            if (Time.fixedTime >= _next)
-            {
-                _next = Time.fixedTime + Every;
-                long began = Stopwatch.GetTimestamp();
-                LookRound();
-                Cost.Add(Cost.Slot.LookRound, began);
-            }
+            Looks();
             LookAtSome();
         }
 
@@ -570,28 +565,113 @@ namespace Disasters.Water
 
         private static bool Carried(Record r) => r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Carrying(r.Car);
 
-        // Twice a second: the cars in the sea, and what should be there again.
+        // Twice a second: the cars in the sea, and what should be there again. A surge's round asks far more, so it is spread
+        // over the physics steps, a part in each.
+        private static void Looks()
+        {
+            bool surge = Weather.ModSea.SurgeLive;
+            if (_round != null && !surge) EndRound();
+            if (_round == null)
+            {
+                if (!surge) TellRounds();
+                if (Time.fixedTime < _next) return;
+                _next = Time.fixedTime + Every;
+                if (surge) _round = SurgeRound();
+            }
+            long began = Stopwatch.GetTimestamp();
+            if (_round == null) LookRound();
+            else if (_round.MoveNext()) Took(_round.Current, began);
+            else _round = null;
+            Cost.Add(Cost.Slot.LookRound, began);
+        }
+
         private static void LookRound()
         {
             Gather();
+            foreach (var car in Cars) LookCar(car, false);
+            FindMissing();
+        }
+
+        private static void LookCar(PlayerVehicle car, bool surge)
+        {
+            if (!car || Candidates.TrafficDriver(car)) return;
+            var movement = car.GetVehicleMovementBase();
+            if (movement && movement.IsInWater() && InSea(movement)) Remember(null, car);
             // A surge's water stands far over the game's tile until the level takes it over: what it covers is asked here.
-            bool surge = Weather.ModSea.SurgeLive;
-            foreach (var car in Cars)
+            else if (surge && Met(car.transform.position))
             {
-                if (Candidates.TrafficDriver(car)) continue;
-                var movement = car.GetVehicleMovementBase();
-                if (movement && movement.IsInWater() && InSea(movement)) Remember(null, car);
-                else if (surge && Met(car.transform.position))
-                {
-                    try { Remember(null, car); }
-                    catch (Exception e) { Tell(car.name, e); }
-                }
+                long began = Stopwatch.GetTimestamp();
+                try { Remember(null, car); }
+                catch (Exception e) { Tell(car.name, e); }
+                Took(RoundPart.Remember, began);
             }
-            if (surge) LookSurge();
+        }
+
+        private static void FindMissing()
+        {
             if (!Missing()) return;
             long began = Stopwatch.GetTimestamp();
             Find();
             Cost.Add(Cost.Slot.Find, began);
+        }
+
+        private enum RoundPart { Gather, Cars, Within, Hits, Find, Remember }
+
+        private const int CarsAStep = 8, HitsAStep = 24;
+        private static IEnumerator<RoundPart> _round;
+        private static readonly double[] RoundWorst = new double[Enum.GetValues(typeof(RoundPart)).Length];
+        private static readonly List<Vector3> RoundPlayers = new List<Vector3>();
+
+        // Each step of it gives the part it has just done.
+        private static IEnumerator<RoundPart> SurgeRound()
+        {
+            Gather();
+            yield return RoundPart.Gather;
+            for (int i = 0; i < Cars.Count;)
+            {
+                for (int n = 0; n < CarsAStep && i < Cars.Count; n++, i++) LookCar(Cars[i], true);
+                yield return RoundPart.Cars;
+            }
+            RoundPlayers.Clear();
+            foreach (var player in Net.LocalPlayers)
+                if (player.Position is Vector3 at) RoundPlayers.Add(at);
+            int mask = LayerMask.GetMask("DynamicObject");
+            foreach (var at in RoundPlayers)
+            {
+                int hits = Weather.ModSea.Within(at, Floaters.Take, Round, mask);
+                yield return RoundPart.Within;
+                for (int i = 0; i < hits;)
+                {
+                    for (int n = 0; n < HitsAStep && i < hits; n++, i++) LookHit(Round[i]);
+                    yield return RoundPart.Hits;
+                }
+            }
+            FindMissing();
+            yield return RoundPart.Find;
+        }
+
+        private static void Took(RoundPart part, long began)
+        {
+            double ms = (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
+            if (ms > RoundWorst[(int)part]) RoundWorst[(int)part] = ms;
+        }
+
+        // Once a surge is over: the dearest step of each part of its rounds, and the dearest single thing remembered.
+        private static void TellRounds()
+        {
+            if (!(RoundWorst[(int)RoundPart.Gather] > 0)) return;
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            var line = "high water: the surge's looks, worst ms:";
+            for (int i = 0; i < RoundWorst.Length; i++)
+                line += string.Format(c, " {0} {1:F2}", (RoundPart)i, RoundWorst[i]);
+            Plugin.Write.LogInfo(line);
+            Array.Clear(RoundWorst, 0, RoundWorst.Length);
+        }
+
+        private static void EndRound()
+        {
+            _round = null;
+            TellRounds();
         }
 
         private static bool Met(Vector3 at) =>
@@ -600,27 +680,20 @@ namespace Disasters.Water
 
         private static readonly Collider[] Round = new Collider[512];
 
-        // The loose things the surge has over them, as far round a player as anything floats: each gets what the game's tile
-        // gives one that enters it.
-        private static void LookSurge()
+        // A loose thing the surge has over it, as far round a player as anything floats: it gets what the game's tile gives one
+        // that enters it.
+        private static void LookHit(Collider hit)
         {
-            int mask = LayerMask.GetMask("DynamicObject");
-            foreach (var player in Net.LocalPlayers)
+            var loose = hit ? hit.GetComponentInParent<DynamicObject>() : null;
+            if (!loose || ByObject.ContainsKey(loose.gameObject.GetInstanceID())) return;
+            try
             {
-                if (!(player.Position is Vector3 at)) continue;
-                int hits = Weather.ModSea.Within(at, Floaters.Take, Round, mask);
-                for (int i = 0; i < hits; i++)
-                {
-                    var loose = Round[i] ? Round[i].GetComponentInParent<DynamicObject>() : null;
-                    if (!loose || ByObject.ContainsKey(loose.gameObject.GetInstanceID())) continue;
-                    try
-                    {
-                        if (loose.GetComponentInParent<PlayerVehicle>() || !Met(loose.transform.position)) continue;
-                        if (Remember(loose, null) != null) loose.SetOverrideDestroyInWater(true);
-                    }
-                    catch (Exception e) { Tell(loose.name, e); }
-                }
+                if (loose.GetComponentInParent<PlayerVehicle>() || !Met(loose.transform.position)) return;
+                long began = Stopwatch.GetTimestamp();
+                if (Remember(loose, null) != null) loose.SetOverrideDestroyInWater(true);
+                Took(RoundPart.Remember, began);
             }
+            catch (Exception e) { Tell(loose.name, e); }
         }
 
         private static bool Missing()

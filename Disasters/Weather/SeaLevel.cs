@@ -169,6 +169,15 @@ namespace Disasters.Weather
             return now == null ? Level : now.LevelAt(x, z, t, Level);
         }
 
+        /// <summary>Whether a surge's front has passed a place.</summary>
+        internal static bool SurgePassed(double x, double z, double t)
+        {
+            var now = _surging;
+            if (now == null || !(now.Left > 0)) return false;
+            now.Surge.Read(x, z, now.At(t), Level, out _, out double q, out _, out _, out _);
+            return q > 75;
+        }
+
         /// <summary>The level the map of the waterline is wanted for. A surge's water moves too fast for one: the flat sea's
         /// until the level comes up, and from then the surge's top.</summary>
         internal static double ShoreLevel

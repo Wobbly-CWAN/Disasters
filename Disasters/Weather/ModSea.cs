@@ -56,6 +56,9 @@ namespace Disasters.Weather
         /// <summary>A surge is ordered or its water is still there.</summary>
         internal static bool SurgeLive => Sea.SurgeLive;
 
+        /// <summary>Whether a surge's front has passed a place, as of this physics step.</summary>
+        internal static bool SurgePassed(double x, double z) => Sea.SurgePassed(x, z, Sea.StepTime);
+
         /// <summary>When the front reaches the city's shore, or where its water never does, the first shore; seconds since
         /// the launch. NaN until ready.</summary>
         internal static double SurgeShore => Sea.Built?.Shore ?? double.NaN;

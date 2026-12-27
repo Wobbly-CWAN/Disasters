@@ -166,7 +166,9 @@ namespace Disasters.Water
         private static void Look()
         {
             Floaters.ReadPlayers();
-            bool flat = !HighWater.On || Weather.ModSea.Level <= GuardRules.Flat + 0.01;
+            bool surge = Weather.ModSea.SurgeLive;
+            // A surge's water stands over a flat level.
+            bool flat = !surge && (!HighWater.On || Weather.ModSea.Level <= GuardRules.Flat + 0.01);
             if (_stopped && flat && _flatAt < 0f) _flatAt = Time.fixedTime;
             bool forced = _stopped && _flatAt >= 0f && Time.fixedTime - _flatAt >= StoppedAfter;
             int cap = Floaters.Off ? 0 : Tiers.Debris[Floaters.Tier];
@@ -196,9 +198,20 @@ namespace Disasters.Water
                     one = true;
                 }
             }
-            if (!_stopped && Rising && !HighWater.Stopping && HighWater.Rate > -0.01 && Weather.ModSea.Level >= HighWater.DebrisFrom
-                && Out.Count < cap) Bring();
+            if (_stopped || !Rising || HighWater.Stopping || Out.Count >= cap) return;
+            if (!surge)
+            {
+                if (HighWater.Rate > -0.01 && Weather.ModSea.Level >= HighWater.DebrisFrom) Bring(Floaters.Players);
+                return;
+            }
+            // In a surge: round those the front has passed, who stand in its water.
+            Behind.Clear();
+            foreach (var player in Floaters.Players)
+                if (Weather.ModSea.SurgePassed(player.x, player.z) && Weather.ModSea.Water(player.x, player.z) > 1) Behind.Add(player);
+            if (Behind.Count > 0) Bring(Behind);
         }
+
+        private static readonly List<Vector3> Behind = new List<Vector3>();
 
         private static void Rest(Piece piece, Rigidbody body, Vector3 at, bool held)
         {
@@ -266,10 +279,10 @@ namespace Disasters.Water
 
         private static int KindIndex(DebrisKind kind) => Array.FindIndex(PropKind.All, k => k.Name == kind.Model);
 
-        // One try: up to six places round one of the players, mostly where the current comes from.
-        private static void Bring()
+        // One try: up to six places round one of these players, mostly where the current comes from.
+        private static void Bring(List<Vector3> players)
         {
-            if (!LookAssets.Done || Floaters.Players.Count == 0) return;
+            if (!LookAssets.Done || players.Count == 0) return;
             var kind = DebrisKind.Draw(Random.value, k => LookAssets.Prop(KindIndex(k)) != null);
             if (kind == null)
             {
@@ -279,7 +292,7 @@ namespace Disasters.Water
             }
             var piece = Ready(kind);
             if (piece == null) return;
-            var player = Floaters.Players[Random.Range(0, Floaters.Players.Count)];
+            var player = players[Random.Range(0, players.Count)];
             var flow = Floaters.Drift(player.x, player.z);
             for (int i = 0; i < Places; i++)
             {

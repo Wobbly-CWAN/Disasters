@@ -759,7 +759,10 @@ namespace Disasters.Weather
             _tile.GetPropertyBlock(_block);
             Darken(sea, camera);
             Mirror(camera);
-            Submit(mesh, _tile.localToWorldMatrix, sea, _tile.gameObject.layer, camera, _block);
+            var where = _tile.localToWorldMatrix;
+            // A surge lifts the flat sea too, where this camera is.
+            if (Sea.Surging != null) where = Matrix4x4.Translate(Vector3.up * (float)(LevelBy(camera) - Sea.Level)) * where;
+            Submit(mesh, where, sea, _tile.gameObject.layer, camera, _block);
         }
 
         private static void Hide()

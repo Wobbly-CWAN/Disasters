@@ -80,7 +80,7 @@ namespace Disasters.Weather
             try
             {
                 bool allowed = Allowed;
-                if (!allowed && Rough.Height <= 0 && !Colour.Any) { End(); return; }
+                if (!allowed && Rough.Height <= 0 && !Colour.Any && !SurgeLive) { End(); return; }
                 if (allowed && Time.unscaledTimeAsDouble >= _weatherAt)
                 {
                     _weatherAt = Time.unscaledTimeAsDouble + WeatherEvery;
@@ -90,9 +90,10 @@ namespace Disasters.Weather
                            Tuning.WaveCalm, Tuning.WaveRain, Tuning.WaveStorm, Tuning.WaveDisaster);
                 WaveField.Set(Rough.Height, Tuning.WaveLength);
                 Colour.Tick(seconds, allowed, Rough.Height, SeaColour.Hold(RaisedSea.Up, Level), Tuning.WaveNow > 0, Rough.Hurried);
-                if (!allowed && Rough.Height <= 0 && !Colour.Any) { End(); return; }
+                if (!allowed && Rough.Height <= 0 && !Colour.Any && !SurgeLive) { End(); return; }
                 _live = true;
-                Waves = SeaStrength.Up(Waves, Rough.Height, Rough.Goal);
+                // A surge is drawn, and carries, whatever the waves' own height.
+                Waves = SeaStrength.Up(Waves, Rough.Height, Rough.Goal) || SurgeLive;
                 // The colour outlasts the waves, so the picture is drawn as long as either is there.
                 bool look = Waves || Colour.Any;
                 if (look) WaveView.Start(); else WaveView.Stop();
