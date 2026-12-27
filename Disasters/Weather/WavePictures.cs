@@ -366,7 +366,7 @@ namespace Disasters.Weather
                     double u = (px + 0.5) * Wide / Size, dc = CapUnder - (py + 0.5) * CapHigh / FoamHigh, alpha = 0;
                     var colour = Pale;
                     double w = 0.7 * (Noise(u, 7, dc / 26, 11) - 0.5), finger = Noise(u, 5.5, 3.3, 23), big = Noise(u, 31, 7.7, 27);
-                    double inside = 8 * (0.45 + 1.5 * big) * (0.6 + 1.5 * finger * finger) + w * 4 - dc;
+                    double inside = 8 * (0.45 + 1.5 * big) * (0.6 + 1.5 * finger * finger) + w * 4 - dc - 7 * SeaShape.Smooth(8, 13.5, dc);
                     if (dc > -40 && inside > 0)
                     {
                         alpha = inside < 3.5 ? Over(Lace(u, 4.2, dc / 6, 77), 0.18 + 0.5 * (1 - inside / 3.5)) : 1;
@@ -379,7 +379,7 @@ namespace Disasters.Weather
                         alpha *= 0.97;
                         colour = Heaps(u, 3.6, dc / 3.0, dc > 0 ? 0 : 0.02);
                     }
-                    else if (dc > 0 && inside > -14) alpha = 0.7 * Over(Lace(u, 5, dc / 17, 79), 0.55 + 0.45 * (-inside / 14));
+                    else if (dc > 0 && inside > -14) alpha = 0.7 * Over(Lace(u, 5, dc / 17, 79), 0.55 + 0.45 * (-inside / 14) + 0.4 * SeaShape.Smooth(5, 12.5, dc));
                     Put(pixels, py * Size + px, colour, alpha * SeaShape.Smooth(0, 1.5, CapUnder - dc));
                 }
             return pixels;
@@ -408,20 +408,23 @@ namespace Disasters.Weather
             return pixels;
         }
 
-        /// <summary>Streaks up a breaking wave's face, light and dark, bending.</summary>
+        /// <summary>Streaks up a breaking wave's face, light and dark, bending, and flecks of foam between them, by which one
+        /// sees them rise. This one repeats up and down too.</summary>
         internal static byte[] Face()
         {
             var pixels = new byte[Size * FoamHigh * 4];
-            int n = Cells(3.4), m = Cells(40);
+            int n = Cells(3.4), m = Cells(40), few = Cells(1.5), wide = Cells(14);
             for (int py = 0; py < FoamHigh; py++)
                 for (int px = 0; px < Size; px++)
                 {
-                    double v = (py + 0.5) / FoamHigh, u = (px + 0.5) * Wide / Size, dc = v * FaceTall;
-                    double bent = u * n / Wide + 2.2 * Fbm(u * m / Wide, dc / 35, m, Far, 13);
-                    double streak = Fbm(bent, dc / 34, n, Far, 17);
-                    double light = SeaShape.Smooth(0.60, 0.66, streak),
-                           dark = SeaShape.Smooth(0.42, 0.36, streak) * (1 - 0.5 * (1 - v)) * (0.28 / 0.42);
-                    Put(pixels, py * Size + px, light > 0 ? Light : dark > 0 ? Deep : Pale, light > 0 ? light : dark);
+                    double v = (py + 0.5) / FoamHigh, u = (px + 0.5) * Wide / Size;
+                    double curve = Fbm(u * m / Wide, 2 * v, m, 2, 13), bent = u * n / Wide + 2.2 * curve;
+                    double streak = Fbm(bent, 2 * v, n, 2, 17);
+                    double light = SeaShape.Smooth(0.60, 0.66, streak), dark = SeaShape.Smooth(0.42, 0.36, streak) * 0.5;
+                    double fleck = Fbm(u * few / Wide + 2.2 * curve * few / n, 9 * v, few, 9, 19), where = Fbm(u * wide / Wide, 3 * v, wide, 3, 21);
+                    double foam = Over(fleck, 1.13 - 0.80 * where);
+                    if (foam > 0.5 * light && foam > 0.5 * dark) Put(pixels, py * Size + px, Pale, foam);
+                    else Put(pixels, py * Size + px, light > 0 ? Light : dark > 0 ? Deep : Pale, 0.5 * (light > 0 ? light : dark));
                 }
             return pixels;
         }

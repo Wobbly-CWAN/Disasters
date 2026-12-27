@@ -26,6 +26,7 @@ internal static class SurgeFrontTests
         ShoreMap.Build(Sea.Flat);
         Sides();
         Finite();
+        Moving();
         Calm();
     }
 
@@ -276,6 +277,44 @@ internal static class SurgeFrontTests
             }
             return found;
         }
+    }
+
+    // What moves on the front: evenly in time, foam that starts again out of sight, never without a whole sheet.
+    private static void Moving()
+    {
+        const double dt = 0.02;
+        double fold = 0, heave = 0, least = 1, thrown = 0;
+        int seams = 0, jumps = 0, looked = 0, big = 0;
+        for (double u = -900; u < 900; u += 7.3)
+            for (double t = 20; t < 200; t += 0.37)
+            {
+                looked++;
+                double now = WaveLife.Fold(u, t, 0);
+                fold = Math.Max(fold, Math.Abs(WaveLife.Fold(u, t + dt, 0) - now) / dt);
+                heave = Math.Max(heave, Math.Abs(WaveLife.Heave(u, t + dt, 3) - WaveLife.Heave(u, t, 3)) / dt);
+                thrown += now;
+                if (now > 0.9) big++;
+                foreach (double step in new[] { 2.0, 4, 6, 8, 12, 25, 40 })
+                    foreach (double part in new[] { 1, 1.3, 1.7 })
+                    {
+                        double late = part * WaveLife.Late(u, step), beside = part * WaveLife.Late(u + step, step), whole = 0;
+                        for (int which = 0; which < 2; which++)
+                        {
+                            var one = WaveLife.Turn(t, 2.6, which, late, 1);
+                            var next = WaveLife.Turn(t, 2.6, which, beside, 1);
+                            var later = WaveLife.Turn(t + dt, 2.6, which, late, 1);
+                            bool seen = one.Shows > 0 && one.Gone < 1;
+                            if (one.Turn != next.Turn && (seen || next.Shows > 0 && next.Gone < 1)) seams++;
+                            if (one.Turn != later.Turn && (seen || later.Shows > 0 && later.Gone < 1)) jumps++;
+                            whole = Math.Max(whole, one.Shows * (1 - one.Gone));
+                        }
+                        least = Math.Min(least, whole);
+                    }
+            }
+        _check("B939 the front's foam starts again only where none of it shows, and one sheet is always near whole", seams == 0 && jumps == 0 && least > 0.7,
+               $"{looked} places and times, {seams} seams, {jumps} jumps, {least:F2} of a sheet at least");
+        _check("B939 the lip and the crest move without a jump", fold < 1.5 && heave < 0.15,
+               $"the lip by {fold:F2} of itself a second at most, the crest by {heave:F3} of the height; the lip is out {thrown / looked:F2} on average, {big / (double)looked:F2} of it whole");
     }
 
     private static void Finite()

@@ -6,11 +6,15 @@ namespace Disasters.Weather
     /// once.</summary>
     internal sealed class WaveStrip
     {
-        /// <summary>The foam layers: streaks up the face, the foot's foam and the cap's, each big and small.</summary>
-        internal const int Streaks = 0, FootBig = 1, FootSmall = 2, CapBig = 3, CapSmall = 4, Layers = 5;
+        /// <summary>The foam layers: streaks up the face, the foot's foam and the cap's, each big and small; two of each that
+        /// take turns, one after the other.</summary>
+        internal const int StreaksBig = 0, StreaksSmall = 2, FootBig = 4, FootSmall = 6, CapBig = 8, CapSmall = 10, Layers = 12;
         /// <summary>By layer, how many of a column's points from the toe on it has.</summary>
         internal static readonly int[] LayerRows =
-            { WaveFront.Crest + 1, WaveFront.Crest + 1, WaveFront.Crest + 1, WaveFront.Rows, WaveFront.Rows };
+        {
+            WaveFront.Crest + 1, WaveFront.Crest + 1, WaveFront.Crest + 1, WaveFront.Crest + 1, WaveFront.Crest + 1, WaveFront.Crest + 1,
+            WaveFront.Crest + 1, WaveFront.Crest + 1, WaveFront.Rows, WaveFront.Rows, WaveFront.Rows, WaveFront.Rows,
+        };
 
         internal readonly FrontLine Line = new FrontLine();
         /// <summary>By column, then from the outermost apron point to the back.</summary>
@@ -19,6 +23,12 @@ namespace Disasters.Weather
         /// <summary>By layer, by column, then from the toe back.</summary>
         internal readonly float[][] Uv = New<float>(2);
         internal readonly byte[][] Alpha = New<byte>(1);
+        /// <summary>By layer, whether any of it shows; its arrays hold nothing of use otherwise.</summary>
+        internal readonly bool[] Worn = new bool[Layers];
+        /// <summary>By column, how much the drawn water may leave the pushing one, 0 near people to 1.</summary>
+        internal readonly double[] Free = new double[FrontLine.Columns];
+        /// <summary>By column, how hard the lip has just come down, 0 to 1.</summary>
+        internal readonly double[] Hit = new double[FrontLine.Columns];
         /// <summary>Columns in use; 0 without a front.</summary>
         internal int Count;
         internal double CentreX, CentreZ;
@@ -30,7 +40,7 @@ namespace Disasters.Weather
         internal readonly double[] Peak = new double[FrontLine.Columns];
         /// <summary>By point of the column being filled, the share of it the fog leaves.</summary>
         internal readonly double[] Shows = new double[WaveFront.Stride];
-        internal readonly double[] Arc = new double[WaveFront.Rows];
+        internal readonly double[] Arc = new double[WaveFront.Rows], CapAt = new double[WaveFront.Rows];
 
         private static T[][] New<T>(int each)
         {
@@ -142,6 +152,9 @@ namespace Disasters.Weather
         /// <summary>The lip's points, evenly by length along the curve, and the body's.</summary>
         internal static readonly double[] LipX = new double[Crest + 1], LipY = new double[Crest + 1], BodyX = new double[Crest + 1], BodyY = new double[Crest + 1];
         private static readonly double[] Back = new double[Rows - Crest];
+        // By point, its share of the crest's heave, up to the crest and behind it, and of the foot's rolling.
+        private const int Rolls = 9;
+        private static readonly double[] Rise = new double[Crest + 1], Sink = new double[Rows - Crest], Roll = new double[Rolls];
         private static readonly int TipRow;
 
         static WaveFront()
@@ -173,6 +186,9 @@ namespace Disasters.Weather
                 BodyY[j] = Surge.Body(BodyX[j]);
             }
             for (int r = Crest; r < Rows; r++) Back[r - Crest] = Math.Pow((r - Crest) / (double)(Rows - 1 - Crest), 1.6);
+            for (int r = 0; r <= Crest; r++) Rise[r] = SurgeMap.Smooth(0.15, 0.9, r / (double)Crest);
+            for (int r = Crest; r < Rows; r++) Sink[r - Crest] = 1 - SurgeMap.Smooth(Crest, Solid, r);
+            for (int r = 0; r < Rolls; r++) Roll[r] = Math.Sin(Math.PI * r / Rolls);
             TipRow = (int)(length[Tip * each] / length[all - 1] * Crest);
         }
 
@@ -204,26 +220,26 @@ namespace Disasters.Weather
             byte[] colours = strip.Colours;
             var arc = strip.Arc;
             double[] peak = strip.Peak;
+            Array.Clear(strip.Worn, 0, WaveStrip.Layers);
             for (int c = 0; c < count; c++)
             {
                 double tx = line.X[c], tz = line.Z[c], nx = line.Nx[c], nz = line.Nz[c];
                 surge.Sized(tx, tz, level, out _, out _, out double first, out _, out _);
-                surge.Sized(tx + nx * Toe * first, tz + nz * Toe * first, level, out double b, out double h, out _, out _, out _);
-                strip.Base[c] = b;
-                peak[c] = b + h;
+                // The base, height and width are the column's, read where the crest is.
+                surge.Sized(tx + nx * Toe * first, tz + nz * Toe * first, level, out strip.Base[c], out strip.High[c], out strip.Wide[c],
+                            out strip.Sc[c], out strip.Land[c]);
+                peak[c] = strip.Base[c] + strip.High[c];
             }
             // Evened along the line for the outline's own crest, the one far from everyone.
             for (int pass = 0; pass < 2; pass++) SurgeLine.Even(line, peak, 110);
             for (int c = 0; c < count; c++)
             {
                 double tx = line.X[c], tz = line.Z[c], nx = line.Nx[c], nz = line.Nz[c], u = line.U[c];
-                surge.Sized(tx, tz, level, out _, out _, out double first, out _, out _);
-                // The base, height and width are the column's, read where the crest is.
-                surge.Sized(tx + nx * Toe * first, tz + nz * Toe * first, level, out double ground, out double high, out double wide,
-                            out double sc, out double land);
+                double ground = strip.Base[c], high = strip.High[c], wide = strip.Wide[c], sc = strip.Sc[c], land = strip.Land[c];
                 double cell = WaveGrid.CellAt(Math.Max(Math.Abs(tx - cx), Math.Abs(tz - cz)));
                 double end = Past * wide + 3 * cell + 17, crest = Toe * wide;
-                double fold = Clamp01(0.75 + 0.45 * Math.Sin(2 * Math.PI * u / 230) + 0.3 * Math.Sin(2 * Math.PI * u / 90 + 2));
+                double step = line.Step[c], small = 1 - SurgeMap.Smooth(0.35, 0.6, sc);
+                double fold = WaveLife.Fold(u, at, small);
                 double nearest = double.MaxValue;
                 for (int i = 0; i < look.PeopleCount; i++)
                 {
@@ -233,18 +249,21 @@ namespace Disasters.Weather
                 double real = ground + high, own = 1 - SurgeMap.Smooth(FarFrom, FarFull, Math.Sqrt(nearest));
                 // Far from everyone the strip is the outline itself, without the ground's and the times' unevenness.
                 high = real + (peak[c] - real) * (1 - own) - ground;
-                double lip = fold * SurgeMap.Smooth(25, 60, Math.Sqrt(nearest) / sc) * Mix(1, 0.5, land) * left;
+                double free = SurgeMap.Smooth(25, 60, Math.Sqrt(nearest) / sc) * left, lip = fold * free * Mix(1, 0.5, land);
+                // The body itself moves only where nobody floats on it.
+                double loose = SurgeMap.Smooth(45, 150, Math.Sqrt(nearest) / sc) * left, heave = loose > 0 ? high * loose * WaveLife.Heave(u, at, step) : 0,
+                       churn = loose > 0 && step < 11 ? 3.4 * sc * loose * WaveLife.Churn(u, at, step) : 0;
+                // Where the lip came down a moment ago the foot's foam jumps.
+                double hit = free <= 0 || step > 20 ? 0 : Clamp01(WaveLife.Fold(u, at - 1.5, small) - WaveLife.Fold(u, at - 0.3, small));
+                strip.Free[c] = free;
+                strip.Hit[c] = hit;
                 strip.Lip[c] = lip;
-                strip.Base[c] = ground;
                 strip.High[c] = high;
-                strip.Sc[c] = sc;
-                strip.Land[c] = land;
-                strip.Wide[c] = wide;
                 strip.End[c] = end;
                 strip.Fore[c] = -(Ahead[0] * cell + 2);
                 strip.Firm[c] = crest + (end - crest) * Back[Solid - Crest];
                 double foot = level + left * (ground - level), tall = left * high;
-                double side = 0.86 + 0.28 * WavePictures.Fbm(u / 38, 0.4, 64, 8, 111);
+                double side = 0.86 + 0.28 * WaveLife.Noise(u / 26, at / 9, 407);
 
                 for (int j = 0; j < Stride; j++)
                 {
@@ -254,7 +273,9 @@ namespace Disasters.Weather
                              : crest + (end - crest) * Back[r - Crest];
                     double x = tx + nx * d, z = tz + nz * d;
                     double y = level, calm = 0;
-                    if (own > 0)
+                    // Where the lip is all the way out it says where the point is: no need to ask the surge.
+                    bool asks = own > 0 && !(lip >= 1 && r >= 0 && r <= Crest);
+                    if (asks)
                     {
                         surge.Read(x, z, at, level, out y, out _, out _, out _, out calm);
                         y = level + left * (y - level);
@@ -265,7 +286,7 @@ namespace Disasters.Weather
                         double ideal = r <= 0 ? level : level + left * ((r <= Crest ? ground + high * BodyY[r] : surge.Top + (ground + high - surge.Top) * (1 - SurgeMap.Smooth(Toe, Surge.Tail, q))) - level);
                         y = ideal + (y - ideal) * own;
                     }
-                    if (own > 0 && calm * sea.Height > 0.05) y += Storm(sea, x, z, t, y, 1 - now.Hush * (1 - calm));
+                    if (asks && calm * sea.Height > 0.05) y += Storm(sea, x, z, t, y, 1 - now.Hush * (1 - calm));
                     if (own > 0 && r > Solid - 2) y += Lift * left * SurgeMap.Smooth(Solid - 2, Solid + 1, r);
                     if (r >= 0 && r <= Crest && lip > 0)
                     {
@@ -273,6 +294,8 @@ namespace Disasters.Weather
                         z += (tz + nz * LipX[r] * wide - z) * lip;
                         y += (level + left * (ground + high * LipY[r] - level) - y) * lip;
                     }
+                    if (heave != 0 && r > 0 && r < Solid) y += heave * (r <= Crest ? Rise[r] : Sink[r - Crest]);
+                    if (churn != 0 && r > 0 && r < Rolls) y += churn * (1 + hit) * Roll[r];
                     double away = Math.Sqrt((x - look.Eye.X) * (x - look.Eye.X) + (z - look.Eye.Z) * (z - look.Eye.Z));
                     if (look.Dry > 0)
                     {
@@ -322,14 +345,16 @@ namespace Disasters.Weather
                     double alpha = r < 0 ? j == 0 ? 0 : 1 : r <= Crest ? 1 : Math.Min(1, 3 * (1 - (r - Crest) / (double)(Rows - 1 - Crest)));
                     colours[k * 4 + 3] = Byte(alpha * show);
                 }
-                Foam(strip, c, u, off96, off24, sc, land, lip);
+                Foam(strip, c, u, at, step, off96, off24, sc, land, lip, hit);
             }
             strip.Count = count;
             strip.Cover.Lay(strip, cx, cz);
         }
 
-        // The foam layers' picture places and opacity on a column's points.
-        private static void Foam(WaveStrip strip, int c, double u, double off96, double off24, double sc, double land, double lip)
+        // The foam layers' picture places and opacity on a column's points. Every sheet of foam moves only one way in its life,
+        // as the water does: up the face and out of the foot, down from the crest. It then starts again with other foam.
+        private static void Foam(WaveStrip strip, int c, double u, double t, double step, double off96, double off24, double sc,
+                                 double land, double lip, double hit)
         {
             float[] p = strip.Positions;
             var arc = strip.Arc;
@@ -345,30 +370,77 @@ namespace Disasters.Weather
             // On land, where the lip is weak, the cap reaches far down the face.
             double white = SurgeMap.Smooth(0.3, 0.7, land) * (1 - SurgeMap.Smooth(0.1, 0.5, lip));
             down += (0.75 * tip - down) * white;
-            double big = SurgeMap.Smooth(0.35, 0.6, sc);
+            double large = SurgeMap.Smooth(0.35, 0.6, sc), late = WaveLife.Late(u, step);
+            // The cap's picture is 59 m: 14 under the lip's tip, 35 from there to the crest, the rest behind.
+            double[] capAt = strip.CapAt;
             for (int r = 0; r < Rows; r++)
+                capAt[r] = arc[r] < tip ? 14 * (arc[r] - tip + down) / down : arc[r] < top ? 14 + 35 * (arc[r] - tip) / (top - tip) : 49 + (arc[r] - top) / sc;
+            for (int size = 0; size < 2; size++)
             {
-                int k = from + r;
-                double shows = strip.Shows[Apron + r] * (strip.Colours[k * 4 + 3] / 255.0);
-                float u96 = (float)(u / 96 - off96), u24 = (float)(u / 24 - off24);
-                // The picture's 59 m: 14 under the lip's tip, 35 from there to the crest, the rest behind.
-                float cap = (float)((arc[r] < tip ? 14 * (arc[r] - tip + down) / down : arc[r] < top ? 14 + 35 * (arc[r] - tip) / (top - tip) : 49 + (arc[r] - top) / sc) / 59);
-                Set(strip, WaveStrip.CapBig, c, r, u96, cap, big * shows);
-                Set(strip, WaveStrip.CapSmall, c, r, u24, cap, (1 - big) * shows);
-                if (r > Crest) continue;
-                float foot = (float)(arc[r] / (26 * sc * (1 + land)));
-                Set(strip, WaveStrip.FootBig, c, r, u96, foot, big * shows);
-                Set(strip, WaveStrip.FootSmall, c, r, u24, foot, (1 - big) * shows);
-                Set(strip, WaveStrip.Streaks, c, r, u96, (float)((top - arc[r]) / (50 * sc)), r == 0 || r == Crest ? 0 : 0.3 * shows);
+                double share = size == 0 ? large : 1 - large;
+                if (!(share > 0))
+                {
+                    for (int which = 0; which < 2; which++)
+                        for (int first = WaveStrip.StreaksBig; first < WaveStrip.Layers; first += 4)
+                        {
+                            int q = first + 2 * size + which, rows = WaveStrip.LayerRows[q];
+                            Array.Clear(strip.Alpha[q], c * rows, rows);
+                        }
+                    continue;
+                }
+                double along = size == 0 ? u / 96 - off96 : u / 24 - off24;
+                for (int which = 0; which < 2; which++)
+                {
+                    var streaks = WaveLife.Turn(t, WaveLife.StreaksLast[size], which, 1.7 * late, 411);
+                    var foot = WaveLife.Turn(t, WaveLife.FootLasts[size], which, 1.3 * late, 412);
+                    var cap = WaveLife.Turn(t, WaveLife.CapLasts[size], which, late, 413);
+                    // Drawn up out of the toe.
+                    double tall = 26 * sc * (1 + land) * (0.6 + 0.9 * foot.Part) * (1 + 0.5 * hit);
+                    // Metres of the picture the cap has come down: slowly at first, then falling, in some places farther. The white
+                    // front of a street rolls less, or it would flash as its sheets take turns.
+                    double fall = -7 * (1 - 0.8 * white) + 19 * (1 - 0.5 * white) * Math.Pow(cap.Part, 1.35) * (0.55 + 0.9 * WaveLife.Noise(u / (size == 0 ? 26 : 7), cap.Turn, 414));
+                    double rise = 0.75 * streaks.Part, spot = u / (size == 0 ? 8 : 2.5);
+                    float us = (float)(along + streaks.Shift), uf = (float)(along + foot.Shift), uc = (float)(along + cap.Shift);
+                    Sheet(strip, WaveStrip.CapBig + 2 * size + which, c, uc, cap, share, spot, 421 + which, 0, fall);
+                    Sheet(strip, WaveStrip.FootBig + 2 * size + which, c, uf, foot, share, spot, 423 + which, 1 / tall, 0);
+                    Sheet(strip, WaveStrip.StreaksBig + 2 * size + which, c, us, streaks, 0.6 * share, spot, 0, 1 / (50 * sc), rise);
+                }
             }
         }
 
-        private static void Set(WaveStrip strip, int layer, int c, int r, float u, float v, double alpha)
+        // One sheet of foam on one column: a cap's by the cap's metres and how far it has come down, the others' by their picture's
+        // share of a metre of the outline, the streaks' from the crest down.
+        private static void Sheet(WaveStrip strip, int layer, int c, float u, in WaveLife.Sheet sheet, double share, double spot, int seed,
+                                  double by, double on)
         {
-            int k = c * WaveStrip.LayerRows[layer] + r;
-            strip.Uv[layer][k * 2] = u;
-            strip.Uv[layer][k * 2 + 1] = v;
-            strip.Alpha[layer][k] = Byte(alpha);
+            int rows = WaveStrip.LayerRows[layer], at = c * rows, first = (c * Stride + Apron) * 4 + 3;
+            byte[] alpha = strip.Alpha[layer];
+            double shows = sheet.Shows * share;
+            if (seed == 0) shows *= 1 - sheet.Gone;
+            if (!(shows > 0) || sheet.Gone >= 1)
+            {
+                Array.Clear(alpha, at, rows);
+                return;
+            }
+            strip.Worn[layer] = true;
+            float[] uv = strip.Uv[layer];
+            double[] arc = strip.Arc, cap = strip.CapAt, seen = strip.Shows;
+            byte[] colours = strip.Colours;
+            bool goes = seed != 0 && sheet.Gone > 0;
+            double top = arc[Crest];
+            for (int r = 0; r < rows; r++, at++)
+            {
+                double v;
+                if (by == 0) v = (cap[r] + (cap[r] < 14 ? on : cap[r] < 59 ? on * (59 - cap[r]) / 45 : 0)) / 59;
+                else if (seed != 0) v = arc[r] * by;
+                else v = (top - arc[r]) * by + on;
+                uv[at * 2] = u;
+                uv[at * 2 + 1] = (float)v;
+                // Nothing of the cap's and the foot's pictures is outside them.
+                double a = seed != 0 && (v < 0 || v > 1.3) || seed == 0 && (r == 0 || r == Crest) ? 0 : shows * seen[Apron + r] * colours[first + r * 4] / 255;
+                if (goes && a > 0) a *= WaveLife.Left(sheet, spot, r * 0.45, seed);
+                alpha[at] = Byte(a);
+            }
         }
 
         // The storm's own waves on a point, as the sea has them.

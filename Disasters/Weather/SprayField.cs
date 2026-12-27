@@ -29,7 +29,10 @@ namespace Disasters.Weather
         internal int Count;
         internal readonly V3[] Toe = new V3[FrontLine.Columns], Crest = new V3[FrontLine.Columns];
         internal readonly double[] Sc = new double[FrontLine.Columns], Step = new double[FrontLine.Columns],
-            Nx = new double[FrontLine.Columns], Nz = new double[FrontLine.Columns];
+            Nx = new double[FrontLine.Columns], Nz = new double[FrontLine.Columns],
+            // How likely a column throws a puff.
+            Wild = new double[FrontLine.Columns];
+        internal readonly double[] Hit = new double[FrontLine.Columns];
 
         internal void Take(WaveStrip strip)
         {
@@ -46,6 +49,8 @@ namespace Disasters.Weather
                 Step[c] = line.Step[c];
                 Nx[c] = line.Nx[c];
                 Nz[c] = line.Nz[c];
+                Hit[c] = strip.Hit[c];
+                Wild[c] = line.Step[c] * (0.3 + 0.7 * strip.Lip[c] + 3 * strip.Hit[c]);
             }
         }
     }
@@ -56,8 +61,8 @@ namespace Disasters.Weather
     {
         internal const int PerCamera = 260, Cameras = 2, Most = PerCamera * Cameras, Boats = Cameras, Fronts = Cameras + 1;
         /// <summary>A surge's front has at most so many puffs, thrown within so far of a camera.</summary>
-        internal const int FrontMost = 80;
-        private const double FrontNear = 250, FrontGrow = 1.2;
+        internal const int FrontMost = 170;
+        private const double FrontNear = 300, FrontGrow = 1.6;
         /// <summary>Random spots a camera looks at, a second.</summary>
         private const double Tries = 2400;
         private const double Near = 8, Far = 118, Spread = 0.8, Fall = 6, Above = 0.4, Crest = 0.95, Broken = 0.3, LongestStep = 0.1;
@@ -141,7 +146,7 @@ namespace Disasters.Weather
             double total = 0;
             for (int i = 0; i < cameras; i++)
                 for (int c = 0; edges[i] != null && c < edges[i].Count; c++)
-                    if (Close(edges[i].Toe[c], eyes[i])) total += edges[i].Step[c];
+                    if (Close(edges[i].Toe[c], eyes[i])) total += edges[i].Wild[c];
             if (!(total > 0)) return;
             for (int n = 0; n < want; n++)
             {
@@ -152,20 +157,25 @@ namespace Disasters.Weather
                     for (int c = 0; edges[i] != null && c < edges[i].Count && left >= 0; c++)
                     {
                         if (!Close(edges[i].Toe[c], eyes[i])) continue;
-                        left -= edges[i].Step[c];
+                        left -= edges[i].Wild[c];
                         edge = edges[i];
                         column = c;
                     }
                 V3 crest = edge.Crest[column], toe = edge.Toe[column];
                 double speed = pace(crest.X, crest.Z), sc = edge.Sc[column], nx = edge.Nx[column], nz = edge.Nz[column];
                 if (!(speed > 0)) continue;
-                bool top = _luck.NextDouble() < 2.0 / 3;
-                var place = top ? crest : new V3(toe.X - 3 * sc * nx, toe.Y, toe.Z - 3 * sc * nz);
+                double hit = edge.Hit[column], big = Math.Max(0.4, sc);
+                bool top = _luck.NextDouble() < 0.75 - 0.4 * hit;
+                // The foot's come out of its foam, not out of the ground ahead of it.
+                double inside = (top ? -4 + 10 * _luck.NextDouble() : 2 + 5 * _luck.NextDouble()) * sc;
+                var place = top ? new V3(crest.X + inside * nx, crest.Y, crest.Z + inside * nz)
+                                : new V3(toe.X + inside * nx, toe.Y + 2 * sc, toe.Z + inside * nz);
                 place.Y = Math.Max(place.Y, ground(place.X, place.Z));
-                double up = ((top ? 3 : 1) + (top ? 4 : 2) * _luck.NextDouble()) * Math.Max(0.4, sc);
+                double up = (top ? 4 + 6 * _luck.NextDouble() : 3 + (4 + 10 * hit) * _luck.NextDouble()) * big,
+                       with = top ? 0.55 + 0.3 * _luck.NextDouble() : 0.8 + 0.15 * _luck.NextDouble();
                 // The column's way back from the front, turned round.
-                var velocity = new V3(-0.9 * speed * nx, up, -0.9 * speed * nz);
-                if (!Add(Fronts, place, velocity, 0.8 + 0.9 * _luck.NextDouble(), Math.Max(0.8, (2.2 + 4.5 * _luck.NextDouble()) * sc), 0.25,
+                var velocity = new V3(-with * speed * nx, up, -with * speed * nz);
+                if (!Add(Fronts, place, velocity, (top ? 0.8 : 0.5) + (top ? 1.1 : 0.6) * _luck.NextDouble(), Math.Max(0.8, (2 + 5 * _luck.NextDouble()) * sc), 0.3 + 0.2 * _luck.NextDouble(),
                          FrontGrow)) return;
             }
         }

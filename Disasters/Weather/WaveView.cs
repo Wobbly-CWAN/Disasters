@@ -68,6 +68,8 @@ namespace Disasters.Weather
             internal Coordinates KeptUv;
             internal Tints KeptColours;
             internal Numbers KeptTriangles;
+            // Whether any of it shows, by the fill and as last handed over.
+            internal bool Worn, Shown;
 
             internal FrontSkin(int layer)
             {
@@ -89,7 +91,7 @@ namespace Disasters.Weather
             internal readonly Color32[] Colours = new Color32[WaveFront.Points];
             internal readonly int[] Triangles = new int[Indices(WaveFront.Stride)],
                 Depth = new int[Indices(WaveFront.Solid + 1)];
-            internal readonly FrontSkin[] Layers = { new FrontSkin(0), new FrontSkin(1), new FrontSkin(2), new FrontSkin(3), new FrontSkin(4) };
+            internal readonly FrontSkin[] Layers = Skins();
             internal Mesh Mesh, DepthMesh;
             internal Vectors KeptVertices, KeptDepth;
             internal Tints KeptColours;
@@ -100,6 +102,16 @@ namespace Disasters.Weather
             internal bool Changed;
             internal double Ms;
         }
+
+        private static FrontSkin[] Skins()
+        {
+            var skins = new FrontSkin[WaveStrip.Layers];
+            for (int q = 0; q < skins.Length; q++) skins[q] = new FrontSkin(q);
+            return skins;
+        }
+
+        // The picture a layer of the strip wears.
+        private static int Wears(int layer) => layer < WaveStrip.FootBig ? FaceAt : layer < WaveStrip.CapBig ? FootAt : BreakerAt;
 
         private static int Indices(int rows) => (FrontLine.Columns - 1) * (rows - 1) * 6;
 
@@ -144,6 +156,8 @@ namespace Disasters.Weather
             for (int q = 0; q < WaveStrip.Layers; q++)
             {
                 var layer = front.Layers[q];
+                layer.Worn = strip.Worn[q];
+                if (!layer.Worn) continue;
                 int rows = WaveStrip.LayerRows[q];
                 float[] laid = strip.Uv[q];
                 byte[] opacity = strip.Alpha[q];
@@ -223,10 +237,13 @@ namespace Disasters.Weather
             front.Mesh.bounds = front.DepthMesh.bounds = around;
             foreach (var layer in front.Layers)
             {
+                // The triangles always: they are handed over only when the columns change.
+                if (changed) layer.Mesh.triangles = Hand(layer.Triangles, layer.KeptTriangles);
+                layer.Shown = layer.Worn;
+                if (!layer.Shown) continue;
                 layer.Mesh.vertices = Hand(layer.Vertices, layer.KeptVertices);
                 layer.Mesh.colors32 = Hand(layer.Colours, layer.KeptColours);
                 layer.Mesh.uv = Hand(layer.Uv, layer.KeptUv);
-                if (changed) layer.Mesh.triangles = Hand(layer.Triangles, layer.KeptTriangles);
                 layer.Mesh.bounds = around;
             }
             FrontFills++;
@@ -251,10 +268,10 @@ namespace Disasters.Weather
             Submit(front.Mesh, at, _front, layer, camera, null);
             for (int q = 0; q < WaveStrip.Layers; q++)
             {
-                int picture = q == WaveStrip.Streaks ? FaceAt : q < WaveStrip.CapBig ? FootAt : BreakerAt;
-                if (_uploaded <= picture) continue;
+                int picture = Wears(q);
+                if (_uploaded <= picture || !front.Layers[q].Shown) continue;
                 var material = _frontLayers[q];
-                material.renderQueue = queue + (q == WaveStrip.Streaks ? 8 : q < WaveStrip.CapBig ? 9 : 10);
+                material.renderQueue = queue + (picture == FaceAt ? 8 : picture == FootAt ? 9 : 10);
                 Submit(front.Layers[q].Mesh, at, material, layer, camera, null);
             }
         }
@@ -264,7 +281,7 @@ namespace Disasters.Weather
         {
             for (int q = 0; q < WaveStrip.Layers; q++)
             {
-                int picture = q == WaveStrip.Streaks ? FaceAt : q < WaveStrip.CapBig ? FootAt : BreakerAt;
+                int picture = Wears(q);
                 if (_frontLayers[q] && _uploaded > picture) _frontLayers[q].mainTexture = Textures[picture];
             }
         }
@@ -1121,8 +1138,8 @@ namespace Disasters.Weather
             int size = ripple ? WavePictures.RippleSize : WavePictures.Size, high = foam ? WavePictures.FoamHigh : size;
             var texture = new Texture2D(size, high, TextureFormat.RGBA32, true)
             { hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Repeat };
-            // A surge's foam repeats along the wave only.
-            if (foam) texture.wrapModeV = TextureWrapMode.Clamp;
+            // A surge's foam repeats along the wave only, the streaks up its face too.
+            if (foam && slot != FaceAt) texture.wrapModeV = TextureWrapMode.Clamp;
             try { Sharpen(texture); }
             catch (Exception e)
             {

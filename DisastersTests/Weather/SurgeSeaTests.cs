@@ -95,7 +95,7 @@ internal static class SurgeSeaTests
             for (int n = 0, taken = 0; n < 200 && taken < 25 && strip.Count > 0; n++)
             {
                 int c = random.Next(strip.Count), j = random.Next(WaveFront.Stride), r = j - WaveFront.Apron;
-                if (r >= 0 && r <= WaveFront.Crest && strip.Lip[c] > 0) continue;
+                if (r >= 0 && strip.Free[c] > 0) continue;
                 // The fading rows are drawn over the sheet on purpose, and the sheet is exact there.
                 if (r > WaveFront.Solid - 2) continue;
                 // Only near the player: from 120 m on the strip leaves the formula for a clean outline, on purpose.
@@ -152,7 +152,7 @@ internal static class SurgeSeaTests
                 }
             }
         }
-        _check("B938 the front's spray is never over 80, none starts under the ground, none is NaN",
+        _check("B938 the front's spray is never over its share, none starts under the ground, none is NaN",
                most > 20 && most <= SprayField.FrontMost && under == 0 && odd == 0,
                $"{most} at most, {under} under the ground, {odd} NaN, {seen} looks at puffs");
         Calm();
