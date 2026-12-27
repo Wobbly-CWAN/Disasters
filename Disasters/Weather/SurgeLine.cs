@@ -13,6 +13,7 @@ namespace Disasters.Weather
             Nz = new double[Columns], U = new double[Columns], Step = new double[Columns];
         /// <summary>No surface between this column and the next.</summary>
         internal readonly bool[] Break = new bool[Columns];
+        internal readonly double[] Evened = new double[Columns];
         internal int Count;
 
         // The crossing points of the map's edges and the two each joins; by edge, its point's number and one.
@@ -36,7 +37,7 @@ namespace Disasters.Weather
         /// </summary>
         internal const double Near = 1900, On = 2600;
         private const int Short = 12, BorderSquares = 5, Fit = 250, Inward = 10;
-        private const double Finest = 2, Widest = 60, PerMetre = 25;
+        private const double Finest = 2, Widest = 40, PerMetre = 22;
 
         internal static void Trace(Surge surge, double t, V3 eye, FrontLine into)
         {
@@ -311,6 +312,47 @@ namespace Disasters.Weather
             return write ? Math.Min(count, FrontLine.Columns) : count;
         }
 
+        internal const double Window = 70;
+
+        // The ways back as a mean over the columns within the window along the line, so that the strip's columns, up to 100 m
+        // long, don't cross where the front bends.
+        private static void Even(FrontLine f)
+        {
+            Even(f, f.Nx, Window);
+            Even(f, f.Nz, Window);
+            for (int i = 0; i < f.Count; i++)
+            {
+                double length = Math.Sqrt(f.Nx[i] * f.Nx[i] + f.Nz[i] * f.Nz[i]);
+                if (!(length > 1e-6)) continue;
+                f.Nx[i] /= length;
+                f.Nz[i] /= length;
+            }
+        }
+
+        /// <summary>A value of each column as its mean over the columns within so many metres along the line, nearer ones more.</summary>
+        internal static void Even(FrontLine f, double[] of, double within)
+        {
+            for (int i = 0; i < f.Count; i++)
+            {
+                double own = 0.5 * ((i > 0 && !f.Break[i - 1] ? f.Step[i - 1] : 0) + (f.Break[i] ? 0 : f.Step[i])), sum = of[i] * own, all = own, gone = 0;
+                for (int j = i; j > 0 && !f.Break[j - 1] && (gone += f.Step[j - 1]) < within; j--)
+                {
+                    double by = (1 - gone / within) * f.Step[j - 1];
+                    sum += by * of[j - 1];
+                    all += by;
+                }
+                gone = 0;
+                for (int j = i; j + 1 < f.Count && !f.Break[j] && (gone += f.Step[j]) < within; j++)
+                {
+                    double by = (1 - gone / within) * f.Step[j];
+                    sum += by * of[j + 1];
+                    all += by;
+                }
+                f.Evened[i] = all > 0 ? sum / all : of[i];
+            }
+            Array.Copy(f.Evened, of, f.Count);
+        }
+
         // The way back from the front at each column, evened with its neighbours', and how far along it is.
         private static void Back(Surge surge, FrontLine f)
         {
@@ -321,6 +363,7 @@ namespace Disasters.Weather
                 f.Nz[i] = -dz;
                 f.U[i] = surge.Along(f.X[i], f.Z[i]);
             }
+            for (int pass = 0; pass < 2; pass++) Even(f);
             double wasX = 0, wasZ = 0;
             bool start = true;
             for (int i = 0; i < f.Count; i++)

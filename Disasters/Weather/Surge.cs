@@ -31,6 +31,7 @@ namespace Disasters.Weather
         internal const double CityWest = -250, CityEast = 500, CitySouth = -430, CityNorth = 100, CityLow = 38, CityHigh = 42;
 
         private const double Ahead = -20, Step = 0.02, Slope = 7.5, Rim = SurgeGround.Edge - 50;
+        internal const double Tail = 100;
         private const double Share = 0.99, NearTop = 0.5, Apart = 0.5;
 
         internal readonly SurgeGround Ground;
@@ -71,7 +72,8 @@ namespace Disasters.Weather
                 if (g > SurgeMap.Level && g < top - NearTop && Map.Time[k] < 1e8f) land[count++] = Map.Time[k];
             }
             Array.Sort(land, 0, count);
-            Covered = count > 0 ? Lead + land[(int)(Share * (count - 1))] : Lead;
+            // 2 s more, so that the last far places have the front well behind them at the hand-over.
+            Covered = (count > 0 ? Lead + land[(int)(Share * (count - 1))] : Lead) + 2;
         }
 
         // The march's own rule for what the water gets to: a time alone may be a dry square's next to a wet one.
@@ -156,7 +158,7 @@ namespace Disasters.Weather
             var place = new Place(this, x, z);
             Size(place, rest, out var wave);
             ground = wave.Base;
-            high = wave.K * (Top - wave.Base);
+            high = wave.Crest - wave.Base;
             wide = wave.Wide;
             sc = wave.Sc;
             land = wave.Land;
@@ -175,7 +177,7 @@ namespace Disasters.Weather
             double h = point.Y - place.G;
             if (!there || h <= 0) return point;
 
-            double s = wave.S, land = wave.Land;
+            double s = wave.S, land = place.Land;
             point.White = Mix(place.Near, 1, land) * (1 - SurgeMap.Smooth(58, 100, wave.Q));
 
             Way(x, z, out double dx, out double dz);
@@ -221,7 +223,7 @@ namespace Disasters.Weather
         // A place in the map. By the rim and beyond it is open sea.
         private struct Place
         {
-            internal readonly double X, Z, G, Near, Land;
+            internal readonly double X, Z, G, Near, Land, Stand;
             internal readonly int At;
             internal readonly double Ax, Az;
 
@@ -239,6 +241,7 @@ namespace Disasters.Weather
                     Az = fz - iz;
                     G = SurgeGround.Read(ground.Height, At, Ax, Az);
                     Near = SurgeGround.Read(ground.Near, At, Ax, Az);
+                    Stand = SurgeGround.Read(ground.Stand, At, Ax, Az);
                 }
                 else
                 {
@@ -246,6 +249,7 @@ namespace Disasters.Weather
                     Ax = Az = 0;
                     G = ground.At(x, z);
                     Near = 0;
+                    Stand = SurgeGround.Outside;
                 }
                 Land = SurgeMap.Smooth(3.5, 9.5, G);
             }
@@ -254,7 +258,7 @@ namespace Disasters.Weather
         // The front at a place: its height, and where in it the place is.
         private struct Wave
         {
-            internal double Y, S, Speed, Land, Q, Wide, Sc, Base, K;
+            internal double Y, S, Speed, Land, Q, Wide, Sc, Base, Crest;
         }
 
         // The body's outline: the share of the height by the outline's units behind the toe, a cubic through these, level at both
@@ -269,7 +273,7 @@ namespace Disasters.Weather
             return slope;
         }
 
-        private static double Body(double q)
+        internal static double Body(double q)
         {
             if (q <= 0) return 0;
             if (q >= 58) return 1;
@@ -284,11 +288,14 @@ namespace Disasters.Weather
         private void Size(in Place place, double rest, out Wave wave)
         {
             wave = default;
-            double land = place.Land, u = Along(place.X, place.Z);
-            double n = 0.6 * Math.Sin(2 * Math.PI * u / 310 + 1) + 0.4 * Math.Sin(2 * Math.PI * u / 170 + 4);
+            double land = SurgeMap.Smooth(3.5, 9.5, place.Stand), stand = Math.Min(Top, place.Stand), u = Along(place.X, place.Z);
+            double n = 0.65 * Math.Sin(2 * Math.PI * u / 340 + 1) + 0.35 * Math.Sin(2 * Math.PI * u / 210 + 4);
             wave.Base = Math.Min(Top, Math.Max(rest, place.G));
-            wave.K = 1 + (0.10 + 0.25 * place.Near) * (1 - 0.6 * land) * (1 + 0.5 * n);
-            wave.Sc = Math.Max(0.08, wave.K * (Top - wave.Base) / 42);
+            double c = (0.10 + 0.25 * place.Near) * (1 - 0.6 * land) * (1 + 0.5 * n);
+            // The crest goes by the evened ground, so it has no steps where the ground has.
+            // The extra height goes in the level's last 3 m, so no crest is left standing when the surge ends.
+            wave.Crest = Top + c * (Top - stand) * Math.Min(1, (Top - wave.Base) / 4) * SurgeMap.Smooth(0, 3, Top - rest);
+            wave.Sc = Math.Max(0.08, (wave.Crest - stand) / 42);
             wave.Wide = wave.Sc * Mix(1.8 - 0.8 * place.Near, 1.4, land);
             wave.Land = land;
         }
@@ -304,9 +311,8 @@ namespace Disasters.Weather
             if (s <= 0) return false;
             double pace = inside ? SurgeGround.Read(Map.Pace, place.At, place.Ax, place.Az) : SurgeMap.Open;
             Size(place, rest, out wave);
-            double q = s * pace / wave.Wide, c = wave.K - 1;
-            double share = q < 58 ? wave.K * Body(q) : 1 + c * (1 - SurgeMap.Smooth(58, 170, q));
-            wave.Y = wave.Base + (Top - wave.Base) * share;
+            double q = s * pace / wave.Wide;
+            wave.Y = q < 58 ? wave.Base + (wave.Crest - wave.Base) * Body(q) : Top + (wave.Crest - Top) * (1 - SurgeMap.Smooth(58, Tail, q));
             wave.S = s;
             wave.Q = q;
             wave.Speed = pace;

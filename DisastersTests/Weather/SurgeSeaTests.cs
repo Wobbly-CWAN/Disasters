@@ -88,12 +88,14 @@ internal static class SurgeSeaTests
             double s = surge.Arrival(cx, cz) + 8 * random.NextDouble();
             if (s > surge.Covered) continue;
             Sea.SurgeTime(s, 1, now);
-            var look = new WaveLook { Level = Sea.Level, Surge = Sea.Surging, Eye = new V3(cx, 80, cz), People = new V3[0] };
+            var look = new WaveLook { Level = Sea.Level, Surge = Sea.Surging, Eye = new V3(cx, 80, cz), People = new[] { new V3(cx, 80, cz) }, PeopleCount = 1 };
             WaveFront.Fill(strip, WaveField.Shape, cx, cz, now, look);
             for (int n = 0, taken = 0; n < 200 && taken < 25 && strip.Count > 0; n++)
             {
                 int c = random.Next(strip.Count), j = random.Next(WaveFront.Stride), r = j - WaveFront.Apron;
                 if (r >= 0 && r <= WaveFront.Crest && strip.Lip[c] > 0) continue;
+                // Only near the player: from 120 m on the strip leaves the formula for a clean outline, on purpose.
+                if (Math.Pow(strip.Line.X[c] - cx, 2) + Math.Pow(strip.Line.Z[c] - cz, 2) > 120 * 120) continue;
                 int k = (c * WaveFront.Stride + j) * 3;
                 double x = cx + strip.Positions[k], z = cz + strip.Positions[k + 2];
                 Sea.At(x, z, now, null, out var water);

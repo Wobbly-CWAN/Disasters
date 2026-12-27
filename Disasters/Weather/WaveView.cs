@@ -122,7 +122,7 @@ namespace Disasters.Weather
             }
         }
 
-        // On the worker, after the sheet.
+        // On the worker, before the sheet.
         private static void FillFront(Front front, SeaShape waves, double cx, double cz, double time, in WaveLook look)
         {
             var clock = Stopwatch.StartNew();
@@ -995,6 +995,9 @@ namespace Disasters.Weather
             {
                 try
                 {
+                    // The strip first: the sheet hides by what it covers.
+                    FillFront(view.Front, waves, cx, cz, time, look);
+                    if (look.Surge != null) look.Strip = view.Front.Strip;
                     var clock = Stopwatch.StartNew();
                     var sheet = view.Sheet;
                     WaveGrid.Fill(sheet, waves, cx, cz, time, look);
@@ -1025,7 +1028,6 @@ namespace Disasters.Weather
                         }
                     }
                     view.Ms = clock.Elapsed.TotalMilliseconds;
-                    FillFront(view.Front, waves, cx, cz, time, look);
                 }
                 catch (Exception e) { view.Error = e; }
                 view.Done = true;

@@ -76,6 +76,8 @@ namespace Disasters.Weather
         internal double Level;
         /// <summary>The surge as the job was made; null without one.</summary>
         internal SurgeNow Surge;
+        /// <summary>The front's strip filled for the same moment and eye; null hides nothing.</summary>
+        internal WaveStrip Strip;
         internal double Ripples, Foam, Dark;
         /// <summary>The least wind the ripples have, 0 to 1, however low the sea.</summary>
         internal double Keep;
@@ -110,7 +112,7 @@ namespace Disasters.Weather
     {
         internal const double Cell = 1.25, Rim = 5000;
         // A hidden point's height over the level, and how far from the eye one may be: the strip's front is cut a bit farther.
-        private const double HiddenY = -3, HideWithin = 1800;
+        private const double HiddenY = -3;
         // Waves fade out toward the last ring's edge, and toward the rim of the world.
         private const double Reach = 2000, EdgeFrom = 0.75 * Reach, EdgeTo = 0.97 * Reach, WorldFade = 4700;
         // A crest this high, measured as -1 in a trough and 1 on a crest, gets a white top.
@@ -172,6 +174,23 @@ namespace Disasters.Weather
             foreach (var (size, _, to) in Rings)
                 if (reach < to * Cell) return size * Cell;
             return Rings[Rings.Length - 1].Size * Cell;
+        }
+
+        /// <summary>By point, how far the triangles it is a corner of reach along x or z.</summary>
+        private static float[] _spans;
+        private static float[] Spans => _spans ??= Reaches();
+
+        private static float[] Reaches()
+        {
+            var reach = new float[Points];
+            for (int i = 0; i < Triangles.Length; i += 3)
+                for (int a = 0; a < 3; a++)
+                    for (int b = 0; b < 3; b++)
+                    {
+                        int k = Triangles[i + a], n = Triangles[i + b];
+                        reach[k] = Math.Max(reach[k], (float)Math.Max(Math.Abs(X[k] - X[n]), Math.Abs(Z[k] - Z[n])));
+                    }
+            return reach;
         }
 
         /// <summary>A ring's cell in metres: its points are on multiples of it in the world.</summary>
@@ -411,7 +430,7 @@ namespace Disasters.Weather
             // A surge can take the level to 0 and under it.
             double level = surge != null || look.Level != 0 ? look.Level : Sea.Flat;
             bool lifts = surge != null && surge.Left > 0;
-            if (lifts) Lift(sheet, surge, t, level, eye);
+            if (lifts) Lift(sheet, surge, t, level, look.Strip);
             else if (sheet.Lifted)
             {
                 Array.Clear(sheet.Lift, 0, Points);
@@ -645,17 +664,20 @@ namespace Disasters.Weather
 
         // Every point's place as the sea asks about it, at a level: again only when either or the map of the waterline moved.
         // Behind the front, as far as the strip reaches and near enough to the eye to have one, the point is hidden.
-        private static void Lift(WaveSheet sheet, SurgeNow surge, double t, double level, V3 eye)
+        private static void Lift(WaveSheet sheet, SurgeNow surge, double t, double level, WaveStrip strip)
         {
+            var cover = strip != null && strip.Count > 0 ? strip.Cover : null;
+            var spans = Spans;
             double at = surge.At(t), left = surge.Left, hush = surge.Hush;
             for (int k = 0; k < Points; k++)
             {
                 double wx = sheet.Wx[k], wz = sheet.Wz[k];
-                surge.Surge.Read(wx, wz, at, level, out double y, out double q, out double wide, out _, out double calm);
+                surge.Surge.Read(wx, wz, at, level, out double y, out double q, out _, out _, out double calm);
                 sheet.Lift[k] = (float)(left * (y - level));
                 sheet.Calm[k] = 1 - hush * (1 - calm);
-                double behind = q * wide, ex = wx - eye.X, ez = wz - eye.Z;
-                sheet.Hidden[k] = behind > 0 && behind < 60 * wide + CellOf(k) && ex * ex + ez * ez < HideWithin * HideWithin;
+                sheet.Hidden[k] = cover != null && cover.Hides(wx, wz, spans[k]);
+                // Under the strip's rim, where it can't be hidden: low, so that it never stands through the face.
+                if (cover != null && !sheet.Hidden[k] && (cover.At(wx, wz) == 3 || q > 0 && q < 60 && cover.At(wx, wz) != 0)) sheet.Lift[k] = 0;
             }
             sheet.Lifted = true;
         }

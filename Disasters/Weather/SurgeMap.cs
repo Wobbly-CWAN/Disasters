@@ -19,6 +19,8 @@ namespace Disasters.Weather
         internal readonly float[] Near = new float[Count];
         /// <summary>Metres to the nearest ground above the sea's level.</summary>
         internal readonly float[] Shore;
+        /// <summary>The ground evened over some 40 m, never under the drawn-back sea: what the wave's size goes by.</summary>
+        internal readonly float[] Stand = new float[Count];
 
         internal SurgeGround(Func<double, double, double> at)
         {
@@ -27,6 +29,8 @@ namespace Disasters.Weather
             var shallow = Distance(Shallow);
             for (int k = 0; k < Count; k++) Near[k] = (float)(1 - SurgeMap.Smooth(60, 900, shallow[k]));
             Shore = Distance(SurgeMap.Level);
+            for (int k = 0; k < Count; k++) Stand[k] = Math.Max(Height[k], (float)Shallow);
+            for (int n = 0; n < 2; n++) Even(Stand, StandReach);
         }
 
         internal double At(double x, double z)
@@ -39,6 +43,38 @@ namespace Disasters.Weather
 
         internal static double Read(float[] map, int at, double ax, double az) =>
             (map[at] * (1 - az) + map[at + 1] * az) * (1 - ax) + (map[at + Side] * (1 - az) + map[at + Side + 1] * az) * ax;
+
+        private const int StandReach = 10;
+
+        // A mean over a square of 2 * reach + 1 points, by running sums, first along z and then along x; at the edges over what is there.
+        private static void Even(float[] map, int reach)
+        {
+            var line = new float[Count];
+            for (int i = 0; i < Side; i++)
+            {
+                int at = i * Side;
+                double sum = 0;
+                for (int j = 0; j < reach; j++) sum += map[at + j];
+                for (int j = 0; j < Side; j++)
+                {
+                    if (j + reach < Side) sum += map[at + j + reach];
+                    if (j - reach - 1 >= 0) sum -= map[at + j - reach - 1];
+                    line[at + j] = (float)(sum / (Math.Min(j + reach, Side - 1) - Math.Max(j - reach, 0) + 1));
+                }
+            }
+            var sums = new double[Side];
+            for (int i = 0; i < reach; i++) for (int j = 0; j < Side; j++) sums[j] += line[i * Side + j];
+            for (int i = 0; i < Side; i++)
+            {
+                double by = 1.0 / (Math.Min(i + reach, Side - 1) - Math.Max(i - reach, 0) + 1);
+                for (int j = 0; j < Side; j++)
+                {
+                    if (i + reach < Side) sums[j] += line[(i + reach) * Side + j];
+                    if (i - reach - 1 >= 0) sums[j] -= line[(i - reach - 1) * Side + j];
+                    map[i * Side + j] = (float)(sums[j] * by);
+                }
+            }
+        }
 
         // Metres to the nearest point at or above a height, by two sweeps over the map.
         private float[] Distance(double above)
@@ -84,7 +120,7 @@ namespace Disasters.Weather
         /// are all reached: where the front can't be.</summary>
         internal readonly float[] BlockLeast = new float[Blocks * Blocks], BlockMost = new float[Blocks * Blocks];
         internal const int Block = 20, Blocks = (SurgeGround.Side - 1) / Block;
-        private const int Passes = 6, Untouched = 4;
+        private const int Untouched = 4;
         /// <summary>The height the water reaches, y: the same everywhere.</summary>
         internal readonly double Top;
         /// <summary>The way the wave runs.</summary>
@@ -134,31 +170,33 @@ namespace Disasters.Weather
             Bound();
         }
 
-        // Passes of a 3 x 3 mean, only over reached squares and counting only such neighbours, the outer squares left alone.
-        // Summed along z first and then over the three lines, which is the same mean for a third of the reads.
+        // Two passes of a 5 x 5 mean, only over reached squares and counting only such neighbours, the outer squares left alone.
+        // Summed along z first and then over the five lines, which is the same mean for a third of the reads.
         private static void Blur(float[] map, float[] reached)
         {
             var sum = new float[Count];
             var count = new byte[Count];
-            var taken = new byte[Count];
-            for (int k = 0; k < Count; k++) taken[k] = (byte)(reached[k] < Reached ? 1 : 0);
-            for (int pass = 0; pass < Passes; pass++)
+            for (int pass = 0; pass < 2; pass++)
             {
-                for (int i = Untouched - 1; i <= Side - Untouched; i++)
+                for (int i = Untouched - 2; i < Side - Untouched + 2; i++)
                 {
-                    int line = i * Side;
-                    for (int k = line + Untouched; k < line + Side - Untouched; k++)
+                    int k = i * Side + Untouched, end = i * Side + Side - Untouched;
+                    float s = 0;
+                    int n = 0;
+                    for (int q = k - 2; q < k + 2; q++) if (reached[q] < Reached) { s += map[q]; n++; }
+                    for (; k < end; k++)
                     {
-                        sum[k] = (taken[k - 1] != 0 ? map[k - 1] : 0) + (taken[k] != 0 ? map[k] : 0) + (taken[k + 1] != 0 ? map[k + 1] : 0);
-                        count[k] = (byte)(taken[k - 1] + taken[k] + taken[k + 1]);
+                        if (reached[k + 2] < Reached) { s += map[k + 2]; n++; }
+                        sum[k] = s;
+                        count[k] = (byte)n;
+                        if (reached[k - 2] < Reached) { s -= map[k - 2]; n--; }
                     }
                 }
                 for (int i = Untouched; i < Side - Untouched; i++)
-                {
-                    int line = i * Side;
-                    for (int k = line + Untouched; k < line + Side - Untouched; k++)
-                        if (taken[k] != 0) map[k] = (sum[k - Side] + sum[k] + sum[k + Side]) / (count[k - Side] + count[k] + count[k + Side]);
-                }
+                    for (int k = i * Side + Untouched; k < i * Side + Side - Untouched; k++)
+                        if (reached[k] < Reached)
+                            map[k] = (sum[k - 2 * Side] + sum[k - Side] + sum[k] + sum[k + Side] + sum[k + 2 * Side])
+                                     / (count[k - 2 * Side] + count[k - Side] + count[k] + count[k + Side] + count[k + 2 * Side]);
             }
         }
 
