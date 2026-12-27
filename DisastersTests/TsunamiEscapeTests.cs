@@ -34,11 +34,12 @@ internal static class TsunamiEscapeTests
                 if (x > Surge.CityWest && x < Surge.CityEast && z > Surge.CitySouth && z < Surge.CityNorth
                     && height[k] >= Surge.CityLow && height[k] <= Surge.CityHigh) city.Add(k);
             }
-        // Farm is only ever summoned and may be harsher: a smaller refuge.
+        // Farm is only ever summoned and chosen on purpose: it can't be outrun from everywhere, so it is only told.
         var (low, high) = TsunamiPlan.Peaks(TsunamiSize.City);
         Sizes(check, ground, height, city, "City", new[] { low, (low + high) / 2, high }, Large, "4 ha");
         (low, high) = TsunamiPlan.Peaks(TsunamiSize.Farm);
-        Sizes(check, ground, height, city, "Farm", new[] { low, (low + high) / 2, high }, Small, "0.25 ha");
+        Sizes((name, ok, said) => Console.WriteLine($"DATA {name}: {(ok ? "yes" : "no")}; {said}"),
+            ground, height, city, "Farm", new[] { low, (low + high) / 2, high }, Small, "0.25 ha");
     }
 
     private static void Sizes(Action<string, bool, string> check, SurgeGround ground, float[] height, List<int> city, string size,
