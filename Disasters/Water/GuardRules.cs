@@ -152,6 +152,14 @@ namespace Disasters.Water
             return SafeGround.Stops[best];
         }
 
+        /// <summary>The height a boat held up with its chunk is set down to before it is let go, so that it doesn't drop into
+        /// view: just over the flat sea or the ground. It stays where it is if it is about there already.</summary>
+        internal static double Down(double y, double ground)
+        {
+            double low = Math.Max(Flat, ground) + 1;
+            return y > low + 1 ? low : y;
+        }
+
         /// <summary>A scene is being taken apart: the game destroys one root object a frame and unloads it only after the last,
         /// and calls it loaded all that time.</summary>
         /// <param name="before">Its roots at the last look; under 0 for no look yet.</param>

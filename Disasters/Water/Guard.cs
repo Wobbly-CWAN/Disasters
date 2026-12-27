@@ -1563,6 +1563,12 @@ namespace Disasters.Water
             // Let go once its chunk is there; it hasn't fallen yet, so it isn't still.
             if (loaded && r.Stilled.Count > 0)
             {
+                if (r.Boat)
+                {
+                    double ground = Math.Max(Weather.ModSea.Bed(at.x, at.z) + Weather.ModSea.Paving(at.x, at.z), Below(r.At, at, Deep, -1000) ?? -1000);
+                    float y = (float)GuardRules.Down(at.y, ground);
+                    if (y != at.y) Set(r.At, new Vector3(at.x, y, at.z), r.At.rotation);
+                }
                 Release(r);
                 r.Calm = 0f;
             }

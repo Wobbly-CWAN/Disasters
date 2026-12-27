@@ -175,9 +175,9 @@ internal static class SurgeSeaTests
                 {
                     Sea.At(x, z, t, null, out var water);
                     double surface = Sea.Level + water.Y, s = from + t - now;
-                    if (surge.Front(x, z, s, out double dx, out double dz, out double pace) && surface >= y - 0.3)
+                    if (surge.Front(x, z, s, out double dx, out double dz, out double pace) && surface + 0.2 >= y - 0.3)
                     {
-                        vy = BoatRules.Carry(new V3(0, vy, 0), y, surface, 0, water, dx, dz, pace).Y;
+                        vy = BoatRules.Carry(new V3(0, vy, 0), y, surface, 0.2, water, dx, dz, pace).Y;
                         carried++;
                     }
                     else vy += 4 * BoatRules.Lift(surface - y, draft, vy, water.Uy, gravity) * step;

@@ -44,7 +44,7 @@ namespace Disasters.Weather
             internal float NextWake;
             internal Righting Right;
             internal double Centre;
-            /// <summary>How far over the water its centre floats; 0 until known.</summary>
+            /// <summary>How far over the water its centre floats, from the hull's shape and weight.</summary>
             internal double Ride;
             internal int PutBacks;
             // What the floats were asked before ours.
@@ -302,6 +302,8 @@ namespace Disasters.Weather
                 return;
             }
             Measure(boat);
+            // Reckoned, not watched: a boat lying on the bared bed would look as if it floated that high.
+            boat.Ride = Waterline(boat, out double line) ? boat.Body.centerOfMass.y - line : 0.2;
             boat.Water = SeaWater.Make();
             SeaWater.Enter(boat.Floats, boat.Water);
 #if !NET6_0_OR_GREATER
@@ -436,7 +438,6 @@ namespace Disasters.Weather
             var flow = BoatRules.Flow(water, Sea.Level + centre - com.y, sea.Height, sea.CrestSpeed, velocity.z);
             Tell(boat, sea, water, flow, t, depth, was, deck);
             bool front = InFront(com, t, out double dx, out double dz, out double pace);
-            if (!front && wet) boat.Ride += (com.y - (Sea.Level + centre) - boat.Ride) * Math.Min(1.0, step);
             var normal = BoatRules.Normal(water.Gx, water.Gz);
             var surface = boat.HasSurface ? BoatRules.SurfaceTurn(boat.Surface, normal, step) : default;
             bool turned = boat.HasSurface;

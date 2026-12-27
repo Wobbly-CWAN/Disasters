@@ -54,6 +54,7 @@ internal static class WaterTests
         Whose();
         NoFire();
         Sunk();
+        SetDown();
         SeaSources();
         SlowSpells();
         EverKept();
@@ -175,6 +176,13 @@ internal static class WaterTests
         _check("B579 a thing is the sea's 1.5 m under it, not 1.4 m", !CatchRules.Sunk(25.0, 23.6) && CatchRules.Sunk(25.0, 23.4), "");
 
     // B580: the game's side of the three, read from the sources.
+    private static void SetDown()
+    {
+        double sea = GuardRules.Down(48, -5), land = GuardRules.Down(48, 9), roof = GuardRules.Down(48, 30), afloat = GuardRules.Down(6, -5);
+        _check("B940 a boat held up with its chunk is set down just over the sea or the ground, one that is there stays",
+               sea == 7.5 && land == 10 && roof == 31 && afloat == 6, $"{sea} {land} {roof} {afloat}");
+    }
+
     private static void SeaSources()
     {
         string guard = Code("rule.outside.Water.Guard.cs"), catching = Code("rule.outside.ObjectCatch.cs");
