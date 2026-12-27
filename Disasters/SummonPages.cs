@@ -1,5 +1,6 @@
 using System;
 using Disasters.Flood;
+using Disasters.Tsunami;
 using ModdingToolkit;
 
 namespace Disasters
@@ -12,6 +13,7 @@ namespace Disasters
         internal const string NormalHelp = "A 40 s warning, then it forms near you", SuperHelp = "Huge, far off. Here in 3.5 minutes";
 
         private static readonly string[] Places = { "1/5", "2/5", "3/5", "4/5", "5/5" };
+        private static readonly string[] Heights = { "1/3", "2/3", "3/3" };
         private static readonly string[] Waves = { "Low", "Normal", "Huge" };
         private static readonly string[] Paces = { "Slow", "Normal", "Fast" };
         private static readonly string[] FloodStays = { "1.5 min", "3 min", "5 min", "10 min" };
@@ -49,6 +51,20 @@ namespace Disasters
             var back = page.AddButton("Back to normal", Icons.Normal, () => { choice.Reset(); ModMenu.Refresh(player); });
             back.Enabled = choice.Changed;
             back.Help = "As this world is set";
+        }
+
+        internal static void Tsunami(MenuPage page)
+        {
+            var player = page.Player;
+            var choice = SummonChoices.Tsunami(player.LocalPlayerId);
+            var refusal = FloodEvent.TsunamiRefusal(player);
+            var start = page.AddButton("Start", Icons.Start, () => DisasterMenu.PressTsunami(player, choice.Size));
+            start.Enabled = refusal == null;
+            start.Help = refusal ?? TsunamiTexts.StartHelp;
+
+            var height = page.AddChoice(TsunamiTexts.SizeName(choice.Size), Icons.Height, Heights,
+                () => choice.Height, i => { choice.Height = i; ModMenu.Refresh(player); });
+            height.Help = TsunamiTexts.HeightHelp;
         }
 
         private static string Reaches(FloodSize size) =>

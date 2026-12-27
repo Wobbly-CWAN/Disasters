@@ -1,5 +1,6 @@
 using System.Linq;
 using Disasters.Flood;
+using Disasters.Tsunami;
 using ModdingToolkit;
 using UnityEngine;
 
@@ -16,6 +17,7 @@ namespace Disasters
             ModMenu.Add(mod, "Disasters", Icons.Root, Build);
             ModConsole.Add(mod, "tornado", "tornado [seed] [height] | tornado super [seed] [height] | tornado stop | tornado info", Command);
             ModConsole.Add(mod, "flood", FloodWords.Usage, FloodCommand);
+            ModConsole.Add(mod, "tsunami", TsunamiUsage, TsunamiCommand);
             DebugScreen.AddSection(mod, "Disasters", Engine.Debug);
         }
 
@@ -24,6 +26,7 @@ namespace Disasters
             SummonButton(page, SummonPages.NormalName, Icons.Tornado, TornadoKind.Normal, SummonPages.NormalHelp);
             SummonButton(page, SummonPages.SuperName, Icons.Supertornado, TornadoKind.Super, SummonPages.SuperHelp);
             FloodButton(page);
+            TsunamiButton(page);
             var stop = page.AddButton("Stop all", Icons.Stop, () =>
             {
                 Engine.StopAll();
@@ -55,6 +58,30 @@ namespace Disasters
                              {
                                  // Asked again: things may have changed while the question stood.
                                  if (answer.Choice == 0) FloodEvent.Summon(player, wish);
+                             });
+        }
+
+        private static void TsunamiButton(MenuPage page)
+        {
+            var refusal = FloodEvent.TsunamiRefusal(page.Player);
+            var button = page.AddSubMenu(TsunamiTexts.Button, Icons.Tsunami, SummonPages.Tsunami);
+            button.Enabled = refusal == null;
+            button.Help = refusal ?? TsunamiTexts.Help;
+        }
+
+        // As the flood's: with someone on a job, a question first.
+        internal static void PressTsunami(ModPlayer player, TsunamiSize size)
+        {
+            if (Jobs.Now() == JobKind.None)
+            {
+                if (FloodEvent.SummonTsunami(player, size)) ModMenu.Close(player);
+                return;
+            }
+            ModMenu.Close(player);
+            ModNotify.Prompt(Plugin.Instance, player, TsunamiTexts.QuestionTitle, TsunamiTexts.Question,
+                             new[] { TsunamiTexts.Start, FloodTexts.NotNow }, answer =>
+                             {
+                                 if (answer.Choice == 0) FloodEvent.SummonTsunami(player, size);
                              });
         }
 
@@ -90,6 +117,26 @@ namespace Disasters
             if (call.Player == null) { call.Error("no player"); return; }
             if (!FloodEvent.Summon(call.Player, words.Seed, words.Size, words.Fast)) call.Error(FloodEvent.LastRefusal ?? "no flood");
             else call.Reply("Flood");
+        }
+
+        private const string TsunamiUsage = "tsunami [beach|city|farm] [seed]";
+
+        // For testing, so it asks no question about jobs.
+        private static void TsunamiCommand(ConsoleCall call)
+        {
+            TsunamiSize? size = null;
+            uint? seed = null;
+            foreach (var arg in call.Args)
+            {
+                string word = arg.ToLowerInvariant();
+                if (size == null && (word == "beach" || word == "city" || word == "farm"))
+                    size = word == "beach" ? TsunamiSize.Beach : word == "farm" ? TsunamiSize.Farm : TsunamiSize.City;
+                else if (seed == null && uint.TryParse(word, out var number)) seed = number;
+                else { call.Error(TsunamiUsage); return; }
+            }
+            if (call.Player == null) { call.Error("no player"); return; }
+            if (!FloodEvent.SummonTsunami(call.Player, size ?? TsunamiSize.City, seed)) call.Error(FloodEvent.LastRefusal ?? "no tsunami");
+            else call.Reply("Tsunami");
         }
 
         private static void Command(ConsoleCall call)

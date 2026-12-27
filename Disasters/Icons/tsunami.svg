@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Disasters: summon a tsunami. Original artwork, Wobbly-CWAN. A great curling wave over a small house. -->
+  <defs>
+    <path id="wave" d="M10 108 C10 66 24 26 60 15 C90 8 114 26 115 50 C108 40 94 36 84 42 C72 49 72 66 84 72 C90 75 96 74 100 72 C94 90 100 100 118 98 L118 108 C112 116 102 118 92 112 C82 106 74 106 64 112 C54 118 44 118 34 112 C26 107 18 110 10 108 Z"/>
+    <path id="house" d="M96 66 L118 86 C120 88 119 90 116 90 L113 90 L113 112 L79 112 L79 90 L76 90 C73 90 72 88 74 86 Z"/>
+  </defs>
+  <g fill="#FFF7DC" stroke="#FFF7DC" stroke-width="15" stroke-linejoin="round"><use xlink:href="#wave"/><use xlink:href="#house"/></g>
+  <g fill="#17171C" stroke="#17171C" stroke-width="9" stroke-linejoin="round"><use xlink:href="#wave"/><use xlink:href="#house"/></g>
+  <use xlink:href="#wave" fill="#5F9FD0" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+  <!-- the foam on its crest and the swell inside -->
+  <path fill="none" stroke="#FFFDF2" stroke-width="7" stroke-linecap="round" d="M40 30 C58 18 90 18 107 40"/>
+  <path fill="none" stroke="#C3D6E4" stroke-width="6" stroke-linecap="round" d="M28 90 C28 66 38 46 58 36 M46 94 C46 78 52 66 62 58"/>
+  <!-- the house in its way -->
+  <use xlink:href="#house" fill="#FFFDF2" stroke="#17171C" stroke-width="5" stroke-linejoin="round"/>
+  <path fill="#F03A2E" stroke="#17171C" stroke-width="4" stroke-linejoin="round" d="M96 66 L118 86 C120 88 119 90 116 90 L76 90 C73 90 72 88 74 86 Z"/>
+  <rect x="89" y="96" width="14" height="16" fill="#C3D6E4" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Disasters;
+using Disasters.Flood;
+using Disasters.Tsunami;
+using Disasters.Water;
+using Disasters.Weather;
+
+namespace DisastersTests;
+
+/// <summary>The tsunami as an event, without the game: a stop at any time (B924) and the refusals (B925).</summary>
+internal static class TsunamiEventTests
+{
+    private static Action<string, bool, string> _check;
+
+    internal static void Run(Action<string, bool, string> check)
+    {
+        _check = check;
+        Refusals();
+        SeaDepth.Load();
+        if (SeaDepth.Error != null) check("B924 the bed map is there to run over", false, SeaDepth.Error);
+        else Stops();
+    }
+
+    private static string Outside(string name)
+    {
+        using var stream = typeof(TsunamiEventTests).Assembly.GetManifestResourceStream("rule/outside/" + name);
+        return stream == null ? "" : new System.IO.StreamReader(stream).ReadToEnd();
+    }
+
+    private static void Refusals()
+    {
+        var wrong = new List<string>();
+        var fine = new FloodFacts
+        {
+            Active = true, Island = true, Floods = true, Mapped = true, Asked = true, Player = new TargetPlayer { HasPosition = true },
+        };
+        void Want(string name, string text, FloodFacts f, bool tsunami)
+        {
+            f.Tsunami = tsunami;
+            var got = FloodRefusals.Of(f);
+            if (got != text) wrong.Add($"{(tsunami ? "tsunami" : "flood")} {name}: {got ?? "allowed"}");
+        }
+        var f = fine;
+        Want("with nothing on", null, f, true);
+        f.Live = f.HighWaterOn = true;
+        Want("while one runs", FloodTexts.Already, f, true);
+        Want("while one runs", FloodTexts.Already, f, false);
+        f.GoingDown = true;
+        Want("while one goes down", FloodTexts.Clearing, f, true);
+        Want("while one goes down", null, f, false);
+        f.SurgeLive = true;
+        Want("while a stopped tsunami's water goes", FloodTexts.Already, f, false);
+        Want("while a stopped tsunami's water goes", FloodTexts.Clearing, f, true);
+        f.SurgeLive = false;
+        f.PuttingBack = true;
+        Want("in the put-back", FloodTexts.Clearing, f, true);
+        f = fine;
+        f.HighWaterOn = true;
+        Want("with the water not put back", FloodTexts.Clearing, f, true);
+        f = fine;
+        f.Online = "not online";
+        Want("online", "not online", f, true);
+        f = fine;
+        f.Island = false;
+        Want("off the island", FloodTexts.NotIsland, f, true);
+        f = fine;
+        f.Player.Dead = true;
+        Want("dead", FloodTexts.Dead, f, true);
+        string source = Outside("Flood/FloodEvent.cs");
+        if (!source.Contains("Floods = kind == WaterKind.Tsunami || Settings.Floods.Value,")) wrong.Add("Floods off refuses a tsunami");
+        if (!source.Contains("SurgeLive = Weather.ModSea.SurgeLive,")) wrong.Add("the surge isn't asked about");
+        if (!Outside("Tsunami/TsunamiFront.cs").Contains("Weather.ModSea.Dry?.Invoke(at) == true")) wrong.Add("a dry place knocks out");
+        _check("B925 the tsunami's refusals are the table's", wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    // The stop as the event and high water make it: the surge's water goes over 30 s while the level eases to the flat sea.
+    private static void Stops()
+    {
+        const double step = 0.02, now = 500;
+        string water = Outside("Water/HighWater.cs"), events = Outside("Flood/FloodEvent.cs");
+        _check("B924 the stop is the one modelled here",
+            water.Contains("StopAtLeast = 30f, StopPerMetre = 1f / 3f;") && events.Contains("if (surging) Weather.ModSea.SurgeEnd(30);"), "");
+        var random = new Random(924);
+        var places = new (double X, double Z)[120];
+        for (int n = 0; n < places.Length; n++)
+            places[n] = n % 3 == 0 ? (-250 + 750 * random.NextDouble(), -430 + 530 * random.NextDouble())
+                : n % 3 == 1 ? (-600 + 1200 * random.NextDouble(), -750 + 350 * random.NextDouble())
+                : (-1400 + 2800 * random.NextDouble(), -1400 + 2800 * random.NextDouble());
+        var was = new double[places.Length];
+        var front = new bool[places.Length];
+        var wrong = new List<string>();
+        double most = 0, longest = 0;
+        int stops = 0, live = 0;
+        foreach (var (seed, size) in new[] { (7u, TsunamiSize.Beach), (8u, TsunamiSize.City), (9u, TsunamiSize.Farm) })
+        {
+            var plan = new TsunamiPlan(seed, size);
+            Sea.SurgeBuild(Sea.SurgeOrder(), Surge.Side(seed), plan.Peak);
+            var surge = Sea.Built;
+            plan.Set(surge.Shore, surge.Covered);
+            for (double age = 0; age < plan.Begins(FloodPhase.After); age += 5, stops++)
+            {
+                Sea.SurgeBuild(Sea.SurgeOrder(), Surge.Side(seed), plan.Peak);
+                surge = Sea.Built;
+                double from = plan.LevelAt(age);
+                Sea.SetLevel(from);
+                // From High on the level is the water, and the surge is gone.
+                if (age < plan.Begins(FloodPhase.High)) Sea.SurgeTime(age - plan.Launch, 1, now);
+                else Sea.SurgeDrop();
+                for (int n = 0; n < places.Length; n++) (was[n], front[n]) = Read(surge, places[n], now);
+                if (Sea.SurgeLive)
+                {
+                    live++;
+                    Sea.SurgeEnd(30);
+                }
+                double over = Math.Max(30, (from - Sea.Flat) / 3);
+                longest = Math.Max(longest, over);
+                for (int k = 1; k <= 1501; k++)
+                {
+                    Sea.SetLevel(PutBackRules.Eased(from, k * step / over));
+                    Sea.SurgeStep(step);
+                    for (int n = 0; n < places.Length; n++)
+                    {
+                        var (y, passing) = Read(surge, places[n], now + k * step);
+                        if (!passing && !front[n]) most = Math.Max(most, Math.Abs(y - was[n]));
+                        (was[n], front[n]) = (y, passing);
+                    }
+                }
+                if (Sea.Level != Sea.Flat || Sea.Surging != null || was.Any(y => y != Sea.Flat))
+                    wrong.Add($"{size} at {age:F0} s: {Sea.Level:F2}{(Sea.Surging != null ? ", a surge is left" : "")}");
+            }
+        }
+        Sea.SurgeDrop();
+        Sea.SetLevel(Sea.Flat);
+        _check("B924 a stop from every 5th second ends at the flat sea in 30 s, no step over 0.3 m outside the front",
+            wrong.Count == 0 && longest <= 30 && most <= 0.3 && live > 50,
+            $"{stops} stops, {live} with a surge, {most:F3} m a step at most, over {longest:F0} s" +
+            (wrong.Count == 0 ? "" : ": " + string.Join("; ", wrong.Take(4))));
+    }
+
+    private static (double Y, bool Front) Read(Surge surge, (double X, double Z) at, double t)
+    {
+        var there = Sea.Surging;
+        return (Sea.LevelAt(at.X, at.Z, t), there != null && surge.InFront(at.X, at.Z, there.At(t)));
+    }
+}

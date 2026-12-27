@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Disasters.Flood;
+using Disasters.Tsunami;
 
 // What a summon's page has chosen, without the game. Nothing here or on the pages writes a world's setting: a choice is one
 // player's, for the flood or tornado they summon, until the game closes.
@@ -53,6 +54,14 @@ namespace Disasters
         };
     }
 
+    internal sealed class TsunamiChoice
+    {
+        /// <summary>The height row's index; City unless picked.</summary>
+        internal int Height = (int)TsunamiSize.City;
+
+        internal TsunamiSize Size => (TsunamiSize)Height;
+    }
+
     internal sealed class TornadoChoice
     {
         private static readonly double[] Normal = { 60, 110, 170, 260 }, Super = { 360, 440, 520 }, Stays = { 180, 300, 600 };
@@ -80,6 +89,14 @@ namespace Disasters
     {
         private static readonly Dictionary<int, FloodChoice> Floods = new Dictionary<int, FloodChoice>();
         private static readonly Dictionary<(int, TornadoKind), TornadoChoice> Tornados = new Dictionary<(int, TornadoKind), TornadoChoice>();
+
+        private static readonly Dictionary<int, TsunamiChoice> Tsunamis = new Dictionary<int, TsunamiChoice>();
+
+        internal static TsunamiChoice Tsunami(int player)
+        {
+            if (!Tsunamis.TryGetValue(player, out var choice)) Tsunamis[player] = choice = new TsunamiChoice();
+            return choice;
+        }
 
         /// <param name="player">The local player's id.</param>
         internal static FloodChoice Flood(int player)

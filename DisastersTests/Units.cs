@@ -66,6 +66,8 @@ internal static partial class Tests
         Add("surge", 45, () => DisastersTests.Weather.SurgeTests.Run(Check));
         Add("tsunami-plan", 50, () => DisastersTests.TsunamiPlanTests.Run(Check));
         Add("surge-sea", 20, () => DisastersTests.Weather.SurgeSeaTests.Run(Check));
+        Add("tsunami-event", 30, () => DisastersTests.TsunamiEventTests.Run(Check));
+        Add("tsunami-escape", 20, () => DisastersTests.TsunamiEscapeTests.Run(Check));
         Add("float", 15, () => DisastersTests.FloatTests.Run(Check));
         Add("climbout", 1, () => DisastersTests.Weather.ClimbOutTests.Run(Check));
         Add("mess", 5, () => DisastersTests.MessTests.Run(Check));
