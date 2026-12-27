@@ -175,9 +175,11 @@ namespace DisastersSelfTest
                 yield return Wait(2f);
                 var sand = TsuSand();
                 yield return Teleport(sand + Vector3.up);
-                yield return Wait(5f);
+                var loaded = new Outcome();
+                yield return Until(() => Wet.Guard.Loaded(sand), 30f, loaded);
                 var alive = new Outcome();
                 yield return Until(() => Character() && !Character().IsDead(), 30f, alive);
+                Info($"DATA {id} on the sand {sand:F1}: loaded {loaded.Ok}, player at {Character().GetPlayerPosition():F1}");
                 bool summoned = FloodEvent.SummonTsunami(Presser, TsunamiSize.Beach, TsuSeed);
                 Check($"{id} a beach tsunami is summoned", summoned, FloodEvent.LastRefusal ?? "");
                 if (!summoned) yield break;
@@ -187,14 +189,27 @@ namespace DisastersSelfTest
                 Check($"{id} the tsunami runs", plan != null && plan.Size == TsunamiSize.Beach, FloodEvent.Debug());
                 if (plan == null) yield break;
                 bool Over() => FloodEvent.Run != run || run.Stopped != FloodStop.None;
-                var met = new Outcome();
-                yield return Until(() => Over() || ModSea.LevelAt(sand.x, sand.z) > sand.y + 0.3, 240f, met);
-                Check($"{id} the front passes the shore", met.Ok && !Over() && run.Phase < FloodPhase.Streets,
-                      $"at age {run.Age:F0}, sand {sand.y:F1}, water {ModSea.LevelAt(sand.x, sand.z):F1}, {FloodEvent.Debug()}");
+                // Held on the sand until the front has him: left alone he can be somewhere else two minutes later, and the
+                // front only reaches who stands in its way.
                 uint player = PlayerAt(0).NetworkId;
-                var reached = new Outcome();
-                yield return Until(() => Over() || TsunamiFront.Reached(player), 10f, reached);
-                Check($"{id} the front knocks the player down", TsunamiFront.Reached(player), $"{TsunamiFront.Count} knocked");
+                bool met = false;
+                float began = Time.time, metAt = 0f;
+                while (!Over() && Time.time - began < 240f && !(met && (TsunamiFront.Reached(player) || Time.time - metAt > 10f)))
+                {
+                    var one = Character();
+                    if (one && !one.IsDead() && !TsunamiFront.Reached(player))
+                        one.SetPlayerPositionAndRotation(sand + Vector3.up * 1.5f, one.GetPlayerRotation(), true);
+                    if (!met && run.Phase < FloodPhase.Streets && ModSea.LevelAt(sand.x, sand.z) > sand.y + 0.3)
+                    {
+                        met = true;
+                        metAt = Time.time;
+                    }
+                    yield return new WaitForFixedUpdate();
+                }
+                Check($"{id} the front passes the shore", met && !Over(),
+                      $"at age {run.Age:F0}, sand {sand.y:F1}, water {ModSea.LevelAt(sand.x, sand.z):F1}, {FloodEvent.Debug()}");
+                Check($"{id} the front knocks the player down", TsunamiFront.Reached(player),
+                      $"{TsunamiFront.Count} knocked, player at {(Character() ? Character().GetPlayerPosition().ToString("F1") : "none")}");
                 yield return F4Shot($"{id}-tsunami", sand + new Vector3(0f, 30f, 60f), sand);
                 var high = new Outcome();
                 yield return Until(() => Over() || run.Phase >= FloodPhase.High, 300f, high);
