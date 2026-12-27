@@ -80,7 +80,7 @@ namespace DisastersSelfTest
                     continue;
                 }
                 if (float.IsNaN(one.Near)) one.Near = TsuNearest(com);
-                if (double.IsNaN(one.Up) && ModSea.Depth(com.x, com.z) > 3 && Math.Abs(com.y - ModSea.Surface(com.x, com.z)) <= 3) one.Up = age;
+                if (double.IsNaN(one.Up) && ModSea.Depth(com.x, com.z) > 20 && Math.Abs(com.y - ModSea.Surface(com.x, com.z)) <= 3) one.Up = age;
             }
         }
 
@@ -638,29 +638,17 @@ namespace DisastersSelfTest
             _tsuHear = false;
             Check("tsunami ends with the sea flat", over.Ok && Math.Abs(ModSea.Level - Sea.Flat) < 0.01 && !ModSea.SurgeLive,
                   $"level {ModSea.Level:F2}, {FloodEvent.Debug()}");
-            // What somebody stood by or looked at goes home with the clean-up, as after a flood.
+            // What somebody stood by or looked at goes home with the clean-up, as after a flood. A player the run left beside the
+            // car would keep it: both stand off first, near enough for its part to stay loaded.
+            if (_tsuCar)
+                Info($"DATA tsunami car before the clean-up: at {_tsuCar.transform.position:F1}, home {carAt:F1}, a player {TsuNearest(_tsuCar.transform.position):F0} m from it, "
+                     + $"due {Wet.Guard.IsDue(_tsuCar.gameObject.GetInstanceID())}");
+            for (int i = 0; i < 2; i++)
+                if (Character(i)) Character(i).SetPlayerPositionAndRotation(carAt + new Vector3(70f + 3f * i, 30f, 0f), Quaternion.Euler(0f, 90f, 0f), true);
+            yield return Wait(5f);
             yield return Tidy("tsunami");
             yield return Wait(5f);
-            if (_tsuCar)
-            {
-                float off = Vector3.Distance(_tsuCar.transform.position, carAt);
-                string said = $"{off:F1} m off with the players where the run left them";
-                if (off > 5f)
-                {
-                    var at = _tsuCar.transform.position;
-                    Info($"DATA tsunami car not home: at {at:F1}, home {carAt:F1}, a player {TsuNearest(at):F0} m from it and {TsuNearest(carAt):F0} m from home, "
-                         + $"in view {MessInView(at)}/{MessInView(carAt)}, due {Wet.Guard.IsDue(_tsuCar.gameObject.GetInstanceID())}, part loaded {Wet.Guard.Loaded(at)}");
-                    // Out of the clean-up's way, and near enough for both parts to stay loaded.
-                    for (int i = 0; i < 2; i++)
-                        if (Character(i)) Character(i).SetPlayerPositionAndRotation(carAt + new Vector3(70f + 3f * i, 30f, 0f), Quaternion.Euler(0f, 90f, 0f), true);
-                    yield return Wait(5f);
-                    yield return Tidy("tsunami");
-                    yield return Wait(5f);
-                    off = _tsuCar ? Vector3.Distance(_tsuCar.transform.position, carAt) : float.NaN;
-                    said += $", {off:F1} m with both 70 m away";
-                }
-                Check("tsunami the car is home", off <= 5f, said);
-            }
+            if (_tsuCar) Check("tsunami the car is home", Vector3.Distance(_tsuCar.transform.position, carAt) <= 5f, $"{Vector3.Distance(_tsuCar.transform.position, carAt):F1} m off");
             if (_tsuBoat) Check("tsunami the boat is home", Vector3.Distance(_tsuBoat.transform.position, boatAt) <= 5f, $"{Vector3.Distance(_tsuBoat.transform.position, boatAt):F1} m off");
             Check("tsunami few props are lost", FewLost(lost), $"{Wet.Guard.Lost - lost} lost, {Wet.Guard.LostOwn} of a player's own");
         }
