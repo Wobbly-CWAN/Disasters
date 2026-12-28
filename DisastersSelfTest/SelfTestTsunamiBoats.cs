@@ -257,7 +257,11 @@ namespace DisastersSelfTest
             if (!_tsuBumper) Check(rises, false, "no bumper boat");
             else if (_tsuPoolMost <= _tsuBumperFrom.y - 0.3 + 1) Skip(rises, $"the water over the pool got to {_tsuPoolMost:F1} only");
             else Check(rises, Math.Abs(_tsuPoolRise) <= 1, $"{_tsuPoolRise:F2} m over the water, the water over the pool up to {_tsuPoolMost:F1}");
+        }
 
+        // The street's limits, asked at the end: the watch runs until the sea is flat.
+        private void TsuStreetChecks()
+        {
             foreach (var thing in _tsuThings)
             {
                 string name = $"tsunami the {thing.Name} is taken over {thing.Least:F0} m";
@@ -278,10 +282,11 @@ namespace DisastersSelfTest
         // After the put-back: the things home, the bumper boat floating in its pool and good to drive.
         private IEnumerator TsuBoatsHome()
         {
+            TsuStreetChecks();
             foreach (var thing in _tsuThings)
                 if (thing.Body) Check($"tsunami the {thing.Name} is home", Vector3.Distance(thing.At, thing.From) <= 5f, $"{Vector3.Distance(thing.At, thing.From):F1} m off");
-            Check("tsunami no bumper boat is still held 30 s after the sea is flat", Disasters.Weather.WaveBoats.All.All(b => !b.Pooled),
-                  string.Join(", ", Disasters.Weather.WaveBoats.All.Where(b => b.Pooled).Select(b => b.Vehicle.name)));
+            var held = Disasters.Weather.WaveBoats.All.Where(b => b.Handed && b.Vehicle).ToList();
+            Check("tsunami no boat is still held 30 s after the sea is flat", held.Count == 0, string.Join(", ", held.Select(b => b.Vehicle.name)));
             const string home = "tsunami the bumper boat is back in its pool, within 2 m of its start";
             if (!_tsuBumper) { Check(home, false, "gone"); yield break; }
             Character().SetPlayerPositionAndRotation(_tsuBumperFrom + new Vector3(0f, 2f, 0f), Character().GetPlayerRotation(), true);
