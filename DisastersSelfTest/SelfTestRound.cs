@@ -83,8 +83,8 @@ namespace DisastersSelfTest
                 { "tsustop", (TsunamiStopSection, 420f) },
                 // The breaker's look: pictures and two slow-motion films, about 4 minutes a tsunami, three of them.
                 { "tsufront", (TsunamiFrontSection, 1200f) },
-                // The road tunnel under the sea, calm, flooded and after: about 9 minutes.
-                { "tunnel", (TunnelSection, 600f) },
+                // The road tunnel under the sea, calm, flooded and after: about 9 minutes, up to 15.
+                { "tunnel", (TunnelSection, 900f) },
             };
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();

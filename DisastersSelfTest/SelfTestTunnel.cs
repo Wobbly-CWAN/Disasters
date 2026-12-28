@@ -74,6 +74,7 @@ namespace DisastersSelfTest
                 _pedal = null;
                 Disasters.Weather.Tuning.WaveNow = 0;
                 Disasters.Weather.Tuning.WaveTime = time;
+                if (Disasters.Tuning.TsunamiSea != 48 || Disasters.Tuning.TsunamiLand != 20) TunnelSpeeds(48, 20);
                 if (FloodEvent.Live || Wet.HighWater.On) Engine.StopAll();
                 TsuUnkeep();
                 foreach (var one in made)
@@ -208,9 +209,19 @@ namespace DisastersSelfTest
             Check("tunnel T5 Stop all ends it", over.Ok, FloodEvent.Debug());
         }
 
+        private void TunnelSpeeds(int sea, int land)
+        {
+            var replies = new List<string>();
+            foreach (var line in new[] { $"config disasters tsunamisea {sea}", $"config disasters tsunamiland {land}" })
+                ModConsole.Execute(this, Presser, line, (text, error) => replies.Add((error ? "ERROR " : "") + text));
+            Info($"DATA tunnel speeds set {sea} / {land}, now {Disasters.Tuning.TsunamiSea} / {Disasters.Tuning.TsunamiLand}: {string.Join(" | ", replies)}");
+        }
+
         // T7: Stop all as the front reaches land, then the south picture and the car again.
         private IEnumerator TunnelTsunami(List<Tracked> made)
         {
+            // Its speeds are read as it is ordered: set before, and set back while it runs.
+            TunnelSpeeds(36, 15);
             int begun = FloodEvent.Begun;
             FloodEvent.SummonTsunami(Presser, TsunamiSize.City, TsuSeed);
             var started = new Outcome();
@@ -218,6 +229,12 @@ namespace DisastersSelfTest
             Check("tunnel T7 a tsunami begins", started.Ok, FloodEvent.Debug());
             if (!started.Ok) yield break;
             var plan = TsuPlan;
+            var maps = new Outcome();
+            yield return Until(() => ModSea.SurgeReady && Sea.Built != null, 30f, maps);
+            Check("tunnel T7 the wave runs at the settings' speeds", maps.Ok && Sea.Built.Map.Open == 36 && Sea.Built.Map.Land == 15, ModSea.SurgeSpeeds);
+            TunnelSpeeds(48, 20);
+            yield return Wait(1f);
+            Check("tunnel T7 a wave under way keeps its speed", Sea.Built != null && Sea.Built.Map.Open == 36, ModSea.SurgeSpeeds);
             yield return TsuAge("the shore", () => plan.Launch + plan.Shore, 200f);
             Engine.StopAll();
             var over = new Outcome();

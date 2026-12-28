@@ -139,7 +139,7 @@ namespace DisastersSelfTest
                 var look = road - d * 60f + Vector3.down * 5f;
                 views.Add(new TsfView { Name = "street", Eye = road, Look = road - d * 60f, At = Comes(road, 70f), Apart = 0.5f });
                 views.Add(new TsfView { Name = "street-above", Eye = above, Look = look, At = Comes(road, 70f), Apart = 0.5f });
-                views.Add(new TsfView { Name = "film-above", Eye = above, Look = look, At = Comes(road, 160f), End = Comes(road, 100f) });
+                views.Add(new TsfView { Name = "film-above", Eye = above, Look = look, At = Comes(road, 160f), End = Comes(road, 60f) });
             }
             return views;
         }
