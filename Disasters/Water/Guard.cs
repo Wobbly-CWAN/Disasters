@@ -34,6 +34,8 @@ namespace Disasters.Water
             internal bool Worlds;
             /// <summary>A vehicle that doesn't sink: never moved.</summary>
             internal bool Boat;
+            /// <summary>A bumper boat: at home in its pool.</summary>
+            internal bool Pooled;
             /// <summary>It was first seen with solid ground under it.</summary>
             internal bool Stood;
             /// <summary>Waiting: seconds it has lain still, and how often it was moved.</summary>
@@ -141,7 +143,7 @@ namespace Disasters.Water
         {
             foreach (var r in Records)
             {
-                if (r.Care != GuardRules.Care.Movable || !r.Present || r.Boat || !r.Main || r.Stilled.Count > 0) continue;
+                if (r.Care != GuardRules.Care.Movable || !r.Present || r.Boat || r.Pooled || !r.Main || r.Stilled.Count > 0) continue;
                 if (r.Owner && ObjectCatch.Holding(r.Owner.GetInstanceID()) || r.Car && ObjectCatch.Carrying(r.Car)) continue;
                 into.Add(new Candidate { Id = r.At.gameObject.GetInstanceID(), Body = r.Main, Car = r.Car });
             }
@@ -365,6 +367,9 @@ namespace Disasters.Water
             record.Boat = movement && !movement.ShouldDestroyWhenUnderWaterTooLong();
             // A boat stays where it floats, whatever it was judged to be.
             if (record.Boat) record.Care = GuardRules.Care.Guarded;
+            // The waves float a bumper boat; after them it goes back to its pool.
+            record.Pooled = car && car.GetComponent<PlayerBumperBoat>();
+            if (record.Pooled) record.Care = GuardRules.Care.Movable;
             record.Owner = top.GetComponent<WorldDynamicObject>();
             var up = record.At.parent;
             var carrier = up ? up.GetComponentInParent<HawkNetworkBehaviour>() : null;
@@ -987,9 +992,9 @@ namespace Disasters.Water
                 if (goes(r, spot)) Going.Add((r, spot));
                 else { all = false; Later.Add((r, spot)); }
             }, Failed);
-            // Things first: they take no room.
-            PutBackRules.Each(Going, one => { if (!one.R.Car) Move(one.R, one.Spot); }, (one, e) => Failed(one.R, e));
-            Going.RemoveAll(one => !one.R.Car);
+            // Things first: they take no room. A bumper boat's place is in its pool, not a parking spot.
+            PutBackRules.Each(Going, one => { if (!one.R.Car || one.R.Pooled) Move(one.R, one.Spot); }, (one, e) => Failed(one.R, e));
+            Going.RemoveAll(one => !one.R.Car || one.R.Pooled);
             if (Going.Count == 0) return all;
             try { if (!Park()) all = false; }
             catch (Exception e) { Tell("parking", e); }
@@ -1388,7 +1393,7 @@ namespace Disasters.Water
             if (r.Loose && r.Start.y < GuardRules.Flat) return;
             var spot = Spot(r);
             if (!r.Facts.Owned && Doubled(r)) return;
-            if (r.Car) Dock(r, spot);
+            if (r.Car && !r.Pooled) Dock(r, spot);
             else if (Reach(r, spot)) Move(r, spot);
         }
 
@@ -1406,9 +1411,9 @@ namespace Disasters.Water
         {
             var start = r.Start;
             bool car = r.Car;
-            double? ground = r.Stood ? null : Below(r.At, start, Deep, GuardRules.Low(car));
+            double? ground = r.Stood || r.Pooled ? null : Below(r.At, start, Deep, GuardRules.Low(car));
             var spot = GuardRules.Spot(car, new SafeGround.Stop(start.x, start.y, start.z), r.Stood, ground,
-                                       GuardRules.NearStop(start.x, start.z));
+                                       GuardRules.NearStop(start.x, start.z), r.Pooled);
             return new Vector3((float)spot.X, (float)spot.Y, (float)spot.Z);
         }
 
@@ -1433,6 +1438,8 @@ namespace Disasters.Water
             if (r.Car) Floaters.Unweigh(r.At.gameObject.GetInstanceID());
             Release(r);
             Set(r.At, to, r.Turn);
+            // Parked again, as it was.
+            if (r.Pooled && !Candidates.Occupied(r.Car)) r.Car.SetIsOptimized(true);
             var stop = GuardRules.NearStop(r.Start.x, r.Start.z);
             if (r.Facts.Owned && to.x == (float)stop.X && to.z == (float)stop.Z)
                 Plugin.Write.LogInfo($"high water: '{r.Name}', a player's, was put by the bus stop at {to.ToString("F0")}");
@@ -1601,7 +1608,7 @@ namespace Disasters.Water
                 return;
             }
             var spot = Spot(r);
-            if (r.Car)
+            if (r.Car && !r.Pooled)
             {
                 // No room isn't a try: it waits on the list until there is some.
                 if (!Dock(r, spot)) return;

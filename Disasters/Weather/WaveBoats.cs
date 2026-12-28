@@ -50,6 +50,9 @@ namespace Disasters.Weather
             internal V3 Spin;
             internal bool Faced;
             internal float OverFor;
+            /// <summary>A bumper boat, on its pool's own water until the sea stands over that: the water's height.</summary>
+            internal bool Pooled;
+            internal double PoolWater;
             internal double Centre;
             /// <summary>How far over the water its centre floats, from the hull's shape and weight.</summary>
             internal double Ride;
@@ -245,8 +248,13 @@ namespace Disasters.Weather
                 foreach (var vehicle in ModInterop.Items<PlayerVehicle>(manager.GetVehicles()))
                 {
                     if (!vehicle || !vehicle.gameObject.activeInHierarchy) continue;
-                    bool plane = !vehicle.GetComponent<PlayerBoatMovement>();
-                    if (plane && !vehicle.GetComponent<PlayerSeaPlaneMovement>()) continue;
+                    bool plane = !vehicle.GetComponent<PlayerBoatMovement>(), pooled = false;
+                    if (plane && !vehicle.GetComponent<PlayerSeaPlaneMovement>())
+                    {
+                        if (!vehicle.GetComponent<PlayerBumperBoat>()) continue;
+                        plane = false;
+                        pooled = true;
+                    }
                     var body = vehicle.GetComponent<Rigidbody>();
                     if (!body || body.isKinematic) continue;
                     int id = vehicle.GetInstanceID();
@@ -255,6 +263,8 @@ namespace Disasters.Weather
                     // One flown far up, or parked on land, is left alone.
                     var place = body.position;
                     if (plane && !PlaneRules.Near(held, place.y - Sea.LevelAt(place.x, place.z, Sea.StepTime), Sea.Depth(place.x, place.z))) continue;
+                    // A bumper boat is the pool's until the sea covers that, and again once it no longer does.
+                    if (pooled && (held ? Drained(Held[id], place) : !Covered(PoolOf(vehicle, place), place))) continue;
                     // With nobody to measure from, what is held stays held; the world's end lets it go.
                     float distance = held && Players.Count == 0 ? 0f : Distance(body.position);
                     if (distance <= (held ? Keep : Take)) Found.Add((distance, vehicle));
@@ -277,6 +287,23 @@ namespace Disasters.Weather
                 if (!Held.ContainsKey(vehicle.GetInstanceID())) Wake(vehicle);
         }
 
+        // The height of the water a bumper boat floats on. Parked, its floats are off and know of none: then by where it lies.
+        private static double PoolOf(PlayerVehicle vehicle, Vector3 at)
+        {
+            foreach (var part in vehicle.GetComponentsInChildren<WaterObject>())
+            {
+                var water = part ? part.CurrentWaterDataProvider : null;
+                // The sea's own, at its level, is no pool.
+                if (water && Math.Abs(water.transform.position.y - Sea.Level) > 0.5) return water.transform.position.y;
+            }
+            return at.y - 0.3;
+        }
+
+        private static bool Covered(double pool, Vector3 at) => Sea.LevelAt(at.x, at.z, Sea.StepTime) > pool + Sea.Covers;
+
+        // The sea is under its pool's water again, or it drifted off and lies where no water is.
+        private static bool Drained(Boat boat, Vector3 at) => !Covered(boat.PoolWater, at) || Sea.Depth(at.x, at.z) <= 0;
+
         // Our own handle: the rest of the mod keeps one book per vehicle, and would give ours back.
         private static void Wake(PlayerVehicle vehicle)
         {
@@ -292,6 +319,8 @@ namespace Disasters.Weather
                 Movement = vehicle.GetComponent<PlayerBoatMovement>(), Plane = vehicle.GetComponent<PlayerSeaPlaneMovement>(), Body = vehicle.GetComponent<Rigidbody>(), Frame = Time.frameCount,
             };
             boat.BodyId = boat.Body.GetInstanceID();
+            boat.Pooled = vehicle.GetComponent<PlayerBumperBoat>();
+            if (boat.Pooled) boat.PoolWater = PoolOf(vehicle, boat.Body.position);
             Held[boat.Id] = boat;
             VehicleWake.WakeNear(vehicle);
             vehicle.AddNotAllowedOptimizationHandle(_handle);
@@ -303,7 +332,9 @@ namespace Disasters.Weather
         {
             boat.Floats = boat.Vehicle.GetComponentsInChildren<WaterObject>();
             boat.Main = boat.Movement ? boat.Movement.mainWaterObject : boat.Floats.Length > 0 ? boat.Floats[0] : null;
-            if (boat.Main && SeaWater.Elsewhere(boat.Main.CurrentWaterDataProvider))
+            var pool = boat.Pooled && boat.Main ? boat.Main.CurrentWaterDataProvider : null;
+            if (pool && Math.Abs(pool.transform.position.y - Sea.Level) > 0.5) boat.PoolWater = pool.transform.position.y;
+            if (boat.Main && SeaWater.Elsewhere(boat.Main.CurrentWaterDataProvider, boat.Body.position))
             {
                 Refuse(boat, Time.fixedTime);
                 return;
@@ -392,7 +423,7 @@ namespace Disasters.Weather
                 boat.Vehicle.SetIsOptimized(false);
                 MainOff++;
             }
-            if (!SeaWater.Keep(boat.Floats, boat.Water, out int back))
+            if (!SeaWater.Keep(boat.Floats, boat.Water, com, out int back))
             {
                 Refuse(boat, now);
                 return;
@@ -484,7 +515,9 @@ namespace Disasters.Weather
             }
             if (!wet) return;
             // The game brakes a boat against standing water; this water moves.
-            var drag = new Vector3((float)mean.X, (float)mean.Y, (float)Math.Min(mean.Z, sea.CrestSpeed)) * body.drag;
+            var drag = new Vector3((float)mean.X, (float)mean.Y, (float)Math.Min(mean.Z, sea.CrestSpeed))
+                       // A bumper boat has no drag of its own.
+                       * (boat.Pooled ? Mathf.Max(body.drag, 0.8f) : body.drag);
             if (!boat.Moored)
             {
                 body.AddForce(drag, ForceMode.Acceleration);
@@ -594,6 +627,8 @@ namespace Disasters.Weather
 
         private static void Moor(Boat boat, bool aboard, double tilt, float now, float step, bool claimed, bool floating)
         {
+            // A bumper boat has no anchor.
+            if (boat.Pooled) return;
             bool fell = false;
             if (aboard)
             {

@@ -14,8 +14,10 @@ namespace Disasters.Weather
         private static WaveWater _water;
 #endif
 
-        /// <summary>Water that isn't at the sea's level, a pond or a pool: the sea's waves have no business there.</summary>
-        internal static bool Elsewhere(WaterDataProvider water) => water && Mathf.Abs(water.transform.position.y - (float)Sea.Level) > 0.5f;
+        /// <summary>Water that isn't at the sea's level, a pond or a pool, and that the sea doesn't cover at
+        /// <paramref name="at"/>: the sea's waves have no business there.</summary>
+        internal static bool Elsewhere(WaterDataProvider water, Vector3 at) =>
+            water && Sea.Elsewhere(water.transform.position.y, at.x, at.z, Sea.StepTime);
 
         /// <summary>Game Pass: one of its own for each thing, a flat water the holder moves to the surface every step.</summary>
         internal static WaterDataProvider Make()
@@ -41,13 +43,13 @@ namespace Disasters.Weather
         /// <summary>The sea's own comes back whenever something leaves the water and falls in: ours goes last again.</summary>
         /// <param name="back">How many had another over ours.</param>
         /// <returns>False where a float is in some other water.</returns>
-        internal static bool Keep(WaterObject[] floats, WaterDataProvider water, out int back)
+        internal static bool Keep(WaterObject[] floats, WaterDataProvider water, Vector3 at, out int back)
         {
             back = 0;
             foreach (var part in floats)
             {
                 if (!part || !part.enabled || part.CurrentWaterDataProvider == water) continue;
-                if (Elsewhere(part.CurrentWaterDataProvider)) return false;
+                if (Elsewhere(part.CurrentWaterDataProvider, at)) return false;
                 if (part.CurrentWaterDataProvider) back++;
                 part.OnExitWaterDataProvider(water);
                 part.OnEnterWaterDataProvider(water);

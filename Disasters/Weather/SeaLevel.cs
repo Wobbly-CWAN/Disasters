@@ -165,6 +165,14 @@ namespace Disasters.Weather
             }
         }
 
+        /// <summary>The sea stands over a pond or a pool once it is this far over its water, m.</summary>
+        internal const double Covers = 0.3;
+
+        /// <summary>Water at this height that isn't the sea's to move: not at the sea's level, a pond or a pool, and the sea
+        /// doesn't stand over it at the place.</summary>
+        internal static bool Elsewhere(double water, double x, double z, double t) =>
+            Math.Abs(water - Level) > 0.5 && !(LevelAt(x, z, t) > water + Covers);
+
         /// <summary>The surface at a place and time, the storm's waves aside.</summary>
         internal static double LevelAt(double x, double z, double t)
         {

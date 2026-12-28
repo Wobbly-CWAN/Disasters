@@ -130,8 +130,11 @@ namespace Disasters.Water
         /// else by the bus stop. Never under <see cref="Low"/>.</summary>
         /// <param name="ground">The ground's height under the start; null for none.</param>
         /// <param name="stop">The stop <see cref="NearStop"/> gives for the start.</param>
-        internal static SafeGround.Stop Spot(bool car, SafeGround.Stop start, bool stood, double? ground, SafeGround.Stop stop)
+        internal static SafeGround.Stop Spot(bool car, SafeGround.Stop start, bool stood, double? ground, SafeGround.Stop stop,
+                                             bool pooled = false)
         {
+            // A bumper boat's home is in its pool, whatever lies under it.
+            if (pooled) return start;
             if (stood && start.Y >= Low(car)) return start;
             if (ground >= Low(car)) return new SafeGround.Stop(start.X, ground.Value + Over, start.Z);
             return new SafeGround.Stop(stop.X, stop.Y + Over, stop.Z);

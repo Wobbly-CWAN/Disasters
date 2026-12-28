@@ -70,7 +70,7 @@ namespace Disasters.Weather
             if (at.y < surface + 1)
                 foreach (var part in thing.Floats)
                     if (part) part.enabled = true;
-            if (!SeaWater.Keep(thing.Floats, thing.Water, out _)) return false;
+            if (!SeaWater.Keep(thing.Floats, thing.Water, at, out _)) return false;
             if (at.y >= surface || body.isKinematic || thing.Object.HasGrabbers() || ModPhysics.IsClaimed(body)) return true;
             var speed = body.velocity;
             var flow = BoatRules.Flow(water, surface - at.y, sea.Height, sea.CrestSpeed, speed.z) + Sea.Sweep(at.x, at.z);
@@ -113,7 +113,7 @@ namespace Disasters.Weather
                     else
                     {
                         floats = thing.GetComponentsInChildren<WaterObject>();
-                        if (floats.Length == 0 || InOtherWater(floats)) continue;
+                        if (floats.Length == 0 || InOtherWater(floats, at)) continue;
                     }
                     Found.Add((away, id));
                     Seen[id] = (thing, body, floats);
@@ -128,10 +128,10 @@ namespace Disasters.Weather
                 if (!Held.ContainsKey(id)) Take(id);
         }
 
-        private static bool InOtherWater(WaterObject[] floats)
+        private static bool InOtherWater(WaterObject[] floats, Vector3 at)
         {
             foreach (var part in floats)
-                if (part && SeaWater.Elsewhere(part.CurrentWaterDataProvider)) return true;
+                if (part && SeaWater.Elsewhere(part.CurrentWaterDataProvider, at)) return true;
             return false;
         }
 

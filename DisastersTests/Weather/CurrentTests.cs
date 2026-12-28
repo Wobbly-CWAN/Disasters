@@ -39,6 +39,34 @@ internal static class CurrentTests
         check("B951 a slow flood's current leaves the boats alone, a tsunami's takes them", still.Length == 0 && swept.X == 1 && swept.Z == 2,
               $"{still.Length} then {swept.X},{swept.Z}");
 
+        WaveField.Set(12, 1);
+        var odd = new System.Collections.Generic.List<string>();
+        void Want(string what, double level, double water, double x, double z, bool elsewhere)
+        {
+            Sea.SurgeDrop();
+            Sea.SetLevel(level);
+            if (Sea.Elsewhere(water, x, z, now) != elsewhere) odd.Add(what);
+        }
+        Want("a pool over the flat sea, in a storm", Sea.Flat, 40, -430, -435, true);
+        Want("a pool over the drawn back sea", -1.5, 40, -430, -435, true);
+        Want("a pool under the sea", 41, 40, -430, -435, false);
+        Want("the sea's own", Sea.Flat, Sea.Flat, 0, -1200, false);
+        Want("the sea's own, raised", 41, 41, 0, -1200, false);
+        // And under a surge's water, 20 s after the front.
+        Sea.SetLevel(-1.5);
+        Sea.SurgeBuild(Sea.SurgeOrder(), surge.From, surge.Top);
+        Sea.SurgeTime(surge.Arrival(-283.6, -212.5) + 20, 1, now);
+        if (Sea.Elsewhere(40, -283.6, -212.5, now)) odd.Add("a pool under a surge");
+        check("B955 only water at another level that the sea doesn't cover is left alone", odd.Count == 0,
+              odd.Count == 0 ? "six cases" : string.Join(", ", odd));
+
+        var start = new Disasters.Water.SafeGround.Stop(-432.9, 39.47, -437.1);
+        var stop = new Disasters.Water.SafeGround.Stop(0, 41, 0);
+        var home = Disasters.Water.GuardRules.Spot(true, start, false, null, stop, true);
+        var car = Disasters.Water.GuardRules.Spot(true, start, false, null, stop);
+        check("B956 a bumper boat goes home to its start, whatever lies under it", home.X == start.X && home.Y == start.Y && home.Z == start.Z
+              && car.X == stop.X, $"boat {home.X},{home.Y},{home.Z}; a car {car.X},{car.Y},{car.Z}");
+
         var fast = PeopleRules.Capped(new V3(30, -7, 40));
         var slow = PeopleRules.Capped(new V3(3, 9, 4));
         check("B952 a person is taken at most 21 m/s sideways, the water's rise as it is",
