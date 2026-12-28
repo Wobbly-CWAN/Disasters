@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0
+## 0.3.0 (2026-12-28)
 
 - New: tsunamis. Start one from the Disasters menu, in three sizes: Beach (small), City (medium) or Farm (big).
 - The sirens sound and the sea pulls back. Then one giant breaking wave comes in and turns into a flood. Time to run!
