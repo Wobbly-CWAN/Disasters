@@ -586,7 +586,7 @@ namespace Disasters.Weather
                 Sea.At(at.x, at.z, t, null, out var water);
                 double surface = Sea.Level + water.Y;
                 // No water there, or a wall between: they stay at the game's own way out.
-                if (surface - Sea.Ground(at.x, at.z) < 1 || Physics.Linecast(com, new Vector3(at.x, (float)surface + 0.3f, at.z), Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
+                if (surface - Sea.Ground(at.x, at.z) < 1 || Physics.Linecast(com, new Vector3(at.x, (float)surface + 0.3f, at.z), LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain"), QueryTriggerInteraction.Ignore)) continue;
                 at.y = (float)(surface + 0.3);
                 inside[i].SetPlayerPositionAndRotation(at, inside[i].GetPlayerRotation(), true);
             }
