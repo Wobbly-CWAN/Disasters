@@ -185,6 +185,8 @@ namespace Disasters.Weather
 
         /// <summary>The most a boat carried by a surge's front keeps of the front's pace.</summary>
         private const double CarriedPace = 0.4;
+        /// <summary>And never more than this, m/s: what it was with a front of 48 m/s.</summary>
+        private const double CarriedMost = 19;
         private static readonly double CarriedSlope = Math.Tan(30 * Math.PI / 180);
 
         /// <summary>The velocity of a boat that a surge's front carries: it rises with the water, which floats can't follow
@@ -197,7 +199,7 @@ namespace Disasters.Weather
         internal static V3 Carry(V3 velocity, double y, double surface, double ride, in WavePoint water, double dx, double dz,
                                  double pace)
         {
-            double x = velocity.X, z = velocity.Z, over = x * dx + z * dz - CarriedPace * pace;
+            double x = velocity.X, z = velocity.Z, over = x * dx + z * dz - Math.Min(CarriedPace * pace, CarriedMost);
             if (over > 0)
             {
                 x -= over * dx;

@@ -42,8 +42,8 @@ namespace Disasters
             Add(mod, "spout", 0f, 2f, "Water torn up where a tornado stands on water. 0: none." + Live, v => Tuning.Spout = v);
             Add(mod, "rooms", 0f, 1f, "Keep the storm out of buildings. 0 shows it everywhere." + Live, v => Tuning.Rooms = v);
             Add(mod, "objects", 0.3f, 2f, "How many real things all tornados hold together. 1 is 100. More costs frame time." + Live, v => Tuning.Objects = v);
-            Add(mod, "tsunamisea", 26f, 60f, "How fast a tsunami runs over the open sea, in metres a second. 26 is how it was in 0.3.0. From the next tsunami on.", v => Tuning.TsunamiSea = v, 48f);
-            Add(mod, "tsunamiland", 11f, 26f, "The same over land. 11 is how it was in 0.3.0. From the next tsunami on.", v => Tuning.TsunamiLand = v, 20f);
+            Add(mod, "tsunamisea", 26f, 80f, "How fast a tsunami runs over the open sea, in metres a second. 26 is how it was in 0.3.0. From the next tsunami on.", v => Tuning.TsunamiSea = v, 60f);
+            Add(mod, "tsunamiland", 20f, 40f, "The same over level land; uphill it slows down, but never under 14. It was 11 in 0.3.0. From the next tsunami on.", v => Tuning.TsunamiLand = v, 28f);
             // Not on the page: for tests and for trying things out.
             Hidden(mod, "floodtier", -1f, -1f, 3f, "How many things float in a flood: 0 to 3, or -1 by the frame times.", v => Tuning.FloatTier = v);
             Hidden(mod, "floodcurrent", 1f, 0f, 3f, "How strong the flood's current is.", v => Tuning.FloatCurrent = v);

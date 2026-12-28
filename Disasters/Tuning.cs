@@ -36,7 +36,7 @@ namespace Disasters
         /// <summary>How many real things it may hold.</summary>
         internal static double Objects = 1;
         /// <summary>A tsunami's front over the open sea and over land: metres a second, not multipliers.</summary>
-        internal static double TsunamiSea = 48, TsunamiLand = 20;
+        internal static double TsunamiSea = 60, TsunamiLand = 28;
         /// <summary>The flood's floating things: a tier 0 to 3, or -1 by the frame times; the current; the cars' lean.</summary>
         internal static double FloatTier = -1, FloatCurrent = 1, FloatLean = 1;
         /// <summary>What a flood leaves: the number of stains and bits, and how much faster it is cleaned up.</summary>

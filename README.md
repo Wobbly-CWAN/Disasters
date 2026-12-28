@@ -100,7 +100,7 @@ Cars, planes and helicopters lose their drive while they float or are under wate
 
 ## In a tsunami
 
-The sirens sound for half a minute while the sea pulls back. Then it goes quiet, and one giant breaking wave comes in from the south and turns into a flood. You have a bit over a minute and a half until it reaches the shore, so run for high ground.
+The sirens sound for half a minute while the sea pulls back. Then it goes quiet, and one giant breaking wave comes in from the south and turns into a flood. You have a bit over a minute and a half until it reaches the shore, so run for high ground. Once the wave is on land you can't outrun it on foot. In a car on a clear road, maybe.
 
 The wave knocks you down and sweeps you off. You can't drown until the water has got as far as it goes, which leaves time to swim to a roof. Boats ride the wave and can flip.
 
@@ -174,7 +174,7 @@ These are for all your worlds on this PC. Each one for tornados is a multiplier,
 | `props`, `debris` | 0 to 3 | Flying junk and dust. Lower them if your frame rate drops |
 | `objects` | 0.3 to 2 | How many real things they can hold. More costs frame rate |
 | `rooms` | 0 or 1 | 1 keeps dust and funnel out of buildings, 0 shows them everywhere |
-| `tsunamisea`, `tsunamiland` | 26 to 60, 11 to 26 | How fast a tsunami's wave runs over the sea and over land, in metres a second. 48 and 20 |
+| `tsunamisea`, `tsunamiland` | 26 to 80, 20 to 40 | How fast a tsunami's wave runs over the sea and over level land, in metres a second. Uphill it slows down, but never under 14. 60 and 28 |
 
 `config disasters` lists all of them.
 

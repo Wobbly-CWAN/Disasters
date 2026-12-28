@@ -85,6 +85,8 @@ namespace DisastersSelfTest
                 { "tsufront", (TsunamiFrontSection, 1200f) },
                 // The road tunnel under the sea, calm, flooded and after: about 9 minutes, up to 15.
                 { "tunnel", (TunnelSection, 900f) },
+                // The car in the tunnel alone: about 2 minutes.
+                { "tunneldrive", (TunnelDriveSection, 400f) },
             };
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();

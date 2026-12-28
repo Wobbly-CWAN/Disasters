@@ -22,12 +22,12 @@ internal static class SurgeTests
         { 65, 150, 94, 92, 138 }, { 65, 180, 68, 65, 115 }, { 65, 195, 81, 77, 131 }, { 65, 210, 91, 86, 141 }, { 65, 240, 99, 93, 149 },
     };
 
-    // The same at the standard speeds, from scratch/disasters/tsunami/speed/uniform-speed.py.
+    // The same at the standard speeds, from scratch/disasters/speed2/uniform-speed2.py.
     private static readonly double[,] Model =
     {
-        { 47, 150, 61, 59, 88 }, { 47, 180, 46, 45, 75 }, { 47, 195, 54, 51, 84 }, { 47, 210, 59, 56, 89 }, { 47, 240, 63, 60, 94 },
-        { 53, 150, 60, 59, 84 }, { 53, 180, 45, 44, 71 }, { 53, 195, 53, 50, 80 }, { 53, 210, 58, 55, 86 }, { 53, 240, 62, 59, 90 },
-        { 65, 150, 60, 59, 84 }, { 65, 180, 45, 44, 71 }, { 65, 195, 53, 50, 80 }, { 65, 210, 58, 55, 85 }, { 65, 240, 62, 59, 90 },
+        { 47, 150, 52, 51, 73 }, { 47, 180, 41, 39, 62 }, { 47, 195, 46, 45, 69 }, { 47, 210, 51, 48, 73 }, { 47, 240, 54, 51, 77 },
+        { 53, 150, 51, 50, 69 }, { 53, 180, 40, 39, 60 }, { 53, 195, 46, 44, 66 }, { 53, 210, 50, 48, 70 }, { 53, 240, 53, 51, 74 },
+        { 65, 150, 51, 50, 69 }, { 65, 180, 40, 39, 60 }, { 65, 195, 46, 44, 66 }, { 65, 210, 50, 48, 70 }, { 65, 240, 53, 51, 74 },
     };
 
     /// <summary>The checks of what the maps and the formula give.</summary>
@@ -36,9 +36,11 @@ internal static class SurgeTests
         _check = check;
         var ground = Ground();
         if (ground == null) return;
-        AsTheModel(ground, Model, SurgeMap.StandardSea, SurgeMap.StandardLand, "");
-        AsTheModel(ground, OldModel, 26, 11, ", at 0.3.0's speeds");
+        AsTheModel(ground, Model, SurgeMap.StandardSea, SurgeMap.StandardLand, SurgeMap.StandardLeast, "");
+        AsTheModel(ground, OldModel, 26, 11, 4.4, ", at 0.3.0's speeds");
         Sweeps(ground);
+        Outruns(ground, SurgeMap.StandardLand, 0.002);
+        Outruns(ground, 20, 0.01);
         CityWet(ground);
         Smoothness(ground);
         Bounds(ground);
@@ -63,14 +65,14 @@ internal static class SurgeTests
 
     private static int Node(double v) => (int)((v + SurgeGround.Edge) / SurgeGround.Cell);
 
-    private static void AsTheModel(SurgeGround ground, double[,] model, double open, double land, string which)
+    private static void AsTheModel(SurgeGround ground, double[,] model, double open, double land, double least, string which)
     {
         var city = City(ground).ToList();
         double worst = 0;
         var wrong = new List<string>();
         for (int row = 0; row < model.GetLength(0); row++)
         {
-            var surge = new Surge(ground, model[row, 1], model[row, 0], open, land);
+            var surge = new Surge(ground, model[row, 1], model[row, 0], open, land, least);
             var times = city.Where(c => surge.Map.Time[c.K] < 1e8).Select(c => Surge.Lead + surge.Map.Time[c.K]).ToList();
             double[] here = { surge.Shore, times.Min(), times.Max() };
             for (int n = 0; n < 3; n++)
@@ -84,11 +86,40 @@ internal static class SurgeTests
             $"15 cases, off by {worst:F2} s at most" + (wrong.Count == 0 ? "" : ": " + string.Join("; ", wrong)));
     }
 
+    // On foot nobody outruns the front: its own speed over land, from the map's times, against the fastest run there is. The
+    // rest are narrow ridges where two fronts' times are evened together.
+    private static void Outruns(SurgeGround ground, double land, double share)
+    {
+        const double fastest = 11.3;
+        const int side = SurgeGround.Side;
+        int seen = 0, slow = 0;
+        var h = ground.Height;
+        foreach (double top in new[] { 47.0, 65 })
+            foreach (double from in new[] { 150.0, 195, 240 })
+            {
+                var time = new SurgeMap(ground, from, top, SurgeMap.StandardSea, land).Time;
+                for (int i = 1; i < side - 1; i++)
+                    for (int j = 1; j < side - 1; j++)
+                    {
+                        int k = i * side + j;
+                        if (h[k] < 7 || h[k] > top - 0.5 || time[k] >= 1e8) continue;
+                        bool inside = true;
+                        foreach (int d in new[] { 1, -1, side, -side }) inside &= time[k + d] < 1e8 && h[k + d] < top - 0.5;
+                        if (!inside) continue;
+                        double a = (time[k + side] - time[k - side]) / (2 * SurgeGround.Cell), b = (time[k + 1] - time[k - 1]) / (2 * SurgeGround.Cell);
+                        seen++;
+                        if (Math.Sqrt(a * a + b * b) * fastest > 1) slow++;
+                    }
+            }
+        _check($"B947 on foot nobody outruns the front, at {land:F0} m/s over land", seen > 100000 && slow <= share * seen,
+               $"{slow} of {seen} squares under {fastest} m/s ({100.0 * slow / seen:F2} %, {100 * share:F1} allowed)");
+    }
+
     // What pushes stays as slow as it was: the water's speed against the same surge's at 0.3.0's speeds.
     private static void Sweeps(SurgeGround ground)
     {
         var now = new Surge(ground, 195, 50);
-        var was = new Surge(ground, 195, 50, 26, 11);
+        var was = new Surge(ground, 195, 50, 26, 11, 4.4);
         double Most(Surge surge, double x, double z)
         {
             double most = 0, arrives = surge.Arrival(x, z);

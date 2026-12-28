@@ -105,11 +105,15 @@ namespace Disasters.Weather
     {
         internal const double Level = 6.5;
         /// <summary>The front's speed in the open sea and over land, m/s, unless the map is made with others.</summary>
-        internal const double StandardSea = 48, StandardLand = 20;
+        internal const double StandardSea = 60, StandardLand = 28;
+        /// <summary>The slowest it gets over land, uphill too, until it stops: faster than anyone runs (8 m/s, 9.6 at the
+        /// game's low physics precision, 11.3 at most).</summary>
+        internal const double StandardLeast = 14;
         // The speeds the shape of the front line was drawn at: it stays the same at others.
         private const double OldSea = 26, OldLand = 11;
         /// <summary>This map's speeds in the open sea and over land, m/s.</summary>
         internal readonly double Open, Land;
+        private readonly double _least;
         /// <summary>A time no front ever comes; anything near it is a place the wave never reaches.</summary>
         internal const float Never = 1e9f;
         private const float Reached = 1e8f;
@@ -145,7 +149,7 @@ namespace Disasters.Weather
             }
             double w = (top - g) / 12;
             w = w < 0 ? 0 : w > 1 ? 1 : w;
-            return Land * Math.Max(0.4, Math.Sqrt(w));
+            return Math.Max(_least, Land * Math.Sqrt(w));
         }
 
         internal static double Smooth(double a, double b, double v)
@@ -156,10 +160,12 @@ namespace Disasters.Weather
         }
 
         /// <summary><paramref name="from"/> is the side the wave comes from, degrees: 0 from the north, 90 from the east.</summary>
-        internal SurgeMap(SurgeGround ground, double from, double top, double open = StandardSea, double land = StandardLand)
+        internal SurgeMap(SurgeGround ground, double from, double top, double open = StandardSea, double land = StandardLand,
+                          double least = StandardLeast)
         {
             Open = open;
             Land = land;
+            _least = least;
             double a = from * Math.PI / 180;
             Dx = -Math.Sin(a);
             Dz = -Math.Cos(a);

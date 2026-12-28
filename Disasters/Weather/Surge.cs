@@ -60,14 +60,14 @@ namespace Disasters.Weather
         private readonly double _sweepSea, _sweepLand;
 
         internal Surge(SurgeGround ground, double from, double top, double open = SurgeMap.StandardSea,
-                       double land = SurgeMap.StandardLand)
+                       double land = SurgeMap.StandardLand, double least = SurgeMap.StandardLeast)
         {
             _sweepSea = Math.Min(1, 26 / open);
             _sweepLand = Math.Min(1, 11 / land);
             Ground = ground;
             From = from;
             Top = top;
-            Map = new SurgeMap(ground, from, top, open, land);
+            Map = new SurgeMap(ground, from, top, open, land, least);
             Shore = FirstShore(ground);
 
             var covers = new float[SurgeGround.Count];

@@ -3,7 +3,7 @@
 ## 0.3.1
 
 - Fixed: the city tunnel looked flooded in a storm and after a flood, and cars lost their engine in it.
-- Tsunamis run about twice as fast. Go when the sirens sound: once the wave is at the shore it's mostly too late.
+- Tsunamis run about two and a half times as fast. On foot you can't outrun the wave any more, in a car you might. Go when the sirens sound: once it is at the shore it's mostly too late.
 - New fine-tuning: `tsunamisea` and `tsunamiland`, the wave's speed.
 
 ## 0.3.0 (2026-12-28)

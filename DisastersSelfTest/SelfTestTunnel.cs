@@ -74,7 +74,9 @@ namespace DisastersSelfTest
                 _pedal = null;
                 Disasters.Weather.Tuning.WaveNow = 0;
                 Disasters.Weather.Tuning.WaveTime = time;
-                if (Disasters.Tuning.TsunamiSea != 48 || Disasters.Tuning.TsunamiLand != 20) TunnelSpeeds(48, 20);
+                if (Disasters.Tuning.TsunamiSea != Disasters.Weather.SurgeMap.StandardSea || Disasters.Tuning.TsunamiLand != Disasters.Weather.SurgeMap.StandardLand)
+                    TunnelSpeeds((int)Disasters.Weather.SurgeMap.StandardSea, (int)Disasters.Weather.SurgeMap.StandardLand);
+                Leave(0);
                 if (FloodEvent.Live || Wet.HighWater.On) Engine.StopAll();
                 TsuUnkeep();
                 foreach (var one in made)
@@ -128,7 +130,7 @@ namespace DisastersSelfTest
             if (address == null) { Check($"tunnel {step} a plain car to copy", false); yield break; }
             yield return Stand(TunnelRoad - TunnelAlong * 8f);
             int before = made.Count;
-            yield return Spawn(address, TunnelRoad + Vector3.up * 0.5f, made, $"tunnel {step} car");
+            yield return Spawn(address, TunnelRoad + Vector3.up * 0.5f, made, $"tunnel {step} car", asSceneObject: false);
             if (made.Count == before) yield break;
             var car = made[made.Count - 1].Original.GetComponent<PlayerVehicle>();
             car.transform.rotation = Quaternion.LookRotation(TunnelAlong);
@@ -140,6 +142,18 @@ namespace DisastersSelfTest
             yield return Until(() => PlayerAt(0).IsSeated == true, 10f, seated);
             Check($"tunnel {step} the player sits in the car", seated.Ok);
             if (!seated.Ok) yield break;
+            yield return Wait(2f);
+            // The one he sits in: the game may have swapped the car for its own copy as he got in.
+            car = Driven(0);
+            Check($"tunnel {step} the car with the player in it", car, $"{(car ? car.name : "none")}, player at {Character().GetPlayerPosition():F1}");
+            if (!car) { yield return GetOut($"tunnel {step}", 0); yield break; }
+            var body = car.GetComponent<Rigidbody>();
+            var turned = Quaternion.LookRotation(TunnelAlong);
+            body.position = TunnelRoad + Vector3.up * 0.5f;
+            body.rotation = turned;
+            car.transform.SetPositionAndRotation(body.position, turned);
+            body.velocity = body.angularVelocity = Vector3.zero;
+            yield return Wait(1.5f);
             var input = car.GetComponent<PlayerVehicleRoadInput>();
             var from = car.transform.position;
             _pedal = ModPatches.Group(this, "test gas " + (++_groups), g => g.Patch(g.Method(typeof(PlayerVehicleRoadInput), "HandleInput"),
@@ -163,14 +177,71 @@ namespace DisastersSelfTest
             _pedal = null;
             Check($"tunnel {step} the car drives in the tunnel with waves on", car && !stalled && least > 0.5f && !wet && moved > 5f,
                   $"stalled {stalled}, least throttle {least:F1}, in water {wet}, moved {moved:F1} m to {(car ? car.transform.position : Vector3.zero):F1}");
-            if (car && PlayerAt(0).IsSeated == true)
-            {
-                car.GetActionEnterExitInteract().RequestExit(LocalPc(0));
-                yield return Until(() => PlayerAt(0).IsSeated != true, 10f, new Outcome());
-            }
+            yield return GetOut($"tunnel {step}", 0);
             // Out of the way of the next one.
             if (car) Despawn(car.gameObject);
             yield return Wait(1f);
+        }
+
+        // The vehicle a local player sits in, or null.
+        private static PlayerVehicle Driven(int local)
+        {
+            if (PlayerAt(local)?.IsSeated != true) return null;
+            var at = Character(local).GetPlayerPosition();
+            return ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Where(v => v && v.gameObject.activeInHierarchy && Candidates.Occupied(v) && Vector3.Distance(v.transform.position, at) < 15f)
+                .OrderBy(v => (v.transform.position - at).sqrMagnitude).FirstOrDefault();
+        }
+
+        private static void Leave(int local)
+        {
+            var seat = Driven(local);
+            if (seat) seat.GetActionEnterExitInteract().RequestExit(LocalPc(local));
+        }
+
+        // Out of whatever vehicle he is in. Seated, he can't be put elsewhere.
+        private IEnumerator GetOut(string id, int local)
+        {
+            if (PlayerAt(local)?.IsSeated != true) yield break;
+            Leave(local);
+            var stands = new Outcome();
+            yield return Until(() => PlayerAt(local)?.IsSeated != true, 10f, stands);
+            Check($"{id} player {local + 1} is out of his vehicle", stands.Ok);
+        }
+
+        // The car alone, without a picture: waves on, then a drive and a walk in the tunnel. About 2 minutes.
+        private IEnumerator TunnelDriveSection()
+        {
+            yield return F5Setup();
+            double time = Disasters.Weather.Tuning.WaveTime;
+            var made = new List<Tracked>();
+            try
+            {
+                yield return Ready();
+                Disasters.Weather.Tuning.WaveTime = 30;
+                Disasters.Weather.Tuning.WaveNow = 3;
+                TsuKeep(TunnelRoad);
+                yield return Stand(TunnelRoad);
+                yield return Until(TsuLoaded, 60f, new Outcome());
+                var waves = new Outcome();
+                yield return Until(() => Sea.Drawn && Sea.Height >= 2.5, 180f, waves);
+                Check("tunnel drive the waves are up", waves.Ok, $"{Sea.Height:F2} m after {waves.Seconds:F0} s, drawn {Sea.Drawn}");
+                yield return TunnelDrive("drive", made);
+                yield return TunnelWalk("drive");
+                Check("tunnel drive no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+            }
+            finally
+            {
+                _pedal?.Harmony.UnpatchSelf();
+                _pedal = null;
+                Leave(0);
+                Disasters.Weather.Tuning.WaveNow = 0;
+                Disasters.Weather.Tuning.WaveTime = time;
+                TsuUnkeep();
+                foreach (var one in made)
+                    if (one.Original) Despawn(one.Original);
+                RestoreFlood5();
+            }
         }
 
         private IEnumerator TunnelWalk(string step)
@@ -221,7 +292,7 @@ namespace DisastersSelfTest
         private IEnumerator TunnelTsunami(List<Tracked> made)
         {
             // Its speeds are read as it is ordered: set before, and set back while it runs.
-            TunnelSpeeds(36, 15);
+            TunnelSpeeds(50, 24);
             int begun = FloodEvent.Begun;
             FloodEvent.SummonTsunami(Presser, TsunamiSize.City, TsuSeed);
             var started = new Outcome();
@@ -231,10 +302,10 @@ namespace DisastersSelfTest
             var plan = TsuPlan;
             var maps = new Outcome();
             yield return Until(() => ModSea.SurgeReady && Sea.Built != null, 30f, maps);
-            Check("tunnel T7 the wave runs at the settings' speeds", maps.Ok && Sea.Built.Map.Open == 36 && Sea.Built.Map.Land == 15, ModSea.SurgeSpeeds);
-            TunnelSpeeds(48, 20);
+            Check("tunnel T7 the wave runs at the settings' speeds", maps.Ok && Sea.Built.Map.Open == 50 && Sea.Built.Map.Land == 24, ModSea.SurgeSpeeds);
+            TunnelSpeeds((int)Disasters.Weather.SurgeMap.StandardSea, (int)Disasters.Weather.SurgeMap.StandardLand);
             yield return Wait(1f);
-            Check("tunnel T7 a wave under way keeps its speed", Sea.Built != null && Sea.Built.Map.Open == 36, ModSea.SurgeSpeeds);
+            Check("tunnel T7 a wave under way keeps its speed", Sea.Built != null && Sea.Built.Map.Open == 50, ModSea.SurgeSpeeds);
             yield return TsuAge("the shore", () => plan.Launch + plan.Shore, 200f);
             Engine.StopAll();
             var over = new Outcome();

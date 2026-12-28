@@ -15,6 +15,11 @@ namespace Disasters.Weather
         internal const double Up = 1.5;
         /// <summary><see cref="Up"/> while a surge's front passes, so that nobody is left deep under.</summary>
         internal const double UpInFront = 3;
+        /// <summary>The same over the open sea, where the front is higher and faster and there is no ceiling to hit.</summary>
+        internal const double UpInFrontSea = 5;
+
+        /// <summary>The most the water lifts, in g: <paramref name="front"/> while a surge's front passes.</summary>
+        internal static double Most(bool front, double ground) => !front ? Up : ground < 3.5 ? UpInFrontSea : UpInFront;
         /// <summary>The stick's part of walking speed that the water takes back.</summary>
         private const double Slowed = 0.6;
         /// <summary>A boat's dry box reaches this far over the hull's highest point.</summary>

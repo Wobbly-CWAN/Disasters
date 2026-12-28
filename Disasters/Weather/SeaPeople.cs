@@ -295,7 +295,7 @@ namespace Disasters.Weather
             var drift = Sea.DriftAt(at.x, at.z);
             var now = Sea.Surging;
             bool front = now != null && now.Left > 0 && now.Surge.InFront(at.x, at.z, now.At(Sea.StepTime));
-            double most = front ? PeopleRules.UpInFront : PeopleRules.Up;
+            double most = PeopleRules.Most(front, front ? now.Surge.Ground.At(at.x, at.z) : 0);
             for (int i = 0; i < swimmer.Bodies.Length; i++)
             {
                 var body = swimmer.Bodies[i];

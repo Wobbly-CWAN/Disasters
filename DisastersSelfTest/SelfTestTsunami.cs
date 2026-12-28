@@ -59,7 +59,8 @@ namespace DisastersSelfTest
         {
             internal double Before = double.NaN;
             internal readonly List<double> Riding = new List<double>(), After = new List<double>();
-            internal int Held, Steps;
+            // Steps left out because something solid was over it: under a bridge the bridge holds it down, not the sea.
+            internal int Held, Steps, Covered;
             // The height the sea reckoned for it, as last seen held.
             internal double Ride = double.NaN;
 
@@ -73,6 +74,7 @@ namespace DisastersSelfTest
                 if (held != null) Ride = held.Ride;
                 if (since < 0) Before = over;
                 if (since < 2 || since > 20 || ModSea.Depth(com.x, com.z) <= 5) return;
+                if (Physics.Raycast(com, Vector3.up, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) { Covered++; return; }
                 (since <= 12 ? Riding : After).Add(over);
                 Steps++;
                 if (Disasters.Weather.WaveBoats.Of(body) != null) Held++;
@@ -83,10 +85,19 @@ namespace DisastersSelfTest
 
             internal string Line(double normal) =>
                 $"over the water: floats normally {normal:F2} m, reckoned {Ride:F2}, before the front {Before:F2}, riding middle {Middle(Riding):F2} (most {Most(Riding):F2}, {Riding.Count} steps), "
-                + $"after middle {Middle(After):F2} (most {Most(After):F2}, {After.Count} steps), held by the sea {Held} of {Steps} steps";
+                + $"after middle {Middle(After):F2} (most {Most(After):F2}, {After.Count} steps), held by the sea {Held} of {Steps} steps, {Covered} more under something solid";
 
             // By the middle one: the storm's waves lift and drop a boat by a metre and more.
-            internal bool Low(double normal) => Riding.Count > 0 && Math.Abs(Middle(Riding) - normal) <= 1 && (After.Count == 0 || Math.Abs(Middle(After) - normal) <= 1);
+            // Against the height the sea reckons for it: with no player near, the game switches a boat's floats off and it rests
+            // where it was put, so the calm sea's look says nothing. That look counts only where the sea never held it.
+            internal bool Low(double normal)
+            {
+                double right = double.IsNaN(Ride) ? normal : Ride;
+                return Riding.Count > 0 && Math.Abs(Middle(Riding) - right) <= 1 && (After.Count == 0 || Math.Abs(Middle(After) - right) <= 1);
+            }
+
+            // Too few steps in the open to say anything.
+            internal bool Hidden => Covered > 0 && Riding.Count < 100;
         }
 
         private sealed class TsuFloat
@@ -575,6 +586,7 @@ namespace DisastersSelfTest
 
         private IEnumerator TsuPlace(Vector3 street, Vector3 beach)
         {
+            yield return GetOut("tsunami", 0);
             yield return Teleport(street);
             TsuKeep(beach);
             var kept = new Outcome();
@@ -615,6 +627,11 @@ namespace DisastersSelfTest
             var park = TsuCarSpot(beach);
             var deep = new Vector3(beach.x, 7f, z - 4f);
             yield return TsuPlace(F23Street, beach);
+            float off = Flat(Character().GetPlayerPosition() - F23Street);
+            Check("tsunami player 1 stands in the street", off <= 5f && PlayerAt(0).IsSeated != true,
+                  $"{off:F0} m off, at {Character().GetPlayerPosition():F0}, seated {PlayerAt(0).IsSeated}");
+            // Nothing after this means anything with him elsewhere.
+            if (off > 5f) yield break;
             Info($"DATA tsunami places: street {F23Street:F0}, shore {beach:F0}, boat {deep:F0} ({ModSea.Depth(deep.x, deep.z):F1} m deep), north coast {north:F0}");
             var street = new Vector3(F23Street.x, Character().GetCenterFeetPosition().y, F23Street.z);
             var way = new Vector3(10f, 0f, 4f).normalized;
@@ -829,7 +846,9 @@ namespace DisastersSelfTest
             foreach (var one in _tsuFloats)
             {
                 Info($"DATA tsunami {one.Name} {one.Heights.Line(one.Normal)}");
-                Check($"tsunami the {one.Name} rides within 1 m of how it floats", one.Heights.Low(one.Normal), one.Heights.Line(one.Normal));
+                string rides = $"tsunami the {one.Name} rides within 1 m of how it floats";
+                if (one.Heights.Hidden) Skip(rides, "under something solid: " + one.Heights.Line(one.Normal));
+                else Check(rides, one.Heights.Low(one.Normal), one.Heights.Line(one.Normal));
             }
             Check("tsunami debris within 20 s of the front, before the streets", _tsuDebrisAt - _tsuMetAt <= 20 && _tsuDebrisEarly,
                   $"first at {_tsuDebrisAt:F1}, the front at {_tsuMetAt:F1}, before Streets {_tsuDebrisEarly}");
@@ -984,6 +1003,7 @@ namespace DisastersSelfTest
             yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 120f, new Outcome());
             var beach = TsuSand();
             var spot = new Vector3(beach.x, 7f, beach.z - 200f);
+            yield return GetOut("tsunami ride", 0);
             // On a platform with the chunks kept, as the storm sea's tests do: left in open sea the player drowns and the boat
             // is taken away.
             TsuKeep(spot);
@@ -1014,9 +1034,8 @@ namespace DisastersSelfTest
             yield return Wait(3f);
             // The game swaps the boat for its own copy when the driver gets in.
             var here = Character().GetPlayerPosition();
-            boat = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
-                .Where(v => v && v.GetComponent<PlayerBoatMovement>())
-                .OrderBy(v => (v.transform.position - here).sqrMagnitude).FirstOrDefault();
+            boat = Driven(0);
+            if (boat && !boat.GetComponent<PlayerBoatMovement>()) boat = null;
             if (!boat) { Check("tsunami the ride's boat is there once seated", false, $"none near {here:F0}"); yield break; }
             var body = boat.GetComponent<Rigidbody>();
             double normal = 0;
@@ -1095,7 +1114,9 @@ namespace DisastersSelfTest
             // Waves may flip boats: how it rode is data, that it is still there is the check.
             Info($"DATA tsunami ride: {worst:F2} m off the surface at most over {heights.Steps} steps, up {least:F2} at the least, afloat 10 s later {afloat}, front at {front:F1}");
             Check("tsunami the ride's boat is there 20 s after the front", exists, $"there {exists}, front at {front:F1}");
-            Check("tsunami the ride's boat rides no more than 1 m higher than it floats", heights.Low(normal), heights.Line(normal));
+            const string rides = "tsunami the ride's boat rides within 1 m of how it floats";
+            if (heights.Hidden) Skip(rides, "under something solid: " + heights.Line(normal));
+            else Check(rides, heights.Low(normal), heights.Line(normal));
             Engine.StopAll();
             var flat = new Outcome();
             yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On && !ModSea.SurgeLive, 150f, flat);

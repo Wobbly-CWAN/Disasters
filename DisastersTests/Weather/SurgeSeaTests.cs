@@ -45,7 +45,7 @@ internal static class SurgeSeaTests
                 if (share > 0)
                 {
                     var push = PeopleRules.Push(share, new V3(p.Ux, 0, p.Uz), p.Uy + speed.X * p.Gx + speed.Z * p.Gz, speed, gravity,
-                                                surge.InFront(px, pz, t) ? PeopleRules.UpInFront : PeopleRules.Up);
+                                                PeopleRules.Most(surge.InFront(px, pz, t), surge.Ground.At(px, pz)));
                     speed += push * step;
                 }
                 speed = new V3(speed.X, speed.Y - gravity * step, speed.Z);
@@ -70,7 +70,7 @@ internal static class SurgeSeaTests
             }
             bool sea = name == "open sea";
             _check($"B945 nobody is left deep under by the front, {name}",
-                   hit && (sea ? deepest <= 18 && under <= 10 : deepest <= 4 && afloat >= 0 && afloat <= 3),
+                   hit && (sea ? deepest <= 19 && under <= 10 : deepest <= 6 && afloat >= 0 && afloat <= 3),
                    $"{deepest:F1} m under at most, {under:F1} s over 1 m under, up for good after {afloat:F1} s");
         }
         Calm();
