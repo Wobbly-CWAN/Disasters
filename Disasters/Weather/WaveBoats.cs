@@ -584,7 +584,10 @@ namespace Disasters.Weather
             {
                 var at = com + away * (float)(0.5 * boat.Beam + 1.5) + along * (1.5f * (i - 0.5f * (inside.Count - 1)));
                 Sea.At(at.x, at.z, t, null, out var water);
-                at.y = (float)(Sea.Level + water.Y + 0.3);
+                double surface = Sea.Level + water.Y;
+                // No water there, or a wall between: they stay at the game's own way out.
+                if (surface - Sea.Ground(at.x, at.z) < 1 || Physics.Linecast(com, new Vector3(at.x, (float)surface + 0.3f, at.z), Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
+                at.y = (float)(surface + 0.3);
                 inside[i].SetPlayerPositionAndRotation(at, inside[i].GetPlayerRotation(), true);
             }
         }
