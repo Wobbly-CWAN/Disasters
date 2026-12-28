@@ -19,7 +19,7 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        private const string Transport = "795057d1ec4794245bad8e7689a5be19";
+        private const string Transport = "795057d1ec4794245bad8e7689a5be19", Yacht = "4f2e53d663a0bb14e86a0014fe35c15c";
         // One of the theme park's three, at the pool's own height.
         private static readonly Vector3 TsuPool = new Vector3(-432.9f, 39.47f, -437.1f);
 
@@ -63,7 +63,7 @@ namespace DisastersSelfTest
             _tsuUnder = null;
             float z = deep.z;
             for (int i = 0; i < 60 && ModSea.Depth(deep.x, z) <= 8; i++) z -= 3f;
-            var boats = new[] { ("motorboat side-on", MotorBoat, -40f, true), ("motorboat bow-on", MotorBoat, 40f, false), ("transport side-on", Transport, -80f, true) };
+            var boats = new[] { ("motorboat side-on", MotorBoat, -40f, true), ("motorboat bow-on", MotorBoat, 40f, false), ("transport side-on", Transport, -80f, true), ("yacht side-on", Yacht, -120f, true) };
             foreach (var (name, address, x, side) in boats)
             {
                 var at = new Vector3(deep.x + x, 8f, z);
@@ -352,7 +352,14 @@ namespace DisastersSelfTest
                     if (since >= next)
                     {
                         next = since + 0.25;
-                        Info($"DATA tsunami ride driven at {since:F2} s: {Flat(body.velocity):F1} m/s over the ground, {Disasters.Weather.WaveBoats.Of(body)?.SpeedThroughWater ?? double.NaN:F1} through the water, up {up:F2}, seated {seated}");
+                        string swimmer = "";
+                        if (!double.IsNaN(outAt) && !seated && Character(0))
+                        {
+                            var hip = Character(0).GetHipRigidbody().position;
+                            double under = ModSea.Surface(hip.x, hip.z) - hip.y;
+                            swimmer = $", thrown out: {Math.Max(0, under):F1} m under the surface, {Math.Max(0, -under):F1} m over it";
+                        }
+                        Info($"DATA tsunami ride driven at {since:F2} s: {Flat(body.velocity):F1} m/s over the ground, {Disasters.Weather.WaveBoats.Of(body)?.SpeedThroughWater ?? double.NaN:F1} through the water, up {up:F2}, seated {seated}{swimmer}");
                     }
                     upside = up < 0 && seated && double.IsNaN(due) ? upside + Time.fixedDeltaTime : 0;
                     if (upside >= 1.5) due = age;
