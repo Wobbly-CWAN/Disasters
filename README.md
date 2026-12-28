@@ -9,7 +9,7 @@ Tornados, floods, tsunamis and a storm sea for Wobbly Life's island. A tornado d
 - Wobbly Life on Steam, game version 1.2, 1.1, 1.0 or 0.9.6.5
 - BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.5.0 or later. CWAN installs both for you.
 
-Version 0.3.0 was tested in the game on each of these four.
+Version 0.3.1 was tested in the game on each of these four.
 
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
