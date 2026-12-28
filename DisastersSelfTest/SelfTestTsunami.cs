@@ -649,6 +649,7 @@ namespace DisastersSelfTest
             yield return F23Make("tsunami", AircraftAddress(SeaPlane), new Vector3(beach.x + 16f, 7f, z - 4f), "sea plane", t => plane = t);
             if (address != null) yield return F23Make("tsunami", address, park + Vector3.up * 0.5f, "driver's car", t => driven = t);
             made.AddRange(new[] { car, driven, barrel, boat, beached, plane }.Where(t => t != null));
+            yield return TsuBoatsMake(made, deep, street, way);
             yield return Wait(4f);
             _tsuCar = car?.Original ? car.Original.GetComponent<PlayerVehicle>() : null;
             _tsuBoat = boat?.Original ? boat.Original.GetComponent<PlayerVehicle>() : null;
@@ -766,6 +767,7 @@ namespace DisastersSelfTest
             var plan = TsuPlan;
             if (plan == null) { Check("tsunami still runs after 8 s", false, FloodEvent.Debug()); yield break; }
             Check("tsunami the surge's maps are there", ModSea.SurgeReady, FloodEvent.Debug());
+            StartCoroutine(TsuBoatsWatch(plan, _tsuCar));
             Info($"DATA tsunami seed {TsuWest}: from {Sea.Built?.From ?? double.NaN:F0} degrees, {ModSea.SurgeSpeeds}, peak {plan.Peak:F1}, launch {plan.Launch:F0}, shore {plan.Shore:F0}, covered {plan.Covered:F0}; told {string.Join(" | ", F4Told)}");
             Check("tsunami the message is told and says west", F4Told.Contains(TsunamiTexts.Warning(270)), string.Join(" | ", F4Told));
             Check("tsunami the sirens sound at the start", Sirens.Sounding, $"at age {TsuRun.Age:F0}, {Sirens.Debug()}");
@@ -856,6 +858,7 @@ namespace DisastersSelfTest
                 if (one.Heights.Hidden) Skip(rides, "under something solid: " + one.Heights.Line(one.Normal));
                 else Check(rides, one.Heights.Low(one.Normal), one.Heights.Line(one.Normal));
             }
+            TsuBoatsChecks();
             Check("tsunami debris within 20 s of the front, before the streets", _tsuDebrisAt - _tsuMetAt <= 20 && _tsuDebrisEarly,
                   $"first at {_tsuDebrisAt:F1}, the front at {_tsuMetAt:F1}, before Streets {_tsuDebrisEarly}");
             // Single long steps come of a busy PC and of the first search, so a step may take 20 ms, but no more than one call
@@ -911,6 +914,9 @@ namespace DisastersSelfTest
             yield return Tidy("tsunami");
             yield return Wait(5f);
             if (_tsuCar) Check("tsunami the car is home", Vector3.Distance(_tsuCar.transform.position, carAt) <= 5f, $"{Vector3.Distance(_tsuCar.transform.position, carAt):F1} m off");
+            // 30 s after the sea is flat, with the waits above.
+            yield return Wait(20f);
+            yield return TsuBoatsHome();
             if (boat != null)
             {
                 const string lies = "tsunami the boat is there and lies on the water or the ground";
@@ -1105,6 +1111,7 @@ namespace DisastersSelfTest
                 }
             }
             var listen = StartCoroutine(Listen());
+            var drive = StartCoroutine(TsuDriveAt(boat, () => front));
             // The front on the city's east bank, seen from over its streets: it is there before it is at the boat.
             var bank = new Vector3(500f, 41f, -160f);
             double lands = TsuFront(plan, bank);
