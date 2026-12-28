@@ -7,6 +7,8 @@
 - Tsunamis come from the south, the east or the west, and each one runs a bit slower or faster. The warning says where it comes from.
 - New fine-tuning: `tsunamisea` and `tsunamiland`, the wave's speed.
 - Tsunamis roll boats over when they are hit side-on. Whoever is in one that turns over ends up in the water.
+- Big ships heel and stay up.
+- Swimmers at sea are no longer thrown out of a tsunami's crest.
 - A strong current sweeps everything along: out toward the wave before it arrives, inland with it, and back as the water drains.
 - Bumper boats and pool toys float up when a flood covers their pool. The bumper boats go back into it afterwards.
 - New fine-tuning: `tsunamiroll` and `tsunamicurrent`.
