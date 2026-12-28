@@ -32,7 +32,7 @@ internal static class TsunamiPlanTests
             uint seed = (uint)n + 1;
             var size = (TsunamiSize)(n % 3);
             var plan = new TsunamiPlan(seed, size);
-            var surge = new Surge(ground, Surge.Side(seed), plan.Peak);
+            var surge = new Surge(ground, Surge.Side(seed), plan.Peak, plan.SeaSpeed(SurgeMap.StandardSea), plan.LandSpeed(SurgeMap.StandardLand));
             plan.Set(surge.Shore, surge.Covered);
             shore[n] = surge.Shore;
             covered[n] = surge.Covered;
@@ -50,9 +50,50 @@ internal static class TsunamiPlanTests
               $"{seeds} seeds" + (wrong.Count == 0 ? "" : $", {wrong.Count} wrong: " + string.Join("; ", wrong.Take(4))));
         check("B923 from the siren to the shore 85 to 120 s", toShore.All(s => s >= 85 && s <= 120), BySize(toShore));
         check("B923 the hand-over at least 90 s after the shore", handOver.All(s => s >= 90 - 1e-9), $"{handOver.Min():F0} to {handOver.Max():F0} s");
+        Draws(check);
         // A beach one creeps round the island at shallow depth and is only ever summoned: up to 7:00 for it.
         bool Late(double s, int n) => (TsunamiSize)(n % 3) == TsunamiSize.Beach ? s > 420 : s >= 390;
         check("B923 over in under 6:30, a beach one in up to 7:00", !total.Where(Late).Any(), $"{BySize(total)}; {total.Where(Late).Count()} of {seeds} are not; shore {BySize(shore)}; covered {BySize(covered)}");
+    }
+
+    // The sides and the paces of many seeds.
+    private static void Draws(Action<string, bool, string> check)
+    {
+        const int seeds = 30000;
+        var sides = new int[3];
+        double off = 0;
+        var paces = new List<double>[] { new(), new(), new() };
+        bool same = true;
+        for (uint seed = 1; seed <= seeds; seed++)
+        {
+            double side = Surge.Side(seed);
+            int n = Math.Max(0, Math.Min(2, (int)Math.Round(side / 90) - 1));
+            sides[n]++;
+            off = Math.Max(off, Math.Abs(side - Surge.Sides[n]));
+            var plan = new TsunamiPlan(seed, (TsunamiSize)(seed % 3));
+            paces[n].Add(plan.Pace);
+            same &= Surge.Side(seed) == side && new TsunamiPlan(seed, TsunamiSize.City).Pace == plan.Pace;
+        }
+        double Median(List<double> of) => of.OrderBy(v => v).ElementAt(of.Count / 2);
+        check("B948 east, south and west come equally often, at most 20 degrees off", sides.All(s => Math.Abs(s - seeds / 3) < seeds / 60) && off <= Surge.Spread,
+              $"{string.Join(", ", sides)} of {seeds}, {off:F1} degrees off at most");
+        check("B948 the pace is 0.85 to 1.25, the settings its middle, whatever the side, and the same for a seed",
+              same && paces.All(p => p.Min() >= TsunamiPlan.Slowest && p.Min() < 0.86 && p.Max() <= TsunamiPlan.Fastest && p.Max() > 1.24 && Math.Abs(Median(p) - 1) < 0.01),
+              string.Join("; ", paces.Select(p => $"{p.Min():F3} to {p.Max():F3}, middle {Median(p):F3}")));
+        var slowest = new TsunamiPlan(1, TsunamiSize.City);
+        var fastest = slowest;
+        for (uint seed = 2; seed < 2000; seed++)
+        {
+            var plan = new TsunamiPlan(seed, TsunamiSize.City);
+            if (plan.Pace < slowest.Pace) slowest = plan;
+            if (plan.Pace > fastest.Pace) fastest = plan;
+        }
+        check("B948 no pace leaves the settings' range", slowest.LandSpeed(20) == 20 && slowest.SeaSpeed(26) == 26 && fastest.LandSpeed(40) == 40 && fastest.SeaSpeed(80) == 80
+              && slowest.LandSpeed(28) > 23.5 && fastest.LandSpeed(28) < 35.1, $"land at 28: {slowest.LandSpeed(28):F1} to {fastest.LandSpeed(28):F1}");
+        var texts = new[] { 90.0, 180, 270 }.Select(TsunamiTexts.Warning).ToArray();
+        check("B948 the warning names the side and is no longer than the flood's longest", texts[0].Contains("from the east!") && texts[1].Contains("from the south!") && texts[2].Contains("from the west!")
+              && TsunamiTexts.Side(70) == "east" && TsunamiTexts.Side(110) == "east" && TsunamiTexts.Side(250) == "west" && TsunamiTexts.Side(290) == "west"
+              && texts.All(t => t.Length <= FloodTexts.Failed.Length) && TsunamiTexts.Help.Length <= 40, texts[1]);
     }
 
     private static string Fault(TsunamiPlan plan)

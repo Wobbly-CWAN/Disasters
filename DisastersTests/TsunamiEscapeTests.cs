@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Disasters.Tsunami;
 using Disasters.Weather;
+using DisastersTests.Weather;
 
 namespace DisastersTests;
 
@@ -50,9 +51,11 @@ internal static class TsunamiEscapeTests
         double tightest = double.MaxValue, spare = double.MaxValue;
         var where = "";
         foreach (double top in tops)
-            for (int side = 150; side <= 240; side += 15, cases++)
+            foreach (double side in SurgeTests.EverySide)
             {
-                var surge = new Surge(ground, side, top);
+                cases++;
+                // The fastest leaves the least time.
+                var surge = new Surge(ground, side, top, TsunamiPlan.Fastest * SurgeMap.StandardSea, TsunamiPlan.Fastest * SurgeMap.StandardLand);
                 double siren = -Math.Max(TsunamiPlan.LeastLaunch, TsunamiPlan.LeastToShore - surge.Shore);
                 var latest = Latest(height, surge, top, large);
                 double least = double.MaxValue;

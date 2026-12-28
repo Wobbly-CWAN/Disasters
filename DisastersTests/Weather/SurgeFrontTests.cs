@@ -24,7 +24,9 @@ internal static class SurgeFrontTests
             return;
         }
         ShoreMap.Build(Sea.Flat);
-        Sides();
+        // From the east two fronts meet off the south beach, and the crest has more kinks where they do.
+        Sides(Surge.Sides, "", 1500, 350);
+        Sides(new double[] { 150, 195, 240 }, ", at the sides of 0.3.0", 5000, 1500);
         Finite();
         Moving();
         Calm();
@@ -88,7 +90,8 @@ internal static class SurgeFrontTests
     private static readonly Dictionary<string, int> Counts = new();
     private static void Count(string k) => Counts[k] = Counts.GetValueOrDefault(k) + 1;
 
-    private static void Sides()
+    // One in so many columns may have a tooth, and one in so many differ between the two eyes.
+    private static void Sides(double[] sides, string which, int teethShare, int popShare)
     {
         int teethChecked = 0, teeth = 0, sheets = 0, over = 0, bare = 0, popChecked = 0, pops = 0;
         int bareNear = 0, overNear = 0, inBand = 0, farChecked = 0, farPops = 0;
@@ -97,7 +100,7 @@ internal static class SurgeFrontTests
         var strip = new WaveStrip();
         var other = new WaveStrip();
         var sheet = new WaveSheet();
-        foreach (double side in new double[] { 150, 195, 240 })
+        foreach (double side in sides)
         {
             var surge = Order(side);
             for (double s = Surge.Lead + 5; s < surge.Covered + 10; s += 2.7)
@@ -205,14 +208,14 @@ internal static class SurgeFrontTests
                 }
         }
         foreach (var kv in Counts) Console.WriteLine($"DIAG {kv.Key}: {kv.Value}");
-        _check("B932 no teeth in the crest line", teethChecked > 1000 && teeth <= teethChecked / 5000 && worstTooth <= 1,
+        _check("B932 no teeth in the crest line" + which, teethChecked > 1000 && teeth <= teethChecked / teethShare && worstTooth <= 1,
                $"{teeth} of {teethChecked} columns over the limit, worst {worstTooth:F2} m over it ({tooth})");
         // As shares: none at all was luck of the moments sampled. Within 300 m nearly none. Beyond, the front's loose ends on hills meet sheet cells of 10 to 80 m: under 0.1 % of the hidden samples.
-        _check("B933 no sheet cell stands over the strip by 0.3 m, and what is hidden is under it",
+        _check("B933 no sheet cell stands over the strip by 0.3 m, and what is hidden is under it" + which,
                bareNear <= sheets / 50000 && overNear <= inBand / 5000 && bare - bareNear < 0.001 * sheets && over - overNear < 0.001 * sheets && sheets > 1000,
                $"{bare} of {sheets} hidden samples not under the strip, {bareNear} within 300 m ({gap}); {over} of {inBand} samples over it, " +
                $"{overNear} within 300 m, by {worstOver:F1} m at most");
-        _check("B934 the strip from two eyes 10 m apart has its crest at the same height", popChecked > 1000 && pops <= popChecked / 1500 && farPops <= 0.005 * farChecked,
+        _check("B934 the strip from two eyes 10 m apart has its crest at the same height" + which, popChecked > 1000 && pops <= popChecked / popShare && farPops <= 0.005 * farChecked,
                $"{pops} of {popChecked} columns differ and {farPops} of {farChecked} beyond 1000 m; most {worstPopNear:F2} m within 300 m, {worstPopFar:F2} m beyond ({jump})");
     }
 

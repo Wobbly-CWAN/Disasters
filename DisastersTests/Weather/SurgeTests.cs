@@ -28,7 +28,13 @@ internal static class SurgeTests
         { 47, 150, 52, 51, 73 }, { 47, 180, 41, 39, 62 }, { 47, 195, 46, 45, 69 }, { 47, 210, 51, 48, 73 }, { 47, 240, 54, 51, 77 },
         { 53, 150, 51, 50, 69 }, { 53, 180, 40, 39, 60 }, { 53, 195, 46, 44, 66 }, { 53, 210, 50, 48, 70 }, { 53, 240, 53, 51, 74 },
         { 65, 150, 51, 50, 69 }, { 65, 180, 40, 39, 60 }, { 65, 195, 46, 44, 66 }, { 65, 210, 50, 48, 70 }, { 65, 240, 53, 51, 74 },
+        // From the east and the west, by scratch/disasters/tsunami-random/uniform-random.py: the shore is the earlier of its two points.
+        { 47, 70, 54, 54, 85 }, { 47, 90, 45, 45, 75 }, { 47, 110, 51, 52, 80 }, { 47, 250, 54, 51, 76 }, { 47, 270, 51, 48, 73 }, { 47, 290, 63, 60, 86 },
+        { 65, 70, 53, 53, 80 }, { 65, 90, 44, 44, 70 }, { 65, 110, 50, 50, 76 }, { 65, 250, 53, 50, 73 }, { 65, 270, 50, 47, 70 }, { 65, 290, 63, 60, 83 },
     };
+
+    /// <summary>The sides a wave can come from: the middle and both ends of each.</summary>
+    internal static readonly double[] EverySide = Surge.Sides.SelectMany(s => new[] { s - Surge.Spread, s, s + Surge.Spread }).ToArray();
 
     /// <summary>The checks of what the maps and the formula give.</summary>
     internal static void Run(Action<string, bool, string> check)
@@ -83,7 +89,7 @@ internal static class SurgeTests
             }
         }
         _check("B530 the city's shore, first and last street are reached when the model says" + which, wrong.Count == 0,
-            $"15 cases, off by {worst:F2} s at most" + (wrong.Count == 0 ? "" : ": " + string.Join("; ", wrong)));
+            $"{model.GetLength(0)} cases, off by {worst:F2} s at most" + (wrong.Count == 0 ? "" : ": " + string.Join("; ", wrong)));
     }
 
     // On foot nobody outruns the front: its own speed over land, from the map's times, against the fastest run there is. The
@@ -95,7 +101,7 @@ internal static class SurgeTests
         int seen = 0, slow = 0;
         var h = ground.Height;
         foreach (double top in new[] { 47.0, 65 })
-            foreach (double from in new[] { 150.0, 195, 240 })
+            foreach (double from in Surge.Sides)
             {
                 var time = new SurgeMap(ground, from, top, SurgeMap.StandardSea, land).Time;
                 for (int i = 1; i < side - 1; i++)
@@ -156,14 +162,14 @@ internal static class SurgeTests
         var shares = new List<string>();
         double least = 1;
         foreach (double top in new[] { 47.0, 51, 65 })
-            for (int side = 150; side <= 240; side += 15)
+            foreach (double side in EverySide)
             {
                 var map = new SurgeMap(ground, side, top);
                 double share = city.Count(c => map.Time[c.K] < 1e8 && top > ground.Height[c.K]) / (double)city.Count;
                 least = Math.Min(least, share);
                 shares.Add($"{top}/{side}: {share:P1}");
             }
-        _check("B531 99.5 % of the city's street-level ground gets wet at 47, 51 and 65 from 150 to 240 degrees", least >= 0.995,
+        _check("B531 99.5 % of the city's street-level ground gets wet at 47, 51 and 65 from every side", least >= 0.995,
             $"{city.Count} squares, least {least:P2}; {string.Join(", ", shares)}");
     }
 
@@ -229,10 +235,10 @@ internal static class SurgeTests
         if (high.Count == 0) { Console.WriteLine("SKIP B533: no ground over 51 in the map"); return; }
         long wet = 0, under = 0, looked = 0;
         double highest = 0;
-        foreach (int side in new[] { 150, 180, 195, 210, 240 })
+        foreach (double side in new[] { 70.0, 90, 180, 270, 290 })
         {
             var surge = new Surge(ground, side, Peak);
-            var random = new Random(side);
+            var random = new Random((int)side);
             for (double t = 10; t < surge.Covered + 30; t += 2)
             {
                 foreach (var (x, z) in high.Where((_, n) => n % 7 == (int)(t / 2) % 7))
@@ -261,7 +267,7 @@ internal static class SurgeTests
     {
         double slowest = 0;
         var each = new List<string>();
-        foreach (var (side, top) in new[] { (180.0, 47.0), (180, 51), (180, 65), (150, 50), (240, 50) })
+        foreach (var (side, top) in new[] { (180.0, 47.0), (180, 51), (180, 65), (90, 50), (270, 50) })
         {
             double fastest = double.MaxValue;
             for (int n = 0; n < 6; n++)
