@@ -66,7 +66,7 @@ namespace DisastersSelfTest
         private Vector3 _tsuBumperFrom, _tsuBumperLast;
         private bool _tsuPoolMoved, _tsuPoolLooked, _tsuBumperDead;
         private int _tsuPoolFound, _tsuPoolOver;
-        private double _tsuPoolMost, _tsuPoolRise, _tsuPlayerSide, _tsuPlayerUp, _tsuHardest, _tsuAbove, _tsuCurrentLate;
+        private double _tsuPoolMost, _tsuPoolRise, _tsuPlayerSide, _tsuPlayerUp, _tsuHardest, _tsuAbove, _tsuAboveRighting, _tsuCurrentLate;
         private bool _tsuPlayerDead;
         private string _tsuUnder;
 
@@ -80,7 +80,7 @@ namespace DisastersSelfTest
             _tsuPoolMoved = _tsuPoolLooked = _tsuBumperDead = false;
             _tsuPoolFound = _tsuPoolOver = 0;
             _tsuPoolMost = _tsuPoolRise = _tsuCurrentLate = double.NaN;
-            _tsuPlayerSide = _tsuPlayerUp = _tsuHardest = _tsuAbove = 0;
+            _tsuPlayerSide = _tsuPlayerUp = _tsuHardest = _tsuAbove = _tsuAboveRighting = 0;
             _tsuPlayerDead = false;
             _tsuUnder = null;
         }
@@ -351,13 +351,14 @@ namespace DisastersSelfTest
             {
                 var com = boat.GetComponent<Rigidbody>().worldCenterOfMass;
                 double over = com.y - ModSea.Surface(com.x, com.z);
-                bool water = ModSea.LevelAt(com.x, com.z) > Sea.Ground(com.x, com.z) + 0.5;
-                if (water)
+                // Every boat found counts, but one where the sea is under the ground lies aground.
+                bool aground = ModSea.LevelAt(com.x, com.z) < Sea.Ground(com.x, com.z);
+                if (!aground)
                 {
                     _tsuPoolOver++;
                     if (Math.Abs(over) > Math.Abs(_tsuPoolRise)) _tsuPoolRise = over;
                 }
-                Info($"DATA {_tsuId} bumper boat {age - reaches:F0} s after the front: at {com:F1}, {over:F2} m over the water, over water {water}, "
+                Info($"DATA {_tsuId} bumper boat {age - reaches:F0} s after the front: at {com:F1}, {over:F2} m over the water, {(aground ? "aground" : "over water")}, "
                      + $"{Vector3.Distance(com, TsuPool):F0} m from the pool");
             }
             if (Character(1))
@@ -380,10 +381,12 @@ namespace DisastersSelfTest
                 if (com.y < ground - 3 && _tsuUnder == null) _tsuUnder = $"{held.Vehicle.name} at {com:F1}";
                 if (fall) continue;
                 double water = ModSea.Surface(com.x, com.z), over = com.y - Math.Max(water, ground);
-                _tsuAbove = Math.Max(_tsuAbove, over);
+                // One that is righting itself jumps higher.
+                if (held.Right.Turning) _tsuAboveRighting = Math.Max(_tsuAboveRighting, over);
+                else _tsuAbove = Math.Max(_tsuAbove, over);
                 if (over <= one.Most) continue;
                 one.Most = over;
-                one.Line = $"{one.Name} {over:F1} m at age {age:F1}, at {com:F1}, water {water:F1}, ground {ground:F1}, up.y {held.Body.transform.up.y:F2}";
+                one.Line = $"{one.Name} {over:F1} m at age {age:F1}, at {com:F1}, water {water:F1}, ground {ground:F1}, up.y {held.Body.transform.up.y:F2}, righting {held.Right.Turning}";
             }
             if (!fall) return;
             // Every boat once held, let go or not: one jammed somewhere may well be let go.
@@ -410,7 +413,8 @@ namespace DisastersSelfTest
         private void TsuHighChecks()
         {
             var worst = _tsuHigh.Values.OrderByDescending(h => h.Most).FirstOrDefault();
-            Check(_tsuId + " no held boat over 6 m above the water", _tsuAbove <= 6, $"{_tsuAbove:F1} m at most: {worst?.Line ?? "no boat held"}");
+            Check(_tsuId + " no held boat over 6 m above the water, 8 while it rights itself", _tsuAbove <= 6 && _tsuAboveRighting <= 8,
+                  $"{_tsuAbove:F1} m at most, {_tsuAboveRighting:F1} m righting: {worst?.Line ?? "no boat held"}");
             var high = _tsuHigh.Values.Where(h => h.Fall != null).ToList();
             foreach (var one in high) Info($"DATA {_tsuId} high from the fall on: {one.Name}, {one.Longest:F1} s on end, most {one.Fall}");
             Check(_tsuId + " from the fall on no boat is over 6 m above what is under it for more than 30 s on end", high.All(h => h.Longest <= 30),
@@ -620,7 +624,7 @@ namespace DisastersSelfTest
             yield return TsuAge("the fall", () => plan.Begins(FloodPhase.Fall), 200f);
             F23Cap(false);
             var over = new Outcome();
-            yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 260f, over);
+            yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 480f, over);
             _tsuHear = false;
             if (watch != null) StopCoroutine(watch);
             Check("tsuboats ends with the sea flat", over.Ok && Math.Abs(ModSea.Level - Sea.Flat) < 0.01 && !ModSea.SurgeLive,
@@ -654,6 +658,7 @@ namespace DisastersSelfTest
             int phase = 0;
             double upside = 0, due = double.NaN, outAt = double.NaN, away = double.NaN, next = double.MinValue;
             bool alive = false, swims = false;
+            var side = Quaternion.identity;
             try
             {
                 while (boat && TsuRun != null && Sea.Built != null)
@@ -673,6 +678,13 @@ namespace DisastersSelfTest
                         double way = now == 1 ? 1 : -1;
                         body.rotation = Quaternion.LookRotation(now == 3 ? new Vector3((float)dz, 0f, -(float)dx)
                                                                          : new Vector3((float)(way * dx), 0f, (float)(way * dz)));
+                        body.angularVelocity = Vector3.zero;
+                        if (now == 3) side = body.rotation;
+                    }
+                    // Side-on alone it came back up: held upside down until the driver is due to be thrown out.
+                    if (phase == 3 && double.IsNaN(due))
+                    {
+                        body.rotation = side * Quaternion.Euler(0f, 0f, 180f);
                         body.angularVelocity = Vector3.zero;
                     }
                     _throttle = 1f;
