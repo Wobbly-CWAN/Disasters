@@ -2,7 +2,7 @@
 // with section 8's pictures. The first is summoned from the menu and runs to its end: the sea pulled
 // back, the front on a player in a city street and on one on the southern shore, boats, a sea plane, a car and a barrel, the hand-over,
 // a drowning and everything put back. The second, from the console, is for player 1 in a motorboat 200 m off the beach.
-// Part "tsustop" (about 4 minutes) is another, ended with "Stop all". All are City ones with a fixed seed. The rules are B920 to B927 in DisastersTests; the pictures "tsunami-*" are for an Opus to look at.
+// Part "tsustop" (about 4 minutes) is another, ended with "Stop all". All are City ones with a fixed seed: the first from the west, the second from the east, tsustop's from the south. The rules are B920 to B927 in DisastersTests; the pictures "tsunami-*" are for an Opus to look at.
 // It gives no game method a nullable argument. Test copies only.
 using System;
 using System.Collections;
@@ -23,8 +23,9 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        // From 188 to 202 degrees and under 50 m high: the middle of what a City one is.
-        private const uint TsuSeed = 12;
+        // City ones under 50 m high. From the south, 189 degrees, 1.18 times the speeds set; from the west, 271 degrees, 1.17 times;
+        // from the east, 86 degrees, 0.91 times.
+        private const uint TsuSeed = 12, TsuWest = 37, TsuEast = 49;
 
         // What one player went through, read each physics step.
         private sealed class TsuPlayer
@@ -718,7 +719,7 @@ namespace DisastersSelfTest
             int lost = Wet.Guard.Lost;
 
             // Step 1: Start in F2.
-            FloodEvent.TestSeed = TsuSeed;
+            FloodEvent.TestSeed = TsuWest;
             SummonForget();
             var opened = new Outcome();
             yield return SummonOpen(null, opened);
@@ -765,22 +766,34 @@ namespace DisastersSelfTest
             var plan = TsuPlan;
             if (plan == null) { Check("tsunami still runs after 8 s", false, FloodEvent.Debug()); yield break; }
             Check("tsunami the surge's maps are there", ModSea.SurgeReady, FloodEvent.Debug());
-            Info($"DATA tsunami seed {TsuSeed}: peak {plan.Peak:F1}, launch {plan.Launch:F0}, shore {plan.Shore:F0}, covered {plan.Covered:F0}; told {string.Join(" | ", F4Told)}");
-            Check("tsunami the message is told", F4Told.Contains(TsunamiTexts.Warning), string.Join(" | ", F4Told));
+            Info($"DATA tsunami seed {TsuWest}: from {Sea.Built?.From ?? double.NaN:F0} degrees, {ModSea.SurgeSpeeds}, peak {plan.Peak:F1}, launch {plan.Launch:F0}, shore {plan.Shore:F0}, covered {plan.Covered:F0}; told {string.Join(" | ", F4Told)}");
+            Check("tsunami the message is told and says west", F4Told.Contains(TsunamiTexts.Warning(270)), string.Join(" | ", F4Told));
             Check("tsunami the sirens sound at the start", Sirens.Sounding, $"at age {TsuRun.Age:F0}, {Sirens.Debug()}");
 
-            // Step 2: the sea goes back, and the front comes. Plane pictures looking south.
-            var above = new Vector3(beach.x + 60f, 130f, beach.z + 180f);
-            var south = new Vector3(beach.x, 10f, beach.z - 350f);
+            // Step 2: the sea goes back, and the front comes. Plane pictures from behind the sand, looking at where it comes from.
+            var runs = Sea.Built != null ? new Vector3((float)Sea.Built.Map.Dx, 0f, (float)Sea.Built.Map.Dz) : Vector3.forward;
+            var above = beach + runs * 180f + new Vector3(runs.z, 0f, -runs.x) * 60f;
+            above.y = 130f;
+            var toward = beach - runs * 350f;
+            toward.y = 10f;
+            double lands = Sea.Built != null ? TsuFront(plan, beach) : plan.Launch + plan.Shore;
             yield return TsuAge("age 41", () => 41, 90f);
             Check("tsunami the sea is at -1.5 by age 41", _tsuDryAt <= 41, $"at {_tsuDryAt:F1} s, level {ModSea.Level:F2}");
             Check("tsunami the sirens are ordered off after 30 s", !Sirens.Sounding && FloodEvent.Warned, $"at age {TsuRun?.Age ?? -1:F0}, {Sirens.Debug()}");
-            foreach (var (age, name) in new[] { (plan.Launch + plan.Shore - 15, "plane-065"), (plan.Launch + plan.Shore - 7, "plane-080") })
+            foreach (var (age, name) in new[] { (lands - 11, "plane-065"), (lands - 4, "plane-080") })
             {
                 yield return TsuAge(name, () => age, 90f);
-                yield return TsuShot(name, above, south);
+                yield return TsuShot(name, above, toward);
             }
             double meets = _tsuMapAt;
+            if (roofed)
+            {
+                yield return TsuAge("the roof's picture", () => meets - 8, 180f);
+                var from = _f4Roof + new Vector3(0f, 14f, 22f);
+                Info($"DATA tsunami roof eye {from:F1}, inside something {Physics.CheckSphere(from, 1f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)}");
+                yield return TsuShot("roof", from, new Vector3(_f4Roof.x, _f4Roof.y - 6f, _f4Roof.z - 90f));
+            }
+            else Skip("tsunami the roof's picture", "no roof over y 50 near the street");
             double last = plan.Launch + plan.Shore;
             bool floats = _tsuFloats.Count > 0 && Sea.Built != null;
             if (floats)
@@ -789,14 +802,13 @@ namespace DisastersSelfTest
                 yield return TsuAge("the front at the boats", () => last + 3, 120f);
                 TsuBoatData("as the front has passed");
             }
-            if (roofed)
-            {
-                yield return TsuAge("the roof's picture", () => meets - 10, 180f);
-                var from = _f4Roof + new Vector3(0f, 14f, 22f);
-                Info($"DATA tsunami roof eye {from:F1}, inside something {Physics.CheckSphere(from, 1f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)}");
-                yield return TsuShot("roof", from, new Vector3(_f4Roof.x, _f4Roof.y - 6f, _f4Roof.z - 90f));
-            }
-            else Skip("tsunami the roof's picture", "no roof over y 50 near the street");
+            yield return TsuAge("the street's picture", () => meets - 2, 180f);
+            var eye = new Vector3(F23Street.x, 46f, F23Street.z + 12f);
+            var down = new Vector3(F23Street.x, 41f, F23Street.z - 40f);
+            yield return TsuShot("street-before", eye, down, () => TsuTint("tsunami before the front the view is dry", false));
+            yield return TsuAge("the street's second picture", () => meets + 3, 60f);
+            yield return TsuShot("street-under", eye, down, () => TsuTint("tsunami under the front the game tints the view", true));
+            // The street's pictures can't wait; how the boats and the driven car fared is noted as it happens.
             if (floats)
             {
                 yield return TsuAge("the boats up", () => last + 11, 60f);
@@ -811,12 +823,6 @@ namespace DisastersSelfTest
                       $"stalled {_tsuCarStalled}, front at {_tsuDrivenFront:F1}, car there {(bool)_tsuDriven} at {(_tsuDriven ? _tsuDriven.transform.position : default):F1}, seated {PlayerAt(1).IsSeated}");
             }
             else if (driven != null) Check("tsunami the driven car has a dead engine in the water", false, "the car was gone before the front");
-            yield return TsuAge("the street's picture", () => meets - 2, 180f);
-            var eye = new Vector3(F23Street.x, 46f, F23Street.z + 12f);
-            var down = new Vector3(F23Street.x, 41f, F23Street.z - 40f);
-            yield return TsuShot("street-before", eye, down, () => TsuTint("tsunami before the front the view is dry", false));
-            yield return TsuAge("the street's second picture", () => meets + 3, 60f);
-            yield return TsuShot("street-under", eye, down, () => TsuTint("tsunami under the front the game tints the view", true));
             if (car != null)
             {
                 yield return TsuAge("the front at the car", () => (double.IsNaN(_tsuCarFront) ? meets : _tsuCarFront) + 6, 60f);
@@ -1052,12 +1058,15 @@ namespace DisastersSelfTest
             Info($"DATA tsunami ride: boat at {body.worldCenterOfMass:F1}, {ModSea.Depth(body.position.x, body.position.z):F1} m deep, floats {normal:F2} m over the water");
             int begun = FloodEvent.Begun;
             var replies = new List<string>();
-            ModConsole.Execute(this, Presser, $"tsunami city {TsuSeed}", (text, error) => replies.Add((error ? "ERROR " : "") + text));
+            F4Told.Clear();
+            ModConsole.Execute(this, Presser, $"tsunami city {TsuEast}", (text, error) => replies.Add((error ? "ERROR " : "") + text));
             var started = new Outcome();
             yield return Until(() => FloodEvent.Begun > begun && TsuPlan != null && ModSea.SurgeReady && Sea.Built != null, 30f, started);
             Check("tsunami the ride's tsunami begins", started.Ok, string.Join(" | ", replies) + " " + FloodEvent.Debug());
             if (!started.Ok) yield break;
             var plan = TsuPlan;
+            Check("tsunami the ride's message says east", F4Told.Contains(TsunamiTexts.Warning(90)), string.Join(" | ", F4Told));
+            Info($"DATA tsunami ride seed {TsuEast}: from {Sea.Built.From:F0} degrees, {ModSea.SurgeSpeeds}, peak {plan.Peak:F1}, launch {plan.Launch:F0}, shore {plan.Shore:F0}");
             var heights = new TsuHeights();
             var map = Sea.Built.Map;
             var side = new Vector3((float)map.Dz, 0f, -(float)map.Dx).normalized;
@@ -1096,7 +1105,20 @@ namespace DisastersSelfTest
                 }
             }
             var listen = StartCoroutine(Listen());
+            // The front on the city's east bank, seen from over its streets: it is there before it is at the boat.
+            var bank = new Vector3(500f, 41f, -160f);
+            double lands = TsuFront(plan, bank);
+            Check("tsunami from the east the clock's shore is the east bank", Math.Abs(lands - (plan.Launch + plan.Shore)) <= 1 && lands >= 99,
+                  $"the bank at {lands:F1}, the clock's shore {plan.Launch + plan.Shore:F1}");
+            foreach (var (before, name) in new[] { (7, "east-7s"), (3, "east-3s") })
+            {
+                yield return TsuAge(name, () => lands - before, 180f);
+                yield return TsuShot(name, bank + new Vector3(-90f, 45f, 0f), bank + new Vector3(250f, -10f, 0f));
+            }
             yield return Until(() => TsuRun == null || TsuRun.Age >= front - 1, 180f, new Outcome());
+            // Off the south beach the fronts from both sides of the south-eastern mountain meet.
+            yield return TsuAge("east-beach", () => TsuFront(plan, beach) - 2, 60f);
+            yield return TsuShot("east-beach", beach + new Vector3(0f, 25f, 60f), beach + new Vector3(100f, 0f, -150f));
             yield return TsuAge("10 s after the ride", () => front + 13, 40f);
             if (boat)
             {

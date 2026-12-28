@@ -302,10 +302,11 @@ namespace DisastersSelfTest
             var plan = TsuPlan;
             var maps = new Outcome();
             yield return Until(() => ModSea.SurgeReady && Sea.Built != null, 30f, maps);
-            Check("tunnel T7 the wave runs at the settings' speeds", maps.Ok && Sea.Built.Map.Open == 50 && Sea.Built.Map.Land == 24, ModSea.SurgeSpeeds);
+            Check("tunnel T7 the wave runs at the settings' speeds", maps.Ok && Sea.Built.Map.Open == plan.SeaSpeed(50) && Sea.Built.Map.Land == plan.LandSpeed(24),
+                  $"{ModSea.SurgeSpeeds}, {plan.Pace:F2} times 50 and 24");
             TunnelSpeeds((int)Disasters.Weather.SurgeMap.StandardSea, (int)Disasters.Weather.SurgeMap.StandardLand);
             yield return Wait(1f);
-            Check("tunnel T7 a wave under way keeps its speed", Sea.Built != null && Sea.Built.Map.Open == 50, ModSea.SurgeSpeeds);
+            Check("tunnel T7 a wave under way keeps its speed", Sea.Built != null && Sea.Built.Map.Open == plan.SeaSpeed(50), ModSea.SurgeSpeeds);
             yield return TsuAge("the shore", () => plan.Launch + plan.Shore, 200f);
             Engine.StopAll();
             var over = new Outcome();
