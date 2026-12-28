@@ -232,9 +232,10 @@ namespace Disasters.Weather
         /// <param name="gx">The surface's real slope, not cut.</param>
         /// <param name="dx">The way the front runs.</param>
         /// <param name="q">Where in the wave's outline the boat is.</param>
-        /// <param name="near">1 by the shore and on land, 0 on the open sea.</param>
+        /// <param name="near">1 by the shore and on land, 0 where a kilometre round there is no shallow water.</param>
         /// <param name="past">How much faster than the boat the front runs, m/s.</param>
-        /// <param name="roll">The setting: how easily it goes over.</param>
+        /// <param name="roll">The setting: how easily it goes over. It sets the crest's hit and how much of a slope over 30
+        /// degrees the hull feels.</param>
         internal static V3 FaceTurn(V3 up, V3 forward, V3 spin, double gx, double gz, double dx, double dz, double q, double near,
                                     double past, double heavy, double length, double beam, double roll)
         {
@@ -244,18 +245,26 @@ namespace Disasters.Weather
                 length = 8;
                 beam = 3;
             }
+            // A hull lies over more of the face than one point of it, a long one over the most.
+            double slope = Math.Sqrt(gx * gx + gz * gz);
+            double steepest = Math.Tan((30 + (26 - 18 * heavy) * Math.Min(1.5, roll)) * Math.PI / 180);
+            if (slope > steepest)
+            {
+                gx *= steepest / slope;
+                gz *= steepest / slope;
+            }
+            const double stiff = 2.3 * 2.3, damping = 1.2;
             var n = Normal(gx, gz);
             V3 side = Cross(up, forward), turn = Cross(up, n), d = new V3(dx, 0, dz);
-            double c = Dot(up, n), stiff = 1.9 - 0.2 * heavy;
-            stiff *= stiff;
-            // Past 75 degrees off the surface it goes on over.
-            double rights = Math.Max(-1, (c - 0.25) / 0.75);
-            var a = forward * (Dot(turn, forward) * stiff * rights) + side * (Dot(turn, side) * stiff * 2.5 * rights);
-            double lip = SurgeMap.Smooth(30, 41, q) * (1 - SurgeMap.Smooth(58, 80, q)) * (0.35 + 0.65 * near);
-            double shows = Math.Abs(Dot(side, d)) + 0.5 * beam / length * Math.Abs(Dot(forward, d));
-            double hits = 16 * roll * lip * Math.Min(1, past * past / 1600 + 0.35) * shows * Math.Max(0.12, 1 - 1.1 * heavy);
-            a += Cross(up, d) * hits;
-            double damping = 1.4 - 0.2 * heavy;
+            // Rolled 84 degrees off the surface it goes on over. Its bow only finds back, or it would go over end over end.
+            double c = Dot(up, n), across = Dot(n, side), leans = c / Math.Max(1e-6, Math.Sqrt(c * c + across * across));
+            double rolls = Math.Max(-1, (leans - 0.1) / 0.9), nods = Clamp((c + 0.25) / 0.5, 0, 1);
+            var a = forward * (Dot(turn, forward) * stiff * rolls) + side * (Dot(turn, side) * stiff * 2.5 * nods);
+            double lip = SurgeMap.Smooth(30, 41, q) * (1 - SurgeMap.Smooth(58, 80, q)) * (0.8 + 0.2 * near);
+            double broad = Dot(side, d), shows = broad * broad + 0.25 * beam / length * Math.Abs(Dot(forward, d));
+            // The crest pushes it onto its side, not back up from there.
+            if (up.Y > 0)
+                a += Cross(up, d) * (34 * roll * roll * lip * Math.Min(1, past * past / 1600 + 0.35) * shows * Math.Max(0.06, 1 - 1.4 * heavy));
             return a - (spin - up * Dot(spin, up)) * damping;
         }
 

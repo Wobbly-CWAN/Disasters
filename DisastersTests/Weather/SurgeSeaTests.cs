@@ -34,9 +34,13 @@ internal static class SurgeSeaTests
     // has it: the push of SeaPeople on a body at the hip.
     private static void Swims945()
     {
-        const double gravity = 9.81, step = 0.02;
+        const double step = 0.02;
         var surge = Order(Low);
-        foreach (var (name, x, z) in new[] { ("open sea", 0.0, -1200.0), ("street", -283.6, -212.5) })
+        // The game's gravity, and the earth's, which the limits were first asked with.
+        foreach (var (name, x, z, gravity) in new[]
+                 {
+                     ("open sea", 0.0, -1200.0, 19.62), ("street", -283.6, -212.5, 19.62), ("open sea", 0.0, -1200.0, 9.81), ("street", -283.6, -212.5, 9.81),
+                 })
         {
             double arrives = surge.Arrival(x, z), y = Math.Max(surge.Ground.At(x, z) + 0.5, -1.7), px = x, pz = z;
             double deepest = 0, under = 0, afloat = -1;
@@ -48,8 +52,10 @@ internal static class SurgeSeaTests
                 double share = PeopleRules.Share(p.Y, y, 0.5);
                 if (share > 0)
                 {
-                    var push = PeopleRules.Push(share, new V3(p.Ux, 0, p.Uz), p.Uy + speed.X * p.Gx + speed.Z * p.Gz, speed, gravity,
-                                                PeopleRules.Most(surge.InFront(px, pz, t), surge.Ground.At(px, pz)));
+                    bool front = surge.InFront(px, pz, t);
+                    double bed = surge.Ground.At(px, pz), rise = p.Uy + speed.X * p.Gx + speed.Z * p.Gz + PeopleRules.Surfaces(front, bed, p.Y - y);
+                    var push = PeopleRules.Push(share, new V3(p.Ux, 0, p.Uz), rise, speed, gravity, PeopleRules.Most(front, bed),
+                                                PeopleRules.Hold(front, bed));
                     speed += push * step;
                 }
                 speed = new V3(speed.X, speed.Y - gravity * step, speed.Z);
@@ -73,7 +79,7 @@ internal static class SurgeSeaTests
                 else if (afloat < 0) afloat = t - arrives;
             }
             bool sea = name == "open sea";
-            _check($"B945 nobody is left deep under by the front, {name}",
+            _check($"B945 nobody is left deep under by the front, {name}, gravity {gravity}",
                    hit && (sea ? deepest <= 19 && under <= 10 : deepest <= 6 && afloat >= 0 && afloat <= 3),
                    $"{deepest:F1} m under at most, {under:F1} s over 1 m under, up for good after {afloat:F1} s");
         }
@@ -216,7 +222,7 @@ internal static class SurgeSeaTests
     // A point boat: carried in the front as the boats are, else floating by their own lift on the spot.
     private static void Carried937()
     {
-        const double gravity = 9.81, draft = 1, now = 500;
+        const double gravity = 19.62, draft = 1, now = 500;
         var surge = Order(Low);
         foreach (var (name, x, z) in new[] { ("deep sea", 60.0, -900.0), ("beach", 60.0, -425.0), ("street", -283.6, -212.5) })
             foreach (var (step, upY) in new[] { (0.02, 1.0), (0.05, 1.0), (0.02, 0.0), (0.05, 0.0) })

@@ -58,7 +58,7 @@ internal static class FloatTests
         foreach (double mass in new[] { 200.0, 500, 1000, 3000 })
         {
             double side = Math.Pow(mass / 500, 1.0 / 3);
-            var box = new Box(side, side, side, mass, 0.7 * mass, 0);
+            var box = new Box(side, side, side, mass, FloatRules.BedLift * mass, 0);
             box.F.Bed = true;
             box.At = new V3(0, side / 4, 0);
             double most = 0;

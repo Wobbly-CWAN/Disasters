@@ -517,7 +517,7 @@ namespace Disasters.Water
             floating.Mass = body.mass;
             floating.Bed = Sinks.TryGetValue(one.Id, out bool sinks) && sinks;
             // The water carries 70 % of a heavy one's weight: it stays down, and slides or tumbles there.
-            floating.Capacity = floating.Bed ? 0.7 * body.mass : FloatRules.Capacity(body.mass);
+            floating.Capacity = floating.Bed ? FloatRules.BedLift * body.mass : FloatRules.Capacity(body.mass);
             var owner = body.GetComponentInParent<WorldDynamicObject>();
             var thing = new Buoyant { Id = one.Id, OwnerId = owner ? owner.GetInstanceID() : 0, Index = _index++, Name = body.name, Body = body, F = floating };
             Held[one.Id] = thing;

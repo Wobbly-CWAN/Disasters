@@ -294,8 +294,9 @@ namespace Disasters.Weather
             double gravity = Physics.gravity.magnitude, sum = 0;
             var drift = Sea.DriftAt(at.x, at.z);
             var now = Sea.Surging;
-            bool front = now != null && now.Left > 0 && now.Surge.InFront(at.x, at.z, now.At(Sea.StepTime));
-            double most = PeopleRules.Most(front, front ? now.Surge.Ground.At(at.x, at.z) : 0);
+            bool surging = now != null && now.Left > 0, front = surging && now.Surge.InFront(at.x, at.z, now.At(Sea.StepTime));
+            double ground = surging ? now.Surge.Ground.At(at.x, at.z) : 0;
+            double most = PeopleRules.Most(front, ground), hold = PeopleRules.Hold(front, ground);
             for (int i = 0; i < swimmer.Bodies.Length; i++)
             {
                 var body = swimmer.Bodies[i];
@@ -309,8 +310,13 @@ namespace Disasters.Weather
                 var moving = new V3(speed.x, speed.y, speed.z);
                 if (posed > 0 && swimmer.Limbs[i]) moving = PeopleRules.Limb(moving, mean, posed);
                 var flow = BoatRules.Flow(water, surface - p.y, sea.Height, sea.CrestSpeed, speed.z) + drift;
-                if (now != null && now.Left > 0) flow = PeopleRules.Capped(flow);
-                var push = PeopleRules.Push(share, flow, PeopleRules.Rise(water, moving), moving, gravity, most);
+                double rise = PeopleRules.Rise(water, moving);
+                if (surging)
+                {
+                    flow = PeopleRules.Capped(flow);
+                    rise += PeopleRules.Surfaces(front, ground, surface - p.y);
+                }
+                var push = PeopleRules.Push(share, flow, rise, moving, gravity, most, hold);
                 // A tired swimmer's lift is what goes. Just climbed out, the next crest doesn't sweep them off.
                 double side = steady ? 0 : 1;
                 body.AddForce(new Vector3((float)(push.X * side), (float)(push.Y * lift), (float)(push.Z * side)), ForceMode.Acceleration);

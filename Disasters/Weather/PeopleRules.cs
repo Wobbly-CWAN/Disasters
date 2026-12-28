@@ -11,15 +11,32 @@ namespace Disasters.Weather
         /// <summary>The lift of a part that is wholly under, in gravities.</summary>
         internal const double Lift = 1.35;
         // 1/s; g. Up is the net: a part's push may be its own weight more, as in the simulation the numbers are from.
-        private const double Drag = 4, Sideways = 0.5;
+        internal const double Drag = 4;
+        private const double Sideways = 0.5;
         internal const double Up = 1.5;
         /// <summary><see cref="Up"/> while a surge's front passes, so that nobody is left deep under.</summary>
         internal const double UpInFront = 3;
         /// <summary>The same over the open sea, where the front is higher and faster and there is no ceiling to hit.</summary>
         internal const double UpInFrontSea = 5;
 
+        /// <summary>1/s: the drag up and down, and what it takes more off a person who rises over <see cref="PopMost"/> m/s
+        /// faster than the water, while a front passes over the open sea. Its surface stops rising within half a second at the
+        /// crest: with the usual drag they fly out of it and dive deep where they come down.</summary>
+        internal const double HoldInFrontSea = 12;
+        private const double PopDrag = 12, PopMost = 2;
+
+        /// <summary>Whether the ground is the open sea's bed: no ceiling to hit there.</summary>
+        internal static bool AtSea(double ground) => ground < 3.5;
+
+        /// <summary>The drag up and down, 1/s.</summary>
+        internal static double Hold(bool front, double ground) => front && AtSea(ground) ? HoldInFrontSea : Drag;
+
+        /// <summary>How much faster than the water, m/s, a surge brings up somebody this deep once its front is past.</summary>
+        internal static double Surfaces(bool front, double ground, double under) =>
+            !front && AtSea(ground) ? BoatRules.Clamp(0.5 * (under - 1), 0, 4) : 0;
+
         /// <summary>The most the water lifts, in g: <paramref name="front"/> while a surge's front passes.</summary>
-        internal static double Most(bool front, double ground) => !front ? Up : ground < 3.5 ? UpInFrontSea : UpInFront;
+        internal static double Most(bool front, double ground) => !front ? Up : AtSea(ground) ? UpInFrontSea : UpInFront;
         /// <summary>The stick's part of walking speed that the water takes back.</summary>
         private const double Slowed = 0.6;
         /// <summary>A boat's dry box reaches this far over the hull's highest point.</summary>
@@ -66,10 +83,12 @@ namespace Disasters.Weather
         /// <summary>One part's acceleration, gravity aside: its lift, and the drag toward the water's speed.</summary>
         /// <param name="flow">The water's speed sideways, <see cref="BoatRules.Flow"/>.</param>
         /// <param name="rise">The water's speed up, as the part meets it: <see cref="Rise"/>.</param>
-        internal static V3 Push(double share, V3 flow, double rise, V3 speed, double gravity, double most = Up)
+        /// <param name="hold">The drag up and down: <see cref="Hold"/>.</param>
+        internal static V3 Push(double share, V3 flow, double rise, V3 speed, double gravity, double most = Up, double hold = Drag)
         {
             var side = (new V3(flow.X - speed.X, 0, flow.Z - speed.Z) * (Drag * share)).Clamped(Sideways * gravity);
-            double up = gravity * Lift * share + Drag * share * (rise - speed.Y);
+            double up = gravity * Lift * share + hold * share * (rise - speed.Y);
+            if (hold > Drag) up -= PopDrag * share * Math.Max(0, speed.Y - rise - PopMost);
             return new V3(side.X, Math.Min(up, (most + 1) * gravity), side.Z);
         }
 

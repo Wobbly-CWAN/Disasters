@@ -51,6 +51,9 @@ namespace Disasters.Water
         /// <summary>Of the critical damping: nothing bounces out of a wave. Up out of the water at most about MostPop m/s.</summary>
         internal const double Damp = 0.6, MostDamp = 25, MostPop = 2, PopDrag = 24, MostRise = 2.5;
         internal const double Heavy = 150;
+        /// <summary>The share of its weight the water carries of a heavy thing on the bed. Less, and at the
+        /// game's gravity the friction holds what weighs a ton.</summary>
+        internal const double BedLift = 0.85;
 
         private static readonly string[] Sinkers = { "safe", "anvil", "dumbbell", "barbell", "bowling", "statue", "cannon" };
 
