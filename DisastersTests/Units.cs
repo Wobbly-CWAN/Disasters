@@ -76,6 +76,7 @@ internal static partial class Tests
         Add("spout", 5, () => SpoutTests.Run(Check));
         Add("perf", 1, () => PerfTests.Run(Check));
         Add("bridge", 5, () => DisastersTests.Weather.BridgeTests.Run(Check));
+        Add("holes", 10, () => DisastersTests.Weather.HoleTests.Run(Check));
         foreach (var kind in new[] { TornadoKind.Normal, TornadoKind.Super })
         {
             var k = kind;

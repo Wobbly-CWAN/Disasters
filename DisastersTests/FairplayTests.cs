@@ -76,11 +76,11 @@ internal static class FairplayTests
     private static void Stall(Action<string, bool, string> check)
     {
         check("B890 under: the water over the middle of the body, wheels on the bed or not",
-              StallRules.Wet(2, 1.5, 0.5, true, false) && StallRules.Wet(2, 1.5, 0.5, false, false), "");
+              StallRules.Wet(2, 1.5, 0.5, true, false, false) && StallRules.Wet(2, 1.5, 0.5, false, false, false), "");
         check("B891 knee-deep on its wheels drives on, floating carried or not",
-              !StallRules.Wet(1, 1.5, 0.5, true, false) && !StallRules.Wet(1, 1.5, 0.5, true, true), "");
+              !StallRules.Wet(1, 1.5, 0.5, true, false, false) && !StallRules.Wet(1, 1.5, 0.5, true, true, false), "");
         check("B892 afloat: off the ground with the water at it; a jump over water or land is not",
-              StallRules.Wet(1, 1.5, 0.5, false, false) && StallRules.Wet(0.4, 1.5, 0.5, false, true) && !StallRules.Wet(0, 5, 4, false, false), "");
+              StallRules.Wet(1, 1.5, 0.5, false, false, false) && StallRules.Wet(0.4, 1.5, 0.5, false, true, false) && !StallRules.Wet(0, 5, 4, false, false, false), "");
         check("B893 half a box's height, upright, on its side and upside down",
               Math.Abs(StallRules.Reach(0, 1, 0) - 1) < 1e-9 && Math.Abs(StallRules.Reach(-2, 0, 0) - 2) < 1e-9 && Math.Abs(StallRules.Reach(0, -1, 0) - 1) < 1e-9, "");
         var clock = new StallRules();

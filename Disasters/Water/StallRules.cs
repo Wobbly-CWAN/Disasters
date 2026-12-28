@@ -10,11 +10,13 @@ namespace Disasters.Water
 
         internal bool Stalled { get; private set; }
 
-        /// <summary>The water stands above the middle of its body, or it floats: the water has its wheels off the ground.</summary>
+        /// <summary>The water stands above the middle of its body, or it floats: the water has its wheels off the ground. Inside
+        /// one of the game's water masks, as in the road tunnel, the game sees no water; unless our floating carries it.</summary>
         /// <param name="bottom">The lowest point of its body.</param>
         /// <param name="carried">Our floating holds some of it up.</param>
-        internal static bool Wet(double surface, double middle, double bottom, bool grounded, bool carried) =>
-            surface > middle || !grounded && (carried || surface > bottom);
+        /// <param name="masked">It is inside one of the game's water masks.</param>
+        internal static bool Wet(double surface, double middle, double bottom, bool grounded, bool carried, bool masked) =>
+            !(masked && !carried) && (surface > middle || !grounded && (carried || surface > bottom));
 
         /// <summary>Half a box's height in the world, for a box turned any way: each argument is how far up one of its axes
         /// points, times its half size there.</summary>

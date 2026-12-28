@@ -17,6 +17,7 @@ namespace Disasters.Water
         {
             internal PlayerVehicle Vehicle;
             internal Rigidbody Body;
+            internal PlayerVehicleMovement Movement;
             internal Vector3 Middle, Half;
             internal WheelCollider[] Wheels;
             internal PlayerVehicleRoadMovement Road;
@@ -128,7 +129,19 @@ namespace Disasters.Water
             bool grounded = false;
             foreach (var wheel in ride.Wheels)
                 if (wheel && wheel.isGrounded) { grounded = true; break; }
-            return StallRules.Wet(Weather.ModSea.Surface(middle.x, middle.z), middle.y, middle.y - reach, grounded, Floaters.Carries(id));
+            return StallRules.Wet(Weather.ModSea.Surface(middle.x, middle.z), middle.y, middle.y - reach, grounded, Floaters.Carries(id), Masked(ride));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool Masked(Ride ride)
+        {
+            var masks = ride.Movement.waterMasks;
+            for (int i = 0; i < masks.Count; i++)
+            {
+                var mask = masks[i];
+                if (mask) return true;
+            }
+            return false;
         }
 
         // Null: not one of ours.
@@ -137,7 +150,7 @@ namespace Disasters.Water
             var body = vehicle.GetComponent<Rigidbody>();
             var movement = vehicle.GetComponent<PlayerVehicleMovement>();
             if (!body || !movement) return null;
-            var ride = new Ride { Vehicle = vehicle, Body = body };
+            var ride = new Ride { Vehicle = vehicle, Body = body, Movement = movement };
             var road = ModInterop.As<PlayerVehicleRoadMovement>(movement);
             var plane = ModInterop.As<PlayerPlaneMovement>(movement);
             if (road != null && ModInterop.As<PlayerVehicleFlyingCarMovement>(movement) == null) ride.Road = road;

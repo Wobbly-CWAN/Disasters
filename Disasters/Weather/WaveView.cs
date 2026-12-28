@@ -315,6 +315,15 @@ namespace Disasters.Weather
         private static readonly Mesh[] LidMeshes = new Mesh[2];
         /// <summary>For the self-test.</summary>
         internal static int LidsDrawn { get; private set; }
+        // Over the holes of the game's tile; and whether that tile's mesh is the one they were measured on.
+        private static readonly Mesh[] HoleMeshes = new Mesh[SeaHoles.Count];
+        private static bool _holedTile, _saidHoles;
+        private const double HoleFar = 1500;
+        /// <summary>For the self-test: the holes' lids drawn, and the cameras found down in a hole.</summary>
+        internal static int HoleLidsDrawn { get; private set; }
+        internal static int FlatUnder { get; private set; }
+        // Only while the sea is at its own level: raised, a flooded hole is meant to look it.
+        internal static bool HolesOpen => _holedTile && !RaisedSea.Up && Sea.Surging == null;
         private static readonly Dictionary<int, View> Views = new Dictionary<int, View>();
         private static ModCameraHook _before, _after;
         // By camera: the fog after every mod's writing, for the next fill.
@@ -428,6 +437,7 @@ namespace Disasters.Weather
             _seaData = null;
             _probe = null;
             _searched = false;
+            _holedTile = false;
         }
 
         /// <summary>Outside rendering. Safe to call every frame.</summary>
@@ -514,6 +524,9 @@ namespace Disasters.Weather
             foreach (var mesh in LidMeshes)
                 if (mesh) Object.Destroy(mesh);
             Array.Clear(LidMeshes, 0, LidMeshes.Length);
+            foreach (var mesh in HoleMeshes)
+                if (mesh) Object.Destroy(mesh);
+            Array.Clear(HoleMeshes, 0, HoleMeshes.Length);
             if (_crest) Object.Destroy(_crest);
             if (_depth) Object.Destroy(_depth);
             if (_lace) Object.Destroy(_lace);
@@ -608,8 +621,21 @@ namespace Disasters.Weather
                 WeatherModule.Write.LogWarning("waves: the game's sea wasn't found, so the boats move but the sea looks flat");
                 return;
             }
+            NoteHoles();
             try { FindProbe(); }
             catch (TypeLoadException e) { NoTexture(e.Message); }
+        }
+
+        // Before any raise closes them; found while closed, the tile had them.
+        private static void NoteHoles()
+        {
+            var filter = _tile.GetComponent<MeshFilter>();
+            var mesh = filter ? filter.sharedMesh : null;
+            string name = mesh ? mesh.name : "none";
+            _holedTile = name.StartsWith("WaterTunnelCut", StringComparison.Ordinal) || name == "Disasters closed sea";
+            if (_holedTile || _saidHoles) return;
+            _saidHoles = true;
+            WeatherModule.Write.LogWarning($"waves: the sea's tile has the mesh '{name}', not the one with the holes, so the tunnel may look flooded");
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -638,8 +664,16 @@ namespace Disasters.Weather
                     Dried.Remove(body);
                     return;
                 }
-                // Caves and the city tunnel keep the tile's own cut-out, in our colour.
-                if (camera.InAmbientTrigger)
+                // Caves and the city tunnel keep the tile's own cut-out, in our colour. So does a camera down in one of its holes,
+                // where those triggers end too low, or lag.
+                bool hole = false;
+                if (HolesOpen && camera.Camera)
+                {
+                    var at = camera.Camera.transform.position;
+                    hole = SeaHoles.Under(at.x, at.y, at.z);
+                    if (hole) FlatUnder++;
+                }
+                if (camera.InAmbientTrigger || hole)
                 {
                     Dried.Remove(body);
                     if (camera.Camera && Sea.Share > 0) Flat(camera.Camera);
@@ -755,6 +789,7 @@ namespace Disasters.Weather
                 Submit(view.Mesh, at, _depth, layer, camera, null);
                 Lids(layer, camera, sea.renderQueue - 1);
             }
+            if (_depth) HoleLids(layer, camera, sea.renderQueue - 1);
             Submit(view.Mesh, at, sea, layer, camera, _block);
             if (_crest)
             {
@@ -924,6 +959,34 @@ namespace Disasters.Weather
             };
             mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
             return LidMeshes[kind] = mesh;
+        }
+
+        // Our sheet lies over the holes of the game's tile. A flat lid over each, seen only by the depth buffer, keeps the sea
+        // under it from being drawn, so the way down stays visible.
+        private static void HoleLids(int layer, Camera camera, int queue)
+        {
+            if (!HolesOpen) return;
+            var eye = camera.transform.position;
+            for (int hole = 0; hole < SeaHoles.Count; hole++)
+            {
+                if (SeaHoles.Away(hole, eye.x, eye.z) > HoleFar) continue;
+                _depth.renderQueue = queue;
+                Graphics.DrawMesh(HoleMesh(hole), Matrix4x4.identity, _depth, layer, camera, 0, null, ShadowCastingMode.Off, false);
+                HoleLidsDrawn++;
+            }
+        }
+
+        private static Mesh HoleMesh(int hole)
+        {
+            if (HoleMeshes[hole]) return HoleMeshes[hole];
+            var outline = SeaHoles.Outline(hole);
+            var corners = new Vector3[outline.Length / 2];
+            float y = (float)(Sea.Flat + SeaHoles.Lid(hole));
+            for (int i = 0; i < corners.Length; i++) corners[i] = new Vector3((float)outline[2 * i], y, (float)outline[2 * i + 1]);
+            var mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset, name = "Disasters hole lid " + hole };
+            mesh.vertices = corners;
+            mesh.triangles = SeaHoles.Triangles(hole);
+            return HoleMeshes[hole] = mesh;
         }
 
         // The moving pictures over the sea: two ripple sets, each two pictures of its loop fading into each other, then the
