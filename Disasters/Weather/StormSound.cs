@@ -93,9 +93,9 @@ namespace Disasters.Weather
                         ear.Wet = WetRound(eye);
                     }
                     bool inside = camera.InAmbientTrigger || Indoors(camera);
-                    // Not down the tunnel, which lies under the sea and is dry.
-                    bool under = eye.y < Sea.Surface(eye.x, eye.z, Sea.PictureTime) && !camera.InAmbientTrigger
-                                 && !(!RaisedSea.Up && SeaHoles.Under(eye.x, eye.y, eye.z));
+                    // Not down the tunnel, which lies under the sea and is dry. While the sea is raised it sounds as ever.
+                    bool under = eye.y < Sea.Surface(eye.x, eye.z, Sea.PictureTime)
+                                 && !(!RaisedSea.Up && (camera.InAmbientTrigger || SeaHoles.Under(eye.x, eye.y, eye.z)));
                     var loops = StormMix.Loops(height, StormMix.Near(ear.Wet, eye.y - Sea.LevelAt(eye.x, eye.z, Sea.PictureTime)), StormMix.Gust(Time.time), inside, under, other);
                     if (loops.Wind > wind) (wind, windPitch) = (loops.Wind, loops.Pitch);
                     if (loops.Sea > surf) (surf, surfPitch) = (loops.Sea, loops.Pitch);
