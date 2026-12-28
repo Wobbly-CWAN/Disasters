@@ -79,6 +79,8 @@ namespace DisastersSelfTest
                 { "floods", (FloodsSection, 900f) },
                 // Two tsunamis in split screen, the second for a boat ride: about 14 minutes.
                 { "tsunami", (TsunamiSection, 1100f) },
+                // One wave from the east for the boats alone: about 9 minutes.
+                { "tsuboats", (TsuBoatsSection, 700f) },
                 // A tsunami ended with "Stop all": about 4 minutes.
                 { "tsustop", (TsunamiStopSection, 420f) },
                 // The breaker's look: pictures and two slow-motion films, about 4 minutes a tsunami, three of them.
