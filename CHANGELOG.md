@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.1
+## 0.3.1 (2026-12-29)
 
 - Fixed: the city tunnel looked flooded in a storm and after a flood, and cars lost their engine in it.
 - Tsunamis run about two and a half times as fast. On foot you can't outrun the wave any more, in a car you might. Go when the sirens sound: once it is at the shore it's mostly too late.
