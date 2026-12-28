@@ -41,6 +41,8 @@ namespace Disasters
         internal const float TsunamiSeaLeast = 26, TsunamiSeaMost = 80, TsunamiLandLeast = 20, TsunamiLandMost = 40;
         /// <summary>How easily a tsunami rolls boats over.</summary>
         internal static double TsunamiRoll = 1;
+        /// <summary>How strongly a tsunami's water pulls everything along.</summary>
+        internal static double TsunamiCurrent = 1;
         /// <summary>The flood's floating things: a tier 0 to 3, or -1 by the frame times; the current; the cars' lean.</summary>
         internal static double FloatTier = -1, FloatCurrent = 1, FloatLean = 1;
         /// <summary>What a flood leaves: the number of stains and bits, and how much faster it is cleaned up.</summary>

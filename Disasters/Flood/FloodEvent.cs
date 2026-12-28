@@ -307,6 +307,10 @@ namespace Disasters.Flood
                     Weather.ModSea.SurgeTime(_run.Age - wave.Launch, 1);
                     if (Weather.ModSea.SurgeLive) TsunamiFront.Step();
                 }
+                // A tsunami's current is twice a flood's, its drain too, and it takes boats and heavy things along.
+                bool sweeps = wave != null && _run.Stopped == FloodStop.None;
+                Currents.Force = sweeps ? 2 * Tuning.TsunamiCurrent : 1;
+                Weather.ModSea.Sweeps = sweeps;
                 // Our own storm stays in the sky through High, and alone would hold the sea up.
                 bool stopped = _run.Stopped != FloodStop.None;
                 bool tornado = Engine.Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue);
@@ -441,6 +445,7 @@ namespace Disasters.Flood
             }
             bool warning = _run.Phase == FloodPhase.Warning;
             if (!_run.Stop(why)) return;
+            NoSweep();
             var wave = Wave != null;
             Plugin.Write.LogInfo($"{(wave ? "tsunami" : "flood")}: stopped ({why}) at age {_run.Age:F0}, level {Weather.ModSea.Level:F1}");
             Weather.ModSea.Ask(null);
@@ -470,6 +475,7 @@ namespace Disasters.Flood
         {
             if (_run == null) return;
             Try(() => Weather.ModSea.SurgeEnd(0));
+            Try(NoSweep);
             Try(TsunamiFront.Clear);
             Try(() => Weather.ModSea.Ask(null));
             Try(() => Weather.ModSea.Settle(false, 0));
@@ -484,6 +490,12 @@ namespace Disasters.Flood
             Plugin.Write.LogInfo("flood: over");
             _timed = false;
             Try(() => ModMenu.Refresh());
+        }
+
+        private static void NoSweep()
+        {
+            Currents.Force = 1;
+            Weather.ModSea.Sweeps = false;
         }
 
         private static void Try(Action step)
@@ -502,6 +514,7 @@ namespace Disasters.Flood
             // Nothing of it looks after swimmers any more, so nobody stays tired.
             Try(() => Weather.ModSea.Swim = null);
             Try(() => Weather.ModSea.SurgeEnd(0));
+            Try(NoSweep);
             Try(() => Stop(FloodStop.Error));
         }
 

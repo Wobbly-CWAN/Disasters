@@ -72,7 +72,7 @@ namespace Disasters.Weather
                        double land = SurgeMap.StandardLand, double least = SurgeMap.StandardLeast)
         {
             _sweepSea = Math.Min(1, 26 / open);
-            _sweepLand = Math.Min(1, 11 / land);
+            _sweepLand = Math.Min(1, 20 / land);
             Ground = ground;
             From = from;
             Top = top;
@@ -209,6 +209,7 @@ namespace Disasters.Weather
             Gradient(x, z, t, rest, out point.Gx, out point.Gz);
 
             double h = point.Y - place.G;
+            if (!there) Draws(x, z, t, rest, place, ref point);
             if (!there || h <= 0) return point;
 
             double s = wave.S, land = place.Land;
@@ -216,10 +217,26 @@ namespace Disasters.Weather
 
             Way(x, z, out double dx, out double dz);
             double before = Math.Max(0, rest - place.G);
-            double speed = wave.Speed * Mix(_sweepSea, _sweepLand, land) * Math.Max(0, h - before) / h * (1 - SurgeMap.Smooth(8, 25, s)) * (1 - 0.3 * land);
+            double speed = wave.Speed * Mix(_sweepSea, _sweepLand, land) * Math.Max(0, h - before) / h * Fades(s) * (1 - 0.3 * land);
             point.Ux = speed * dx;
             point.Uz = speed * dz;
             return point;
+        }
+
+        /// <summary>The share of its speed the water keeps <paramref name="s"/> seconds after the front has passed.</summary>
+        internal static double Fades(double s) => 1 - 0.45 * SurgeMap.Smooth(8, 25, s) - 0.55 * SurgeMap.Smooth(30, 50, s);
+
+        // Before the front the sea draws out toward it: a little at first, hard in the last 20 s. Only where water stands.
+        private void Draws(double x, double z, double t, double rest, in Place place, ref SurgePoint point)
+        {
+            double s = t - Arrival(x, z), depth = rest - place.G;
+            if (!(s > -75 && s < 0 && depth > 0.5)) return;
+            double pull = (0.3 + 0.7 * place.Near) * (2.5 * SurgeMap.Smooth(-75, -45, s) + 2.5 * SurgeMap.Smooth(-20, -2, s))
+                          * SurgeMap.Smooth(0.5, 2, depth);
+            if (pull < 0.05) return;
+            Way(x, z, out double dx, out double dz);
+            point.Ux = -dx * pull;
+            point.Uz = -dz * pull;
         }
 
         /// <summary>The surface's slope along x and z, from heights 1 m apart.</summary>

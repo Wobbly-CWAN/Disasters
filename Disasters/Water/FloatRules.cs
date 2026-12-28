@@ -29,6 +29,8 @@ namespace Disasters.Water
         /// <summary>A car leans: the end angle in radians, when it begins, how long it takes, how long after it floats it
         /// begins, and how much of it is left (0 with someone in it). LeanFor 0: no lean at all.</summary>
         internal double Lean, LeanAt, LeanFor, LeanWait, LeanHold;
+        /// <summary>A heavy thing that stays on the bed: a tsunami's water slides and tumbles it there.</summary>
+        internal bool Bed;
     }
 
     internal struct Push
@@ -203,12 +205,13 @@ namespace Disasters.Water
             double most = Math.Max(MostUp, f.Capacity / f.Mass) * gravity;
             double heave = Clamp(-held * (damp * over + PopDrag * Math.Max(0, over - MostPop)), -most, most);
             var flow = new V3(sea.Flow.X + drift.X, 0, sea.Flow.Z + drift.Z);
-            double answer = Drag * held / slow;
+            double answer = f.Bed ? 0.35 * Math.Min(1.4, Math.Sqrt(500 / f.Mass)) * share : Drag * held / slow;
             var side = (new V3(flow.X - speed.X, 0, flow.Z - speed.Z) * answer).Clamped(MostSide * gravity);
             force = force + new V3(side.X, heave, side.Z) * f.Mass;
             if (f.LeanFor > 0 && share >= LeanEnds * rides) torque = LeanTurn(f, turn, torque, held, t);
-            torque = torque + SpinTurn(f, turn, spin, held);
-            if (f.Righting > 0)
+            // What lies on the bed may roll.
+            torque = torque + SpinTurn(f, turn, spin, held) * (f.Bed ? 1.0 / 3 : 1);
+            if (f.Righting > 0 && !f.Bed)
                 torque = torque + Cross(turn.Rotate(f.Up), new V3(0, 1, 0)) * (f.Righting * share);
             push.Force = force;
             push.Torque = torque;
@@ -328,6 +331,10 @@ namespace Disasters.Water
     internal sealed class Tiers
     {
         internal static readonly int[] Debris = { 8, 14, 24, 36 }, Cars = { 3, 5, 8, 12 }, Things = { 6, 10, 16, 24 };
+        /// <summary>While a tsunami's water sweeps: more cars, and heavy things off the bed.</summary>
+        internal static readonly int[] SweptCars = { 5, 10, 16, 24 }, Bed = { 2, 4, 6, 10 };
+        internal static int CarCap(int tier, bool sweeps) => sweeps ? SweptCars[tier] : Cars[tier];
+        internal static int BedCap(int tier, bool sweeps) => sweeps ? Bed[tier] : 0;
         internal static readonly int[] Dirt = { 24, 40, 60, 60 }, Bits = { 30, 50, 80, 100 };
         internal const double Window = 2, UpAfter = 5, DownAfter = 2, NoUp = 30;
         internal const double Quick = 0.014, Slow = 0.025, CheapStep = 0.25, DearStep = 0.5;

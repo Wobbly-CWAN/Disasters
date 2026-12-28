@@ -26,6 +26,8 @@ internal static class SurgeSeaTests
         Swims945();
         BoatRollTests.Run(_check, Order(Low), Low);
         Calm();
+        CurrentTests.Run(_check, Order(Low));
+        Calm();
     }
 
     // One upright person, five parts as one, standing or knocked down on the ground, as scratch/disasters/tsunami/speed/SpeedLook.cs

@@ -33,6 +33,8 @@ namespace Disasters.Weather
         internal static double WaveWeight = 1;
         /// <summary>How easily a surge's front rolls boats over; 0: they are laid flat.</summary>
         internal static double SurgeRoll = 1;
+        /// <summary>How strongly a surge's water pulls everything along.</summary>
+        internal static double SurgeCurrent = 1;
         /// <summary>How much white; over 0.5, boats ride on our own lift.</summary>
         internal static double WaveFoam = 1.4, WaveLift = 0;
         /// <summary>How far one sees over a stormy sea, in metres; 0 keeps the game's own fog.</summary>

@@ -65,6 +65,7 @@ namespace Disasters.Weather
             // The floats' points also count toward the boat's mean, unless our own lift carries it.
             bool counted = held != null && !held.Lifting, atCentre = false;
             var centre = default(WavePoint);
+            var sweep = Sea.Sweep(com.x, com.z);
             for (int i = 0; i < n; i++)
             {
                 var p = i < points.Length ? points[i] : default;
@@ -78,7 +79,7 @@ namespace Disasters.Weather
                 }
                 else Sea.At(p.x, p.z, t, held?.Feels, out _points[i]);
                 double under = Sea.Level + _points[i].Y - (none ? com.y : p.y);
-                _flows[i] = BoatRules.Flow(_points[i], under, sea.Height, sea.CrestSpeed, along);
+                _flows[i] = BoatRules.Flow(_points[i], under, sea.Height, sea.CrestSpeed, along) + sweep;
                 heights[i] = (float)(Sea.Level + _points[i].Y);
                 if (!counted || none) continue;
                 held.Sum += _flows[i];

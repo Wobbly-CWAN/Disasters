@@ -154,6 +154,19 @@ namespace Disasters.Weather
             set => Tuning.SurgeRoll = value;
         }
 
+        /// <summary>How strongly a surge's water pulls everything along; 1 as designed.</summary>
+        internal static double CurrentStrength
+        {
+            set => Tuning.SurgeCurrent = value;
+        }
+
+        /// <summary>The current also takes boats and heavy things along.</summary>
+        internal static bool Sweeps
+        {
+            get => Sea.Sweeps;
+            set => Sea.Sweeps = value;
+        }
+
         /// <summary>Turns a parked vehicle's colliders on.</summary>
         internal static void WakeNear(PlayerVehicle vehicle) => VehicleWake.WakeNear(vehicle);
 

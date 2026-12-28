@@ -46,6 +46,8 @@ namespace Disasters
             Add(mod, "tsunamiland", Tuning.TsunamiLandLeast, Tuning.TsunamiLandMost, "The same over level land; uphill it slows down, but never under 14. It was 11 in 0.3.0. From the next tsunami on.", v => Tuning.TsunamiLand = v, 28f);
             Add(mod, "tsunamiroll", 0f, 2f, "How easily a tsunami rolls boats over. 0 is how it was in 0.3.0." + Live,
                 v => Weather.ModSea.Roll = Tuning.TsunamiRoll = v);
+            Add(mod, "tsunamicurrent", 0f, 2f, "How strongly a tsunami's water pulls everything along." + Live,
+                v => Weather.ModSea.CurrentStrength = Tuning.TsunamiCurrent = v);
             // Not on the page: for tests and for trying things out.
             Hidden(mod, "floodtier", -1f, -1f, 3f, "How many things float in a flood: 0 to 3, or -1 by the frame times.", v => Tuning.FloatTier = v);
             Hidden(mod, "floodcurrent", 1f, 0f, 3f, "How strong the flood's current is.", v => Tuning.FloatCurrent = v);

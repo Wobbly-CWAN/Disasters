@@ -19,6 +19,8 @@ namespace Disasters.Water
 
         /// <summary>The setting: how much of it there is.</summary>
         internal static double Strength = 1;
+        /// <summary>More than the setting: a tsunami's drain.</summary>
+        internal static double Force = 1;
 
         internal static bool Ready => _x != null;
 
@@ -105,7 +107,7 @@ namespace Disasters.Water
             double vx = (wx[i] * (1 - az) + wx[i + 1] * az) * (1 - ax) + (wx[i + Side] * (1 - az) + wx[i + Side + 1] * az) * ax;
             double vz = (wz[i] * (1 - az) + wz[i + 1] * az) * (1 - ax) + (wz[i + Side] * (1 - az) + wz[i + Side + 1] * az) * ax;
             double sx = Swirl * 0.7 * Math.Sin(z / 31 + _time / 17), sz = Swirl * 0.7 * Math.Sin(x / 41 - _time / 23);
-            double share = shore * Strength;
+            double share = shore * Strength * Force;
             return new V3((vx * _speed + sx) * share, 0, (vz * _speed + sz) * share);
         }
     }

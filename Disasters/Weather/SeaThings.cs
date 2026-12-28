@@ -73,7 +73,7 @@ namespace Disasters.Weather
             if (!SeaWater.Keep(thing.Floats, thing.Water, out _)) return false;
             if (at.y >= surface || body.isKinematic || thing.Object.HasGrabbers() || ModPhysics.IsClaimed(body)) return true;
             var speed = body.velocity;
-            var flow = BoatRules.Flow(water, surface - at.y, sea.Height, sea.CrestSpeed, speed.z);
+            var flow = BoatRules.Flow(water, surface - at.y, sea.Height, sea.CrestSpeed, speed.z) + Sea.Sweep(at.x, at.z);
             var push = (new V3(flow.X - speed.x, 0, flow.Z - speed.z) * Carried).Clamped(Most * Physics.gravity.magnitude);
             body.AddForce(new Vector3((float)push.X, 0f, (float)push.Z), ForceMode.Acceleration);
             return true;

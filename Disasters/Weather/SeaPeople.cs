@@ -309,6 +309,7 @@ namespace Disasters.Weather
                 var moving = new V3(speed.x, speed.y, speed.z);
                 if (posed > 0 && swimmer.Limbs[i]) moving = PeopleRules.Limb(moving, mean, posed);
                 var flow = BoatRules.Flow(water, surface - p.y, sea.Height, sea.CrestSpeed, speed.z) + drift;
+                if (now != null && now.Left > 0) flow = PeopleRules.Capped(flow);
                 var push = PeopleRules.Push(share, flow, PeopleRules.Rise(water, moving), moving, gravity, most);
                 // A tired swimmer's lift is what goes. Just climbed out, the next crest doesn't sweep them off.
                 double side = steady ? 0 : 1;
@@ -348,6 +349,7 @@ namespace Disasters.Weather
                 Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
                 var flow = BoatRules.Flow(water, Sea.Level + water.Y - at.y, sea.Height, sea.CrestSpeed, hip.velocity.z)
                            + (Sea.DriftAt(at.x, at.z));
+                if (Sea.Surging != null && Sea.Surging.Left > 0) flow = PeopleRules.Capped(flow);
                 add += PeopleRules.Stroke(share, flow, to);
             }
             hip.AddForce(new Vector3((float)add.X, 0f, (float)add.Z), ForceMode.VelocityChange);

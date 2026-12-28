@@ -57,6 +57,8 @@ namespace Disasters.Water
         private const float Every = 0.5f;
         internal const float Take = 70f;
         private const float Keep = 80f, Close = 45f, SeenTo = 300f;
+        // Cars while a tsunami's water sweeps.
+        private const float SweptTake = 110f, SweptKeep = 120f;
 
         /// <summary>A car in our hands: its colliders kept on until we let it go.</summary>
         internal sealed class Car
@@ -94,6 +96,9 @@ namespace Disasters.Water
         private static readonly List<int> Gone = new List<int>();
         // Looked up once: what has the game's own floats is left to the game.
         private static readonly Dictionary<int, bool> Own = new Dictionary<int, bool>();
+        // And what lies on the bed instead, with its own list.
+        private static readonly Dictionary<int, bool> Sinks = new Dictionary<int, bool>();
+        private static readonly List<(float Distance, int Index)> FoundBed = new List<(float, int)>();
         private static readonly HashSet<int> Faulty = new HashSet<int>();
         internal static readonly List<Vector3> Players = new List<Vector3>();
         private static readonly Tiers Level = new Tiers();
@@ -183,6 +188,7 @@ namespace Disasters.Water
             Sizes.Clear();
             _failed = false;
             Own.Clear();
+            Sinks.Clear();
             Faulty.Clear();
             Refused.Clear();
             Leans.Clear();
@@ -407,6 +413,7 @@ namespace Disasters.Water
         {
             Wanted.Clear();
             FoundCars.Clear();
+            bool sweeps = Weather.ModSea.Sweeps;
             for (int i = 0; i < Candidates.Count; i++)
             {
                 var one = Candidates[i];
@@ -414,7 +421,7 @@ namespace Disasters.Water
                 var at = one.Body.position;
                 float distance = Distance(at);
                 bool ours = Cars.TryGetValue(one.Id, out var car);
-                if (distance > (ours ? Keep : Take)) continue;
+                if (distance > (ours ? sweeps ? SweptKeep : Keep : sweeps ? SweptTake : Take)) continue;
                 if (ours)
                 {
                     if (car.Lain >= 0f && Time.fixedTime - car.Lain >= LiesAfter) continue;
@@ -424,7 +431,7 @@ namespace Disasters.Water
                 FoundCars.Add((distance, i));
             }
             FoundCars.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-            int cap = Tiers.Cars[Tier], kept = 0;
+            int cap = Tiers.CarCap(Tier, sweeps), kept = 0;
             // Those we have count first.
             foreach (var found in FoundCars)
             {
@@ -451,6 +458,7 @@ namespace Disasters.Water
             Candidates.Clear();
             Guard.Floatable(Candidates);
             Found.Clear();
+            FoundBed.Clear();
             for (int i = 0; i < Candidates.Count; i++)
             {
                 var one = Candidates[i];
@@ -458,14 +466,19 @@ namespace Disasters.Water
                 float distance = Distance(one.Body.position);
                 if (distance > (Held.ContainsKey(one.Id) ? Keep : Take)) continue;
                 if (!Own.TryGetValue(one.Id, out bool floats))
-                    Own[one.Id] = floats = one.Body.GetComponentsInChildren<NWH.DWP2.WaterObjects.WaterObject>(true).Length > 0
-                                           || FloatRules.Sinks(one.Body.name, one.Body.mass);
-                if (!floats) Found.Add((distance, i));
+                    Own[one.Id] = floats = one.Body.GetComponentsInChildren<NWH.DWP2.WaterObjects.WaterObject>(true).Length > 0;
+                if (floats) continue;
+                if (!Sinks.TryGetValue(one.Id, out bool sinks)) Sinks[one.Id] = sinks = FloatRules.Sinks(one.Body.name, one.Body.mass);
+                (sinks ? FoundBed : Found).Add((distance, i));
             }
             Found.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            FoundBed.Sort((a, b) => a.Distance.CompareTo(b.Distance));
             Chosen.Clear();
             int cap = Tiers.Things[Tier];
             for (int i = 0; i < Found.Count && Chosen.Count < cap; i++) Chosen.Add(Candidates[Found[i].Index].Id);
+            // The heavy ones only while the water sweeps: after that they are let go again.
+            int heavy = Math.Min(FoundBed.Count, Tiers.BedCap(Tier, Weather.ModSea.Sweeps));
+            for (int i = 0; i < heavy; i++) Chosen.Add(Candidates[FoundBed[i].Index].Id);
             ChooseCars();
             Gone.Clear();
             foreach (int id in Held.Keys)
@@ -484,6 +497,7 @@ namespace Disasters.Water
             }
             foreach (int id in Gone) Unweigh(id);
             Gone.Clear();
+            Found.AddRange(FoundBed);
             foreach (var found in Found)
             {
                 var one = Candidates[found.Index];
@@ -501,7 +515,9 @@ namespace Disasters.Water
             var body = one.Body;
             if (!Measure(body, false, out var floating)) return;
             floating.Mass = body.mass;
-            floating.Capacity = FloatRules.Capacity(body.mass);
+            floating.Bed = Sinks.TryGetValue(one.Id, out bool sinks) && sinks;
+            // The water carries 70 % of a heavy one's weight: it stays down, and slides or tumbles there.
+            floating.Capacity = floating.Bed ? 0.7 * body.mass : FloatRules.Capacity(body.mass);
             var owner = body.GetComponentInParent<WorldDynamicObject>();
             var thing = new Buoyant { Id = one.Id, OwnerId = owner ? owner.GetInstanceID() : 0, Index = _index++, Name = body.name, Body = body, F = floating };
             Held[one.Id] = thing;

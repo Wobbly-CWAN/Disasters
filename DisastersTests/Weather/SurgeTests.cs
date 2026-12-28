@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Disasters.Tsunami;
 using Disasters.Weather;
 
 namespace DisastersTests.Weather;
@@ -121,26 +122,63 @@ internal static class SurgeTests
                $"{slow} of {seen} squares under {fastest} m/s ({100.0 * slow / seen:F2} %, {100 * share:F1} allowed)");
     }
 
-    // What pushes stays as slow as it was: the water's speed against the same surge's at 0.3.0's speeds.
+    // The sea sweeps as it did; the street's current is twice as strong, lasts, and draws out before the front.
     private static void Sweeps(SurgeGround ground)
     {
         var now = new Surge(ground, 195, 50);
         var was = new Surge(ground, 195, 50, 26, 11, 4.4);
-        double Most(Surge surge, double x, double z)
+        double Flat(SurgePoint p) => Math.Sqrt(p.Ux * p.Ux + p.Uz * p.Uz);
+        double Most(Surge surge, double x, double z, double from, double to)
         {
             double most = 0, arrives = surge.Arrival(x, z);
-            for (double t = arrives - 1; t < arrives + 60; t += 0.02)
-            {
-                var p = surge.At(x, z, t, -1.5);
-                most = Math.Max(most, Math.Sqrt(p.Ux * p.Ux + p.Uz * p.Uz));
-            }
+            for (double t = arrives + from; t < arrives + to; t += 0.02) most = Math.Max(most, Flat(surge.At(x, z, t, -1.5)));
             return most;
         }
-        double sea = Most(now, 0, -1200), seaWas = Most(was, 0, -1200), street = Most(now, -283.6, -212.5), streetWas = Most(was, -283.6, -212.5);
-        _check("B946 the settings start at the standard speeds, and the water sweeps as fast as in 0.3.0",
+        const double sx = -283.6, sz = -212.5;
+        double sea = Most(now, 0, -1200, -1, 60), seaWas = Most(was, 0, -1200, -1, 60), street = Most(now, sx, sz, -1, 60);
+        double later = Flat(now.At(sx, sz, now.Arrival(sx, sz) + 25, -1.5)), gone = Most(now, sx, sz, 47, 100);
+        _check("B946 the settings start at the standard speeds, and the sea sweeps as fast as in 0.3.0",
                Disasters.Tuning.TsunamiSea == SurgeMap.StandardSea && Disasters.Tuning.TsunamiLand == SurgeMap.StandardLand
-               && Math.Abs(sea - seaWas) <= 0.1 * seaWas && Math.Abs(street - streetWas) <= 0.1 * streetWas,
-               $"settings {Disasters.Tuning.TsunamiSea} / {Disasters.Tuning.TsunamiLand}; most m/s, open sea {sea:F1} against {seaWas:F1}, street {street:F1} against {streetWas:F1}");
+               && Math.Abs(sea - seaWas) <= 0.1 * seaWas, $"open sea {sea:F1} against {seaWas:F1} m/s at most");
+        _check("B946 the street's current is 14 m/s at the front, 7.7 after 25 s and under 0.5 from 47 s on",
+               Math.Abs(street - 14) <= 0.7 && Math.Abs(later - 7.7) <= 0.5 && gone < 0.5,
+               $"{street:F2} at most, {later:F2} at 25 s, {gone:F2} at most from 47 s");
+
+        double most = 0, back = 0, dry = 0;
+        foreach (var (x, z) in new[] { (0.0, -1200.0), (60.0, -900.0) })
+        {
+            double arrives = now.Arrival(x, z);
+            for (double t = arrives - 80; t < arrives - 0.01; t += 0.1)
+            {
+                var p = now.At(x, z, t, -1.5);
+                now.Way(x, z, out double dx, out double dz);
+                most = Math.Max(most, Flat(p));
+                back = Math.Max(back, p.Ux * dx + p.Uz * dz);
+            }
+        }
+        for (double t = now.Arrival(sx, sz) - 80; t < now.Arrival(sx, sz) - 0.01; t += 0.1) dry = Math.Max(dry, Flat(now.At(sx, sz, t, -1.5)));
+        _check("B946 before the front the sea draws toward the wave, at most 5 m/s, and a dry street not at all",
+               most > 1 && most <= 5 && back <= 0 && dry == 0, $"{most:F2} at most, {back:F2} with the wave, {dry:F2} in the street");
+
+        var city = City(ground).ToList();
+        double worst = 0;
+        string where = "";
+        foreach (double pace in new[] { TsunamiPlan.Slowest, TsunamiPlan.Fastest })
+            foreach (double side in EverySide)
+            {
+                var surge = new Surge(ground, side, 50, SurgeMap.StandardSea * pace, SurgeMap.StandardLand * pace);
+                // The hand-over, as TsunamiPlan has it: 90 s after the shore at the earliest.
+                double over = Math.Max(surge.Shore + 90, surge.Covered);
+                foreach (var c in city)
+                {
+                    double speed = Flat(surge.At(c.X, c.Z, over - 8, -1.5));
+                    if (speed <= worst) continue;
+                    worst = speed;
+                    where = $"side {side}, pace {pace}, at {c.X:F0},{c.Z:F0}, {over - 8 - surge.Arrival(c.X, c.Z):F0} s after the front";
+                }
+            }
+        _check("B946 in every city street the current is under 0.5 m/s 8 s before the hand-over", city.Count > 0 && worst < 0.5,
+               $"{city.Count} squares, {worst:F2} m/s at most ({where})");
     }
 
     private static IEnumerable<(double X, double Z, int K)> City(SurgeGround ground)

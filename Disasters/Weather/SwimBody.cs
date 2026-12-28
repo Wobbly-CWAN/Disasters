@@ -258,6 +258,7 @@ namespace Disasters.Weather
             var sea = WaveField.Shape;
             Sea.At(at.x, at.z, Sea.StepTime, null, out var water);
             var flow = BoatRules.Flow(water, Sea.Level + water.Y - at.y, sea.Height, sea.CrestSpeed, hip.velocity.z) + Sea.DriftAt(at.x, at.z);
+            if (Sea.Surging != null && Sea.Surging.Left > 0) flow = PeopleRules.Capped(flow);
             var speed = hip.velocity;
             var head = movement.head.transform.position;
             var chest = body.Parts[(int)SwimJoint.Chest];

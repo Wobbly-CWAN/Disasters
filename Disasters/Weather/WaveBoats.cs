@@ -637,6 +637,12 @@ namespace Disasters.Weather
         {
             var body = boat.Body;
             var bow = BowOf(boat);
+            // A surge's water tears it loose: it anchors again where it ends up.
+            if (Sea.Surging != null && Sea.Surging.Left > 0 || Sea.Sweeps)
+            {
+                boat.AnchorAt = new V3(bow.x, bow.y, bow.z);
+                return;
+            }
             boat.AnchorAt = BoatRules.Dragged(boat.AnchorAt, new V3(bow.x, bow.y, bow.z));
             double x = boat.AnchorAt.X - bow.x, z = boat.AnchorAt.Z - bow.z, far = Math.Sqrt(x * x + z * z);
             if (far < 1e-3) return;
@@ -865,13 +871,14 @@ namespace Disasters.Weather
             var turn = body.rotation;
             var ahead = body.transform.forward;
             var forward = new V3(ahead.x, ahead.y, ahead.z);
+            var sweep = Sea.Sweep(at.x, at.z);
             foreach (var c in boat.Corners)
             {
                 var p = at + turn * new Vector3((float)c.X, (float)c.Y, (float)c.Z);
                 if (Sea.IsDry(p)) continue;
                 Sea.At(p.x, p.z, t, boat.Feels, out var water);
                 double depth = Sea.Level + water.Y - p.y;
-                var flow = BoatRules.Flow(water, depth, sea.Height, sea.CrestSpeed, along);
+                var flow = BoatRules.Flow(water, depth, sea.Height, sea.CrestSpeed, along) + sweep;
                 boat.Sum += flow;
                 boat.Summed++;
                 if (depth > 0) boat.Wet++;

@@ -45,6 +45,47 @@ internal static class FloatTests
         SunkCars();
         StaysOver();
         OwnWeight();
+        OnTheBed();
+    }
+
+    // Heavy things on a floor with friction 0.6 under a tsunami's street current.
+    private static void OnTheBed()
+    {
+        var seen = new List<string>();
+        var peak = new List<double>();
+        bool odd = false;
+        double highest = 0;
+        foreach (double mass in new[] { 200.0, 500, 1000, 3000 })
+        {
+            double side = Math.Pow(mass / 500, 1.0 / 3);
+            var box = new Box(side, side, side, mass, 0.7 * mass, 0);
+            box.F.Bed = true;
+            box.At = new V3(0, side / 4, 0);
+            double most = 0;
+            for (double t = 0; t < 40; t += Dt)
+            {
+                var sea = new ModSea.Meeting { Surface = 5, Flow = new Disasters.Weather.V3(14 * Surge.Fades(t), 0, 0) };
+                box.Move(sea, G, t, default, default);
+                most = Math.Max(most, box.Speed.X);
+                double low = double.MaxValue;
+                for (int i = 0; i < 8; i++)
+                    low = Math.Min(low, box.World(box.F.Middle + new V3((i & 1) == 0 ? -side / 2 : side / 2, (i & 2) == 0 ? -side / 2 : side / 2,
+                                                                      (i & 4) == 0 ? -side / 2 : side / 2)).Y);
+                highest = Math.Max(highest, low);
+                odd |= double.IsNaN(box.At.Length + box.Speed.Length + box.Spin.Length);
+            }
+            peak.Add(most);
+            seen.Add($"{mass} kg {Say(most)} m/s, {box.At.X:F0} m");
+        }
+        _check("B953 heavy things slide off with the current, the lighter the faster, and stay on the bed",
+               !odd && peak[0] > peak[1] && peak[1] > peak[2] && peak[2] > peak[3] && peak[1] >= 6 && peak[1] <= 11 && highest <= 0.5,
+               $"{string.Join(", ", seen)}; {Say(highest)} m off the bottom at most{(odd ? ", NaN" : "")}");
+
+        bool right = true;
+        for (int tier = 0; tier < 4; tier++)
+            right &= Tiers.BedCap(tier, false) == 0 && Tiers.CarCap(tier, false) == Tiers.Cars[tier]
+                     && Tiers.BedCap(tier, true) == Tiers.Bed[tier] && Tiers.CarCap(tier, true) == Tiers.SweptCars[tier];
+        _check("B954 heavy things and more cars only while the water sweeps", right, right ? "as set" : "wrong numbers");
     }
 
     private static double Carries(double high) => FloatRules.CarLift(high);

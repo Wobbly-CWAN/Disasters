@@ -50,6 +50,16 @@ namespace Disasters.Weather
             return parts;
         }
 
+        /// <summary>The fastest a surge's water takes a person sideways, m/s.</summary>
+        internal const double FlowMost = 21;
+
+        /// <summary>The water's speed as a person meets it in a surge: at most <see cref="FlowMost"/> sideways.</summary>
+        internal static V3 Capped(V3 flow)
+        {
+            var flat = flow.Flat.Clamped(FlowMost);
+            return new V3(flat.X, flow.Y, flat.Z);
+        }
+
         /// <summary>How much of a part is under the surface, 0 to 1.</summary>
         internal static double Share(double surface, double y, double half) => BoatRules.Clamp((surface - (y - half)) / (2 * half), 0, 1);
 

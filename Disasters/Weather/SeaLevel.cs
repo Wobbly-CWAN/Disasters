@@ -1,3 +1,5 @@
+using System;
+
 namespace Disasters.Weather
 {
     /// <summary>A surge as the sea has it at one moment. Never changed once made, and swapped as one reference, so a job can
@@ -218,10 +220,30 @@ namespace Disasters.Weather
             p.Y += level - Level;
             p.Gx += now.Left * surge.Gx;
             p.Gz += now.Left * surge.Gz;
-            p.Ux += moves * surge.Ux;
+            // The setting is for the flat speed only, and never past what the game can take.
+            double pushes = moves * Tuning.SurgeCurrent, flat = pushes * Math.Sqrt(surge.Ux * surge.Ux + surge.Uz * surge.Uz);
+            if (flat > FastestSurge) pushes *= FastestSurge / flat;
+            p.Ux += pushes * surge.Ux;
             p.Uy += moves * surge.Uy;
-            p.Uz += moves * surge.Uz;
+            p.Uz += pushes * surge.Uz;
         }
+
+        private const double FastestSurge = 30;
+
+        /// <summary>A current that carries swimmers besides the waves' water; null for none.</summary>
+        internal static ModSea.Current Drift;
+        /// <summary>The current also takes boats and what lies on the bed along: a surge's water.</summary>
+        internal static bool Sweeps;
+
+        internal static V3 DriftAt(double x, double z)
+        {
+            if (Drift == null) return default;
+            Drift(x, z, out double vx, out double vz);
+            return new V3(vx, 0, vz);
+        }
+
+        /// <summary><see cref="DriftAt"/> for what still, slow water leaves alone.</summary>
+        internal static V3 Sweep(double x, double z) => Sweeps ? DriftAt(x, z) : default;
 
         /// <summary>The ground at a place, road or square and all.</summary>
         internal static double Ground(double x, double z) => SeaDepth.Bed(x, z) + SeaDepth.Paving(x, z);
