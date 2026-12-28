@@ -33,7 +33,11 @@ namespace Disasters.Tsunami
         {
             Size = size;
             var (low, high) = Peaks(size);
-            Peak = new Rng(seed).Range(low, high);
+            var drawn = new Rng(seed);
+            Peak = drawn.Range(low, high);
+            // Half of them slower than the settings and half faster.
+            double luck = 2 * drawn.Next01() - 1;
+            Pace = luck < 0 ? 1 + luck * (1 - Slowest) : 1 + luck * (Fastest - 1);
             Set(shore, covered);
         }
 
@@ -43,6 +47,17 @@ namespace Disasters.Tsunami
             Shore = shore;
             Covered = Math.Max(shore + LeastToCovered, covered);
         }
+
+        /// <summary>The slowest and the fastest pace.</summary>
+        internal const double Slowest = 0.85, Fastest = 1.25;
+
+        /// <summary>This one's speed, times the settings', over the sea and over land alike.</summary>
+        internal double Pace { get; }
+
+        /// <summary>The front's speeds, m/s, for what the settings say; never outside what a setting can be, so that a slow one
+        /// on the slowest setting still outruns everyone on foot.</summary>
+        internal double SeaSpeed(double setting) => Math.Max(Tuning.TsunamiSeaLeast, Math.Min(Tuning.TsunamiSeaMost, setting * Pace));
+        internal double LandSpeed(double setting) => Math.Max(Tuning.TsunamiLandLeast, Math.Min(Tuning.TsunamiLandMost, setting * Pace));
 
         internal double Shore { get; private set; }
         /// <summary>The hand-over, seconds since the launch: when the surge has the land it gets to, but no sooner than

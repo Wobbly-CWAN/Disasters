@@ -25,8 +25,10 @@ namespace Disasters.Weather
     {
         /// <summary>Seconds from the launch until the straight front reaches the map's first corner.</summary>
         internal const double Lead = 19;
-        /// <summary>The point of the city's shore that the clock goes by.</summary>
-        internal const double ShoreX = 0, ShoreZ = -400;
+        /// <summary>The points of the city's shore that the clock goes by, the south one and the one of the east bank: the
+        /// one the front reaches first counts. From the east it is over the bank's streets 15 s before it is at the south one.
+        /// </summary>
+        private static readonly double[] ShoreX = { 0, 500 }, ShoreZ = { -400, -160 };
         /// <summary>The city's street-level ground.</summary>
         internal const double CityWest = -250, CityEast = 500, CitySouth = -430, CityNorth = 100, CityLow = 38, CityHigh = 42;
 
@@ -46,14 +48,21 @@ namespace Disasters.Weather
         /// <summary>When the front has reached 99 % of the land it gets to under its top.</summary>
         internal readonly double Covered;
 
-        /// <summary>A side for a seed, evenly between 150 and 240 degrees.</summary>
+        /// <summary>The sides it can come from, east, south and west: the middle of each, and how far off it at most, degrees.
+        /// Not from the north.</summary>
+        internal static readonly double[] Sides = { 90, 180, 270 };
+        internal const double Spread = 20;
+
+        /// <summary>A side for a seed: each of <see cref="Sides"/> as often as the others, evenly within its spread.</summary>
         internal static double Side(uint seed)
         {
             uint s = seed + 0x9e3779b9u;
             s ^= s >> 16; s *= 0x85ebca6bu;
             s ^= s >> 13; s *= 0xc2b2ae35u;
             s ^= s >> 16;
-            return 150 + 90 * (s / 4294967296.0);
+            double at = Sides.Length * (s / 4294967296.0);
+            int n = (int)at;
+            return Sides[n] + Spread * (2 * (at - n) - 1);
         }
 
         // The front runs fast, what it pushes doesn't: the shares of the front's speed the water moves at.
@@ -87,9 +96,14 @@ namespace Disasters.Weather
 
         private double FirstShore(SurgeGround ground)
         {
-            int city = (int)((ShoreX + SurgeGround.Edge) / SurgeGround.Cell) * SurgeGround.Side
-                       + (int)((ShoreZ + SurgeGround.Edge) / SurgeGround.Cell);
-            if (Gets(ground, city)) return Arrival(ShoreX, ShoreZ);
+            double city = double.MaxValue;
+            for (int n = 0; n < ShoreX.Length; n++)
+            {
+                int k = (int)((ShoreX[n] + SurgeGround.Edge) / SurgeGround.Cell) * SurgeGround.Side
+                        + (int)((ShoreZ[n] + SurgeGround.Edge) / SurgeGround.Cell);
+                if (Gets(ground, k)) city = Math.Min(city, Arrival(ShoreX[n], ShoreZ[n]));
+            }
+            if (city < double.MaxValue) return city;
             float first = SurgeMap.Never;
             for (int k = 0; k < SurgeGround.Count; k++)
                 if (ground.Height[k] >= SurgeMap.Level && Map.Time[k] < first && Gets(ground, k)) first = Map.Time[k];

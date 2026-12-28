@@ -201,7 +201,8 @@ namespace Disasters.Flood
             {
                 var plan = new TsunamiPlan(asked.Seed, asked.Size);
                 // Before anything goes by it: its maps take a while on their worker.
-                Weather.ModSea.Surge(Weather.ModSea.SurgeSide(asked.Seed), plan.Peak, Tuning.TsunamiSea, Tuning.TsunamiLand);
+                Weather.ModSea.Surge(Weather.ModSea.SurgeSide(asked.Seed), plan.Peak,
+                                     plan.SeaSpeed(Tuning.TsunamiSea), plan.LandSpeed(Tuning.TsunamiLand));
                 _timed = false;
                 _ordered = Time.fixedTime;
                 TsunamiFront.Clear();
@@ -258,12 +259,12 @@ namespace Disasters.Flood
             Weather.ModSea.Swim = Tired.Lift;
             Storm.Request();
             bool heard = _siren && Sirens.Audible;
-            All(wave != null ? TsunamiTexts.Warning
+            All(wave != null ? TsunamiTexts.Warning(Weather.ModSea.SurgeSide(asked.Seed))
                 : !again ? heard ? FloodTexts.WarningSirens : FloodTexts.WarningQuiet
                 : plan.Lowers ? FloodTexts.Lower : heard ? FloodTexts.AgainSirens : FloodTexts.Again);
             string what = plan is FloodPlan flood
                 ? $"flood: {from}{flood.Size}, seed {asked.Seed}, peak {plan.Peak:F1}, length {asked.Wish.Length:F2}, "
-                : $"tsunami: {asked.Size}, seed {asked.Seed}, from {Weather.ModSea.SurgeSide(asked.Seed):F0} degrees, peak {plan.Peak:F1}, ";
+                : $"tsunami: {asked.Size}, seed {asked.Seed}, from {Weather.ModSea.SurgeSide(asked.Seed):F0} degrees, peak {plan.Peak:F1}, {wave.Pace:F2} times the speeds set, ";
             Plugin.Write.LogInfo(what +
                 $"stays {plan.Stay:F0} s, waves {plan.Waves:F1}{(asked.Fast > 1 ? $", x{Math.Min(asked.Fast, FloodRun.MostFast):F0} after the warning (testing)" : "")}; " +
                 Phases(plan) + (_siren ? "; with sirens" : "")
