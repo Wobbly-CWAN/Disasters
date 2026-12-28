@@ -62,9 +62,9 @@ namespace Disasters.Weather
                 }
             for (int i = 0; i < points; i++) into.At[into.Key[i]] = 0;
             // Before the front has entered the map: the straight front.
-            if (!any && clock < 3)
+            if (!any && clock * map.Open < 78)
             {
-                double w = -SurgeGround.Edge * (Math.Abs(map.Dx) + Math.Abs(map.Dz)) + clock * SurgeMap.Open;
+                double w = -SurgeGround.Edge * (Math.Abs(map.Dx) + Math.Abs(map.Dz)) + clock * map.Open;
                 double along = surge.Along(eye.X, eye.Z);
                 for (int n = 0; n < 2; n++)
                 {

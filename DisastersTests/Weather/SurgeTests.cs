@@ -15,11 +15,19 @@ internal static class SurgeTests
 
     // Seconds after the launch from scratch/disasters/tsunami/uniform.py on the same bed map: the top, the side, the city's
     // shore (0, -400), the first city street reached and the last.
-    private static readonly double[,] Model =
+    private static readonly double[,] OldModel =
     {
         { 47, 150, 96, 93, 146 }, { 47, 180, 70, 66, 121 }, { 47, 195, 83, 79, 138 }, { 47, 210, 93, 87, 148 }, { 47, 240, 101, 94, 156 },
         { 53, 150, 94, 92, 138 }, { 53, 180, 68, 65, 116 }, { 53, 195, 81, 77, 131 }, { 53, 210, 91, 86, 141 }, { 53, 240, 99, 93, 149 },
         { 65, 150, 94, 92, 138 }, { 65, 180, 68, 65, 115 }, { 65, 195, 81, 77, 131 }, { 65, 210, 91, 86, 141 }, { 65, 240, 99, 93, 149 },
+    };
+
+    // The same at the standard speeds, from scratch/disasters/tsunami/speed/uniform-speed.py.
+    private static readonly double[,] Model =
+    {
+        { 47, 150, 61, 59, 88 }, { 47, 180, 46, 45, 75 }, { 47, 195, 54, 51, 84 }, { 47, 210, 59, 56, 89 }, { 47, 240, 63, 60, 94 },
+        { 53, 150, 60, 59, 84 }, { 53, 180, 45, 44, 71 }, { 53, 195, 53, 50, 80 }, { 53, 210, 58, 55, 86 }, { 53, 240, 62, 59, 90 },
+        { 65, 150, 60, 59, 84 }, { 65, 180, 45, 44, 71 }, { 65, 195, 53, 50, 80 }, { 65, 210, 58, 55, 85 }, { 65, 240, 62, 59, 90 },
     };
 
     /// <summary>The checks of what the maps and the formula give.</summary>
@@ -28,7 +36,9 @@ internal static class SurgeTests
         _check = check;
         var ground = Ground();
         if (ground == null) return;
-        AsTheModel(ground);
+        AsTheModel(ground, Model, SurgeMap.StandardSea, SurgeMap.StandardLand, "");
+        AsTheModel(ground, OldModel, 26, 11, ", at 0.3.0's speeds");
+        Sweeps(ground);
         CityWet(ground);
         Smoothness(ground);
         Bounds(ground);
@@ -53,25 +63,47 @@ internal static class SurgeTests
 
     private static int Node(double v) => (int)((v + SurgeGround.Edge) / SurgeGround.Cell);
 
-    private static void AsTheModel(SurgeGround ground)
+    private static void AsTheModel(SurgeGround ground, double[,] model, double open, double land, string which)
     {
         var city = City(ground).ToList();
         double worst = 0;
         var wrong = new List<string>();
-        for (int row = 0; row < Model.GetLength(0); row++)
+        for (int row = 0; row < model.GetLength(0); row++)
         {
-            var surge = new Surge(ground, Model[row, 1], Model[row, 0]);
+            var surge = new Surge(ground, model[row, 1], model[row, 0], open, land);
             var times = city.Where(c => surge.Map.Time[c.K] < 1e8).Select(c => Surge.Lead + surge.Map.Time[c.K]).ToList();
             double[] here = { surge.Shore, times.Min(), times.Max() };
             for (int n = 0; n < 3; n++)
             {
-                double off = Math.Abs(here[n] - Model[row, 2 + n]);
+                double off = Math.Abs(here[n] - model[row, 2 + n]);
                 worst = Math.Max(worst, off);
-                if (off > 2) wrong.Add($"top {Model[row, 0]} side {Model[row, 1]} #{n}: {here[n]:F1}, model {Model[row, 2 + n]}");
+                if (off > 2) wrong.Add($"top {model[row, 0]} side {model[row, 1]} #{n}: {here[n]:F1}, model {model[row, 2 + n]}");
             }
         }
-        _check("B530 the city's shore, first and last street are reached when the model says", wrong.Count == 0,
+        _check("B530 the city's shore, first and last street are reached when the model says" + which, wrong.Count == 0,
             $"15 cases, off by {worst:F2} s at most" + (wrong.Count == 0 ? "" : ": " + string.Join("; ", wrong)));
+    }
+
+    // What pushes stays as slow as it was: the water's speed against the same surge's at 0.3.0's speeds.
+    private static void Sweeps(SurgeGround ground)
+    {
+        var now = new Surge(ground, 195, 50);
+        var was = new Surge(ground, 195, 50, 26, 11);
+        double Most(Surge surge, double x, double z)
+        {
+            double most = 0, arrives = surge.Arrival(x, z);
+            for (double t = arrives - 1; t < arrives + 60; t += 0.02)
+            {
+                var p = surge.At(x, z, t, -1.5);
+                most = Math.Max(most, Math.Sqrt(p.Ux * p.Ux + p.Uz * p.Uz));
+            }
+            return most;
+        }
+        double sea = Most(now, 0, -1200), seaWas = Most(was, 0, -1200), street = Most(now, -283.6, -212.5), streetWas = Most(was, -283.6, -212.5);
+        _check("B946 the settings start at the standard speeds, and the water sweeps as fast as in 0.3.0",
+               Disasters.Tuning.TsunamiSea == SurgeMap.StandardSea && Disasters.Tuning.TsunamiLand == SurgeMap.StandardLand
+               && Math.Abs(sea - seaWas) <= 0.1 * seaWas && Math.Abs(street - streetWas) <= 0.1 * streetWas,
+               $"settings {Disasters.Tuning.TsunamiSea} / {Disasters.Tuning.TsunamiLand}; most m/s, open sea {sea:F1} against {seaWas:F1}, street {street:F1} against {streetWas:F1}");
     }
 
     private static IEnumerable<(double X, double Z, int K)> City(SurgeGround ground)

@@ -104,8 +104,12 @@ namespace Disasters.Weather
     internal sealed class SurgeMap
     {
         internal const double Level = 6.5;
-        /// <summary>The front's speed in the open sea, m/s.</summary>
-        internal const double Open = 26;
+        /// <summary>The front's speed in the open sea and over land, m/s, unless the map is made with others.</summary>
+        internal const double StandardSea = 48, StandardLand = 20;
+        // The speeds the shape of the front line was drawn at: it stays the same at others.
+        private const double OldSea = 26, OldLand = 11;
+        /// <summary>This map's speeds in the open sea and over land, m/s.</summary>
+        internal readonly double Open, Land;
         /// <summary>A time no front ever comes; anything near it is a place the wave never reaches.</summary>
         internal const float Never = 1e9f;
         private const float Reached = 1e8f;
@@ -136,13 +140,12 @@ namespace Disasters.Weather
             double d = Level - g;
             if (d > 0)
             {
-                double c = 2 * Math.Sqrt(9.81 * d);
-                return c < 12 ? 12 : c > Open ? Open : c;
+                double f = Open / OldSea, c = 2 * f * Math.Sqrt(9.81 * d);
+                return c < 12 * f ? 12 * f : c > Open ? Open : c;
             }
             double w = (top - g) / 12;
             w = w < 0 ? 0 : w > 1 ? 1 : w;
-            double land = 11 * Math.Sqrt(w);
-            return land < 3 ? 3 : land;
+            return Land * Math.Max(0.4, Math.Sqrt(w));
         }
 
         internal static double Smooth(double a, double b, double v)
@@ -153,8 +156,10 @@ namespace Disasters.Weather
         }
 
         /// <summary><paramref name="from"/> is the side the wave comes from, degrees: 0 from the north, 90 from the east.</summary>
-        internal SurgeMap(SurgeGround ground, double from, double top)
+        internal SurgeMap(SurgeGround ground, double from, double top, double open = StandardSea, double land = StandardLand)
         {
+            Open = open;
+            Land = land;
             double a = from * Math.PI / 180;
             Dx = -Math.Sin(a);
             Dz = -Math.Cos(a);
@@ -284,7 +289,7 @@ namespace Disasters.Weather
                             a += Time[to];
                             count++;
                         }
-                        if (count > 0) time[k] = (float)(a / count + 1);
+                        if (count > 0) time[k] = (float)(a / count + OldLand / Land);
                     }
                 Array.Copy(time, Time, Count);
             }

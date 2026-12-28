@@ -23,6 +23,57 @@ internal static class SurgeSeaTests
         HandOver();
         Carried937();
         Spray938();
+        Swims945();
+    }
+
+    // One upright person, five parts as one, standing or knocked down on the ground, as scratch/disasters/tsunami/speed/SpeedLook.cs
+    // has it: the push of SeaPeople on a body at the hip.
+    private static void Swims945()
+    {
+        const double gravity = 9.81, step = 0.02;
+        var surge = Order(Low);
+        foreach (var (name, x, z) in new[] { ("open sea", 0.0, -1200.0), ("street", -283.6, -212.5) })
+        {
+            double arrives = surge.Arrival(x, z), y = Math.Max(surge.Ground.At(x, z) + 0.5, -1.7), px = x, pz = z;
+            double deepest = 0, under = 0, afloat = -1;
+            var speed = new V3(0, 0, 0);
+            bool hit = false;
+            for (double t = arrives - 1; t < arrives + 60; t += step)
+            {
+                var p = surge.At(px, pz, t, Low);
+                double share = PeopleRules.Share(p.Y, y, 0.5);
+                if (share > 0)
+                {
+                    var push = PeopleRules.Push(share, new V3(p.Ux, 0, p.Uz), p.Uy + speed.X * p.Gx + speed.Z * p.Gz, speed, gravity,
+                                                surge.InFront(px, pz, t) ? PeopleRules.UpInFront : PeopleRules.Up);
+                    speed += push * step;
+                }
+                speed = new V3(speed.X, speed.Y - gravity * step, speed.Z);
+                px += speed.X * step;
+                y += speed.Y * step;
+                pz += speed.Z * step;
+                double ground = surge.Ground.At(px, pz);
+                if (y < ground + 0.3)
+                {
+                    y = ground + 0.3;
+                    if (speed.Y < 0) speed = new V3(speed.X, 0, speed.Z);
+                }
+                hit |= t > arrives + 0.1 && p.Y > ground + 0.8;
+                if (!hit) continue;
+                deepest = Math.Max(deepest, p.Y - y);
+                if (p.Y - y > 1)
+                {
+                    under += step;
+                    afloat = -1;
+                }
+                else if (afloat < 0) afloat = t - arrives;
+            }
+            bool sea = name == "open sea";
+            _check($"B945 nobody is left deep under by the front, {name}",
+                   hit && (sea ? deepest <= 18 && under <= 10 : deepest <= 4 && afloat >= 0 && afloat <= 3),
+                   $"{deepest:F1} m under at most, {under:F1} s over 1 m under, up for good after {afloat:F1} s");
+        }
+        Calm();
     }
 
     private const double Side = 195, Top = 50, Low = -1.5;

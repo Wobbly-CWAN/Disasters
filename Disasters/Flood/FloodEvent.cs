@@ -201,7 +201,7 @@ namespace Disasters.Flood
             {
                 var plan = new TsunamiPlan(asked.Seed, asked.Size);
                 // Before anything goes by it: its maps take a while on their worker.
-                Weather.ModSea.Surge(Weather.ModSea.SurgeSide(asked.Seed), plan.Peak);
+                Weather.ModSea.Surge(Weather.ModSea.SurgeSide(asked.Seed), plan.Peak, Tuning.TsunamiSea, Tuning.TsunamiLand);
                 _timed = false;
                 _ordered = Time.fixedTime;
                 TsunamiFront.Clear();
@@ -356,7 +356,8 @@ namespace Disasters.Flood
                 wave.Set(Weather.ModSea.SurgeShore, Weather.ModSea.SurgeCovered);
                 _timed = true;
                 Plugin.Write.LogInfo($"tsunami: the surge is ready after {Time.fixedTime - _ordered:F1} s, shore {wave.Shore:F0} s, " +
-                    $"covered {wave.Covered:F0} s after its launch at {wave.Launch:F0} s; {Phases(wave)}");
+                    $"covered {wave.Covered:F0} s after its launch at {wave.Launch:F0} s; {Phases(wave)}; " +
+                    $"{Weather.ModSea.SurgeSpeeds}");
                 return seconds;
             }
             if (Time.fixedTime - _ordered > SurgeAtMost)

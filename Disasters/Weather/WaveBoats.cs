@@ -449,6 +449,8 @@ namespace Disasters.Weather
                 boat.Right.Stop();
                 return;
             }
+            // One that slips the carry is never thrown up by it, in the air either.
+            if (front && !flown) HoldDown(boat, water, flow);
 
             if (boat.Right.Step(step, tilt, aboard, sea.Height, Tuning.WaveRight, boat.Heavy))
             {

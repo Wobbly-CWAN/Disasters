@@ -11,10 +11,12 @@ namespace Disasters.Tsunami
     internal sealed class TsunamiPlan : WaterPlan
     {
         /// <summary>What it goes by until the surge's maps say.</summary>
-        internal const double NominalShore = 80, NominalCovered = 190;
+        internal const double NominalShore = 55, NominalCovered = 145;
         /// <summary>The soonest the surge is launched, and the least seconds from the siren until it is at the shore.
         /// </summary>
-        internal const double LeastLaunch = 12, LeastToShore = 93;
+        internal const double LeastLaunch = 12, LeastToShore = 100;
+        /// <summary>The least seconds from the shore to the hand-over: time to swim to a roof.</summary>
+        internal const double LeastToCovered = 90;
         /// <summary>The level under a surge: the seabed by the beaches lies bare.</summary>
         internal const double Low = -1.5;
         private const double DrawFrom = 5, DrawTo = 40, HandOver = 12, High = 20, Fall = 100, Storming = 2;
@@ -39,10 +41,12 @@ namespace Disasters.Tsunami
         internal void Set(double shore, double covered)
         {
             Shore = shore;
-            Covered = Math.Max(shore, covered);
+            Covered = Math.Max(shore + LeastToCovered, covered);
         }
 
         internal double Shore { get; private set; }
+        /// <summary>The hand-over, seconds since the launch: when the surge has the land it gets to, but no sooner than
+        /// <see cref="LeastToCovered"/> after the shore.</summary>
         internal double Covered { get; private set; }
 
         /// <summary>The age the surge's own clock starts at.</summary>

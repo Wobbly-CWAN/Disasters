@@ -5,7 +5,7 @@ namespace Disasters.Weather
     internal sealed class SurgeNow
     {
         /// <summary>The fog opens over these seconds round the launch, and closes over the last once all is covered.</summary>
-        private const double OpenFrom = -10, OpenTo = 10, Closes = 20;
+        private const double OpenFrom = -11, OpenTo = 3, Closes = 20;
 
         internal readonly Surge Surge;
         /// <summary>Its seconds since the launch at the sea's time <see cref="Set"/>, and how fast they run from there.</summary>
@@ -97,11 +97,12 @@ namespace Disasters.Weather
         }
 
         /// <summary>Makes an order's maps, on a worker. One dropped or ordered again meanwhile is thrown away.</summary>
-        internal static void SurgeBuild(int order, double from, double top)
+        internal static void SurgeBuild(int order, double from, double top, double open = SurgeMap.StandardSea,
+                                        double land = SurgeMap.StandardLand)
         {
             SurgeGround ground;
             lock (Grounds) ground = _ground ?? (_ground = new SurgeGround(SeaDepth.Bed));
-            var surge = new Surge(ground, from, top);
+            var surge = new Surge(ground, from, top, open, land);
             lock (Orders)
                 if (order == _order) _built = surge;
         }

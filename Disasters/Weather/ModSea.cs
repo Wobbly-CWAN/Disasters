@@ -30,14 +30,14 @@ namespace Disasters.Weather
 
         /// <summary>Orders a surge from a side (degrees, 0 from the north) with its water up to <paramref name="top"/>: its
         /// maps are made on a worker. Any other goes. See <see cref="SurgeReady"/>.</summary>
-        internal static void Surge(double from, double top)
+        internal static void Surge(double from, double top, double sea, double land)
         {
             int order = Sea.SurgeOrder();
             // Without the bed map it never gets ready.
             if (SeaDepth.Error != null) return;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                try { Sea.SurgeBuild(order, from, top); }
+                try { Sea.SurgeBuild(order, from, top, sea, land); }
                 catch (Exception e) { WeatherModule.Write.LogError($"waves: no surge: {e}"); }
             });
         }
@@ -58,6 +58,10 @@ namespace Disasters.Weather
 
         /// <summary>Whether a surge's front has passed a place, as of this physics step.</summary>
         internal static bool SurgePassed(double x, double z) => Sea.SurgePassed(x, z, Sea.StepTime);
+
+        /// <summary>The front's speeds of the surge at hand, for the log.</summary>
+        internal static string SurgeSpeeds =>
+            Sea.Built == null ? "no surge" : $"{Sea.Built.Map.Open:F0} m/s at sea, {Sea.Built.Map.Land:F0} m/s on land";
 
         /// <summary>When the front reaches the city's shore, or where its water never does, the first shore; seconds since
         /// the launch. NaN until ready.</summary>

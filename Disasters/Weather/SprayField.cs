@@ -75,6 +75,10 @@ namespace Disasters.Weather
         private readonly int[] _count = new int[Fronts + 1];
         private readonly double[] _tries = new double[Cameras];
         private readonly Random _luck;
+        // The near columns of one call of Front: camera * FrontLine.Columns + column, and the running sum of their Wild.
+        private readonly int[] _near = new int[Cameras * FrontLine.Columns];
+        private readonly double[] _wild = new double[Cameras * FrontLine.Columns];
+        private const int StillMost = 8;
 
         internal SprayField(int seed) => _luck = new Random(seed);
 
@@ -144,26 +148,31 @@ namespace Disasters.Weather
             int want = FrontMost - _count[Fronts];
             if (want <= 0) return;
             double total = 0;
+            int near = 0;
             for (int i = 0; i < cameras; i++)
                 for (int c = 0; edges[i] != null && c < edges[i].Count; c++)
-                    if (Close(edges[i].Toe[c], eyes[i])) total += edges[i].Wild[c];
+                    if (Close(edges[i].Toe[c], eyes[i]))
+                    {
+                        total += edges[i].Wild[c];
+                        _near[near] = i * FrontLine.Columns + c;
+                        _wild[near++] = total;
+                    }
             if (!(total > 0)) return;
+            int still = 0;
             for (int n = 0; n < want; n++)
             {
-                double left = _luck.NextDouble() * total;
-                FrontEdge edge = null;
-                int column = 0;
-                for (int i = 0; i < cameras && left >= 0; i++)
-                    for (int c = 0; edges[i] != null && c < edges[i].Count && left >= 0; c++)
-                    {
-                        if (!Close(edges[i].Toe[c], eyes[i])) continue;
-                        left -= edges[i].Wild[c];
-                        edge = edges[i];
-                        column = c;
-                    }
+                int found = Array.BinarySearch(_wild, 0, near, _luck.NextDouble() * total);
+                if (found < 0) found = ~found;
+                int which = _near[Math.Min(found, near - 1)], column = which % FrontLine.Columns;
+                FrontEdge edge = edges[which / FrontLine.Columns];
                 V3 crest = edge.Crest[column], toe = edge.Toe[column];
                 double speed = pace(crest.X, crest.Z), sc = edge.Sc[column], nx = edge.Nx[column], nz = edge.Nz[column];
-                if (!(speed > 0)) continue;
+                if (!(speed > 0))
+                {
+                    // Hardly any of it is passing: not worth drawing on.
+                    if (++still >= StillMost) return;
+                    continue;
+                }
                 double hit = edge.Hit[column], big = Math.Max(0.4, sc);
                 bool top = _luck.NextDouble() < 0.75 - 0.4 * hit;
                 // The foot's come out of its foam, not out of the ground ahead of it.

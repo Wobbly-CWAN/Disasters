@@ -7,7 +7,7 @@ using ModdingToolkit;
 
 namespace Disasters
 {
-    /// <summary>The fine-tuning settings: multipliers in the mod's own config file on this PC, for the toolkit's
+    /// <summary>The fine-tuning settings: mostly multipliers, in the mod's own config file on this PC, for the toolkit's
     /// <c>config disasters</c> command and the "All worlds" page. Never in a save.</summary>
     internal static class TuningConfig
     {
@@ -42,6 +42,8 @@ namespace Disasters
             Add(mod, "spout", 0f, 2f, "Water torn up where a tornado stands on water. 0: none." + Live, v => Tuning.Spout = v);
             Add(mod, "rooms", 0f, 1f, "Keep the storm out of buildings. 0 shows it everywhere." + Live, v => Tuning.Rooms = v);
             Add(mod, "objects", 0.3f, 2f, "How many real things all tornados hold together. 1 is 100. More costs frame time." + Live, v => Tuning.Objects = v);
+            Add(mod, "tsunamisea", 26f, 60f, "How fast a tsunami runs over the open sea, in metres a second. 26 is how it was in 0.3.0. From the next tsunami on.", v => Tuning.TsunamiSea = v, 48f);
+            Add(mod, "tsunamiland", 11f, 26f, "The same over land. 11 is how it was in 0.3.0. From the next tsunami on.", v => Tuning.TsunamiLand = v, 20f);
             // Not on the page: for tests and for trying things out.
             Hidden(mod, "floodtier", -1f, -1f, 3f, "How many things float in a flood: 0 to 3, or -1 by the frame times.", v => Tuning.FloatTier = v);
             Hidden(mod, "floodcurrent", 1f, 0f, 3f, "How strong the flood's current is.", v => Tuning.FloatCurrent = v);
@@ -51,7 +53,7 @@ namespace Disasters
             ModSettings.AddPage(mod, "Disasters", page =>
             {
                 page.Header("Fine-tuning");
-                page.Note("Everything is 1 by default. For all worlds on this PC. In the console: config disasters <name> <value>");
+                page.Note("Everything is 1 by default, but for the tsunami's two speeds. For all worlds on this PC. In the console: config disasters <name> <value>");
                 foreach (var entry in All)
                 {
                     var range = (AcceptableValueRange<float>)entry.Description.AcceptableValues;
@@ -61,9 +63,9 @@ namespace Disasters
             });
         }
 
-        private static void Add(ToolkitMod mod, string name, float least, float most, string help, Action<double> set)
+        private static void Add(ToolkitMod mod, string name, float least, float most, string help, Action<double> set, float standard = 1f)
         {
-            var entry = mod.Config.Bind(Section, name, 1f, new ConfigDescription(help, new AcceptableValueRange<float>(least, most)));
+            var entry = mod.Config.Bind(Section, name, standard, new ConfigDescription(help, new AcceptableValueRange<float>(least, most)));
             All.Add(entry);
             set(entry.Value);
             entry.SettingChanged += (_, __) =>
@@ -83,9 +85,9 @@ namespace Disasters
         /// <summary>The values that differ from the design, in one line.</summary>
         internal static string Changed()
         {
-            var changed = All.Where(e => e.Value != 1f)
+            var changed = All.Where(e => e.Value != (float)e.DefaultValue)
                 .Select(e => e.Definition.Key + " " + e.Value.ToString("0.###", CultureInfo.InvariantCulture)).ToList();
-            return "fine-tuning: " + (changed.Count == 0 ? "all at 1" : string.Join(", ", changed));
+            return "fine-tuning: " + (changed.Count == 0 ? "all as designed" : string.Join(", ", changed));
         }
     }
 }

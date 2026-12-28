@@ -11,7 +11,10 @@ namespace Disasters.Weather
         /// <summary>The lift of a part that is wholly under, in gravities.</summary>
         internal const double Lift = 1.35;
         // 1/s; g. Up is the net: a part's push may be its own weight more, as in the simulation the numbers are from.
-        private const double Drag = 4, Sideways = 0.5, Up = 1.5;
+        private const double Drag = 4, Sideways = 0.5;
+        internal const double Up = 1.5;
+        /// <summary><see cref="Up"/> while a surge's front passes, so that nobody is left deep under.</summary>
+        internal const double UpInFront = 3;
         /// <summary>The stick's part of walking speed that the water takes back.</summary>
         private const double Slowed = 0.6;
         /// <summary>A boat's dry box reaches this far over the hull's highest point.</summary>
@@ -48,11 +51,11 @@ namespace Disasters.Weather
         /// <summary>One part's acceleration, gravity aside: its lift, and the drag toward the water's speed.</summary>
         /// <param name="flow">The water's speed sideways, <see cref="BoatRules.Flow"/>.</param>
         /// <param name="rise">The water's speed up, as the part meets it: <see cref="Rise"/>.</param>
-        internal static V3 Push(double share, V3 flow, double rise, V3 speed, double gravity)
+        internal static V3 Push(double share, V3 flow, double rise, V3 speed, double gravity, double most = Up)
         {
             var side = (new V3(flow.X - speed.X, 0, flow.Z - speed.Z) * (Drag * share)).Clamped(Sideways * gravity);
             double up = gravity * Lift * share + Drag * share * (rise - speed.Y);
-            return new V3(side.X, Math.Min(up, (Up + 1) * gravity), side.Z);
+            return new V3(side.X, Math.Min(up, (most + 1) * gravity), side.Z);
         }
 
         /// <summary>The surface's speed up under something that moves over it: with the person's own speed along the slope, or a

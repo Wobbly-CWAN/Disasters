@@ -26,6 +26,7 @@ internal static class TsunamiPlanTests
         var total = new double[seeds];
         var shore = new double[seeds];
         var covered = new double[seeds];
+        var handOver = new double[seeds];
         Parallel.For(0, seeds, new ParallelOptions { MaxDegreeOfParallelism = 4 }, n =>
         {
             uint seed = (uint)n + 1;
@@ -36,6 +37,7 @@ internal static class TsunamiPlanTests
             shore[n] = surge.Shore;
             covered[n] = surge.Covered;
             toShore[n] = plan.Launch + surge.Shore;
+            handOver[n] = plan.Covered - plan.Shore;
             total[n] = plan.Begins(FloodPhase.After);
             var fault = Fault(plan);
             if (fault != null)
@@ -47,6 +49,7 @@ internal static class TsunamiPlanTests
         check("B923 the phases come in order, the level without a jump", wrong.Count == 0,
               $"{seeds} seeds" + (wrong.Count == 0 ? "" : $", {wrong.Count} wrong: " + string.Join("; ", wrong.Take(4))));
         check("B923 from the siren to the shore 85 to 120 s", toShore.All(s => s >= 85 && s <= 120), BySize(toShore));
+        check("B923 the hand-over at least 90 s after the shore", handOver.All(s => s >= 90 - 1e-9), $"{handOver.Min():F0} to {handOver.Max():F0} s");
         // A beach one creeps round the island at shallow depth and is only ever summoned: up to 7:00 for it.
         bool Late(double s, int n) => (TsunamiSize)(n % 3) == TsunamiSize.Beach ? s > 420 : s >= 390;
         check("B923 over in under 6:30, a beach one in up to 7:00", !total.Where(Late).Any(), $"{BySize(total)}; {total.Where(Late).Count()} of {seeds} are not; shore {BySize(shore)}; covered {BySize(covered)}");

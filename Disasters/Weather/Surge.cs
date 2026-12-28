@@ -56,24 +56,30 @@ namespace Disasters.Weather
             return 150 + 90 * (s / 4294967296.0);
         }
 
-        internal Surge(SurgeGround ground, double from, double top)
+        // The front runs fast, what it pushes doesn't: the shares of the front's speed the water moves at.
+        private readonly double _sweepSea, _sweepLand;
+
+        internal Surge(SurgeGround ground, double from, double top, double open = SurgeMap.StandardSea,
+                       double land = SurgeMap.StandardLand)
         {
+            _sweepSea = Math.Min(1, 26 / open);
+            _sweepLand = Math.Min(1, 11 / land);
             Ground = ground;
             From = from;
             Top = top;
-            Map = new SurgeMap(ground, from, top);
+            Map = new SurgeMap(ground, from, top, open, land);
             Shore = FirstShore(ground);
 
-            var land = new float[SurgeGround.Count];
+            var covers = new float[SurgeGround.Count];
             int count = 0;
             for (int k = 0; k < SurgeGround.Count; k++)
             {
                 double g = ground.Height[k];
-                if (g > SurgeMap.Level && g < top - NearTop && Map.Time[k] < 1e8f) land[count++] = Map.Time[k];
+                if (g > SurgeMap.Level && g < top - NearTop && Map.Time[k] < 1e8f) covers[count++] = Map.Time[k];
             }
-            Array.Sort(land, 0, count);
+            Array.Sort(covers, 0, count);
             // 2 s more, so that the last far places have the front well behind them at the hand-over.
-            Covered = (count > 0 ? Lead + land[(int)(Share * (count - 1))] : Lead) + 2;
+            Covered = (count > 0 ? Lead + covers[(int)(Share * (count - 1))] : Lead) + 2;
         }
 
         // The march's own rule for what the water gets to: a time alone may be a dry square's next to a wet one.
@@ -125,7 +131,7 @@ namespace Disasters.Weather
         internal bool InFront(double x, double z, double t)
         {
             var place = new Place(this, x, z);
-            return One(place, t, 0, out var wave) && wave.Q > 0 && wave.Q < 75;
+            return One(place, t, 0, out var wave) && wave.Q > 0 && wave.Q < Tail;
         }
 
         /// <summary><see cref="InFront"/>, and there the way the front runs and how fast, m/s.</summary>
@@ -133,7 +139,7 @@ namespace Disasters.Weather
         {
             var place = new Place(this, x, z);
             dx = dz = pace = 0;
-            if (!(One(place, t, 0, out var wave) && wave.Q > 0 && wave.Q < 75)) return false;
+            if (!(One(place, t, 0, out var wave) && wave.Q > 0 && wave.Q < Tail)) return false;
             Way(x, z, out dx, out dz);
             pace = wave.Speed;
             return true;
@@ -193,7 +199,7 @@ namespace Disasters.Weather
 
             Way(x, z, out double dx, out double dz);
             double before = Math.Max(0, rest - place.G);
-            double speed = wave.Speed * Math.Max(0, h - before) / h * (1 - SurgeMap.Smooth(8, 25, s)) * (1 - 0.3 * land);
+            double speed = wave.Speed * Mix(_sweepSea, _sweepLand, land) * Math.Max(0, h - before) / h * (1 - SurgeMap.Smooth(8, 25, s)) * (1 - 0.3 * land);
             point.Ux = speed * dx;
             point.Uz = speed * dz;
             return point;
@@ -320,7 +326,7 @@ namespace Disasters.Weather
             bool inside = place.At >= 0;
             double s = clock - (inside ? SurgeGround.Read(Map.Time, place.At, place.Ax, place.Az) : Map.Plane(place.X, place.Z));
             if (s <= 0) return false;
-            double pace = inside ? SurgeGround.Read(Map.Pace, place.At, place.Ax, place.Az) : SurgeMap.Open;
+            double pace = inside ? SurgeGround.Read(Map.Pace, place.At, place.Ax, place.Az) : Map.Open;
             Size(place, rest, out wave);
             double q = s * pace / wave.Wide;
             wave.Y = q < 58 ? wave.Base + (wave.Crest - wave.Base) * Body(q) : Top + (wave.Crest - Top) * (1 - SurgeMap.Smooth(58, Tail, q));
