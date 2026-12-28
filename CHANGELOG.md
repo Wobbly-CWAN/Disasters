@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Fixed: the city tunnel looked flooded in a storm and after a flood, and cars lost their engine in it.
+
 ## 0.3.0 (2026-12-28)
 
 - New: tsunamis. Start one from the Disasters menu, in three sizes: Beach (small), City (medium) or Farm (big).
