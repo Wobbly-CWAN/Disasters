@@ -18,6 +18,8 @@ namespace Disasters.Weather
         private const float ScanEvery = 0.5f, Take = 120f, Keep = 450f, WakeEvery = 1f, TryAgain = 10f;
         // Over the cost limit, boats this far from every player feel only the longest waves.
         private const float Far = 60f;
+        // Seconds upside down in a surge after which whoever is in it is thrown out.
+        private const float ThrowAfter = 1.5f;
         private const double CostLimit = 1.0;
         private const int CostSteps = 60, LongWaves = 8;
         private const int Most = 12, HandAfter = 2;
@@ -43,6 +45,11 @@ namespace Disasters.Weather
             internal bool Checked, Handed, Lifting;
             internal float NextWake;
             internal Righting Right;
+            /// <summary>A surge's front has it: its spin, whether it was taken over from the body, and for how long it has been
+            /// upside down with someone in it.</summary>
+            internal V3 Spin;
+            internal bool Faced;
+            internal float OverFor;
             internal double Centre;
             /// <summary>How far over the water its centre floats, from the hull's shape and weight.</summary>
             internal double Ride;
@@ -425,6 +432,7 @@ namespace Disasters.Weather
             // Someone has claimed it (another mod, or this one outside the weather): that pull is far stronger.
             if (claimed)
             {
+                boat.Faced = false;
                 boat.Right.Stop();
                 boat.HasSurface = false;
                 return;
@@ -437,14 +445,19 @@ namespace Disasters.Weather
             }
             var flow = BoatRules.Flow(water, Sea.Level + centre - com.y, sea.Height, sea.CrestSpeed, velocity.z);
             Tell(boat, sea, water, flow, t, depth, was, deck);
-            bool front = InFront(com, t, out double dx, out double dz, out double pace);
+            bool front = InFront(com, t, out double dx, out double dz, out double pace, out double q, out double near);
             var normal = BoatRules.Normal(water.Gx, water.Gz);
             var surface = boat.HasSurface ? BoatRules.SurfaceTurn(boat.Surface, normal, step) : default;
             bool turned = boat.HasSurface;
             boat.Surface = normal;
             boat.HasSurface = true;
 
-            if (front && !flown && Carry(boat, com, t, dx, dz, pace))
+            var surging = Sea.Surging;
+            boat.OverFor = aboard && up.y < 0 && surging != null && surging.Left > 0 ? boat.OverFor + step : 0f;
+            if (boat.OverFor >= ThrowAfter) ThrowOut(boat, com, t, surging.Surge);
+            bool carried = front && !flown && Carry(boat, com, t, dx, dz, pace, q, near);
+            if (!carried) boat.Faced = false;
+            if (carried)
             {
                 boat.Right.Stop();
                 return;
@@ -512,27 +525,66 @@ namespace Disasters.Weather
         }
 
         // Whether a surge's front is passing here, and the way it runs.
-        private static bool InFront(Vector3 at, double t, out double dx, out double dz, out double pace)
+        private static bool InFront(Vector3 at, double t, out double dx, out double dz, out double pace, out double q, out double near)
         {
-            dx = dz = pace = 0;
+            dx = dz = pace = q = near = 0;
             var now = Sea.Surging;
-            return now != null && now.Left > 0 && now.Surge.Front(at.x, at.z, now.At(t), out dx, out dz, out pace);
+            return now != null && now.Left > 0 && now.Surge.Front(at.x, at.z, now.At(t), out dx, out dz, out pace, out q, out near);
+        }
+
+        // Nobody sits on in a boat that turned over in a surge: they are thrown out as ragdolls, and swim.
+        private static void ThrowOut(Boat boat, Vector3 com, double t, Surge surge)
+        {
+            boat.OverFor = 0f;
+            var inside = new List<PlayerCharacter>();
+            foreach (var (player, character, _, _) in Players)
+                if (Aboard.Contains(player) && Sat.TryGetValue(player, out int id) && id == boat.Id) inside.Add(character);
+            // The game's own: it sets them down at the seat's way out, which is now under the hull.
+            boat.Vehicle.EvacuateAll();
+            // Against the front's way, so that the hull isn't pushed onto them.
+            surge.Way(com.x, com.z, out double dx, out double dz);
+            var away = new Vector3((float)-dx, 0f, (float)-dz);
+            var along = boat.Body.transform.forward;
+            along.y = 0f;
+            along.Normalize();
+            for (int i = 0; i < inside.Count; i++)
+            {
+                var at = com + away * (float)(0.5 * boat.Beam + 1.5) + along * (1.5f * (i - 0.5f * (inside.Count - 1)));
+                Sea.At(at.x, at.z, t, null, out var water);
+                at.y = (float)(Sea.Level + water.Y + 0.3);
+                inside[i].SetPlayerPositionAndRotation(at, inside[i].GetPlayerRotation(), true);
+            }
         }
 
         // In a surge's front a boat is carried: its floats can't follow water that rises this fast. A beached one waits for the
         // water.
-        private static bool Carry(Boat boat, Vector3 com, double t, double dx, double dz, double pace)
+        private static bool Carry(Boat boat, Vector3 com, double t, double dx, double dz, double pace, double q, double near)
         {
             if (Sea.IsDry(com)) return false;
             Sea.At(com.x, com.z, t, null, out var whole);
             double surface = Sea.Level + whole.Y;
-            if (!(surface + boat.Ride >= com.y - 0.3)) return false;
             var body = boat.Body;
+            var up = body.transform.up;
+            if (!(surface + boat.Ride >= com.y - BoatRules.CarryReach(boat.Beam, up.y))) return false;
             var was = body.velocity;
             var velocity = BoatRules.Carry(new V3(was.x, was.y, was.z), com.y, surface, boat.Ride, whole, dx, dz, pace);
             body.velocity = new Vector3((float)velocity.X, (float)velocity.Y, (float)velocity.Z);
-            var up = body.transform.up;
-            var spin = BoatRules.CarrySpin(new V3(up.x, up.y, up.z), whole.Gx, whole.Gz);
+            V3 spin;
+            if (Tuning.SurgeRoll > 0)
+            {
+                if (!boat.Faced)
+                {
+                    var now = body.angularVelocity;
+                    boat.Spin = new V3(now.x, now.y, now.z).Clamped(2);
+                    boat.Faced = true;
+                }
+                var forward = body.transform.forward;
+                double past = Math.Max(0, pace - (velocity.X * dx + velocity.Z * dz));
+                var turn = BoatRules.FaceTurn(new V3(up.x, up.y, up.z), new V3(forward.x, forward.y, forward.z), boat.Spin, whole.Gx,
+                                              whole.Gz, dx, dz, q, near, past, boat.Heavy, boat.Length, boat.Beam, Tuning.SurgeRoll);
+                spin = boat.Spin = BoatRules.FaceSpin(boat.Spin, turn, Time.fixedDeltaTime);
+            }
+            else spin = BoatRules.CarrySpin(new V3(up.x, up.y, up.z), whole.Gx, whole.Gz);
             body.angularVelocity = new Vector3((float)spin.X, body.angularVelocity.y, (float)spin.Z);
             return true;
         }

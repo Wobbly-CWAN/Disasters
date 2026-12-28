@@ -175,6 +175,7 @@ These are for all your worlds on this PC. Each one for tornados is a multiplier,
 | `objects` | 0.3 to 2 | How many real things they can hold. More costs frame rate |
 | `rooms` | 0 or 1 | 1 keeps dust and funnel out of buildings, 0 shows them everywhere |
 | `tsunamisea`, `tsunamiland` | 26 to 80, 20 to 40 | How fast a tsunami's wave runs over the sea and over level land, in metres a second. Each one runs at 0.85 to 1.25 times this. Uphill it slows down, but never under 14. 60 and 28 |
+| `tsunamiroll` | 0 to 2 | How easily a tsunami rolls boats over. 0 is how it was in 0.3.0. 1 |
 
 `config disasters` lists all of them.
 

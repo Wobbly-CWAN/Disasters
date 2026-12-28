@@ -223,6 +223,45 @@ namespace Disasters.Weather
             return size > 2 ? spin * (2 / size) : spin;
         }
 
+        /// <summary>How far over its ride height a carried boat's centre may be before the front lets go of it, m: a heeled
+        /// hull's centre sits higher.</summary>
+        internal static double CarryReach(double beam, double upY) => Math.Min(3, 0.3 + 0.5 * beam * Math.Max(0, 1 - upY));
+
+        /// <summary>The angular acceleration of a hull in a surge's face: what rights it to the surface, what the breaking crest
+        /// hits it with and its own damping, 1/s². Flat on flat water it is nothing.</summary>
+        /// <param name="gx">The surface's real slope, not cut.</param>
+        /// <param name="dx">The way the front runs.</param>
+        /// <param name="q">Where in the wave's outline the boat is.</param>
+        /// <param name="near">1 by the shore and on land, 0 on the open sea.</param>
+        /// <param name="past">How much faster than the boat the front runs, m/s.</param>
+        /// <param name="roll">The setting: how easily it goes over.</param>
+        internal static V3 FaceTurn(V3 up, V3 forward, V3 spin, double gx, double gz, double dx, double dz, double q, double near,
+                                    double past, double heavy, double length, double beam, double roll)
+        {
+            // No hull measured.
+            if (!(length > 0 && beam > 0))
+            {
+                length = 8;
+                beam = 3;
+            }
+            var n = Normal(gx, gz);
+            V3 side = Cross(up, forward), turn = Cross(up, n), d = new V3(dx, 0, dz);
+            double c = Dot(up, n), stiff = 1.9 - 0.2 * heavy;
+            stiff *= stiff;
+            // Past 75 degrees off the surface it goes on over.
+            double rights = Math.Max(-1, (c - 0.25) / 0.75);
+            var a = forward * (Dot(turn, forward) * stiff * rights) + side * (Dot(turn, side) * stiff * 2.5 * rights);
+            double lip = SurgeMap.Smooth(30, 41, q) * (1 - SurgeMap.Smooth(58, 80, q)) * (0.35 + 0.65 * near);
+            double shows = Math.Abs(Dot(side, d)) + 0.5 * beam / length * Math.Abs(Dot(forward, d));
+            double hits = 16 * roll * lip * Math.Min(1, past * past / 1600 + 0.35) * shows * Math.Max(0.12, 1 - 1.1 * heavy);
+            a += Cross(up, d) * hits;
+            double damping = 1.4 - 0.2 * heavy;
+            return a - (spin - up * Dot(spin, up)) * damping;
+        }
+
+        /// <summary>A step of that on a carried boat's spin, at most 3 rad/s.</summary>
+        internal static V3 FaceSpin(V3 spin, V3 turn, double step) => (spin + turn * step).Clamped(3);
+
         /// <summary>The angular velocity of the water's surface, from its normal now and a step ago, both of length 1.</summary>
         internal static V3 SurfaceTurn(V3 before, V3 now, double seconds) => Cross(before, (now - before) * (1 / seconds));
 

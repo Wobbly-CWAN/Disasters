@@ -125,7 +125,7 @@ namespace Disasters.Weather
         private static double FrontPace(double x, double z)
         {
             var surge = Sea.Surging;
-            return surge != null && surge.Surge.Front(x, z, surge.At(Sea.PictureTime), out _, out _, out double pace) ? pace : 0;
+            return surge != null && surge.Surge.Front(x, z, surge.At(Sea.PictureTime), out _, out _, out double pace, out _, out _) ? pace : 0;
         }
 
         // The four corners of each held boat at its waterline, and the bow.

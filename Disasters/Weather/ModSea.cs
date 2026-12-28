@@ -148,6 +148,12 @@ namespace Disasters.Weather
             set => Sea.Drift = value;
         }
 
+        /// <summary>How easily a surge's front rolls boats over; 0: they are laid flat.</summary>
+        internal static double Roll
+        {
+            set => Tuning.SurgeRoll = value;
+        }
+
         /// <summary>Turns a parked vehicle's colliders on.</summary>
         internal static void WakeNear(PlayerVehicle vehicle) => VehicleWake.WakeNear(vehicle);
 

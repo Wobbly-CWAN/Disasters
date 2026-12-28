@@ -148,14 +148,17 @@ namespace Disasters.Weather
             return One(place, t, 0, out var wave) && wave.Q > 0 && wave.Q < Tail;
         }
 
-        /// <summary><see cref="InFront"/>, and there the way the front runs and how fast, m/s.</summary>
-        internal bool Front(double x, double z, double t, out double dx, out double dz, out double pace)
+        /// <summary><see cref="InFront"/>, and there the way the front runs and how fast, m/s, where in the wave's outline the
+        /// place is and how near it is to land, 0 to 1.</summary>
+        internal bool Front(double x, double z, double t, out double dx, out double dz, out double pace, out double q, out double near)
         {
             var place = new Place(this, x, z);
-            dx = dz = pace = 0;
+            dx = dz = pace = q = near = 0;
             if (!(One(place, t, 0, out var wave) && wave.Q > 0 && wave.Q < Tail)) return false;
             Way(x, z, out dx, out dz);
             pace = wave.Speed;
+            q = wave.Q;
+            near = Math.Max(place.Near, wave.Land);
             return true;
         }
 

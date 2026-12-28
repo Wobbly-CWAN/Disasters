@@ -24,6 +24,8 @@ internal static class SurgeSeaTests
         Carried937();
         Spray938();
         Swims945();
+        BoatRollTests.Run(_check, Order(Low), Low);
+        Calm();
     }
 
     // One upright person, five parts as one, standing or knocked down on the ground, as scratch/disasters/tsunami/speed/SpeedLook.cs
@@ -191,7 +193,7 @@ internal static class SurgeSeaTests
                     foreach (var edge in edges) edge.Take(strip);
                 }
                 field.Move(1 / 60.0);
-                field.Front(edges, eyes, 2, (px, pz) => surge.Front(px, pz, at, out _, out _, out double pace) ? pace : 0,
+                field.Front(edges, eyes, 2, (px, pz) => surge.Front(px, pz, at, out _, out _, out double pace, out _, out _) ? pace : 0,
                             (px, pz) => Sea.Ground(px, pz));
                 most = Math.Max(most, field.Count(SprayField.Fronts));
                 foreach (var puff in field.Puffs)
@@ -215,7 +217,7 @@ internal static class SurgeSeaTests
         const double gravity = 9.81, draft = 1, now = 500;
         var surge = Order(Low);
         foreach (var (name, x, z) in new[] { ("deep sea", 60.0, -900.0), ("beach", 60.0, -425.0), ("street", -283.6, -212.5) })
-            foreach (double step in new[] { 0.02, 0.05 })
+            foreach (var (step, upY) in new[] { (0.02, 1.0), (0.05, 1.0), (0.02, 0.0), (0.05, 0.0) })
             {
                 double ground = Sea.Ground(x, z), arrives = surge.Arrival(x, z), from = arrives - 5;
                 Sea.SurgeTime(from, 1, now);
@@ -226,7 +228,8 @@ internal static class SurgeSeaTests
                 {
                     Sea.At(x, z, t, null, out var water);
                     double surface = Sea.Level + water.Y, s = from + t - now;
-                    if (surge.Front(x, z, s, out double dx, out double dz, out double pace) && surface + 0.2 >= y - 0.3)
+                    if (surge.Front(x, z, s, out double dx, out double dz, out double pace, out _, out _)
+                        && surface + 0.2 >= y - BoatRules.CarryReach(3, upY))
                     {
                         vy = BoatRules.Carry(new V3(0, vy, 0), y, surface, 0.2, water, dx, dz, pace).Y;
                         carried++;
@@ -247,7 +250,7 @@ internal static class SurgeSeaTests
                     if (afloat) off = Math.Max(off, Math.Abs(y - surface));
                     if (t >= passed + 1 && t < passed + 4) own = Math.Max(own, Math.Abs(vy - water.Uy));
                 }
-                _check($"B937 a boat rides the front, {name}, steps of {step} s",
+                _check($"B937 a boat rides the front, {name}, steps of {step} s{(upY < 1 ? ", on its side" : "")}",
                        afloat && carried > 0 && off <= 1 && !double.IsNaN(passed) && own <= 2,
                        $"{carried} steps carried, {off:F2} m off the surface at most, {own:F2} m/s of its own after it, ground {ground:F1}");
             }
