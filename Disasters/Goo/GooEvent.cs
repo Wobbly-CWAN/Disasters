@@ -157,6 +157,7 @@ namespace Disasters.Goo
             Begun++;
             GooSounds.Begin();
             GooView.Begin(_plan);
+            GooCover.Begin(_plan);
             Step(GooTrucks.Alarm);
             Shake(true);
             Known.Clear();
@@ -672,6 +673,7 @@ namespace Disasters.Goo
             {
                 GooView.Preload();
                 Puddles.Frame(Time.deltaTime);
+                if (_plan != null) GooCover.Frame(_age + Mathf.Max(0f, Time.time - Time.fixedTime), _stoppedAt);
                 GooPool.Frame();
                 if (_plan != null)
                 {
@@ -752,6 +754,7 @@ namespace Disasters.Goo
             Step(() => Shake(false));
             Step(GooAlarm.Silence);
             Step(GooView.Release);
+            Step(GooCover.Clear);
             _plan = null;
             _cleanFrom = double.NaN;
             InAir.Clear();
@@ -764,6 +767,7 @@ namespace Disasters.Goo
             Step(() => Shake(false));
             Step(GooAlarm.Silence);
             Step(GooClean.Drop);
+            Step(GooCover.Clear);
             Step(Puddles.Clear);
             Step(GooTouch.Clear);
             Step(GooView.End);
