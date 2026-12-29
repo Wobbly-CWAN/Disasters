@@ -20,6 +20,9 @@ namespace Disasters.Goo
         /// <summary>A site is made between these from the nearest camera; unseen past <see cref="ShowFar"/>; gone past
         /// <see cref="HideFar"/> from everyone.</summary>
         internal static double ShowLeast = 60, ShowReach = 210, ShowFar = 140, HideFar = 260;
+        /// <summary>An unseen site gives up its place this far from every player, or this far behind them once they have moved
+        /// away from it for so long; new ones are taken ahead of a walker first.</summary>
+        internal static double GiveFar = 150, GiveBehind = 110, BehindSeconds = 5, AheadLeast = 60, AheadMost = 140;
         /// <summary>No engine of ours this near a new site, and no other site this near.</summary>
         internal static double EngineApart = 60, SiteApart = 40;
         /// <summary>For the whole PC.</summary>
@@ -76,14 +79,34 @@ namespace Disasters.Goo
             return true;
         }
 
+        /// <summary>A site so far off (dx, dz) lies behind one who moves the way (wx, wz), a unit vector or none.</summary>
+        internal static bool Behind(double dx, double dz, double wx, double wz) => dx * wx + dz * wz < 0;
+
+        /// <summary>Within 60 degrees of the way, and in the band ahead.</summary>
+        internal static bool Ahead(double dx, double dz, double wx, double wz)
+        {
+            double d = Math.Sqrt(dx * dx + dz * dz);
+            return d >= AheadLeast && d <= AheadMost && dx * wx + dz * wz >= 0.5 * d;
+        }
+
+        /// <summary><paramref name="nearest"/>: from the nearest player; <paramref name="behindFor"/>: seconds it has been behind
+        /// all who are within <see cref="GiveFar"/>. Never while a camera sees it.</summary>
+        internal static bool GivesUp(bool seen, double nearest, double behindFor) =>
+            !seen && (nearest > GiveFar || nearest > GiveBehind && behindFor >= BehindSeconds);
+
+        /// <summary>A candidate that would not be given up at once.</summary>
+        internal static bool Wanted(double nearest, bool behind) => nearest <= GiveFar && !(behind && nearest > GiveBehind);
+
         internal struct Candidate
         {
+            internal bool Ahead;
             internal Site Site;
             /// <summary>From that player's camera.</summary>
             internal double Away;
         }
 
-        private static readonly Comparison<Candidate> Nearest = (a, b) => a.Away.CompareTo(b.Away);
+        private static readonly Comparison<Candidate> Nearest = (a, b) =>
+            a.Ahead != b.Ahead ? a.Ahead ? -1 : 1 : a.Away.CompareTo(b.Away);
 
         /// <summary>Which candidates to stand, in order: each player's nearest first, dealt out in turn, while the caps hold
         /// with what stands already. The lists are sorted in place.</summary>

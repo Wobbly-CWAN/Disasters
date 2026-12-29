@@ -9,6 +9,7 @@
 - New: the goo has its own sounds: it splats, splashes, squelches under your feet and bubbles where it lies, and you hear what comes down near you before it lands. New fine-tuning: `goosound`, how loud they are.
 - New: the goo that lands close together runs into one thick pool, with a wavy bright rim, bubbles and drops round it. There is about six times as much of it as before.
 - New: green vapour rises from the goo lying about, and a faint green fog hangs round the power plant.
+- New: crews are already at work wherever the goo lies, thickest round the plant: workers with mops and green fire engines with a hose laid out.
 - Tsunamis now come by themselves, like tornados and floods. Rarely: about one disaster in fifteen. They always reach the city; the farm and the mountain stay dry. Never during a job.
 - New settings per world: Tsunamis (on) and Chance of a tsunami (0.1). Existing worlds get them switched on.
 - Once a tsunami's wave is through, the water drains as calmly as a flood's.

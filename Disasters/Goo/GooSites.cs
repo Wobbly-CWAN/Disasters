@@ -27,7 +27,15 @@ namespace Disasters.Goo
             internal float Aim, NextAim, RelayAt, NextWipe;
             internal GooCrew.Patch AimAt;
             internal bool Laid, HoseBroken;
+            /// <summary>Since when it has been behind everyone near; negative: it is not.</summary>
+            internal float BehindSince = -1f;
         }
+
+        // The players' places and the way each last moved (none: zero), looked at once a second.
+        private const int Walkers = 8;
+        private static readonly Vector3[] At = new Vector3[Walkers], Way = new Vector3[Walkers];
+        private static int _walkers;
+        private static float _nextWalk;
 
         private enum Step { Patches, Spot, Spawn, Coming, Workers }
 
@@ -89,10 +97,16 @@ namespace Disasters.Goo
                     _rules = rules;
                     Made = MadeInView = Wipes = Redraws = 0;
                     WorstMs = WorstSpawnMs = 0;
-                    _nextGo = _nextSeek = _nextSound = _nextFlash = _window = _nextMake = 0f;
+                    _nextGo = _nextSeek = _nextSound = _nextFlash = _window = _nextMake = _nextWalk = 0f;
+                    _walkers = 0;
                 }
                 float now = Time.time;
                 Look();
+                if (now >= _nextWalk)
+                {
+                    _nextWalk = now + 1f;
+                    Walk();
+                }
                 if (now >= _nextGo)
                 {
                     _nextGo = now + 2f;
@@ -137,8 +151,55 @@ namespace Disasters.Goo
             return least;
         }
 
+        private static void Walk()
+        {
+            var players = Net.LocalPlayers;
+            int n = 0;
+            for (int i = 0; i < players.Count && n < Walkers; i++)
+            {
+                if (!players[i].Position.HasValue) continue;
+                var here = players[i].Position.Value;
+                if (n < _walkers)
+                {
+                    float dx = here.x - At[n].x, dz = here.z - At[n].z, moved = Mathf.Sqrt(dx * dx + dz * dz);
+                    // A jump is not a way walked.
+                    if (moved > 60f) Way[n] = Vector3.zero;
+                    else if (moved > 1.5f) Way[n] = new Vector3(dx / moved, 0f, dz / moved);
+                }
+                else Way[n] = Vector3.zero;
+                At[n++] = here;
+            }
+            _walkers = n;
+        }
+
+        // From the nearest player, flat; and whether it lies behind every one who is near enough to keep it.
+        private static double FromPlayers(double x, double z, out bool behind)
+        {
+            double nearest = double.MaxValue;
+            int near = 0, back = 0;
+            for (int i = 0; i < _walkers; i++)
+            {
+                double dx = x - At[i].x, dz = z - At[i].z, d = Math.Sqrt(dx * dx + dz * dz);
+                nearest = Math.Min(nearest, d);
+                if (d > SiteRules.GiveFar) continue;
+                near++;
+                if (SiteRules.Behind(dx, dz, Way[i].x, Way[i].z)) back++;
+            }
+            behind = near > 0 && back == near;
+            return nearest;
+        }
+
+        private static bool AheadOfOne(double x, double z)
+        {
+            for (int i = 0; i < _walkers; i++)
+                if (SiteRules.Ahead(x - At[i].x, z - At[i].z, Way[i].x, Way[i].z)) return true;
+            return false;
+        }
+
         /// <summary>No camera can see a crew here: far, outside its view, or behind something.</summary>
-        internal static bool Unseen(Vector3 at)
+        internal static bool Unseen(Vector3 at) => !InView(at, (float)SiteRules.ShowFar);
+
+        private static bool InView(Vector3 at, float within)
         {
             var cameras = ModCameras.All;
             for (int i = 0; i < cameras.Count; i++)
@@ -148,14 +209,14 @@ namespace Disasters.Goo
                 if (!camera || !camera.isActiveAndEnabled) continue;
                 var eye = camera.transform.position;
                 float away = Vector3.Distance(eye, at);
-                if (away > SiteRules.ShowFar) continue;
+                if (away > within) continue;
                 if (!GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(camera), new Bounds(at + Vector3.up * 2f, new Vector3(12f, 4f, 12f))))
                     continue;
                 for (int k = 0; k < 3; k++)
                     if (!Physics.Linecast(eye, at + Vector3.up * (0.5f + 1.5f * k), Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
-                        return false;
+                        return true;
             }
-            return true;
+            return false;
         }
 
         // Flood, high water or a vortex: as the workers hide.
@@ -232,7 +293,9 @@ namespace Disasters.Goo
                         if (!GroundAt(site.X, site.Z, out var at) || !Puddles.Ground(at)) continue;
                         float nearest = Nearest(at);
                         if (nearest < SiteRules.ShowLeast || nearest > SiteRules.ShowReach || !Clear(at)) continue;
-                        into.Add(new SiteRules.Candidate { Site = site, Away = Vector3.Distance(eye, at) });
+                        double players = FromPlayers(site.X, site.Z, out bool behind);
+                        if (!SiteRules.Wanted(players, behind)) continue;
+                        into.Add(new SiteRules.Candidate { Site = site, Away = Vector3.Distance(eye, at), Ahead = AheadOfOne(site.X, site.Z) });
                     }
             }
             SiteRules.Choose(Seen, Standing.Count, engines, workers, Picks);
@@ -473,6 +536,19 @@ namespace Disasters.Goo
                 {
                     float dx = here.x - truck.Post.x, dz = here.z - truck.Post.z;
                     if (dx * dx + dz * dz > 225f) Detach(camp);
+                }
+                if (_walkers > 0)
+                {
+                    double players = FromPlayers(camp.Point.x, camp.Point.z, out bool behind);
+                    if (!behind) camp.BehindSince = -1f;
+                    else if (camp.BehindSince < 0f) camp.BehindSince = now;
+                    if (players > SiteRules.GiveBehind && (camp.Truck == null || !GooTrucks.Used(camp.Truck))
+                        && SiteRules.GivesUp(InView(camp.Point, float.MaxValue), players, camp.BehindSince < 0f ? 0 : now - camp.BehindSince))
+                    {
+                        Plugin.Write.LogInfo($"goo site at {camp.Point} left: {players:F0} m off{(behind ? " and behind" : "")}, unseen");
+                        Remove(camp);
+                        continue;
+                    }
                 }
                 Check(camp);
                 if (!camp.Finished) continue;

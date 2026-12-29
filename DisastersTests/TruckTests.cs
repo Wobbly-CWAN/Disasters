@@ -72,9 +72,33 @@ namespace DisastersTests
                   $"{all} sites, off {off}, differ {differ}, {share[0]:F1} / {share[1]:F1} / {share[2]:F1}");
 
             Chosen(check);
+            Giving(check);
             Bar(check);
             check("N102 crew sites: a 300 m line through the city ring passes two sites in 18 of 20 leaks", lines >= 18,
                   $"{lines} of 20; {string.Join(" ", said)}");
+        }
+
+        private static void Giving(System.Action<string, bool, string> check)
+        {
+            // Walking east: what is west of the player is behind.
+            bool behind = SiteRules.Behind(-100, 20, 1, 0) && !SiteRules.Behind(100, 20, 1, 0) && !SiteRules.Behind(-100, 0, 0, 0);
+            bool far = SiteRules.GivesUp(false, 151, 0) && !SiteRules.GivesUp(false, 149, 0) && !SiteRules.GivesUp(true, 400, 60);
+            bool back = SiteRules.GivesUp(false, 111, 5) && !SiteRules.GivesUp(false, 111, 4.9) && !SiteRules.GivesUp(false, 109, 60)
+                        && !SiteRules.GivesUp(true, 120, 60);
+            bool wanted = SiteRules.Wanted(130, false) && !SiteRules.Wanted(130, true) && SiteRules.Wanted(100, true) && !SiteRules.Wanted(151, false);
+            check("N103 crew sites: unseen ones give up past 150 m, or past 110 m once behind for 5 s; seen ones never, and none is taken that would",
+                  behind && far && back && wanted, $"behind {behind}, far {far}, back {back}, wanted {wanted}");
+            bool cone = SiteRules.Ahead(100, 0, 1, 0) && SiteRules.Ahead(52, 85, 1, 0) && !SiteRules.Ahead(48, 88, 1, 0) && !SiteRules.Ahead(-100, 0, 1, 0)
+                        && !SiteRules.Ahead(59, 0, 1, 0) && !SiteRules.Ahead(141, 0, 1, 0) && !SiteRules.Ahead(100, 0, 0, 0);
+            var row = Row(0, 4, SiteRules.Mops);
+            // The row is given farthest first: its first is the farthest, Cx 3.
+            var farthest = row[0];
+            farthest.Ahead = true;
+            row[0] = farthest;
+            var into = new System.Collections.Generic.List<SiteRules.Site>();
+            SiteRules.Choose(new[] { row }, 0, 0, 0, into);
+            check("N104 crew sites: one within 60 degrees ahead, 60 to 140 m, is taken first",
+                  cone && into.Count > 1 && into[0].Cx == 3 && into[1].Cx == 0, $"cone {cone}, first {(into.Count > 0 ? into[0].Cx : -1)}");
         }
 
         private static System.Collections.Generic.List<SiteRules.Candidate> Row(int first, int many, params int[] kinds)
