@@ -376,6 +376,8 @@ namespace DisastersSelfTest
             Clock(blow + 1.6, 270f);
             Shot(blow + 3, "night", wideEye, wideLook, "goo8-blow-night");
             Clock(blow + 3.2, DayTime);
+            // Plan goo 8 section 7: the collar and the streaks on a tower that is still swollen.
+            Shot(blow + 25, "plant", plantEye, plantLook, "goo8-rim");
             Clock(blow + 33.5, 270f);
             Shot(blow + 35, "night", wideEye, wideLook, "goo8-column-night");
             Clock(blow + 35.2, DayTime);
@@ -422,6 +424,10 @@ namespace DisastersSelfTest
             _gooSpan = null;
             Info($"DATA goo {GooErupt.Debug()}");
             Check("goo plant: the jets were laid out for the blow and again as bursts passed", GooErupt.JetFills >= 3, $"{GooErupt.JetFills} times");
+
+            Info($"DATA goo {GooRuns.Debug()}");
+            Check("goo plant: both towers have their collar and streaks, and they dripped", GooRuns.Made == 2 && GooRuns.Drips > 0,
+                  GooRuns.Debug());
 
             double tail = GooEvent.Live ? GooEvent.Plan.Begins(GooPhase.Tail) : 0;
             yield return GooUntil(() => !GooEvent.Live || GooErupt.Alive == 0 || GooEvent.Age >= tail + 60, 70f);
