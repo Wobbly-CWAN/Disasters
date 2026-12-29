@@ -57,7 +57,7 @@ namespace Disasters.Goo
 
         private static GooPlan _plan;
         private static double _age, _stoppedAt;
-        private static bool _released;
+        private static bool _released, _popDry;
         private static float _popped = -1f;
 
         private static GameObject _holder;
@@ -586,9 +586,17 @@ namespace Disasters.Goo
 
         private static readonly List<Flying> None = new List<Flying>();
 
+        /// <summary>"Stop all" with puddles down: once they have sunk, the rest goes as <see cref="PopAll"/> has it.</summary>
+        internal static void PopOnceDry() => _popDry = true;
+
         internal static void Linger()
         {
             if (!_holder || !_released) return;
+            if (_popDry && Puddles.Count == 0)
+            {
+                _popDry = false;
+                PopAll();
+            }
             _age += Time.deltaTime;
             if (_popped >= 0f)
             {
@@ -987,6 +995,7 @@ namespace Disasters.Goo
         private static void End(bool keep)
         {
             _released = false;
+            _popDry = false;
             _popped = -1f;
             Hold = null;
             Waiting.Clear();

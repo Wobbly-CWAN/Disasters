@@ -487,7 +487,11 @@ namespace Disasters.Goo
                 Step(GooClean.Drop);
                 Step(GooTouch.Clear);
                 // Puddles sink first; with none, what flies shrinks away.
-                if (Puddles.Count > 0) Step(() => Puddles.Fade(3f));
+                if (Puddles.Count > 0)
+                {
+                    Step(() => Puddles.Fade(3f));
+                    Step(GooView.PopOnceDry);
+                }
                 else Step(GooView.PopAll);
                 Finish();
             }
