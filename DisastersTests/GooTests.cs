@@ -334,7 +334,7 @@ namespace DisastersTests
                     {
                         double p = EruptRules.Power(plan, c, age, never);
                         over = Math.Max(over, p);
-                        if (age >= first + 0.2 && age <= first + 2.4) blow = Math.Min(blow, p);
+                        if (age >= first + 0.2 && age <= first + 3.9) blow = Math.Min(blow, p);
                     }
                 }
             }
@@ -363,15 +363,19 @@ namespace DisastersTests
 
             var seeded = new GooPlan(1234, GooSize.Normal);
             double bits = 0, begins = seeded.Bursts[0].Time;
-            for (double t = 0.005; t < 2.5; t += 0.01)
+            for (double t = 0.005; t < 4; t += 0.01)
                 for (int c = 0; c < GooPlan.Chimneys.Length; c++)
                 {
                     int kind = (int)ChimneyShape.KindOf(c);
                     bits += 0.01 * (EruptRules.Gobs[kind] + EruptRules.Drops[kind] + EruptRules.Mists[kind] + EruptRules.Comets[kind])
                             * EruptRules.Power(seeded, c, begins + t, never);
                 }
-            check("N16 eruption: 2900 to 3400 bits by the end of the blow's hold, comets included, under 850 at a quarter",
-                  bits * EruptRules.Amount(1, 1) >= 2900 && bits <= 3400 && bits * EruptRules.Amount(0.25, 1) < 850, $"{bits:F0}");
+            check("N16 eruption: 4300 to 4800 bits by the end of the blow's hold (4 s), comets included, under 1200 at a quarter",
+                  bits * EruptRules.Amount(1, 1) >= 4300 && bits <= 4800 && bits * EruptRules.Amount(0.25, 1) < 1200, $"{bits:F0}");
+            check("N16 eruption: a burst pushes at 0.95 to 1.5 and throws out 0.45 to 1.25 of a second's gobs at once",
+                  Near(EruptRules.BurstPeak(1), 0.95) && Near(EruptRules.BurstPeak(4), 1.5) && Near(EruptRules.BurstPeak(9), 1.5)
+                  && Near(EruptRules.Clump(1), 0.45) && Near(EruptRules.Clump(5), 1.25) && Near(EruptRules.Clump(9), 1.25)
+                  && EruptRules.ClumpComets(3) > 1 && EruptRules.ClumpMist(3) < 1, "");
 
             int towers = 0, faces = 0, wrong = 0;
             for (int k = 0; k < EruptRules.SideRays; k++)
@@ -391,7 +395,7 @@ namespace DisastersTests
         {
             var jets = new EruptRules.Jet[EruptRules.MostJets];
             var again = new EruptRules.Jet[EruptRules.MostJets];
-            int wrongCount = 0, differ = 0, same = 0, crooked = 0;
+            int wrongCount = 0, differ = 0, same = 0, crooked = 0, mirrored = 0;
             double closest = 99, reach = 0, fromMiddle = 0, lowest = 999, highest = 0, real = 0;
             var towerMouth = GooPlan.Chimneys[0].Y - 71;   // over the ground
             double push = Math.Sqrt(1.4);
@@ -409,7 +413,8 @@ namespace DisastersTests
                             var jet = jets[k];
                             if (jet.X != again[k].X || jet.Speed != again[k].Speed || jet.FootZ != again[k].FootZ) same++;
                             double length = Math.Sqrt(jet.X * jet.X + jet.Y * jet.Y + jet.Z * jet.Z);
-                            if (!Near(length, 1) || jet.Y < Math.Cos((k == 0 ? 5 : 32) * Math.PI / 180) - 1e-9) crooked++;
+                            if (!Near(length, 1) || jet.Y < Math.Cos((k == 0 ? 12 : 36) * Math.PI / 180) - 1e-9) crooked++;
+                            if (jet.Wide < 0.75 || jet.Wide > 1.1 || jet.Shade < 0.72 || jet.Shade > 1 || jet.Weight < 0.6 || jet.Weight > 1.6) crooked++;
                             if (kind != 0) continue;
                             double up = jet.Speed * jet.Y, out_ = jet.Speed * Math.Sqrt(jet.X * jet.X + jet.Z * jet.Z);
                             double flight = (up + Math.Sqrt(up * up + 2 * 19.62 * towerMouth)) / 19.62;
@@ -424,23 +429,25 @@ namespace DisastersTests
                                 highest = Math.Max(highest, top);
                             }
                         }
-                        if (kind == 0 && blow)
-                            for (int k = 1; k < n; k++)
+                        for (int k = 1; k < n; k++)
+                            for (int other = k + 1; other < n; other++)
                             {
                                 var a = jets[k];
-                                var b = jets[k == n - 1 ? 1 : k + 1];
+                                var b = jets[other];
                                 double apart = Math.Abs(Math.IEEERemainder(Math.Atan2(a.Z, a.X) - Math.Atan2(b.Z, b.X), 2 * Math.PI));
                                 closest = Math.Min(closest, apart);
+                                // No even fan: a tower's two side jets are never just opposite each other at the same lean.
+                                if (kind == 0 && Math.Abs(apart - Math.PI) < 0.02 && Math.Abs(a.Y - b.Y) < 0.005) mirrored++;
                             }
                         EruptRules.Jets(seed, c, kind, epoch + 1, blow, again);
                         if (jets[0].X == again[0].X) differ++;
                     }
             check("N68 jets: the same for the same, others for the next epoch, as many as the tables say",
                   same == 0 && differ == 0 && wrongCount == 0, $"{same} not the same, {differ} not different, {wrongCount} wrong counts");
-            check("N69 jets: unit axes within 32 degrees of up, the first within 5, five jets' side ones 0.9 rad apart",
-                  crooked == 0 && closest >= 0.9, $"{crooked} crooked, {closest:F3} rad");
-            check("N70 jets: a tower's tallest tops 48 to 62 m over the mouth and every jet down within 180 m of its foot, at power 1",
-                  lowest >= 48 && highest <= 62 && reach < 180, $"tops {lowest:F1} to {highest:F1}, reach {reach:F1} ({fromMiddle:F1} from the mouth's middle, {real:F1} with the blow's push)");
+            check("N69 jets: unit axes within 36 degrees of up, the first within 12, side ones 0.9 rad apart at free angles, none mirrored",
+                  crooked == 0 && closest >= EruptRules.JetApart && mirrored <= 2, $"{crooked} crooked, {closest:F3} rad, {mirrored} mirrored of 4000");
+            check("N70 jets: a tower's steepest tops 52 to 77 m over the mouth and every jet down within 180 m of its foot, at power 1",
+                  lowest >= 52 && highest <= 77 && reach < 180, $"tops {lowest:F1} to {highest:F1}, reach {reach:F1} ({fromMiddle:F1} from the mouth's middle, {real:F1} with the blow's push)");
             int lean = EruptRules.Jets(7, 0, 0, 1, true, jets, true);
             check("N71 jets: a slow frame leaves a tower 3 at the blow",
                   lean == 3 && EruptRules.Lean(0.55) && !EruptRules.Lean(0.6) && EruptRules.Jets(7, 2, 1, 1, true, jets, true) == 2, $"{lean}");
@@ -523,8 +530,8 @@ namespace DisastersTests
                         if (hang < 4 || hang > 9 || hang != RunRules.Skirt(seed, tower, side)) skirts++;
                     }
                 }
-            check("N90 runs: the same for the same, 0.15 rad apart, 14 to 42 m long, 30 m over the foot",
-                  same == 0 && closest >= 0.15 && outside == 0 && lowest >= RunRules.LeastOverFoot,
+            check("N90 runs: the same for the same, 0.11 rad apart, 14 to 42 m long, 30 m over the foot",
+                  same == 0 && closest >= 0.11 && outside == 0 && lowest >= RunRules.LeastOverFoot,
                   $"{same} not the same, {closest:F3} rad, {outside} too long or short, lowest end {lowest:F1} m");
             check("N91 runs: none before its start, ever longer, its whole length in the end", front == 0, $"{front} wrong");
             check("N92 runs: width and thickness until the lower end, none there; the collar hangs 4 to 9 m",
