@@ -23,6 +23,11 @@ namespace Disasters.Goo
             internal float NextStroke;
             /// <summary>How many of its strokes have been heard.</summary>
             internal int Stroke;
+            /// <summary>Who held it at the last wipe (<see cref="CleanRules.NoPlayer"/>: nobody), since when, how much it
+            /// took in that time, when it last took any and when that is next said.</summary>
+            internal uint Held = CleanRules.NoPlayer;
+            internal float HeldSince, LastTook, NextQuiet;
+            internal double Wiped;
         }
 
         internal static readonly List<Made> Mops = new List<Made>();
@@ -58,13 +63,16 @@ namespace Disasters.Goo
             if (!at.HasValue) return;
             var spot = Spot(player, at.Value);
             var side = Vector3.Cross(Vector3.up, (spot - at.Value).normalized).normalized;
-            if (LayAt(spot, side, many)) Given[player.NetworkId] = Time.time;
+            int laid = LayAt(spot, side, many);
+            if (laid == 0) return;
+            Given[player.NetworkId] = Time.time;
+            Plugin.Write.LogInfo($"goo mops: {laid} laid for player {player.NetworkId} at {spot}, {Vector3.Distance(spot, at.Value):F1} m from them");
         }
 
-        /// <summary>Mops in a row from a spot, as far as <see cref="GooPlan.MopCap"/> goes. True when one was asked for.</summary>
-        internal static bool LayAt(Vector3 spot, Vector3 along, int many)
+        /// <summary>Mops in a row from a spot, as far as <see cref="GooPlan.MopCap"/> goes. How many were asked for.</summary>
+        internal static int LayAt(Vector3 spot, Vector3 along, int many)
         {
-            bool any = false;
+            int asked = 0;
             for (int i = 0; i < many && Count + _coming < (int)GooPlan.MopCap; i++)
             {
                 int world = _world;
@@ -74,10 +82,10 @@ namespace Disasters.Goo
                         if (world != _world) return;
                         _coming--;
                         if (made != null) Add(made);
-                    })) { _coming--; return any; }
-                any = true;
+                    })) { _coming--; return asked; }
+                asked++;
             }
-            return any;
+            return asked;
         }
 
         // Flat open ground 3 to 6 m away, towards their nearest puddle first, clear of all puddles.
@@ -170,6 +178,23 @@ namespace Disasters.Goo
                 Plugin.Write.LogWarning("goo mops wipe nothing: " + e);
             }
             return null;
+        }
+
+        /// <summary>For the log: the hand that has it and what of it the hand holds.</summary>
+        internal static string Grip(ModPlayer player, GameObject mop)
+        {
+            try { return GripOf(player, mop.transform); }
+            catch (Exception) { return "unknown hand"; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string GripOf(ModPlayer player, Transform mop)
+        {
+            var controller = ModInterop.As<PlayerController>(player.GameController);
+            var body = controller.GetPlayerCharacter().GetPlayerBody();
+            bool left = In(body.GetLeftHand(), mop), right = In(body.GetRightHand(), mop);
+            var thing = (left ? body.GetLeftHand() : body.GetRightHand()).GetGrabbingObject();
+            return $"{(left && right ? "both hands" : left ? "left hand" : "right hand")}, '{(thing ? thing.name : "?")}'";
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

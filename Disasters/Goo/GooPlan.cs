@@ -50,6 +50,9 @@ namespace Disasters.Goo
         internal static double MopTakes = 3, WashTakes = 1.5, WetFor = 0.3, CreditReach = 14, PopupGap = 2.5, CarCredit = 4,
             MopsEach = 2, MopCap = 14, MopFar = 60, MopAgain = 30, MopNeed = 40;
 
+        /// <summary>How forgiving a mop is (plan-goo-6-bugs F1.1): past a puddle's rim, under and over its plane, off a wall.</summary>
+        internal static double MopWide = 0.8, MopUnder = 0.6, MopOver = 1.6, MopWallOff = 1.5;
+
         internal const double WarningTime = 40, SputterTime = 80, SmokeIn = 15, SmokeOut = 30, RingTime = 3,
             TintRadius = 8, KnockRadius = 4, TintSeconds = 5, PlantX = -760, PlantZ = -290, Bow = 0.08;
 

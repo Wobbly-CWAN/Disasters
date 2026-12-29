@@ -58,7 +58,14 @@ namespace Disasters.Goo
             Puddles.Take(_drying, CleanRules.Dry(seconds * Rate, laid) / _drying.Weight, false);
         }
 
-        // A mop's head wipes the nearest puddle it is on.
+        /// <summary>Before the clean-up, a mop from an earlier leak wipes too; no bar and no popups yet.</summary>
+        internal static void WipeEarly(float seconds)
+        {
+            Wipe(seconds);
+            Gone.Clear();
+        }
+
+        // A mop's head wipes the nearest puddle it is on; else the nearest its holder stands in.
         private static void Wipe(float seconds)
         {
             _puffs -= seconds;
@@ -68,6 +75,7 @@ namespace Disasters.Goo
             {
                 if (!mop.Object || !mop.Head) continue;
                 var holder = GooMops.Holder(mop.Object);
+                Hand(mop, holder);
                 if (holder == null)
                 {
                     mop.Was = null;
@@ -88,16 +96,91 @@ namespace Disasters.Goo
                     least = away;
                     best = p;
                 }
-                if (best == null) continue;
+                if (best == null) best = Under(holder, head);
+                if (best == null)
+                {
+                    Quiet(mop, holder, head);
+                    continue;
+                }
                 if (moving && Time.time >= mop.NextStroke)
                 {
                     mop.NextStroke = Time.time + GooSoundRules.MopGap;
                     GooSounds.Mop(head, ref mop.Stroke);
                 }
-                if (Puddles.Clean(best, CleanRules.Take(CleanKind.Mop, seconds, best.Weight), holder.NetworkId)) Gone.Add(holder.NetworkId);
+                double take = CleanRules.Take(CleanKind.Mop, seconds, best.Weight);
+                if (take > 0)
+                {
+                    mop.Wiped += Math.Min(best.Amount, take);
+                    mop.LastTook = Time.time;
+                }
+                if (Puddles.Clean(best, take, holder.NetworkId)) Gone.Add(holder.NetworkId);
                 // Six puffs every 1.5 s: four a second.
                 if (puff) GooView.Few(head);
             }
+        }
+
+        // The goo the holder stands at, with the head close by: a mop dragged far behind, past a wall, doesn't count.
+        private static Puddle Under(ModPlayer holder, Vector3 head)
+        {
+            var at = holder.Position;
+            if (!at.HasValue || Vector3.Distance(head, at.Value) > 2.5f) return null;
+            Puddle best = null;
+            float least = float.MaxValue;
+            var puddles = Puddles.List;
+            for (int i = 0; i < puddles.Count; i++)
+            {
+                var p = puddles[i];
+                if (!Puddles.Loaded(p) || p.Place.Normal.y < 0.5f) continue;
+                var off = at.Value - p.Place.Point;
+                float flat = Mathf.Sqrt(off.x * off.x + off.z * off.z);
+                if (flat >= least || flat > p.Body + 0.6 || Mathf.Abs(off.y) > 1.5f) continue;
+                least = flat;
+                best = p;
+            }
+            return best;
+        }
+
+        // Who took it up or let it go, said once each.
+        private static void Hand(GooMops.Made mop, ModPlayer holder)
+        {
+            uint now = holder == null ? CleanRules.NoPlayer : holder.NetworkId;
+            if (now == mop.Held) return;
+            if (mop.Held != CleanRules.NoPlayer)
+                Plugin.Write.LogInfo($"goo mop: player {mop.Held} let go after {Time.time - mop.HeldSince:F0} s, wiped {mop.Wiped:F2} puddles");
+            mop.Held = now;
+            mop.HeldSince = mop.LastTook = Time.time;
+            mop.NextQuiet = 0f;
+            mop.Wiped = 0;
+            if (holder == null) return;
+            var head = mop.Head.bounds.center;
+            var at = holder.Position;
+            string over = "?";
+            if (at.HasValue)
+            {
+                float feet = Physics.Raycast(at.Value + Vector3.up * 0.2f, Vector3.down, out var hit, 3f, Ground.Solid,
+                                             QueryTriggerInteraction.Ignore) ? hit.point.y : at.Value.y - 1f;
+                over = (head.y - feet).ToString("F1");
+            }
+            Plugin.Write.LogInfo($"goo mop: player {now} holds one ({GooMops.Grip(holder, mop.Object)}, head {over} m over their feet)");
+        }
+
+        // Held for ten seconds and nothing wiped: where the head is against the goo.
+        private static void Quiet(GooMops.Made mop, ModPlayer holder, Vector3 head)
+        {
+            float now = Time.time;
+            if (now - mop.LastTook < 10f || now < mop.NextQuiet) return;
+            mop.NextQuiet = now + 10f;
+            var p = Puddles.Nearest(head, float.MaxValue);
+            string goo = "no goo loaded";
+            if (p != null)
+            {
+                var off = head - p.Place.Point;
+                double beside = Math.Sqrt(off.x * off.x + off.z * off.z) - p.Body;
+                float far = holder.Position.HasValue ? Vector3.Distance(holder.Position.Value, p.Place.Point) : -1f;
+                goo = $"head {off.y:F1} m over the nearest goo, {Math.Max(0, beside):F1} m beside it (puddle {p.Id} at {far:F1} m; " +
+                      $"{GooView.LooksNear(head, 2f)} look-only marks within 2 m)";
+            }
+            Plugin.Write.LogInfo($"goo mop: player {holder.NetworkId} held it {now - mop.HeldSince:F0} s and wiped nothing: {goo}");
         }
 
         // Along the wall, up, and off it.

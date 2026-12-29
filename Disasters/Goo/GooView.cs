@@ -433,6 +433,22 @@ namespace Disasters.Goo
             return false;
         }
 
+        /// <summary>For the log: the look-only marks (stains, and splats that are no puddle) this near.</summary>
+        internal static int LooksNear(Vector3 at, float within)
+        {
+            if (!_holder) return 0;
+            int n = 0;
+            var root = _holder.transform;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                var child = root.GetChild(i);
+                if (child.gameObject.activeSelf && child.name == "Disasters goo stain" && Vector3.Distance(child.position, at) <= within) n++;
+            }
+            foreach (var one in Splats)
+                if (one != null && one.Used && one.Object && Vector3.Distance(one.Object.transform.position, at) <= within) n++;
+            return n;
+        }
+
         // One side ray at a time from the blow to the tail: splashes on walls and tower sides, where falling gobs never land.
         private static void Sides()
         {
