@@ -46,6 +46,18 @@ namespace Disasters.Goo
         private static bool _broken;
 
         internal static int Count => Workers.Count;
+
+        /// <summary>For the log.</summary>
+        internal static string Counts()
+        {
+            int working = 0, walking = 0, resting = 0, hidden = 0;
+            foreach (var w in Workers)
+                if (w.Hidden) hidden++;
+                else if (w.State == State.Work) working++;
+                else if (w.State == State.Walk) walking++;
+                else resting++;
+            return $"{working} working, {walking} walking, {resting} resting, {hidden} hidden";
+        }
         internal static GameObject Template => _template;
 
         private static void Break(Exception e)
@@ -195,10 +207,29 @@ namespace Disasters.Goo
             if (_broken || !_template || !TruckRules.Crew || !truck.Object) return;
             try
             {
-                for (int i = 0; i < (int)TruckRules.CrewEach && Workers.Count < (int)TruckRules.CrewCap; i++)
-                    if (!Has(truck, i)) Make(truck, i);
+                int have = 0, failed = 0;
+                for (int i = 0; i < (int)TruckRules.CrewEach; i++)
+                    if (Has(truck, i)) have++;
+                    else if (Workers.Count >= (int)TruckRules.CrewCap) continue;
+                    else if (Make(truck, i)) have++;
+                    else failed++;
+                if (have == truck.CrewSaid) return;
+                truck.CrewSaid = have;
+                Plugin.Write.LogInfo($"goo crew: {have} worker{(have == 1 ? "" : "s")} at the truck at {truck.Post}" +
+                                     (failed > 0 ? $"; {failed} not placed: goo or no ground at all six posts" : ""));
             }
             catch (Exception e) { Break(e); }
+        }
+
+        /// <summary>The truck goes: its workers with it.</summary>
+        internal static void Leave(GooTrucks.Made truck)
+        {
+            for (int i = Workers.Count - 1; i >= 0; i--)
+            {
+                if (Workers[i].Truck != truck) continue;
+                if (Workers[i].Object) Object.Destroy(Workers[i].Object);
+                Workers.RemoveAt(i);
+            }
         }
 
         private static bool Has(GooTrucks.Made truck, int index)
@@ -208,23 +239,39 @@ namespace Disasters.Goo
             return false;
         }
 
-        private static void Make(GooTrucks.Made truck, int index)
+        // Its own post, else along its side, else across the truck.
+        private static bool Make(GooTrucks.Made truck, int index)
         {
             var (side, along) = TruckRules.Post(index, (int)TruckRules.CrewEach);
-            var post = truck.Post + truck.Side * (float)side + truck.Turn * Vector3.forward * (float)along;
-            if (!Physics.Raycast(post + Vector3.up * 2f, Vector3.down, out var hit, 5f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) return;
+            for (int k = 0; k < 6; k++)
+            {
+                var toward = k < 3 ? truck.Side : -truck.Side;
+                float at = (float)along + (k % 3 == 0 ? 0f : k % 3 == 1 ? 1.8f : -1.8f);
+                if (!Stand(truck.Post + toward * (float)side + truck.Turn * Vector3.forward * at, out var post)) continue;
+                var copy = Object.Instantiate(_template, post, Quaternion.LookRotation(toward));
+                copy.name = "Disasters goo worker";
+                copy.SetActive(true);
+                Workers.Add(new Worker
+                {
+                    Object = copy, Truck = truck, Index = index, Post = post, Facing = toward, GroundY = post.y,
+                    NextThink = Time.time + 0.3f * (Workers.Count + 1),
+                });
+                return true;
+            }
+            return false;
+        }
+
+        // On the ground and out of the goo.
+        private static bool Stand(Vector3 over, out Vector3 post)
+        {
+            post = default;
+            if (!Physics.Raycast(over + Vector3.up * 2f, Vector3.down, out var hit, 5f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                return false;
             post = hit.point;
             var puddles = Puddles.List;
             for (int i = 0; i < puddles.Count; i++)
-                if (Puddles.Loaded(puddles[i]) && Vector3.Distance(puddles[i].Place.Point, post) <= puddles[i].Body + 1.5) return;
-            var copy = Object.Instantiate(_template, post, Quaternion.LookRotation(truck.Side));
-            copy.name = "Disasters goo worker";
-            copy.SetActive(true);
-            Workers.Add(new Worker
-            {
-                Object = copy, Truck = truck, Index = index, Post = post, Facing = truck.Side, GroundY = post.y,
-                NextThink = Time.time + 0.3f * (Workers.Count + 1),
-            });
+                if (Puddles.Loaded(puddles[i]) && Vector3.Distance(puddles[i].Place.Point, post) <= puddles[i].Body + 1.5) return false;
+            return true;
         }
 
         // ------------------------------------------------------------------ a worker's day

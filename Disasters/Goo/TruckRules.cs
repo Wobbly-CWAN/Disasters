@@ -9,10 +9,16 @@ namespace Disasters.Goo
         internal static bool Crew = true;
 
         /// <summary>Not const: the self-test can set them.</summary>
-        internal static double TruckCap = 4, TruckLong = 9, TruckWide = 3.2, TruckLeast = 6, TruckMost = 60, TruckOpenMost = 40,
-            TruckFromPlayer = 12, TruckFromGoo = 3, TruckApart = 11, TruckMops = 3, TruckTries = 3, SpotChecks = 40,
-            SignWide = 1.6, SignHigh = 0.8, SignUp = 0.72, SignAlong = 0, CrewEach = 2, CrewCap = 8, CrewReach = 25,
-            CrewPace = 1.2, CrewSolid = 1;
+        internal static double TruckCap = 4, TruckLong = 9, TruckWide = 3.2, TruckFromPlayer = 12, TruckFromGoo = 1, TruckApart = 11,
+            TruckMops = 3, SpotChecks = 40, SignWide = 1.6, SignHigh = 0.8, SignUp = 0.72, SignAlong = 0, CrewEach = 2, CrewCap = 8,
+            CrewReach = 40, CrewPace = 1.2, CrewSolid = 1;
+
+        /// <summary>A player with goo this near wants an engine; it parks at most this far from them; one farther off than
+        /// <see cref="NearFar"/> isn't theirs any more, and after this many seconds of that it leaves (plan-goo-6-bugs 2).</summary>
+        internal static double NearGoo = 45, NearMost = 36, NearFar = 70, NearWait = 8;
+
+        /// <summary>The k-th angle of a search from its first way: 0, 30, -30, 60, -60, ... 180 degrees.</summary>
+        internal static float Offset(int k) => ((k + 1) / 2) * 30f * (k % 2 == 1 ? 1 : -1);
 
         internal static void SwapRedGreen(byte[] rgba, int fromPixel, int count)
         {
