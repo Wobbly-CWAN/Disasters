@@ -87,6 +87,7 @@ namespace Disasters.Goo
             _failed = false;
             Step(GooMops.Forget);
             Step(GooBar.Forget);
+            Step(GooTrucks.Forget);
         };
 
         /// <summary>The mod is going.</summary>
@@ -146,6 +147,7 @@ namespace Disasters.Goo
             Begun++;
             GooSounds.Begin();
             GooView.Begin(_plan);
+            Step(GooTrucks.Alarm);
             Shake(true);
             Known.Clear();
             foreach (var player in Net.LocalPlayers) Known.Add(player.NetworkId);
@@ -456,6 +458,7 @@ namespace Disasters.Goo
                                 _plan?.Seed ?? 0, Time.deltaTime);
                 GooBar.Frame(Time.deltaTime);
                 if (!Cleaning && Net.IsAuthority) GooMops.Tidy();
+                GooTrucks.Tick();
                 GooAlarm.Tick(Time.deltaTime);
             }
             catch (Exception e) { Fail(e); }

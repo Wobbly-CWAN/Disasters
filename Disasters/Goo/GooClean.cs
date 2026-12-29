@@ -20,6 +20,7 @@ namespace Disasters.Goo
         private static readonly bool[] Parked = new bool[128];
         private static readonly double[] Far = new double[128];
         private static readonly Puddle[] Open = new Puddle[128];
+        private static readonly double[] Crewed = new double[128];
 
         internal static void Begin()
         {
@@ -28,6 +29,7 @@ namespace Disasters.Goo
             _puffs = 0f;
             Gone.Clear();
             GooMops.Lay();
+            GooTrucks.CleanUp();
             GooBar.Show();
             GooEvent.All(Spawned.Usable ? GooTexts.Grab : GooTexts.NoMops);
         }
@@ -177,6 +179,7 @@ namespace Disasters.Goo
         private static Puddle Next()
         {
             var list = Puddles.List;
+            var mopped = GooCrew.Working();
             int n = 0;
             foreach (var p in list)
             {
@@ -187,9 +190,10 @@ namespace Disasters.Goo
                 foreach (var player in Net.LocalPlayers)
                     if (player.Position.HasValue) near = Math.Min(near, Vector3.Distance(player.Position.Value, p.Place.Point));
                 Far[n] = near;
+                Crewed[n] = p == mopped ? p.Amount * p.Weight : -1;
                 n++;
             }
-            int best = CleanRules.NextToDry(Parked, Far, n);
+            int best = TruckRules.NextToDry(Parked, Far, Crewed, n);
             return best < 0 ? null : Open[best];
         }
 

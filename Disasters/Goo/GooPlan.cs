@@ -46,7 +46,7 @@ namespace Disasters.Goo
             CarWeight = 0.25, CarCap = 8, SlickCarry = 0.8, SlickWobble = 1.4, SlickHz = 0.9, SlickLeast = 3, DryTakes = 900;
         /// <summary>The clean-up's numbers (plan-goo-23 2.1 and 2.3).</summary>
         internal static double MopTakes = 3, WashTakes = 1.5, WetFor = 0.3, CreditReach = 14, PopupGap = 2.5, CarCredit = 4,
-            MopsEach = 2, MopCap = 10, MopFar = 60, MopAgain = 30, MopNeed = 40;
+            MopsEach = 2, MopCap = 14, MopFar = 60, MopAgain = 30, MopNeed = 40;
 
         internal const double WarningTime = 40, AlarmTime = 30, SputterTime = 80, SmokeIn = 15, SmokeOut = 30, RingTime = 3,
             TintRadius = 8, KnockRadius = 4, TintSeconds = 5, PlantX = -760, PlantZ = -290, Bow = 0.08;
