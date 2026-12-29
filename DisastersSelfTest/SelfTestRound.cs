@@ -101,8 +101,8 @@ namespace DisastersSelfTest
             all.Add("goopool", (GooPoolSection, 1000f));
             // The cover by distance (plan-goo-9), with the pictures that decide the amount; about 7 minutes.
             all.Add("goo9cover", (Goo9CoverSection, 900f));
-            // The cover on walls (plan-goo-14), five pictures; about 8 minutes.
-            all.Add("goo14walls", (Goo14WallsSection, 900f));
+            // The cover on walls (plan-goo-14), and a mop and a hose on the cover; about 10 minutes.
+            all.Add("goo14walls", (Goo14WallsSection, 1200f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
             all.Add("goo23", (Goo23Section, 1200f));
             // The plant's fire engines and workers (plan-goo-trucks), about 7 minutes; it quits the world and loads it again.

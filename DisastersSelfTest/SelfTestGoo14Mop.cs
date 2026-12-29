@@ -1,0 +1,129 @@
+// Part "goo14walls", last step: a real mop and a real hose in the player's hand on the cover. Pictures
+// goo9cover-walls-6-mop-before/-after and -7-hose-before/-after, each pair from one pinned camera.
+#if !NET6_0_OR_GREATER
+using System.Collections;
+using System.Linq;
+using Disasters;
+using Disasters.Goo;
+using HarmonyLib;
+using ModdingToolkit;
+using UnityEngine;
+
+namespace DisastersSelfTest
+{
+    public partial class SelfTest
+    {
+        private IEnumerator Goo14MopAndHose(Vector3 centre)
+        {
+            var patch = ModPatches.Group(this, "test goo keys " + (++_groups), g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
+                postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
+            Check("goo14walls the input patch applies", patch.Active, patch.Error);
+            Unpin();
+            yield return Teleport(centre);
+            yield return Wait(4f);
+            yield return Goo14Mop(centre);
+            Goo23LetGo();
+            yield return Teleport(GooFire);
+            yield return Wait(5f);
+            yield return Goo14Hose();
+            GooWipe.On = true;
+            Goo23LetGo();
+            Unpin();
+            Goo23SweepMops();
+            patch.Harmony.UnpatchSelf();
+        }
+
+        private IEnumerator Goo14Mop(Vector3 centre)
+        {
+            var spot = GooPool.CoverSpots(centre, 60f).FirstOrDefault(s => Goo14Sky(s + Vector3.up * 1f));
+            if (spot == default) { Check("goo14walls a flat spot of cover to mop", false, "none within 60 m"); yield break; }
+            var way = Vector3.forward;
+            var eye = spot - way * 3f + Vector3.right * 4f + Vector3.up * 4.5f;
+            var stand = spot - way * 1.6f;
+            // From the camera's side, clear of the patch, for the first picture.
+            GooPlace(spot - way * 10f + Vector3.up * 1.5f, GooHeading(way));
+            yield return Pin(eye, spot);
+            yield return Wait(4f);
+            yield return PinnedShot("goo9cover-walls-6-mop-before");
+            GooMops.LayAt(stand + Vector3.up * 0.3f, Vector3.right, 1);
+            var made = new Outcome();
+            yield return Until(() => GooMops.Mops.Any(m => m.Object && m.Head), 10f, made);
+            var held = new Outcome();
+            GooMops.Made mop = null;
+            if (made.Ok) yield return Goo23Grab(stand, way, held, m => mop = m);
+            if (!held.Ok) { Check("goo14walls a mop in the hand", false, $"laid {made.Ok}"); yield break; }
+            int before = GooWipe.Mopped;
+            var keys = KeysOf(0);
+            // Forth and back over the patch.
+            for (int i = 0; i < 12; i++)
+            {
+                var to = Goo23Flat(spot + Vector3.right * (i % 4 < 2 ? 1.2f : -1.2f) - GooMops.HeadAt(mop));
+                if (to.magnitude > 0.4f) keys.Heading = GooHeading(to);
+                keys.Stick = to.magnitude > 0.4f ? 0.3f : 0f;
+                yield return Wait(2f);
+            }
+            keys.Stick = 0f;
+            Info($"DATA goo14walls mop: spot {spot}, head {GooMops.HeadAt(mop)}, {GooWipe.Mopped - before} wipes took something in 24 s");
+            Check("goo14walls a held mop wipes the cover", GooWipe.Mopped - before > 10, $"{GooWipe.Mopped - before}");
+            Goo23LetGo();
+            Goo23SweepMops();
+            GooPlace(spot - way * 10f + Vector3.up * 1.5f, GooHeading(way));
+            yield return Wait(3f);
+            yield return PinnedShot("goo9cover-walls-6-mop-after");
+            Unpin();
+        }
+
+        private IEnumerator Goo14Hose()
+        {
+            var hose = GooNearest(Object.FindObjectsOfType<FireTruckHose>().Where(h => !h.GetComponentInParent<PortableHosePipe>()));
+            if (!hose) { Check("goo14walls a hose near the fire station", false, "none loaded"); yield break; }
+            var owner = hose.GetComponentInParent<PlayerVehicle>();
+            var out_ = Goo23Flat(hose.transform.position - (owner ? owner.transform : hose.transform.root).position).normalized;
+            var stand = GooHit(hose.transform.position + out_ * 1.5f);
+            if (stand.y > hose.transform.position.y + 1f) stand = hose.transform.position + out_ * 1.5f;
+            Character().GetRagdollController().Wakeup(true);
+            GooPlace(stand + Vector3.up * 0.5f, GooHeading(out_));
+            yield return Wait(3f);
+            GooWipe.On = false;
+            Character().GetPlayerBody().GetLeftHand().ForceGrab(hose.gameObject, null, true);
+            _goo23Held = true;
+            var keys = KeysOf(0);
+            keys.OneHand = keys.Grab = true;
+            yield return Wait(2f);
+            var held = Object.FindObjectsOfType<FireTruckHose>().FirstOrDefault(h => h.IsPlayersGrabbing());
+            if (!held) { Check("goo14walls a hose in the hand", false, "not held"); yield break; }
+            // Turned until the water comes down on cover.
+            var point = Vector3.zero;
+            for (int turn = 0; turn < 8 && point == Vector3.zero; turn++)
+            {
+                var way = held.transform.forward;
+                var from = held.transform.position + way * 0.6f;
+                if ((Physics.Raycast(from, way, out var hit, GooWipe.HoseReach, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                     || Physics.Raycast(from + way * GooWipe.HoseReach, Vector3.down, out hit, 15f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                    && GooPool.CoverSpots(hit.point, 2.5f).Count > 0) point = hit.point;
+                else
+                {
+                    keys.Heading = GooHeading(Quaternion.Euler(0f, 45f, 0f) * Goo23Flat(way));
+                    keys.Stick = 0.15f;
+                    yield return Wait(1f);
+                    keys.Stick = 0f;
+                    yield return Wait(1f);
+                }
+            }
+            Info($"DATA goo14walls hose: nozzle {held.transform.position}, forward {held.transform.forward}, lands {point}");
+            if (point == Vector3.zero) { Check("goo14walls the hose reaches cover", false, "no cover under the water at any turn"); yield break; }
+            var side = Vector3.Cross(Vector3.up, Goo23Flat(held.transform.forward).normalized);
+            var eye = GooEye(point + side * 5f + Vector3.up * 3.5f, held.transform.root, point);
+            yield return Pin(eye, point);
+            yield return Wait(2f);
+            yield return PinnedShot("goo9cover-walls-7-hose-before");
+            int before = GooWipe.Hosed;
+            GooWipe.On = true;
+            yield return Wait(10f);
+            Info($"DATA goo14walls hose: {GooWipe.Hosed - before} washes took something in 10 s");
+            Check("goo14walls a held hose washes the cover", GooWipe.Hosed - before > 10, $"{GooWipe.Hosed - before}");
+            yield return PinnedShot("goo9cover-walls-7-hose-after");
+        }
+    }
+}
+#endif
