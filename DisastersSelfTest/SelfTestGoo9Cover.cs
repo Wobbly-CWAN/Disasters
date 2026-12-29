@@ -1,8 +1,10 @@
 // Part "goo9cover": the cover by distance (scratch/disasters/nuclear/plan-goo-9-landing.md 1.11), one Normal leak, about
 // 7 minutes. Pictures goo9cover-1-plant, -2-out300, -3-city (the three that decide the amount), -4-street, and of objects
 // (plan-goo-10 9) -5-car (a parked vehicle), -6-post (a lamp post), -7-kerb, -8-roof.
-// The first four are taken twice from one camera (plan-goo-13): goo9cover-off-<name> with the pieces' own domes
-// (GooCover.Merge off), goo9cover-<name> merged; each way has a "DATA goo9cover way" line.
+// The first four are taken twice from one camera: goo9cover-off-<name> smooth (MergeRules.Glint 0), goo9cover-<name> with
+// the glints, as the build has it; each way has a "DATA goo9cover way" line. Also -4b-sun (the street towards the sun),
+// -4c-slant (100 m up), -9-pad (the helipad's hillside from 34 m). After each of the first three the drawn green with
+// 0.8 and 0.6 of the amounts ("DATA goo9cover amount"), for setting the curve.
 // Each step ends with one "DATA goo9cover <step> yes|no <facts>" line.
 #if !NET6_0_OR_GREATER
 using System;
@@ -19,6 +21,8 @@ namespace DisastersSelfTest
     {
         // The plant's yard, the height of its gate.
         private static readonly Vector3 Goo9Plant = new Vector3((float)GooPlan.PlantX, 74f, (float)GooPlan.PlantZ);
+
+        private static readonly double _goo9Glint = MergeRules.Glint;
 
         private void Goo9Say(string step, bool yes, string facts)
         {
@@ -69,26 +73,33 @@ namespace DisastersSelfTest
                 var high = Vector3.up * 180f;
                 yield return Goo9Picture("1-plant", GooGate, Goo9Plant + out_ * 104f + high, Goo9Plant, Goo9Plant, 150f);
                 Goo9Say("tiles", GooPool.CoverTiles > 300, $"{GooPool.CoverTiles} cover tiles over the plant");
-                Goo9Share("share-plant", Goo9Plant, 150f, 85);
+                // The owner's amounts are drawn green: 70 % at the plant, 50 in the bank area, 20 to 30 beyond. These count
+                // pieces, which is about 10 points less than what is drawn: wide limits both ways, against bare and carpet.
+                Goo9Share("share-plant", Goo9Plant, 150f, 45, 75);
                 Info($"DATA goo9cover plant sites: {GooPool.SiteEnds(Goo9Plant, 150f)}");
-                var plantSpeck = Goo9Seen(0.224f, 0.18f);
+                yield return Goo9Amounts("1-plant", Goo9Plant, 150f);
 
                 var away = Goo9Plant + out_ * 300f;
                 yield return Goo9Picture("2-out300", OnGround(away + out_ * 104f), away + high, away + out_ * 104f, away + out_ * 40f, 70f);
-                Goo9Share("share-300", away + out_ * 40f, 70f, 65);
+                Goo9Share("share-300", away + out_ * 40f, 70f, 35, 70);
                 var padSpeck = Goo9Seen(0.195f, 0.31f);
+                yield return Goo9Amounts("2-out300", away + out_ * 40f, 70f);
 
                 yield return Goo9Picture("3-city", City, City - out_ * 104f + high, City, City, 150f);
-                Goo9Share("share-city", City, 150f, 35);
+                Goo9Share("share-city", City, 150f, 25, 60);
+                yield return Goo9Amounts("3-city", City, 150f);
 
                 var street = OnGround(City);
-                Vector3 open = Vector3.forward;
-                float widest = -1f;
+                Vector3 open = Vector3.forward, sun = Vector3.zero;
+                var toSun = RenderSettings.sun ? Goo23Flat(-RenderSettings.sun.transform.forward).normalized : Vector3.forward;
+                float widest = -1f, sunniest = -2f;
                 for (int a = 0; a < 360; a += 30)
                 {
                     var way = Quaternion.Euler(0f, a, 0f) * Vector3.forward;
                     float free = Physics.Raycast(street + Vector3.up * 1.9f, way, out var wall, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                         ? wall.distance : 60f;
+                    // The open way nearest the sun's.
+                    if (free >= 25f && Vector3.Dot(way, toSun) > sunniest) { sun = way; sunniest = Vector3.Dot(way, toSun); }
                     if (free <= widest) continue;
                     open = way;
                     widest = free;
@@ -97,13 +108,13 @@ namespace DisastersSelfTest
                 yield return Goo9Picture("4-street", street - open * 3f, street + Vector3.up * 1.9f, street + open * 14f + Vector3.up * 0.3f, street, 20f);
 
                 // Along the street with the sun in front: the wet near look and where it turns matt.
-                var sun = RenderSettings.sun ? Goo23Flat(-RenderSettings.sun.transform.forward).normalized : open;
+                if (sun == Vector3.zero) sun = open;
+                Info($"DATA goo9cover the sun picture looks {Vector3.Angle(sun, toSun):F0} degrees off the sun's way");
                 yield return Goo9Picture("4b-sun", street - sun * 3f, street + Vector3.up * 1.9f, street + sun * 14f + Vector3.up * 0.3f);
                 // From 100 m up at a slant: 80 to 190 m off, where fine tiles end and the ovals begin.
                 yield return Goo9Picture("4c-slant", street, street - open * 60f + Vector3.up * 100f, street + open * 40f);
-                // The rows of specks of run meta2, close, with and without the slope's allowance between sheets.
-                yield return Goo9Speck("9-plant", plantSpeck);
-                yield return Goo9Speck("9-pad", padSpeck);
+                // The hillside by the helipad from 34 m (run meta2's rows of light dashes; the near look).
+                if (padSpeck != Vector3.zero) yield return Goo9Picture("9-pad", padSpeck, padSpeck + new Vector3(6f, 34f, -6f), padSpeck);
 
                 yield return Goo9Car(street);
                 yield return Goo9Post(street);
@@ -131,8 +142,7 @@ namespace DisastersSelfTest
             {
                 stop();
                 GooClean.Rate = rate;
-                GooCover.Merge = true;
-                GooCover.Combine = true;
+                MergeRules.Glint = _goo9Glint;
                 GooEvent.Stop(false);
                 UnhookLog();
                 Unpin();
@@ -191,20 +201,23 @@ namespace DisastersSelfTest
                 ? hit.point : Vector3.zero;
         }
 
-        private IEnumerator Goo9Speck(string name, Vector3 at)
+        // The drawn green round a place with less of the amounts: the pieces are those of the full amount that stay.
+        private IEnumerator Goo9Amounts(string name, Vector3 middle, float radius)
         {
-            if (at == Vector3.zero) { Info($"DATA goo9cover picture {name} skipped: nothing seen there"); yield break; }
-            Info($"DATA goo9cover speck {name} at {at}: {GooPool.SiteEnds(at, 12f)}");
-            Info($"DATA goo9cover speck {name} {GooPool.PiecesNear(at, 9f)}");
-            double gap = MergeRules.SlopeGap;
-            MergeRules.SlopeGap = 0;
+            double near = CoverRules.Near, end = CoverRules.End;
+            foreach (double by in new[] { 0.8, 0.6 })
+            {
+                CoverRules.Near = near * by;
+                CoverRules.End = end * by;
+                GooPool.CoverAllDirty();
+                yield return Until(() => GooPool.CoverPending() == 0, 60f);
+                Goo9Drawn(middle, radius, out _, out _, out _, out int green, out int known);
+                Info($"DATA goo9cover amount {name} x{by:F1}: sites {GooCover.Rules.Share(CoverRules.Distance(middle.x, middle.z)):F2}, drawn green {green} of {known}");
+            }
+            CoverRules.Near = near;
+            CoverRules.End = end;
             GooPool.CoverAllDirty();
-            yield return Goo9Picture(name + "-before", at, at + new Vector3(6f, 34f, -6f), at);
-            Info($"DATA goo9cover speck {name} before: layers dropped {MergeRules.Dropped}");
-            MergeRules.SlopeGap = gap;
-            GooPool.CoverAllDirty();
-            yield return Goo9Picture(name, at, at + new Vector3(6f, 34f, -6f), at);
-            Info($"DATA goo9cover speck {name} after: layers dropped {MergeRules.Dropped}");
+            yield return Until(() => GooPool.CoverPending() == 0, 60f);
         }
 
         // On the ground, not on a roof or a floor above it.
@@ -278,10 +291,9 @@ namespace DisastersSelfTest
         // Every tile drawn again one way, what that took and what it made, and the picture.
         private IEnumerator Goo9Way(string name, bool merge, Vector3 middle, float radius)
         {
-            // Both ways merged (plan-goo-13 session 2): every piece its own ball, then combined by distance.
-            GooCover.Merge = true;
-            GooCover.Combine = !merge;
-            GooCover.Combine = merge;
+            // Smooth, then with the glints (the argument's name is an older pair's).
+            MergeRules.Glint = merge ? _goo9Glint : 0;
+            GooPool.CoverAllDirty();
             MergeRules.Given = MergeRules.Balls = 0;
             int emits = GooCover.Emits;
             double sum = GooCover.MsSum, worst = GooCover.MsWorst;
@@ -295,7 +307,7 @@ namespace DisastersSelfTest
             float took = Time.realtimeSinceStartup - from;
             yield return Wait(1f);
             Goo9Drawn(middle, radius, out int meshes, out long vertices, out long triangles, out int green, out int known);
-            Info($"DATA goo9cover way {name} {(merge ? "ovals" : "pieces")}: {MergeRules.Given} pieces as {MergeRules.Balls} balls, {n} emits in {took:F1} s, mean {mean:F3} ms, worst {most:F2} ms; " +
+            Info($"DATA goo9cover way {name} {(merge ? "glints" : "smooth")}: {MergeRules.Given} pieces as {MergeRules.Balls} balls, {n} emits in {took:F1} s, mean {mean:F3} ms, worst {most:F2} ms; " +
                  $"{meshes} near meshes, {vertices} vertices, {triangles} triangles; drawn green {green} of {known} points " +
                  $"({(known > 0 ? 100.0 * green / known : 0):F0} %); layers dropped {MergeRules.Dropped}, overruns {MergeRules.Overruns}; " +
                  $"{GooPool.CoverPending()} still owed");
@@ -348,7 +360,7 @@ namespace DisastersSelfTest
         }
 
         // Of 200 seeded points on solid ground or roofs where a near tile has looked, how many are under the cover.
-        private void Goo9Share(string step, Vector3 middle, float radius, int want)
+        private void Goo9Share(string step, Vector3 middle, float radius, int want, int most)
         {
             var random = new System.Random(20261229);
             int tried = 0, known = 0, green = 0;
@@ -362,7 +374,7 @@ namespace DisastersSelfTest
                 if (GooPool.CoverAt(hit.point, false)) green++;
             }
             double share = known > 0 ? 100.0 * green / known : 0;
-            Goo9Say(step, known >= 100 && share >= want, $"{green} of {known} points green ({share:F0} %, want {want}), {tried} tried");
+            Goo9Say(step, known >= 100 && share >= want && share <= most, $"{green} of {known} points green ({share:F0} %, want {want} to {most}), {tried} tried");
         }
     }
 }

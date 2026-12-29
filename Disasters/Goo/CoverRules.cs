@@ -7,14 +7,16 @@ namespace Disasters.Goo
     /// One per leak; nothing is made after the constructor. The look numbers are not const, so the self-test can set them.</summary>
     internal sealed class CoverRules
     {
-        /// <summary>The share of ground and roofs that is green, straight lines between these metres from the plant: a Normal
-        /// leak's.</summary>
-        internal static double[] Far = { 0, 150, 300, 600, 1000, 1600 }, Green = { 0.98, 0.96, 0.90, 0.78, 0.62, 0.48 };
+        /// <summary>The share of sites that get goo by metres from the plant, a Normal leak's: one curve (owner: "i would use
+        /// like a curved falloff"), End + (Near - End) exp(-(d / Reach)^Power). The drawn green is more, since pieces reach
+        /// past their sites and merge; the owner's amounts are drawn ones: "70% in immediate vicinity, 50% in the bank area
+        /// [460 m out], 20-30% on rest of island".</summary>
+        internal static double Near = 0.64, End = 0.18, Reach = 613, Power = 1.5;
         internal static double SmallBy = 0.8, BigBy = 1.12, BigMost = 0.99;
 
         /// <summary>The blobs' lattices and the large one's weight; how fast the field rises inwards from a blob's rim; the
         /// patches' share of the fine lattice, what they add and over how much of it they fade in.</summary>
-        internal static double Coarse = 24, Fine = 7, CoarseShare = 0.65, Gain = 4, Most = 1.2, PatchUnder = 0.25, PatchHigh = 0.5,
+        internal static double Coarse = 24, Fine = 7, CoarseShare = 0.65, Gain = 4, Most = 1.2, PatchUnder = 0.18, PatchHigh = 0.5,
             PatchSoft = 0.15;
         /// <summary>Metres a second the goo arrives at, and seconds from there to all of it; the power of the bar's lying share
         /// that is left of the cover in the clean-up.</summary>
@@ -104,14 +106,7 @@ namespace Disasters.Goo
 
         internal double Share(double d)
         {
-            int last = Far.Length - 1;
-            double share = Green[last];
-            for (int i = 1; i <= last; i++)
-                if (d < Far[i])
-                {
-                    share = Green[i - 1] + (Green[i] - Green[i - 1]) * Math.Max(0, d - Far[i - 1]) / (Far[i] - Far[i - 1]);
-                    break;
-                }
+            double share = End + (Near - End) * Math.Exp(-Math.Pow(Math.Max(0, d) / Reach, Power));
             return Math.Min(_most, share * _by);
         }
 

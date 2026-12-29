@@ -22,15 +22,13 @@ namespace Disasters.Goo
         /// largest of them there, softly: <see cref="DipBy"/> of a piece's thickness where balls meet, <see cref="HumpBy"/> more
         /// on a crown. Fine tiles only; the normal leans <see cref="NormalBy"/> times the top's slope.</summary>
         internal static double DipBy = 0.6, HumpBy = 1.2, NormalBy = 1.5;
-        /// <summary>Shade without light green, at every detail: the body a little lighter on the side of a hummock that faces
-        /// (<see cref="LightX"/>, <see cref="LightZ"/>) and darker on the other, by so much for a slope of 1 a metre.</summary>
-        internal static double[] LeanOf = { 0.6, 0.8, 1.0 };
-        internal static double LightX = -0.6, LightZ = 0.8;
+        /// <summary>Glints (owner: "Without the glints, it looks weird, let's just leave it on"): inside a mass every vertex's
+        /// normal leans this much the way the field falls there, whichever way that is, so the highlight breaks into small
+        /// ticks all over the body. 0: one calm sheen.</summary>
+        internal static double Glint = 0.28;
         /// <summary>On a slope two pieces are still one sheet when their planes part by this much more a metre, for a slope
         /// of 90 degrees: a hillside's pieces are no two storeys.</summary>
         internal static double SlopeGap = 0.8;
-        /// <summary>The body's shade at each vertex of the last cut: 0.5 as it was, less darker, more lighter.</summary>
-        internal static readonly float[] Tone = new float[MostVertices];
 
         /// <summary>Detail by distance: every piece its own ball on half-metre cells; the pieces of a 4 m square as one oval
         /// on 1 m cells; those of an 8 m square (2 m cells cut the outlines into straight sides: offline drawing).</summary>
@@ -98,7 +96,7 @@ namespace Disasters.Goo
 
         // The emit at hand.
         private static int _side, _cells, _vertices, _indices, _held;
-        private static double _cell, _bucket, _link, _ox, _oz, _least, _lean, _hx, _hz;
+        private static double _cell, _bucket, _link, _ox, _oz, _least, _hx, _hz;
         private static bool _humps;
         // Whether two held pieces are one sheet: 0 not asked yet, 1 yes, 2 no.
         private static readonly byte[] Pair = new byte[MostHeld * MostHeld];
@@ -117,7 +115,6 @@ namespace Disasters.Goo
         {
             Start(coarse ? 1 : 0.5, 0, 0, 0, ox, oz);
             _humps = false;
-            _lean = 0;
             Add(pieces, count, rules, level, left, ox, oz);
             int others = BlobRules.TakeBeside();
             for (int i = 0; i < others; i++)
@@ -134,7 +131,6 @@ namespace Disasters.Goo
         {
             Start(CellOf[detail], combine ? BucketOf[detail] : 0, LinkOf[detail], combine ? LeastOf[detail] : 0, ox, oz);
             _humps = detail == Fine;
-            _lean = LeanOf[detail];
         }
 
         private static void Start(double cell, double bucket, double link, double least, double ox, double oz)
@@ -622,9 +618,8 @@ namespace Disasters.Goo
             double u = 1 - Math.Max(0, Math.Min(1, (v - 1) / BandBy));
             Outward(i, j, at, out var x, out var y, out var z);
             // Inside the light band the outline has the say.
-            double inside = 1 - u, tone = 0.5 - _lean * inside * (_hx * LightX + _hz * LightZ);
-            double lean = _humps ? NormalBy * body * HumpBy * rise * inside : 0;
-            return CornerAt[at] = Vertex(i * _cell, top, j * _cell, Mx[at], My[at], Mz[at], x, y, z, u, lean * _hx, lean * _hz, tone);
+            double lean = _humps ? NormalBy * body * HumpBy * rise * (1 - u) : 0;
+            return CornerAt[at] = Vertex(i * _cell, top, j * _cell, Mx[at], My[at], Mz[at], x, y, z, u, lean * _hx, lean * _hz);
         }
 
         // Where the outline crosses the side of a cell between its corners k and m, always worked out from the lower one.
@@ -656,18 +651,16 @@ namespace Disasters.Goo
             double ground = Low[a] + (Low[b] - Low[a]) * t, lift = Deep[a] + (Deep[b] - Deep[a]) * t;
             return CrossAt[key] = Vertex((ai + (bi - ai) * t) * _cell, ground - Sunk - lift, (aj + (bj - aj) * t) * _cell,
                                          Mx[a] + (Mx[b] - Mx[a]) * t, My[a] + (My[b] - My[a]) * t, Mz[a] + (Mz[b] - Mz[a]) * t,
-                                         x, y, z, 1, 0, 0, 0.5);
+                                         x, y, z, 1, 0, 0);
         }
 
-        // The normal turns from the plane's towards outwards with the light, and only there: inside a mass it is the plane's,
-        // so the body is calm and has one sheen.
+        // The normal turns from the plane's towards outwards with the light; inside a mass it leans by Glint only.
         // (sx, sz): the top's slope east and north, which the normal leans against.
         private static int Vertex(double x, double y, double z, double mx, double my, double mz, double ox, double oy, double oz, double u,
-                                  double sx, double sz, double tone)
+                                  double sx, double sz)
         {
-            double flat = 1 + (0.35 - 1) * u, side = 0.94 * u;
+            double flat = 1 - 0.14 * Glint + (0.35 - 1 + 0.14 * Glint) * u, side = Glint + (0.94 - Glint) * u;
             double nx = mx * flat + ox * side - sx, ny = my * flat + oy * side, nz = mz * flat + oz * side - sz;
-            Tone[_vertices] = (float)Math.Max(0.03, Math.Min(0.97, tone));
             double length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
             int at = 3 * _vertices;
             _points[at] = (float)x;

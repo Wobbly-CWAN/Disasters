@@ -547,7 +547,7 @@ namespace Disasters.Goo
                 {
                     Points[i] = new Vector3(CoverPoints[k], CoverPoints[k + 1], CoverPoints[k + 2]);
                     Normals[i] = new Vector3(CoverNormals[k], CoverNormals[k + 1], CoverNormals[k + 2]);
-                    Uv[i] = new Vector2(CoverUv[i], merge ? MergeRules.Tone[i] : 0.5f);
+                    Uv[i] = new Vector2(CoverUv[i], 0f);
                 }
                 Send(t.CoverMesh, vertices, CoverTriangles, indices);
                 t.CoverObject.SetActive(true);
@@ -558,11 +558,9 @@ namespace Disasters.Goo
             GooCover.Timed((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency);
         }
 
-        // The wet look by distance: shiny near a camera, matt and calm far off (owner: "specular up close, smooth beyond
-        // 50m"). Smoothness can't change inside a mesh without a shader, so a tile has one of three. Made once each.
+        // The wet look by distance, should the far cover have to be matt again (GooCover.Gloss; all three are shiny now).
+        // Smoothness can't change inside a mesh without a shader, so a tile has one of three. Made once each.
         private static readonly Material[] CoverLooks = new Material[3];
-
-        private static Texture2D _coverShade;
 
         private static Material CoverLook(int which)
         {
@@ -571,10 +569,6 @@ namespace Disasters.Goo
             if (!wet) return null;
             var made = new Material(wet) { name = "Disasters cover " + which, hideFlags = HideFlags.DontUnloadUnusedAsset };
             if (made.HasProperty("_Glossiness")) made.SetFloat("_Glossiness", GooCover.Gloss[which]);
-            // The body's shade by a vertex's second number (MergeRules.Tone); the outline's light green is as it was.
-            if (!_coverShade) _coverShade = GooView.Ramp(16, GooCover.ShadeDark, GooCover.ShadeLight);
-            made.SetTexture("_MainTex", _coverShade);
-            made.SetTexture("_EmissionMap", _coverShade);
             return CoverLooks[which] = made;
         }
 
