@@ -17,7 +17,7 @@ namespace Disasters.Goo
         private const string BurstGuid = "99526f99dc69b5c4b95bf92b67846ebe", BigGuid = "c85a0014fc68f86448dabebe5cafe7d7",
             SplashGuid = "250e723afd375f94db16b43ff2b13ee6";
         private const string SplatSound = "event:/Impacts/Impacts_PieSplat";
-        private const int MostBlobs = 40, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 96, TailPuffs = 40;
+        private const int MostBlobs = 40, MostRings = 6, MostSlicks = 24, MostSplats = 16, MostStayed = 96, TailPuffs = 40;
         private const float Gravity = 19.62f, SlickLife = 40f, SplatLife = 60f, SplatGoes = 15f, PopTime = 1f, Flung = 1f;
         private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f), TailGreen = new Color(0.10f, 0.80f, 0.05f),
             HaloGreen = new Color(0.55f, 1f, 0.35f);
@@ -73,10 +73,10 @@ namespace Disasters.Goo
         private static readonly Splatted[] Splats = new Splatted[MostSplats];
         private static readonly Queue<SplatPlace> Waiting = new Queue<SplatPlace>();
         private static readonly Mesh[] StainShapes = new Mesh[8], WallShapes = new Mesh[4];
-        private const int MostStains = 120, MostSides = 100;
-        private const float StainFrom = 135f, SideGap = 0.2f;
+        private const int MostSides = 100;
+        private const float SideGap = 0.2f;
         // Down-ray stains, side-ray stains, side rays tried.
-        private static int _stains, _sides, _tried;
+        private static int _sides, _tried;
         private static double _nextSide;
         private static bool _stainsTold;
         /// <summary>The puddles' objects, under their own root: they outlive a new leak's start.</summary>
@@ -409,9 +409,72 @@ namespace Disasters.Goo
         private static void Play(BaseParticle prefab, Vector3 at, float scale) =>
             UnitySingleton<ParticleManager>.Instance.PopPlayPush(prefab, at, Quaternion.identity, scale);
 
-        internal static void Slick(Vector3 at, GooBlob blob)
+        internal static bool Slick(Vector3 at, GooBlob blob) => Slick(at, Mathf.Clamp((float)blob.Size + 0.5f, 3f, 5f) / 2f);
+
+        /// <summary>New slicks a second that falling drops may ask for.</summary>
+        private const int SlicksASecond = 2;
+        private const float SlickNear = 8f;
+        private static float _slickSecond;
+        private static int _slicksAsked;
+
+        /// <summary>A falling thing may end on the water here: in a slick that is near, which the place is then moved into, or
+        /// in a new one of its own.</summary>
+        internal static bool SlickRoom(ref float x, ref float z)
         {
-            if (!_holder || _slicksBroken) return;
+            if (!_holder || _slicksBroken) return false;
+            foreach (var one in Slicks)
+            {
+                // One that will still be there when the thing is.
+                if (one == null || !one.Object.activeSelf || Time.time - one.Born > SlickLife * 0.6f) continue;
+                float dx = one.At.x - x, dz = one.At.z - z, away = Mathf.Sqrt(dx * dx + dz * dz);
+                if (away > SlickNear) continue;
+                float r = one.Object.transform.localScale.x * 0.6f;
+                if (away > r)
+                {
+                    x = one.At.x - dx * r / away;
+                    z = one.At.z - dz * r / away;
+                }
+                return true;
+            }
+            if (Time.time - _slickSecond >= 1f)
+            {
+                _slickSecond = Time.time;
+                _slicksAsked = 0;
+            }
+            return ++_slicksAsked <= SlicksASecond;
+        }
+
+        /// <summary>A falling thing came down on the water: the slick it is in lasts on, or a new one of this radius.</summary>
+        internal static bool Splashed(Vector3 at, float radius)
+        {
+            if (!_holder || _slicksBroken) return false;
+            foreach (var one in Slicks)
+            {
+                if (one == null || !one.Object.activeSelf) continue;
+                float dx = one.At.x - at.x, dz = one.At.z - at.z, r = one.Object.transform.localScale.x;
+                if (dx * dx + dz * dz > r * r) continue;
+                one.Born = Time.time;
+                return true;
+            }
+            return Slick(at, radius);
+        }
+
+        /// <summary>For the self-test: where a slick lies.</summary>
+        internal static bool SlickLying(out Vector3 at)
+        {
+            foreach (var one in Slicks)
+                if (one != null && one.Object && one.Object.activeSelf)
+                {
+                    at = one.At;
+                    return true;
+                }
+            at = default;
+            return false;
+        }
+
+        private static bool Slick(Vector3 at, float radius)
+        {
+            if (!_holder || _slicksBroken) return false;
             try
             {
                 var oldest = Slicks[0];
@@ -422,11 +485,12 @@ namespace Disasters.Goo
                 }
                 oldest.At = at;
                 oldest.Born = Time.time;
-                float width = Mathf.Clamp((float)blob.Size + 0.5f, 3f, 5f);
-                oldest.Object.transform.localScale = new Vector3(width / 2f, 1f, width / 2f);
+                oldest.Object.transform.localScale = new Vector3(radius, 1f, radius);
                 oldest.Object.SetActive(true);
+                return true;
             }
             catch (Exception e) { _slicksBroken = Broke("slicks", e); }
+            return false;
         }
 
         /// <summary>One more splat, built in a frame of its own.</summary>
@@ -436,22 +500,6 @@ namespace Disasters.Goo
             // More than can lie: the oldest waiting one would only be replaced.
             if (Waiting.Count >= MostSplats) Waiting.Dequeue();
             Waiting.Enqueue(place);
-        }
-
-        /// <summary>A look-only mark of the eruption on the plant, under this point: no puddle, not in the ledger, gone with the
-        /// view. They share a few shapes. False when none was made.</summary>
-        internal static bool Stain(Vector3 over, float radius)
-        {
-            if (!_holder || _stainsBroken || _stains >= MostStains) return false;
-            try
-            {
-                if (!Physics.Raycast(new Vector3(over.x, StainFrom, over.z), Vector3.down, out var hit, 100f, Ground.Solid,
-                                     QueryTriggerInteraction.Ignore) || !Splash(hit, radius, false, _stains)) return false;
-                _stains++;
-                return true;
-            }
-            catch (Exception e) { _stainsBroken = Broke("stains", e); }
-            return false;
         }
 
         /// <summary>For the log: the look-only marks (stains, and splats that are no puddle) this near.</summary>
@@ -478,7 +526,7 @@ namespace Disasters.Goo
             {
                 if (_stainsTold) return;
                 _stainsTold = true;
-                Plugin.Write.LogInfo($"goo stains: {_stains} from above, {_sides} of {_tried} side rays on walls and towers");
+                Plugin.Write.LogInfo($"goo stains: {_sides} of {_tried} side rays on walls and towers");
                 return;
             }
             if (_tried >= EruptRules.SideRays || _sides >= MostSides || _age < _nextSide) return;
@@ -1196,7 +1244,7 @@ namespace Disasters.Goo
                 if (WallShapes[i]) Object.Destroy(WallShapes[i]);
                 WallShapes[i] = null;
             }
-            _stains = _sides = _tried = 0;
+            _sides = _tried = 0;
             _nextSide = 0;
             _stainsTold = false;
             if (_holder) Object.Destroy(_holder);
@@ -1231,6 +1279,6 @@ namespace Disasters.Goo
         }
 
         internal static string Debug() =>
-            !_holder ? "" : $"; {SplatsLying} splats, {Waiting.Count} waiting, {SlicksLying} slicks, {BurstsPlayed} bursts, {MostShown} puffs at most, {_stains} stains from above, {_sides} of {_tried} from the side";
+            !_holder ? "" : $"; {SplatsLying} splats, {Waiting.Count} waiting, {SlicksLying} slicks, {BurstsPlayed} bursts, {MostShown} puffs at most, {_sides} of {_tried} from the side";
     }
 }

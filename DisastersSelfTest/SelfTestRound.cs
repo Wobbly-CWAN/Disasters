@@ -101,6 +101,8 @@ namespace DisastersSelfTest
             all.Add("goopool", (GooPoolSection, 1000f));
             // The cover by distance (plan-goo-9), with the pictures that decide the amount; about 7 minutes.
             all.Add("goo9cover", (Goo9CoverSection, 900f));
+            // Everything thrown lands as goo (plan-goo-15), three leaks; about 10 minutes.
+            all.Add("goo15land", (Goo15LandSection, 1100f));
             // The cover on walls (plan-goo-14), five pictures; about 8 minutes.
             all.Add("goo14walls", (Goo14WallsSection, 900f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
@@ -130,7 +132,7 @@ namespace DisastersSelfTest
                 // The other goo parts run without the trucks: they would stand on their road and add mops.
                 Disasters.Goo.GooTrucks.Off = name != "gootrucks" && name.StartsWith("goo");
                 // The older leak parts count and walk their own puddles: no cover under them.
-                Disasters.Goo.GooCover.On = name == "goo9cover" || name == "goo14walls" || name == "gooplant" || !name.StartsWith("goo");
+                Disasters.Goo.GooCover.On = name == "goo9cover" || name == "goo14walls" || name == "goo15land" || name == "gooplant" || !name.StartsWith("goo");
 #endif
                 Info($"DATA round {name} start at {DateTime.Now:HH:mm:ss}, {began:F0} s");
                 yield return Guard(name, part.Run(), part.Limit);

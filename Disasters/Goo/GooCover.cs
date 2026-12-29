@@ -66,6 +66,9 @@ namespace Disasters.Goo
         /// <summary>Null when no cover lies.</summary>
         internal static CoverRules Rules { get; private set; }
 
+        /// <summary>When the cover's sites land; set with <see cref="Rules"/>.</summary>
+        internal static LandRules Lands { get; private set; }
+
         /// <summary>Seconds since the blow, standing still once the leak is shut off; the share of the bar's goo still lying.</summary>
         internal static double Since { get; private set; }
         internal static double Lying { get; private set; } = 1;
@@ -100,6 +103,8 @@ namespace Disasters.Goo
             Clear();
             Seed = plan.Seed;
             Rules = new CoverRules(plan.Seed, plan.Size);
+            Lands = new LandRules(plan);
+            GooPool.LandReset();
             _blow = plan.Bursts[0].Time;
             Since = 0;
             Lying = 1;
@@ -144,13 +149,22 @@ namespace Disasters.Goo
         }
 
         /// <summary>A level as it is drawn, in eighths, so that tiles drawn at different moments meet.</summary>
-        internal static int StepAt(double d) => CoverRules.Step(CoverRules.Level(Since, Math.Max(0, d), Lying));
+        internal static int StepAt(double d) => StepAt(d, Since);
+
+        private static int StepAt(double d, double since) =>
+            Lands == null ? 0 : CoverRules.Step(Lands.Level(since, Math.Max(0, d)) * CoverRules.Left(Lying));
+
+        /// <summary>A near tile's level: what has landed is shown whole, less what the clean-up took.</summary>
+        internal static int LieStep => CoverRules.Step(CoverRules.Left(Lying));
 
         /// <summary>The far layer's field at a place, on ground that can take it.</summary>
-        internal static double FieldAt(double x, double z)
+        internal static double FieldAt(double x, double z) => FieldAt(x, z, Since);
+
+        /// <summary>The same as it will be at a time after the blow.</summary>
+        internal static double FieldAt(double x, double z, double since)
         {
             if (Rules == null) return 0;
-            int step = StepAt(CoverRules.Distance(x, z));
+            int step = StepAt(CoverRules.Distance(x, z), since);
             return step <= 0 ? 0 : Rules.Field(x, z, (double)step / CoverRules.Steps);
         }
 
@@ -184,10 +198,13 @@ namespace Disasters.Goo
             if (Rules != null && Made > 0)
             {
                 Plugin.Write.LogInfo(Report());
+                Plugin.Write.LogInfo(GooErupt.Landings());
                 if (GooWalls.On) Plugin.Write.LogInfo(GooWalls.Report());
             }
             Rules = null;
+            Lands = null;
             GooPool.DropCover();
+            GooPool.LandReset();
         }
     }
 }

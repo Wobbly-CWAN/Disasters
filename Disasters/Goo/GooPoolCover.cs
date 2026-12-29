@@ -96,7 +96,7 @@ namespace Disasters.Goo
                 if (t == null || !t.Used || !t.Cover) continue;
                 covers++;
                 // By the far corner: once that is at a level, the whole tile is.
-                int step = GooCover.StepAt(t.Far + Corner);
+                int step = GooCover.LieStep;
                 float away = Away(t);
                 int look = away <= GooCover.WetWithin + (t.Look == 0 ? 4 : 0) ? 0 : away <= GooCover.MattBeyond + (t.Look <= 1 ? 4 : 0) ? 1 : 2;
                 if (look != t.Look && t.CoverObject)
@@ -109,6 +109,7 @@ namespace Disasters.Goo
                     }
                 }
                 int detail = DetailAt(away, t.Detail);
+                if (t.Surveyed) LandFrame(t);
                 if (step == t.Step && detail == t.Detail) continue;
                 if (detail == MergeRules.Fine && t.Detail != MergeRules.Fine && t.Surveyed && t.WallMark != GooWalls.Evicted) t.Reprobe = true;
                 // Its pieces' size changes: so does the outline its neighbours see.
@@ -170,7 +171,7 @@ namespace Disasters.Goo
                 double x = tx * 16 + 8, z = tz * 16 + 8, dx = x - eye.x, dz = z - eye.z;
                 if (dx * dx + dz * dz > _reach * _reach) continue;
                 double far = CoverRules.Distance(x, z);
-                if (GooCover.StepAt(far - Corner) <= 0 || !Puddles.Ground(new Vector3((float)x, 0f, (float)z))) continue;
+                if (GooCover.LieStep <= 0 || !Puddles.Ground(new Vector3((float)x, 0f, (float)z))) continue;
                 _hold++;
                 if (there == null && (CoverTiles >= MostCover || Tiles >= MostSlots) && !Evict(_reach))
                 {
@@ -197,7 +198,7 @@ namespace Disasters.Goo
                 if (t.Count == 0 && !t.Object) t.Dirty = false;
                 t.Far = far;
                 t.Mid = eye.y;
-                t.Step = GooCover.StepAt(far + Corner);
+                t.Step = GooCover.LieStep;
                 t.Detail = DetailAt(Away(t), MergeRules.Far);
                 CoverTiles++;
                 _surveying = t;
@@ -224,6 +225,7 @@ namespace Disasters.Goo
             for (int i = 0; i < t.PieceCount; i++) sum += t.Pieces[i].Y;
             if (t.PieceCount > 0) t.Mid = sum / t.PieceCount;
             t.Surveyed = t.CoverDirty = true;
+            LandSurveyed(t);
             Redraw(t);
         }
 
@@ -492,11 +494,20 @@ namespace Disasters.Goo
         {
             int done = 0;
             long began = Stopwatch.GetTimestamp();
-            for (int n = 0; n < MostSlots && done < EmitsAFrame; n++)
+            // First those a thing sits on near a camera, then the round.
+            for (int i = 0; i < MostSlots && done < EmitsAFrame; i++)
+            {
+                var t = Slots[i];
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed || !t.CoverDirty || !t.Urgent) continue;
+                Emit(t);
+                done++;
+                if ((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency >= GooCover.EmitBudgetMs) break;
+            }
+            for (int n = 0; n < MostSlots && done < EmitsAFrame && (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency < GooCover.EmitBudgetMs; n++)
             {
                 _emitAt = (_emitAt + 1) % MostSlots;
                 var t = Slots[_emitAt];
-                if (t == null || !t.Used || !t.Cover || !t.Surveyed || !t.CoverDirty) continue;
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed || !t.CoverDirty || Waits(t)) continue;
                 Emit(t);
                 done++;
                 if ((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency >= GooCover.EmitBudgetMs) break;
@@ -514,7 +525,7 @@ namespace Disasters.Goo
             if (merge)
             {
                 MergeRules.Start(GooCover.Combine ? t.Detail : Math.Min(t.Detail, MergeRules.Middle), GooCover.Combine, ox, oz);
-                MergeRules.Add(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, ox, oz);
+                MergeRules.Add(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, ox, oz, t.Landed);
             }
             for (int dx = -1; dx <= 1; dx++)
                 for (int dz = -1; dz <= 1; dz++)
@@ -522,14 +533,14 @@ namespace Disasters.Goo
                     if (dx == 0 && dz == 0) continue;
                     var beside = Find(t.Tx + dx, t.Tz + dz);
                     if (beside == null || !beside.Cover || !beside.Surveyed) continue;
-                    if (merge) MergeRules.Add(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), null, beside.Tx * 16.0, beside.Tz * 16.0);
-                    else BlobRules.Beside(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), ox, oz);
+                    if (merge) MergeRules.Add(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), null, beside.Tx * 16.0, beside.Tz * 16.0, beside.Landed);
+                    else BlobRules.Beside(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), ox, oz, beside.Landed);
                 }
             int vertices, indices;
             if (merge) MergeRules.Cut(CoverPoints, CoverNormals, CoverUv, CoverTriangles, out vertices, out indices);
             else
                 BlobRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Detail > MergeRules.Fine, ox, oz, CoverPoints, CoverNormals,
-                               CoverUv, CoverTriangles, out vertices, out indices);
+                               CoverUv, CoverTriangles, out vertices, out indices, t.Landed);
             if (vertices == 0)
             {
                 if (t.CoverMesh) t.CoverMesh.Clear();
@@ -558,6 +569,7 @@ namespace Disasters.Goo
                 t.CoverObject.SetActive(true);
             }
             t.CoverDirty = false;
+            EmitDone(t);
             // The far layer leaves out what a near tile draws.
             if (!t.Shows) { t.Shows = true; FarTouch(t.Tx, t.Tz); }
             GooCover.Timed((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency);
@@ -666,7 +678,7 @@ namespace Disasters.Goo
                     for (int i = 0; i < t.PieceCount; i++)
                     {
                         ref readonly var p = ref t.Pieces[i];
-                        if (deep && !p.Deep || !BlobRules.Shown(p, rules, level)) continue;
+                        if (!LandRules.Has(t.Landed, LandRules.SiteOf(p)) || deep && !p.Deep || !BlobRules.Shown(p, rules, level)) continue;
                         double scale = BlobRules.Scale(p, level, null);
                         if (scale > 0 && BlobRules.Holds(p, at.x, at.y, at.z, scale)) return true;
                     }

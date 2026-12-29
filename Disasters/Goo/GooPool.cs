@@ -21,7 +21,7 @@ namespace Disasters.Goo
         private const float Above = 1.2f, RayLength = 2.4f;
         private const double CoarseOver = 1.2, Quick = 0.5;
 
-        private sealed class Tile
+        private sealed partial class Tile
         {
             internal bool Used, Dirty;
             internal int Tx, Tz, Count, Vertices;

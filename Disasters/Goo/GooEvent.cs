@@ -90,6 +90,9 @@ namespace Disasters.Goo
         internal static int Landed { get; private set; }
         internal static int OnGround { get; private set; }
         internal static int OnWater { get; private set; }
+        /// <summary>Blobs that landed and left a puddle, an owed one, a splat or a slick.</summary>
+        internal static int Marked { get; private set; }
+        private static int _marks;
 
         internal static void Bind() => ModWorld.Unloading += _ =>
         {
@@ -151,7 +154,7 @@ namespace Disasters.Goo
             _age = 0;
             _stoppedAt = double.PositiveInfinity;
             _next = _nextBurst = _turn = 0;
-            Launched = Landed = OnGround = OnWater = Steered = 0;
+            Launched = Landed = OnGround = OnWater = Steered = Marked = 0;
             InAir.Clear();
             GooHits.Clear();
             GooPool.Reset();
@@ -400,6 +403,7 @@ namespace Disasters.Goo
             if (_plan == null) return;
             Landed++;
             GooView.Landed(one);
+            int marks = _marks;
             if (one.Kind == Landing.Ground)
             {
                 OnGround++;
@@ -412,10 +416,13 @@ namespace Disasters.Goo
             else if (one.Kind == Landing.Water)
             {
                 OnWater++;
-                GooView.Slick(one.To, one.Blob);
+                if (GooView.Slick(one.To, one.Blob)) _marks++;
                 GooHits.TintNear(one.To);
             }
             else Owe(one);
+            if (_marks != marks) Marked++;
+            // The cover's site under it lands with it (plan-goo-15 3).
+            if (one.Kind != Landing.Water) GooPool.CoverClaim(one.To, 8f, GooCover.Since);
         }
 
         // Nothing is loaded where it came down.
@@ -426,7 +433,7 @@ namespace Disasters.Goo
                 Point = one.To, Normal = Vector3.up, Travel = Vector3.down, Radius = (float)one.Blob.Size * SplatShare,
                 Seed = SplatShape.Seed(_plan.Seed, one.Blob.Index), Layer = -1,
             };
-            Puddles.Owe(place, PoolRules.Weight(one.Blob.Kind, _plan.Nears));
+            if (Puddles.Owe(place, PoolRules.Weight(one.Blob.Kind, _plan.Nears)) != null) _marks++;
         }
 
         /// <summary>Owed goo, now that its place is loaded: laid as a landing would be, or taken off.</summary>
@@ -501,6 +508,7 @@ namespace Disasters.Goo
                                    double weight = 1)
         {
             var place = new SplatPlace { Point = at, Normal = normal, Travel = travel, Radius = radius, Seed = seed, Layer = layer };
+            _marks++;
             // Without a leak (the self-test's pictures) a splat only looks.
             if (Lay(ref place, radius, body, out var wide) && _plan != null
                 && Puddles.Add(place, weight, false, CleanRules.NoPlayer, wide) != null) return;

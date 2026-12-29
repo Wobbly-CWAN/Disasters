@@ -1,0 +1,222 @@
+using System;
+
+namespace Disasters.Goo
+{
+    /// <summary>What becomes of a falling thing: a cover site of its own, goo that lies, the far sheet's green, a slick,
+    /// or nothing (it breaks into spray before it comes down). Warm: the first run of the code, not a thing.</summary>
+    internal enum Fate : byte { None, Claim, Goo, Far, Slick, Warm }
+
+    /// <summary>When the cover's sites land (plan-goo-15): by what the leak's bursts have thrown, plus the flight there.
+    /// Also the parts of a falling thing's fate that need no game. No Unity types; nothing is made after the constructor.</summary>
+    internal sealed class LandRules
+    {
+        internal const double BlowShare = 0.35, BlowSpread = 6;
+        internal const double Gravity = 19.62;
+        private const int Entries = 256;
+
+        private readonly double[] _table = new double[Entries];
+        // By burst: when its ramp starts after the blow and how long it runs.
+        private readonly double[] _from, _long;
+        private readonly double _step;
+
+        /// <summary>Seconds after the blow that everything has been thrown.</summary>
+        internal double End { get; }
+
+        internal LandRules(GooPlan plan)
+        {
+            var bursts = plan.Bursts;
+            _from = new double[bursts.Count];
+            _long = new double[bursts.Count];
+            var weight = new double[bursts.Count];
+            int later = 0;
+            for (int i = 1; i < bursts.Count; i++) later += bursts[i].Blobs;
+            double end = BlowSpread;
+            for (int i = 0; i < bursts.Count; i++)
+            {
+                _from[i] = bursts[i].Time - bursts[0].Time;
+                // A burst's hold and fall (EruptRules.Power).
+                _long[i] = i == 0 ? BlowSpread : 0.6 + 0.25 * bursts[i].Blobs + 2;
+                weight[i] = i == 0 ? (later > 0 ? BlowShare : 1) : (1 - BlowShare) * bursts[i].Blobs / later;
+                end = Math.Max(end, _from[i] + _long[i]);
+            }
+            End = end;
+            _step = end / (Entries - 1);
+            for (int k = 0; k < Entries; k++)
+            {
+                double t = k * _step, sum = 0;
+                for (int i = 0; i < weight.Length; i++) sum += weight[i] * Math.Max(0, Math.Min(1, (t - _from[i]) / _long[i]));
+                _table[k] = Math.Min(1, sum);
+            }
+            _table[Entries - 1] = 1;
+        }
+
+        /// <summary>The share thrown <paramref name="t"/> seconds after the blow.</summary>
+        internal double Thrown(double t)
+        {
+            if (t <= 0) return 0;
+            if (t >= End) return 1;
+            double at = t / _step;
+            int k = Math.Min(Entries - 2, (int)at);
+            return _table[k] + (_table[k + 1] - _table[k]) * (at - k);
+        }
+
+        /// <summary>The first time after the blow that <paramref name="u"/> has been thrown, and the burst that throws then:
+        /// the latest one whose ramp runs (to the table's step).</summary>
+        internal double Launch(double u, out int burst)
+        {
+            double t;
+            if (u <= 0) t = 0;
+            else
+            {
+                u = Math.Min(1, u);
+                int low = 0, high = Entries - 1;
+                while (high - low > 1)
+                {
+                    int mid = (low + high) / 2;
+                    if (_table[mid] >= u) high = mid;
+                    else low = mid;
+                }
+                double wide = _table[high] - _table[low];
+                t = (low + (wide > 0 ? (u - _table[low]) / wide : 1)) * _step;
+            }
+            burst = 0;
+            for (int i = 1; i < _from.Length; i++)
+                if (t > _from[i] - _step && t <= _from[i] + _long[i] + _step) burst = i;
+            return t;
+        }
+
+        /// <summary>Seconds in the air to a place so many metres from the plant.</summary>
+        internal static double Flight(double d) => Math.Max(6.5, Math.Min(16, 6.5 + d / 130));
+
+        /// <summary>The cover's level at a distance, <paramref name="since"/> seconds after the blow.</summary>
+        internal double Level(double since, double d) => Thrown(since - Flight(d));
+
+        // ------------------------------------------------------------------ the sites of a tile
+
+        internal static bool Has(int mask, int site) => (mask >> site & 1) != 0;
+
+        /// <summary>A piece's site: the slots are site * 4 + quarter.</summary>
+        internal static int SiteOf(in BlobRules.Piece p) => p.Slot >> 2;
+
+        /// <summary>The sites that have pieces.</summary>
+        internal static int Held(BlobRules.Piece[] pieces, int count)
+        {
+            int held = 0;
+            for (int i = 0; i < count; i++) held |= 1 << SiteOf(pieces[i]);
+            return held;
+        }
+
+        /// <summary>Each site's moment after the blow, into <paramref name="landAt"/> (16); infinity where it has no piece.
+        /// A site's need is the least level at which one of its pieces shows.</summary>
+        internal void Moments(BlobRules.Piece[] pieces, int count, CoverRules rules, int tx, int tz, float[] landAt)
+        {
+            for (int site = 0; site < BlobRules.Sites; site++)
+            {
+                double need = double.PositiveInfinity;
+                for (int i = 0; i < count; i++)
+                {
+                    ref readonly var p = ref pieces[i];
+                    if (SiteOf(p) == site) need = Math.Min(need, p.Noise / Math.Max(1e-9, rules.Share(p.Far)));
+                }
+                if (double.IsPositiveInfinity(need))
+                {
+                    landAt[site] = float.PositiveInfinity;
+                    continue;
+                }
+                double d = CoverRules.Distance(tx * 16.0 + site % BlobRules.Side * 4 + 2, tz * 16.0 + site / BlobRules.Side * 4 + 2);
+                landAt[site] = (float)(Launch(need, out _) + Flight(d));
+            }
+        }
+
+        /// <summary>The sites whose time has come, added to <paramref name="landed"/>; returns the new ones and sets
+        /// <paramref name="next"/> to the least time still to come.</summary>
+        internal static int Due(float[] landAt, double since, ref ushort landed, out float next)
+        {
+            int added = 0;
+            next = float.PositiveInfinity;
+            for (int site = 0; site < BlobRules.Sites; site++)
+            {
+                if (Has(landed, site)) continue;
+                if (landAt[site] <= since) added |= 1 << site;
+                else next = Math.Min(next, landAt[site]);
+            }
+            landed |= (ushort)added;
+            return added;
+        }
+
+        /// <summary>A site is taken by a thing in the air: nothing else gets it, and it lands no later than the thing.</summary>
+        internal static void Promise(float[] landAt, ref ushort promised, ref float next, int site, float arrive)
+        {
+            promised |= (ushort)(1 << site);
+            landAt[site] = Math.Min(landAt[site], arrive);
+            next = Math.Min(next, landAt[site]);
+        }
+
+        /// <summary>The site not in <paramref name="taken"/> whose first piece is nearest within reach and lower than
+        /// <paramref name="top"/>: that piece's index, or -1. <paramref name="best"/> holds the least so far, squared and
+        /// flat, over tiles. With <paramref name="smalls"/> only sites that begin with a small or a dab.</summary>
+        internal static int Unlanded(BlobRules.Piece[] pieces, int count, int taken, double x, double z, double top, bool smalls,
+                                     ref double best)
+        {
+            int found = -1, seen = 0;
+            for (int i = 0; i < count; i++)
+            {
+                ref readonly var p = ref pieces[i];
+                int site = SiteOf(p);
+                if (Has(seen, site)) continue;
+                seen |= 1 << site;
+                if (Has(taken, site) || p.Y >= top || smalls && p.Kind == BlobRules.Big) continue;
+                double dx = p.X - x, dz = p.Z - z, away = dx * dx + dz * dz;
+                if (away > best) continue;
+                best = away;
+                found = i;
+            }
+            return found;
+        }
+
+        /// <summary>The landed site nearest within reach, by its largest piece that shows: that piece's index, or -1.</summary>
+        internal static int Lying(BlobRules.Piece[] pieces, int count, int landed, CoverRules rules, double level, double x, double z,
+                                  double top, ref double best)
+        {
+            int found = -1;
+            for (int i = 0; i < count; i++)
+            {
+                ref readonly var p = ref pieces[i];
+                int site = SiteOf(p);
+                if (!Has(landed, site) || p.Y >= top || !BlobRules.Shown(p, rules, level)) continue;
+                double dx = p.X - x, dz = p.Z - z, away = dx * dx + dz * dz;
+                if (away > best) continue;
+                bool larger = false;
+                for (int k = 0; k < count && !larger; k++)
+                    larger = SiteOf(pieces[k]) == site && pieces[k].R > p.R && BlobRules.Shown(pieces[k], rules, level);
+                if (larger) continue;
+                best = away;
+                found = i;
+            }
+            return found;
+        }
+
+        /// <summary>A thing's fate by what is there: its own site, goo that lies (small things the other way round), the far
+        /// sheet's green where no tile is, a slick on water, else none.</summary>
+        internal static Fate Order(bool small, bool unlanded, bool lying, bool tile, bool farGoo, bool water, bool slickRoom)
+        {
+            if (small && lying) return Fate.Goo;
+            if (unlanded) return Fate.Claim;
+            if (lying) return Fate.Goo;
+            if (!tile && farGoo && !water) return Fate.Far;
+            return water && slickRoom ? Fate.Slick : Fate.None;
+        }
+
+        // ------------------------------------------------------------------ the flight
+
+        /// <summary>Seconds to fall <paramref name="drop"/> metres, going up at <paramref name="vy"/> now.</summary>
+        internal static double Fall(double drop, double vy) => (vy + Math.Sqrt(vy * vy + 2 * Gravity * drop)) / Gravity;
+
+        /// <summary>The height's step of a thing with a fate: exact at any frame time, so that it gets where it was aimed.</summary>
+        internal static void Step(ref float y, ref float vy, float dt)
+        {
+            y += vy * dt - 0.5f * (float)Gravity * dt * dt;
+            vy -= (float)Gravity * dt;
+        }
+    }
+}

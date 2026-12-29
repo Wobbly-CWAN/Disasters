@@ -148,12 +148,14 @@ namespace Disasters.Goo
 
         /// <summary>The shown pieces of the tile whose corner is (<paramref name="fromX"/>, <paramref name="fromZ"/>): as they
         /// are, or combined into ovals by that tile's squares, the same whoever asks. <paramref name="left"/> may be null.</summary>
-        internal static void Add(BlobRules.Piece[] pieces, int count, CoverRules rules, double level, byte[] left, double fromX, double fromZ)
+        internal static void Add(BlobRules.Piece[] pieces, int count, CoverRules rules, double level, byte[] left, double fromX, double fromZ, int landed = 0xffff)
         {
             int staged = 0;
             for (int i = 0; i < count; i++)
             {
                 ref readonly var p = ref pieces[i];
+                // A site that has not landed is not in the field.
+                if ((landed >> (p.Slot >> 2) & 1) == 0) continue;
                 double scale = BlobRules.Shown(p, rules, level) ? BlobRules.Scale(p, level, left) : 0;
                 if (scale <= 0) continue;
                 Given++;

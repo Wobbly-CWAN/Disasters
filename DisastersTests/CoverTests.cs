@@ -129,17 +129,14 @@ namespace DisastersTests
 
         private static void Levels(Action<string, bool, string> check)
         {
-            double arrive = CoverRules.Arrive(400);
-            bool grows = arrive == 10 && CoverRules.Level(9.9, 400, 1) == 0 && CoverRules.Level(20, 400, 1) == 0.5
-                         && CoverRules.Level(30, 400, 1) == 1 && CoverRules.Level(1000, 2500, 1) == 1;
-            double half = CoverRules.Level(100, 0, 0.5);
-            bool falls = Math.Abs(half - Math.Pow(0.5, 0.7)) < 1e-9 && CoverRules.Level(100, 0, 0) == 0 && CoverRules.Level(100, 0, 0.2) < half;
+            double half = CoverRules.Left(0.5);
+            bool falls = Math.Abs(half - Math.Pow(0.5, 0.7)) < 1e-9 && CoverRules.Left(1) == 1 && CoverRules.Left(0) == 0 && CoverRules.Left(0.2) < half;
             var seen = new bool[20];
             for (double l = 0; l <= 1; l += 0.001) seen[CoverRules.Step(l)] = true;
             int steps = 0;
             foreach (bool one in seen) if (one) steps++;
-            check("C5 the cover arrives, then leaves with the bar", grows && falls && steps == 9,
-                  $"grows {grows}, falls {falls} ({half:F2} at half), {steps} steps");
+            check("C5 the cover leaves with the bar", falls && steps == 9,
+                  $"falls {falls} ({half:F2} at half), {steps} steps");
         }
 
         private static void Seeded(Action<string, bool, string> check)

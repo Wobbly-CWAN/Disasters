@@ -19,9 +19,8 @@ namespace Disasters.Goo
         /// patches' share of the fine lattice, what they add and over how much of it they fade in.</summary>
         internal static double Coarse = 24, Fine = 7, CoarseShare = 0.65, Gain = 4, Most = 1.2, PatchUnder = 0.18, PatchHigh = 0.5,
             PatchSoft = 0.15;
-        /// <summary>Metres a second the goo arrives at, and seconds from there to all of it; the power of the bar's lying share
-        /// that is left of the cover in the clean-up.</summary>
-        internal static double Speed = 40, Rise = 20, LeftPower = 0.7;
+        /// <summary>The power of the bar's lying share that is left of the cover in the clean-up.</summary>
+        internal static double LeftPower = 0.7;
 
         private const int Quantiles = 64, Sampled = 64;
         private const double SampleStep = 6.25;
@@ -134,16 +133,8 @@ namespace Disasters.Goo
         internal bool Deep(double x, double z, double level) =>
             level > 0 && Share(Distance(x, z)) * level > Noise(x, z) && Patch(x, z) < PatchUnder;
 
-        /// <summary>Seconds after the blow that the goo reaches so far from the plant.</summary>
-        internal static double Arrive(double d) => d / Speed;
-
-        /// <summary>0 to 1. <paramref name="left"/>: the share of the bar's goo still lying.</summary>
-        internal static double Level(double sinceBlow, double d, double left)
-        {
-            double arrived = Math.Max(0, Math.Min(1, (sinceBlow - Arrive(d)) / Rise));
-            if (left >= 1) return arrived;
-            return left <= 0 ? 0 : arrived * Math.Pow(left, LeftPower);
-        }
+        /// <summary>The part of the cover the clean-up leaves; <paramref name="left"/>: the share of the bar's goo still lying.</summary>
+        internal static double Left(double left) => left >= 1 ? 1 : left <= 0 ? 0 : Math.Pow(left, LeftPower);
 
         internal static int Step(double level) => (int)(level * Steps + 0.5);
 

@@ -14,9 +14,12 @@ namespace Disasters.Goo
     {
         private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3, Core = 4, Comet = 5, Kinds = 6;
         private const int Capacity = 6144, Cameras = 8, Side = 64;
-        private const int MessEvery = 1;
-        private const float MessReach = 150f;
-        private const float Gravity = 19.62f, Ground = 71f, Roof = 115.3f, BitLife = 12f, CometLife = 16f, JoltGap = 0.7f;
+        // How far from where it would come down a thing looks for its place, by what it is.
+        private const float GobReach = 10f, CometReach = 20f, DropReach = 6f, DripReach = 6f;
+        // What has landed stays this long, near a camera until its goo is drawn and so long at most.
+        private const float Sit = 0.25f, SitMost = 1.2f, SitNear = 64f;
+        private const int Ring = 64;
+        private const float Gravity = 19.62f, Ground = 71f, BitLife = 12f, CometLife = 16f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
         private static readonly int[] Caps = { 2600, 1300, 700, 720, 160, 110 };
         private static readonly Color GobGreen = new Color(0.32f, 1f, 0.18f), MistGreen = new Color(0.45f, 0.95f, 0.30f),
@@ -31,7 +34,29 @@ namespace Disasters.Goo
             internal Vector3 At, Speed;
             internal float Age, Life, Size, Turn, Shade;
             internal byte Kind, Chimney;
+            // Where and when (seconds after the blow) it comes down, how long it has sat there, and the cover's site.
+            internal Vector3 To;
+            internal float Lands, Sat;
+            internal Fate Fate;
+            internal byte Site;
+            internal short Tx, Tz;
         }
+
+        private struct Landing
+        {
+            internal Vector3 At;
+            internal int Tx, Tz, Site, Frame;
+            internal bool Claim;
+        }
+
+        // The landings still to be looked at: is the goo there two frames on.
+        private static readonly Landing[] Looking = new Landing[Ring];
+        private static int _lookFirst, _lookCount, _gooSeen;
+        /// <summary>Seconds after the blow, standing still once the leak is shut off.</summary>
+        private static double _now;
+
+        // For the log and the self-test: this leak's.
+        internal static int Reached, OnSite, InGoo, OnFar, OnSlick, Sprayed, Aged, Fell, Looked, Unsplatted;
 
         private static readonly Bit[] Bits = new Bit[Capacity];
         private static readonly int[] Live = new int[Kinds];
@@ -46,7 +71,7 @@ namespace Disasters.Goo
         private static readonly double[] JetWeights = new double[6];
         private static int _jetsFor = -1;
         private static bool _lean;
-        private static int _count, _eyes, _burst, _surge, _frames, _timed, _fell;
+        private static int _count, _eyes, _burst, _surge, _frames, _timed;
         /// <summary>The blobs of the burst that starts on each chimney this frame; 0 for most frames.</summary>
         private static readonly int[] Kick = new int[6];
         private static Rng _rng;
@@ -98,7 +123,10 @@ namespace Disasters.Goo
             _holder = holder;
             _broken = _joltBroken = false;
             _governor = Governor = 1;
-            Most = MostDrawn = Jolted = JetFills = _timed = _fell = _made = 0;
+            Most = MostDrawn = Jolted = JetFills = _timed = _made = 0;
+            Reached = OnSite = InGoo = OnFar = OnSlick = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
+            _lookFirst = _lookCount = _gooSeen = 0;
+            _now = 0;
             _makeWorst = 0;
             ForgetJets();
             MsWorst = _msSum = 0;
@@ -187,7 +215,10 @@ namespace Disasters.Goo
         internal static bool Drip(Vector3 at, float size, Vector3 sideways = default)
         {
             if (_broken || _made < Pieces || Live[Gob] >= Caps[Gob] || _count >= Bits.Length) return false;
-            Keep(new Bit { At = at, Speed = new Vector3(sideways.x, -2f, sideways.z), Size = size, Life = BitLife, Kind = Gob });
+            var bit = new Bit { At = at, Speed = new Vector3(sideways.x, -2f, sideways.z), Size = size, Life = BitLife, Kind = Gob };
+            // With nowhere to come down it is not shown falling.
+            if (!Aim(ref bit, DripReach, false)) return false;
+            Keep(bit);
             return true;
         }
 
@@ -294,6 +325,7 @@ namespace Disasters.Goo
             bit.Life = 1f;
             bit.Size = 1f;
             bit.Shade = 1f;
+            bit.Fate = Fate.Warm;
             Keep(bit);
             Step(default, 0.001f, 0.01f);
             var puffs = kind == Gob ? _gobs : kind == Drop ? _strings : kind == Mist ? _mists : kind == Smoke ? _billows : kind == Core ? _cores : _comets;
@@ -354,6 +386,8 @@ namespace Disasters.Goo
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             Govern(most);
 
+            _now = Math.Min(age, stoppedAt) - (plan.Bursts.Count > 0 ? plan.Bursts[0].Time : 0);
+            Check();
             float left = Mathf.Clamp01((float)(1 - (age - stoppedAt)));
             if (left <= 0f)
             {
@@ -637,17 +671,109 @@ namespace Disasters.Goo
             Live[bit.Kind]++;
         }
 
-        // Over the plant's buildings a falling bit ends on the roof.
-        private static float Floor(Vector3 at) =>
-            at.x > -770.8f && at.x < -715.1f && at.z > -282.3f && at.z < -167.8f ? Roof : Ground;
-
-        // One gob in so many that comes down on the plant's roofs or near it leaves a mark.
-        private static void Mess(Vector3 at, float floor)
+        // Where a thing comes down, asked once, while it is high: its path is bent to end there at its time.
+        private static bool Aim(ref Bit bit, float reach, bool small)
         {
-            float x = at.x - (float)GooPlan.PlantX, z = at.z - (float)GooPlan.PlantZ;
-            if (floor != Roof && x * x + z * z > MessReach * MessReach) return;
-            if (++_fell % MessEvery == 0) GooView.Stain(at, Range(2.5, 5));
+            float drop = bit.At.y - Ground, t = drop > 0f ? (float)LandRules.Fall(drop, bit.Speed.y) : 0f;
+            var fate = GooPool.CoverFate(bit.At.x + bit.Speed.x * t, bit.At.z + bit.Speed.z * t, bit.At.y, bit.Speed.y, reach, small,
+                                         _now, out var to, out int tx, out int tz, out int site);
+            if (fate == Fate.None) return false;
+            t = Mathf.Max(0.05f, (float)LandRules.Fall(bit.At.y - to.y, bit.Speed.y));
+            bit.Speed.x = (to.x - bit.At.x) / t;
+            bit.Speed.z = (to.z - bit.At.z) / t;
+            bit.Fate = fate;
+            bit.To = to;
+            bit.Lands = (float)(_now + t);
+            bit.Life = Mathf.Max(bit.Life, bit.Age + t + 2f);
+            bit.Tx = (short)tx;
+            bit.Tz = (short)tz;
+            bit.Site = (byte)site;
+            return true;
         }
+
+        // At the top of its flight: its place, or it breaks into spray there and never comes down. False: it ends here.
+        private static bool Catch(ref Bit bit)
+        {
+            float reach = bit.Kind == Comet ? CometReach : bit.Kind == Drop ? DropReach : GobReach;
+            if (Aim(ref bit, reach, bit.Kind == Drop)) return true;
+            Sprayed++;
+            if (Live[Mist] >= Caps[Mist]) return false;
+            Live[bit.Kind]--;
+            Live[Mist]++;
+            bit.Kind = Mist;
+            bit.Size *= 1.5f;
+            bit.Speed *= 0.5f;
+            bit.Age = 0f;
+            bit.Life = 2.5f;
+            return true;
+        }
+
+        // It is there: its goo shows. False: nothing to sit on, gone at once.
+        private static bool Arrive(ref Bit bit)
+        {
+            bit.At = bit.To;
+            Reached++;
+            switch (bit.Fate)
+            {
+                case Fate.Claim:
+                    GooPool.CoverArrived(bit.Tx, bit.Tz, bit.Site);
+                    OnSite++;
+                    Note(bit, true);
+                    break;
+                case Fate.Goo:
+                    InGoo++;
+                    if (_gooSeen++ % 8 == 0) Note(bit, false);
+                    break;
+                case Fate.Far:
+                    OnFar++;
+                    return false;
+                default:
+                    if (GooView.Splashed(bit.To, Mathf.Clamp(0.6f * bit.Size, 1.5f, 5f))) OnSlick++;
+                    break;
+            }
+            return true;
+        }
+
+        private static void Note(in Bit bit, bool claim)
+        {
+            if (_lookCount >= Ring) return;
+            Looking[(_lookFirst + _lookCount++) % Ring] =
+                new Landing { At = bit.To, Tx = bit.Tx, Tz = bit.Tz, Site = bit.Site, Claim = claim, Frame = Time.frameCount };
+        }
+
+        private static void Check()
+        {
+            while (_lookCount > 0 && Time.frameCount - Looking[_lookFirst].Frame >= 2)
+            {
+                var one = Looking[_lookFirst];
+                _lookFirst = (_lookFirst + 1) % Ring;
+                _lookCount--;
+                int there = GooPool.CoverLanded(one.Tx, one.Tz, one.Site);
+                if (there < 0) continue;
+                Looked++;
+                if (one.Claim ? there == 0 : !GooPool.CoverAt(one.At, false)) Unsplatted++;
+            }
+        }
+
+        private static bool SatEnough(ref Bit bit)
+        {
+            if (bit.Sat >= SitMost) return true;
+            bool site = bit.Fate == Fate.Claim || bit.Fate == Fate.Goo;
+            if (site && Near(bit.At) <= SitNear && !GooPool.CoverSeen(bit.Tx, bit.Tz, bit.Site))
+            {
+                GooPool.CoverUrgent(bit.Tx, bit.Tz);
+                return false;
+            }
+            return bit.Sat >= Sit;
+        }
+
+        /// <summary>The log's line of the leak's landings.</summary>
+        internal static string Landings() =>
+            $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, slick {OnSlick}; sprayed {Sprayed} " +
+            $"({(Reached + Sprayed > 0 ? 100.0 * Sprayed / (Reached + Sprayed) : 0):F1} %), aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
+            $"blobs {GooEvent.Landed} landed, {GooEvent.Marked} left goo; sites landed {GooPool.LandedSites}, redraws {GooPool.LandRedraws}, " +
+            $"worst wait to a redraw near a camera {GooPool.LandWaitWorst:F2} s; eruption {MsMean:F2} ms mean, {MsWorst:F2} worst; " +
+            $"cover emit {(GooCover.Emits > 0 ? GooCover.MsSum / GooCover.Emits : 0):F2} ms mean over {GooCover.Emits}";
 
         // Each bit moved on and drawn; a dead one is overwritten by the last.
         private static void Step(Vector3 wind, float dt, float left)
@@ -660,19 +786,40 @@ namespace Disasters.Goo
             {
                 ref var bit = ref Bits[i];
                 bit.Age += dt;
-                bool dead = bit.Age >= bit.Life;
-                float floor = 0f;
+                bool flies = bit.Kind <= Drop || bit.Kind == Comet;
+                bool dead = bit.Age >= bit.Life && bit.Sat <= 0f;
+                if (dead && flies && bit.Speed.y < 0f) Aged++;
                 if (!dead)
                 {
-                    if (bit.Kind <= Drop || bit.Kind == Comet)
+                    if (flies)
                     {
-                        bit.Speed.y -= Gravity * dt;
-                        bit.At += bit.Speed * dt;
-                        if (bit.Speed.y < 0f)
+                        if (bit.Sat > 0f)
                         {
-                            floor = Floor(bit.At);
-                            dead = bit.At.y < floor;
-                            if (dead && bit.Kind == Gob) Mess(bit.At, floor);
+                            bit.Sat += dt;
+                            dead = SatEnough(ref bit);
+                        }
+                        else if (bit.Fate == Fate.None || bit.Fate == Fate.Warm)
+                        {
+                            bit.Speed.y -= Gravity * dt;
+                            bit.At += bit.Speed * dt;
+                            if (bit.Speed.y < 0f && bit.Fate == Fate.None) dead = !Catch(ref bit);
+                        }
+                        else
+                        {
+                            bit.At.x += bit.Speed.x * dt;
+                            bit.At.z += bit.Speed.z * dt;
+                            LandRules.Step(ref bit.At.y, ref bit.Speed.y, dt);
+                            if (_now >= bit.Lands)
+                            {
+                                if (Arrive(ref bit)) bit.Sat = Mathf.Max(dt, 0.001f);
+                                else dead = true;
+                            }
+                        }
+                        // Nothing falls without a place: one that would is a fault.
+                        if (!dead && bit.Fate == Fate.None && bit.Kind != Mist && bit.Speed.y < 0f && bit.At.y < Ground)
+                        {
+                            Fell++;
+                            dead = true;
                         }
                     }
                     else if (bit.Kind == Mist)
@@ -705,12 +852,12 @@ namespace Disasters.Goo
                     Bits[i] = Bits[--_count];
                     continue;
                 }
-                Draw(bit, floor, left, night);
+                Draw(bit, left, night);
                 i++;
             }
         }
 
-        private static void Draw(in Bit bit, float floor, float left, float night)
+        private static void Draw(in Bit bit, float left, float night)
         {
             if (bit.Kind == Smoke)
             {
@@ -725,21 +872,21 @@ namespace Disasters.Goo
             float d = Near(bit.At), close = (float)LifeCurve.S(8, 25, d);
             if (bit.Kind == Comet)
             {
-                Tailed(bit, floor, d, close * left);
+                Tailed(bit, d, close * left);
                 return;
             }
             if (bit.Kind == Mist)
             {
                 float share = bit.Age / bit.Life;
-                _mists.Add(bit.At, bit.Size * (1f + 2f * share) * close * left, 0.35f * (1f - share) * left, MistGreen, 0);
+                // Spray is gone well over the ground: it is never seen to come down.
+                _mists.Add(bit.At, bit.Size * (1f + 2f * share) * close * left,
+                           0.35f * (1f - share) * left * Mathf.Clamp01((bit.At.y - (Ground + 14f)) / 12f), MistGreen, 0);
                 return;
             }
             var puffs = bit.Kind == Gob ? _gobs : _strings;
             if (puffs == null) return;
             // Far off it is drawn bigger, so the fountain reads from the city.
             float size = Mathf.Max(bit.Size, (bit.Kind == Drop ? 0.007f : bit.Shade > 0f ? 0.022f : 0.012f) * d) * close * left;
-            // It shrinks away over the last 3 m of its fall.
-            if (bit.Speed.y < 0f) size *= Mathf.Clamp01((bit.At.y - floor) / 3f);
             // A jet's rope breaks into smaller drops as it falls, so the rising ropes stand out.
             if (bit.Shade > 0f && bit.Speed.y < 0f) size *= 1f - 0.35f * (float)LifeCurve.S(10, 40, -bit.Speed.y);
             if (bit.Shade > 0f && bit.Kind == Gob)
@@ -749,20 +896,19 @@ namespace Disasters.Goo
                 puffs.Add(bit.At, size, left, new Color(GobGreen.r * bit.Shade, GobGreen.g * bit.Shade, GobGreen.b * bit.Shade), 0);
                 return;
             }
-            puffs.Add(bit.At, size, left, GobGreen, 0, velocity: bit.Kind == Drop ? bit.Speed : default);
+            puffs.Add(bit.At, size, left, GobGreen, 0, velocity: bit.Kind == Drop && bit.Sat <= 0f ? bit.Speed : default);
         }
 
         // A comet: a round head in a soft glow, and behind it beads along the way it came, ever smaller. It flies freely, so
         // where it was is worked out from where it is.
-        private static void Tailed(in Bit bit, float floor, float d, float shown)
+        private static void Tailed(in Bit bit, float d, float shown)
         {
             if (_comets == null) return;
             // Its own size near the plant, so the jets stay the main thing there; ever bigger from 250 m, to read from the city.
             float size = Mathf.Max(bit.Size, 0.028f * (d - 250f)) * shown;
-            if (bit.Speed.y < 0f) size *= Mathf.Clamp01((bit.At.y - floor) / 3f);
             _mists.Add(bit.At, size * 2.4f, 0.30f, HaloGreen, 0);
             _comets.Add(bit.At, size, 1f, GobGreen, 0);
-            for (int k = 1; k <= EruptRules.CometBeads; k++)
+            for (int k = 1; bit.Sat <= 0f && k <= EruptRules.CometBeads; k++)
             {
                 float back = (float)EruptRules.CometBack(k);
                 if (back > bit.Age) break;

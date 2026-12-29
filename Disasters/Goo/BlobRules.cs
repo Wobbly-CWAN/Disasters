@@ -199,12 +199,12 @@ namespace Disasters.Goo
         /// <summary>The shown pieces of a tile beside the one whose corner is (<paramref name="ox"/>, <paramref name="oz"/>) that
         /// may reach into its pieces: taken into account by the next <see cref="Emit"/> or <see cref="MergeRules.Emit"/>, and by no
         /// later one.</summary>
-        internal static void Beside(Piece[] pieces, int count, CoverRules rules, double level, double ox, double oz)
+        internal static void Beside(Piece[] pieces, int count, CoverRules rules, double level, double ox, double oz, int landed = 0xffff)
         {
             for (int i = 0; i < count && _others < MostBeside; i++)
             {
                 ref readonly var p = ref pieces[i];
-                double scale = Shown(p, rules, level) ? Scale(p, level, null) : 0;
+                double scale = (landed >> (p.Slot >> 2) & 1) != 0 && Shown(p, rules, level) ? Scale(p, level, null) : 0;
                 if (scale <= 0) continue;
                 // A tile's own pieces end this far past its sides at most.
                 double radius = p.R * scale, past = radius + Reaches + 1;
@@ -251,7 +251,7 @@ namespace Disasters.Goo
         /// as in the world), into the caller's arrays. <paramref name="left"/> may be null.</summary>
         internal static void Emit(Piece[] pieces, int count, CoverRules rules, double level, byte[] left, bool coarse, double ox,
                                   double oz, float[] points, float[] normals, float[] uv, int[] triangles,
-                                  out int vertices, out int indices)
+                                  out int vertices, out int indices, int landed = 0xffff)
         {
             vertices = indices = 0;
             int n = coarse ? CoarseSpokes : Spokes, rings = coarse ? 2 : 3;
@@ -260,7 +260,7 @@ namespace Disasters.Goo
             for (int i = 0; i < count; i++)
             {
                 ref readonly var p = ref pieces[i];
-                double scale = Shown(p, rules, level) ? Scale(p, level, left) : 0;
+                double scale = (landed >> (p.Slot >> 2) & 1) != 0 && Shown(p, rules, level) ? Scale(p, level, left) : 0;
                 Outline(i, p, scale > 0 ? p.R * scale : 0, n);
             }
             int held = count + _others;
