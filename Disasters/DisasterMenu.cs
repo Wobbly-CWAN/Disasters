@@ -114,8 +114,8 @@ namespace Disasters
                 else { call.Error(GooUsage); return; }
             }
             if (call.Player == null) { call.Error("no player"); return; }
-            if (!GooEvent.Summon(call.Player, size ?? GooSize.Normal, seed)) call.Error(GooEvent.LastRefusal ?? "no goo leak");
-            else call.Reply("Goo leak");
+            if (!GooEvent.Summon(call.Player, size ?? GooSize.Normal, seed)) call.Error(GooEvent.LastRefusal ?? "no meltdown");
+            else call.Reply("Power plant meltdown");
         }
 
         private static void SummonButton(MenuPage page, string label, ModIcon icon, TornadoKind kind, string help)
