@@ -120,8 +120,8 @@ namespace DisastersSelfTest
             foreach (var shot in shots)
             {
                 yield return GooUntil(() => !GooEvent.Live || GooEvent.Age >= shot.Age
-                    || !stood && GooEvent.Age > blow + 3 && GooEvent.Flights.Any(f => Ringed(f, road)), 40f);
-                var ringed = stood || GooEvent.Age <= blow + 3 ? null : GooEvent.Flights.FirstOrDefault(f => Ringed(f, road));
+                    || !stood && GooEvent.Age > blow + 18.5 && GooEvent.Flights.Any(f => Ringed(f, road)), 40f);
+                var ringed = stood || GooEvent.Age <= blow + 18.5 ? null : GooEvent.Flights.FirstOrDefault(f => Ringed(f, road));
                 if (ringed != null)
                 {
                     stood = true;

@@ -387,7 +387,9 @@ namespace DisastersSelfTest
         {
             Unpin();
             GooPlace(GooGate + Vector3.up * 1.5f, 0f);
-            yield return Wait(6f);
+            // The sink and the pop count game seconds.
+            yield return GooUntil(() => !GooView.Standing, 15f);
+            yield return Wait(1f);
             var left = Object.FindObjectsOfType<GameObject>().Where(o => o.name.StartsWith("Disasters goo")).Select(o => o.name).ToList();
             Check("goo plant: nothing of ours left", left.Count == 0, $"{left.Count}: {string.Join(", ", left.Distinct().Take(6))}");
             var now = GooChimneyState();
