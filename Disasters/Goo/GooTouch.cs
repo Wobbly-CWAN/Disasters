@@ -56,8 +56,10 @@ namespace Disasters.Goo
             if (_broken) return;
             try
             {
-                Walk();
-                Drive();
+                // Read once: the toolkit builds the list anew each time.
+                var players = Net.LocalPlayers;
+                Walk(players);
+                Drive(players);
             }
             catch (Exception e)
             {
@@ -67,11 +69,11 @@ namespace Disasters.Goo
             }
         }
 
-        private static void Walk()
+        private static void Walk(IReadOnlyList<ModPlayer> players)
         {
             if (Puddles.Count == 0) return;
             double now = Time.time;
-            foreach (var player in Net.LocalPlayers)
+            foreach (var player in players)
             {
                 if (player.IsDead == true || player.InCutscene == true) continue;
                 var controller = ModInterop.As<PlayerController>(player.GameController);
@@ -79,7 +81,7 @@ namespace Disasters.Goo
                 var hip = character ? character.GetHipRigidbody() : null;
                 if (!hip) continue;
                 var at = hip.position;
-                if (!Puddles.List.Any(p => Puddles.Loaded(p) && p.Place.Normal.y >= 0.5f && p.Holds(at))) continue;
+                if (!Puddles.Under(at, false)) continue;
                 if (!Walkers.TryGetValue(player.NetworkId, out var feet)) Walkers[player.NetworkId] = feet = new Feet();
                 if (now - feet.Tinted >= GooPlan.TintGap)
                 {
@@ -102,16 +104,18 @@ namespace Disasters.Goo
             }
         }
 
-        private static void Drive()
+        private static void Drive(IReadOnlyList<ModPlayer> players)
         {
             foreach (var ride in Rides) ride.Driven = false;
             double now = Time.time;
-            foreach (var player in Net.LocalPlayers)
+            foreach (var player in players)
             {
                 if (player.IsSeated != true) continue;
                 var vehicle = Driven(player);
                 if (!vehicle) continue;
-                var ride = Rides.Find(r => r.Vehicle == vehicle);
+                Ride ride = null;
+                for (int i = 0; i < Rides.Count && ride == null; i++)
+                    if (Rides[i].Vehicle == vehicle) ride = Rides[i];
                 if (ride == null)
                 {
                     if (Puddles.Count == 0 || Rides.Count >= GooPlan.CarCap) continue;
@@ -172,7 +176,7 @@ namespace Disasters.Goo
                 if (!wheel) continue;
                 if (wheel.isGrounded) grounded++;
                 var low = wheel.transform.position - up * wheel.radius;
-                inGoo |= Puddles.List.Any(p => !p.FromCar && Puddles.Loaded(p) && p.Place.Normal.y >= 0.5f && p.Holds(low));
+                inGoo |= Puddles.Under(low, true);
             }
             var flat = new Vector3(body.velocity.x, 0f, body.velocity.z);
             if (ride.Road && grounded >= 2) ride.Travelled += flat.magnitude * Time.fixedDeltaTime;
@@ -238,7 +242,12 @@ namespace Disasters.Goo
 
         internal static void Clear()
         {
-            foreach (var ride in Rides) Unpaint(ride);
+            // Also called after a failed step, which may have been the unpainting itself.
+            try
+            {
+                foreach (var ride in Rides) Unpaint(ride);
+            }
+            catch (Exception e) { Plugin.Write.LogWarning("a car stays green: " + e.Message); }
             Rides.Clear();
             Doses.Clear();
             Walkers.Clear();

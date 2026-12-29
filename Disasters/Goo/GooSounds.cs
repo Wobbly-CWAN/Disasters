@@ -116,7 +116,15 @@ namespace Disasters.Goo
         // ------------------------------------------------------------------ the frame
 
         /// <summary>Every frame; <paramref name="flying"/> is null without a leak.</summary>
-        internal static void Frame(IReadOnlyList<Flying> flying, double age, uint seed, float seconds) => Try(() =>
+        internal static void Frame(IReadOnlyList<Flying> flying, double age, uint seed, float seconds)
+        {
+            // Not through Try: that would make a closure every frame.
+            if (_broken) return;
+            try { Run(flying, age, seed, seconds); }
+            catch (Exception e) { Broke(e); }
+        }
+
+        private static void Run(IReadOnlyList<Flying> flying, double age, uint seed, float seconds)
         {
             if (!OwnSounds.Ready) return;
             if (Waiting.Count > 0)
@@ -128,14 +136,15 @@ namespace Disasters.Goo
             if (flying != null) Whistle(flying, age, seed);
             Roll(seconds);
             Bubble();
-        });
+        }
 
         // Each blob's whistle is timed to end as it lands.
         private static void Whistle(IReadOnlyList<Flying> flying, double age, uint seed)
         {
             List<(float Away, Flying One, GooShotSpec Spec, float Pitch)> due = null;
-            foreach (var one in flying)
+            for (int i = 0; i < flying.Count; i++)
             {
+                var one = flying[i];
                 if (one.Whistled || one.Kind == Landing.Picture) continue;
                 var spec = GooSoundRules.Fall(SizeOf(one.Blob));
                 var rng = new Rng(seed ^ 0x51f7u ^ unchecked((uint)(one.Blob.Index + 1) * 2654435761u));
@@ -173,9 +182,17 @@ namespace Disasters.Goo
         // The nearest big enough puddles on the ground bubble.
         private static void Bubble()
         {
-            Near.Clear();
-            foreach (var p in Puddles.List)
+            if (Puddles.Count == 0)
             {
+                bool any = false;
+                for (int i = 0; i < Bubbling.Length; i++) any |= Bubbling[i] != 0;
+                if (!any) return;
+            }
+            Near.Clear();
+            var puddles = Puddles.List;
+            for (int k = 0; k < puddles.Count; k++)
+            {
+                var p = puddles[k];
                 if (!Puddles.Loaded(p) || p.Place.Normal.y < 0.5f || p.Body < GooSoundRules.BubbleLeast) continue;
                 float away = GooView.CameraDistance(p.Place.Point);
                 if (away < GooSoundRules.BubbleReach) Near.Add((away, p));
@@ -185,7 +202,9 @@ namespace Disasters.Goo
             // A puddle keeps its channel while it is among them.
             for (int i = 0; i < Bubbles.Length; i++)
             {
-                if (Near.Exists(n => n.Puddle.Id == Bubbling[i])) continue;
+                bool kept = false;
+                for (int k = 0; k < Near.Count; k++) kept |= Near[k].Puddle.Id == Bubbling[i];
+                if (kept) continue;
                 OwnSounds.Stop(ref Bubbles[i]);
                 Bubbling[i] = 0;
             }
@@ -222,12 +241,14 @@ namespace Disasters.Goo
         {
             if (_broken) return;
             try { play(); }
-            catch (Exception e)
-            {
-                _broken = true;
-                Plugin.Write.LogWarning("the goo leak goes on without its own sounds: " + e);
-                Clear();
-            }
+            catch (Exception e) { Broke(e); }
+        }
+
+        private static void Broke(Exception e)
+        {
+            _broken = true;
+            Plugin.Write.LogWarning("the goo leak goes on without its own sounds: " + e);
+            Clear();
         }
 
         /// <summary>The loops stop; what plays once ends by itself.</summary>

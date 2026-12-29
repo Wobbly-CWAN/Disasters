@@ -62,6 +62,8 @@ namespace Disasters.Goo
 
         private static GameObject _holder;
         private static Material _flare, _wet, _strong, _clear;
+        // The game's, kept: looking through every loaded material takes a while.
+        private static Material _standard;
         private static Texture2D _shade;
         private static Mesh _ball, _ring, _disc;
         private static readonly Blob[] Blobs = new Blob[MostBlobs];
@@ -197,13 +199,14 @@ namespace Disasters.Goo
         // Two copies of a loaded Standard material with emission, so that variant of the shader is there.
         private static void Materials()
         {
-            Material found = null;
-            foreach (var m in Resources.FindObjectsOfTypeAll<Material>())
-                if (m && m.shader && m.shader.name == "Standard" && m.IsKeywordEnabled("_EMISSION"))
-                {
-                    found = m;
-                    break;
-                }
+            if (!_standard)
+                foreach (var m in Resources.FindObjectsOfTypeAll<Material>())
+                    if (m && m.shader && m.shader.name == "Standard" && m.IsKeywordEnabled("_EMISSION"))
+                    {
+                        _standard = m;
+                        break;
+                    }
+            var found = _standard;
             if (found)
             {
                 _flare = Copy(found, new Color(0f, 1f, 0.05f), new Color(0f, 2f, 0.1f));
@@ -641,17 +644,22 @@ namespace Disasters.Goo
             DrawSplats();
             Build();
             int shown = GooErupt.Flush();
-            foreach (var puffs in new[] { _tails, _drops })
-            {
-                if (puffs == null || _puffsBroken) continue;
-                try
-                {
-                    puffs.Flush();
-                    shown += puffs.Shown;
-                }
-                catch (Exception e) { _puffsBroken = Broke("puffs", e); }
-            }
+            shown += Flushed(_tails);
+            shown += Flushed(_drops);
             MostShown = Math.Max(MostShown, shown);
+        }
+
+        // How many it shows.
+        private static int Flushed(Puffs puffs)
+        {
+            if (puffs == null || _puffsBroken) return 0;
+            try
+            {
+                puffs.Flush();
+                return puffs.Shown;
+            }
+            catch (Exception e) { _puffsBroken = Broke("puffs", e); }
+            return 0;
         }
 
         private static void MakePuffs()
@@ -927,8 +935,9 @@ namespace Disasters.Goo
         internal static float CameraDistance(Vector3 at)
         {
             float least = float.MaxValue;
-            foreach (var camera in ModCameras.All)
-                if (camera.IsValid && camera.Camera.isActiveAndEnabled) least = Mathf.Min(least, Vector3.Distance(camera.Camera.transform.position, at));
+            var cameras = ModCameras.All;
+            for (int i = 0; i < cameras.Count; i++)
+                if (cameras[i].IsValid && cameras[i].Camera.isActiveAndEnabled) least = Mathf.Min(least, Vector3.Distance(cameras[i].Camera.transform.position, at));
             return least;
         }
 

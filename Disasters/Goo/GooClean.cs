@@ -19,6 +19,7 @@ namespace Disasters.Goo
         private static readonly HashSet<uint> Gone = new HashSet<uint>();
         private static readonly bool[] Parked = new bool[128];
         private static readonly double[] Far = new double[128];
+        private static readonly Puddle[] Open = new Puddle[128];
 
         internal static void Begin()
         {
@@ -124,7 +125,7 @@ namespace Disasters.Goo
             double body = p.Body;
             if (p.Wet)
             {
-                p.Wet.SetActive(true);
+                if (!p.Wet.activeSelf) p.Wet.SetActive(true);
                 if (Math.Abs(body - p.WetBody) <= 0.05) return;
             }
             else
@@ -177,11 +178,10 @@ namespace Disasters.Goo
         {
             var list = Puddles.List;
             int n = 0;
-            var map = new Puddle[Parked.Length];
             foreach (var p in list)
             {
-                if (p.Fading > 0 || p.Amount <= 0 || n >= map.Length) continue;
-                map[n] = p;
+                if (p.Fading > 0 || p.Amount <= 0 || n >= Open.Length) continue;
+                Open[n] = p;
                 Parked[n] = p.Parked;
                 double near = double.MaxValue;
                 foreach (var player in Net.LocalPlayers)
@@ -190,7 +190,7 @@ namespace Disasters.Goo
                 n++;
             }
             int best = CleanRules.NextToDry(Parked, Far, n);
-            return best < 0 ? null : map[best];
+            return best < 0 ? null : Open[best];
         }
 
         internal static void End()
