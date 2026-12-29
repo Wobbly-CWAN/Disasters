@@ -1,4 +1,4 @@
-// How often disasters come (Mode = round, part "often", about 2 minutes): O1 to O8. The timer's own rules are B650 to B663 in
+// How often disasters come (Mode = round, part "often", about 3 minutes): O1 to O9. The timer's own rules are B650 to B663 in
 // DisastersTests; here is what needs the game.
 using System;
 using System.Collections;
@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using Disasters;
 using Disasters.Flood;
+using Disasters.Tsunami;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
@@ -24,11 +25,12 @@ namespace DisastersSelfTest
             _oftenBack = null;
         }
 
-        private static void OftenShares(float tornado, float super, float flood)
+        private static void OftenShares(float tornado, float super, float flood, float tsunami = 0)
         {
             Settings.ChanceTornado.Value = tornado;
             Settings.ChanceSupertornado.Value = super;
             Settings.ChanceFlood.Value = flood;
+            Settings.ChanceTsunami.Value = tsunami;
         }
 
         // The file of the world's timer, by the store the mod holds; null when either can't be reached.
@@ -47,8 +49,9 @@ namespace DisastersSelfTest
             var pace = Settings.HowOften.Value;
             var old = Settings.Old.Value;
             bool carried = Settings.Carried.Value, tornados = Settings.Tornados.Value, supers = Settings.Supertornados.Value,
-                 floods = Settings.Floods.Value;
-            float tornado = Settings.ChanceTornado.Value, super = Settings.ChanceSupertornado.Value, flood = Settings.ChanceFlood.Value;
+                 floods = Settings.Floods.Value, tsunamis = Settings.Tsunamis.Value, tsunamiCarried = Settings.TsunamiCarried.Value;
+            float tornado = Settings.ChanceTornado.Value, super = Settings.ChanceSupertornado.Value, flood = Settings.ChanceFlood.Value,
+                  tsunami = Settings.ChanceTsunami.Value;
             _oftenBack = () =>
             {
                 RandomEvents.Off = true;
@@ -59,13 +62,16 @@ namespace DisastersSelfTest
                 Settings.Tornados.Value = tornados;
                 Settings.Supertornados.Value = supers;
                 Settings.Floods.Value = floods;
-                OftenShares(tornado, super, flood);
+                Settings.Tsunamis.Value = tsunamis;
+                Settings.TsunamiCarried.Value = tsunamiCarried;
+                OftenShares(tornado, super, flood, tsunami);
             };
             try
             {
-                Settings.Tornados.Value = Settings.Supertornados.Value = Settings.Floods.Value = true;
+                Settings.Tornados.Value = Settings.Supertornados.Value = Settings.Floods.Value = Settings.Tsunamis.Value = true;
                 Settings.HowOften.Value = Pace.Often;
                 yield return OftenFlood();
+                yield return OftenTsunami();
                 yield return OftenSuper();
                 yield return OftenPause();
                 OftenCarried();
@@ -122,6 +128,42 @@ namespace DisastersSelfTest
             Check("O4 due, but nothing in the quiet time after it",
                   RandomEvents.Events == 1 && Engine.Vortexes.Count == 0 && !FloodEvent.Live && RandomEvents.Timer.Resting > 200,
                   $"{RandomEvents.Events} events, rest {RandomEvents.Timer.Resting:F0} s");
+        }
+
+        // O9: a tsunami comes by itself, and Stop all calls it off.
+        private IEnumerator OftenTsunami()
+        {
+            string why = null;
+            var can = new Outcome();
+            yield return Until(() => FloodEvent.CanStartTsunami(out why), 60f, can);
+            if (!can.Ok)
+            {
+                Skip("O9 a tsunami by itself", $"none can start here: {why}");
+                yield break;
+            }
+            OftenShares(0, 0, 0, 1);
+            RandomEvents.Reset(4);
+            RandomEvents.Timer.Due();
+            RandomEvents.Off = false;
+            var come = new Outcome();
+            yield return Until(() => RandomEvents.Events == 1, 20f, come);
+            var plan = FloodEvent.Run?.Plan as TsunamiPlan;
+            Check("O9 a tsunami begins by itself, a City one",
+                  come.Ok && FloodEvent.Kind == WaterKind.Tsunami && plan != null && plan.Size == TsunamiSize.City
+                  && plan.Peak >= 47 && plan.Peak <= 51 && Engine.Vortexes.Count == 0 && RandomEvents.Timer.Waited < 0.02,
+                  $"{RandomEvents.Events} events, {plan?.Size}, peak {plan?.Peak:F1}, {Engine.Vortexes.Count} tornados, {RandomEvents.Debug()}");
+            if (come.Ok)
+            {
+                yield return Wait(8f);
+                Check("O9 its surge is made and the sirens are on",
+                      FloodEvent.Run != null && FloodEvent.Run.Phase == FloodPhase.Warning && FloodEvent.Siren,
+                      $"siren {FloodEvent.Siren}, {FloodEvent.Debug()}");
+            }
+            Engine.StopAll();
+            var over = new Outcome();
+            yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 120f, over);
+            Check("O9 called off at Stop all", over.Ok, FloodEvent.Debug());
+            RandomEvents.Off = true;
         }
 
         private static string OftenPlayers() =>
@@ -185,6 +227,18 @@ namespace DisastersSelfTest
             Settings.CarryOver();
             Check("O7 an old choice is carried over once", first == Pace.Sometimes && Settings.HowOften.Value == Pace.Off && Settings.Carried.Value,
                   $"{first}, then {Settings.HowOften.Value}, carried {Settings.Carried.Value}");
+
+            OftenShares(0, 0, 0, 0.1f);
+            Settings.TsunamiCarried.Value = false;
+            Settings.CarryOver();
+            float none = Settings.ChanceTsunami.Value;
+            bool looked = Settings.TsunamiCarried.Value;
+            OftenShares(1, 0, 0, 0.1f);
+            Settings.TsunamiCarried.Value = false;
+            Settings.CarryOver();
+            Check("O7 a world where nothing came by itself gets no tsunamis, others keep them",
+                  none == 0 && looked && Settings.ChanceTsunami.Value == 0.1f && !Settings.TsunamiCarried.Value,
+                  $"nothing on: {none}, looked at {looked}; tornado on: {Settings.ChanceTsunami.Value}, looked at {Settings.TsunamiCarried.Value}");
         }
 
         private IEnumerator OftenPage()
@@ -201,12 +255,12 @@ namespace DisastersSelfTest
             yield return Wait(1f);
             var rows = UnityEngine.Object.FindObjectsOfType<UIOptionsMenuSettingBase>().ToList();
             var names = rows.Select(r => r.name).ToList();
-            string[] wanted = { "How often disasters come", "Chance of a tornado", "Chance of a supertornado", "Chance of a flood" };
-            Check("O8 the page has the four new rows, and none of a tsunami",
-                  wanted.All(w => names.Any(n => n.StartsWith("Row: " + w, StringComparison.Ordinal)))
-                  && !names.Any(n => n.IndexOf("tsunami", StringComparison.OrdinalIgnoreCase) >= 0), string.Join(" | ", names));
+            string[] wanted = { "How often disasters come", "Chance of a tornado", "Chance of a supertornado", "Chance of a flood",
+                                "Chance of a tsunami", "Tsunamis" };
+            Check("O8 the page has the six rows",
+                  wanted.All(w => names.Any(n => n.StartsWith("Row: " + w, StringComparison.Ordinal))), string.Join(" | ", names));
             yield return Shot("often-settings-top");
-            var last = rows.FirstOrDefault(r => r.name.StartsWith("Row: Chance of a flood", StringComparison.Ordinal));
+            var last = rows.FirstOrDefault(r => r.name.StartsWith("Row: Chance of a tsunami", StringComparison.Ordinal));
             var scroll = last != null ? last.GetComponentInParent<ScrollRect>() : null;
             if (scroll != null && scroll.content != null)
             {

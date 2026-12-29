@@ -63,7 +63,7 @@ namespace DisastersSelfTest
                 { "land", (LandSection, 1500f) },
                 { "climbout", (ClimbSection, 1100f) },
                 { "flood5", (Flood5, 1500f) },
-                { "often", (() => OftenSection(), 240f) },
+                { "often", (() => OftenSection(), 330f) },
                 { "tcars", (LostSection, 600f) },
                 { "fplayer", (() => FloodPlayer(), 300f) },
                 { "summon", (() => SummonSection(), 900f) },

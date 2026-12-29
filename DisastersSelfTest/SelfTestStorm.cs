@@ -242,7 +242,8 @@ namespace DisastersSelfTest
             Check("B36 the weathers can be read", w != null);
             if (w == null) yield break;
             var pace = Settings.HowOften.Value;
-            float tornado = Settings.ChanceTornado.Value, super = Settings.ChanceSupertornado.Value, flood = Settings.ChanceFlood.Value;
+            float tornado = Settings.ChanceTornado.Value, super = Settings.ChanceSupertornado.Value, flood = Settings.ChanceFlood.Value,
+                  tsunami = Settings.ChanceTsunami.Value;
             HookLog(null);
             try
             {
@@ -259,6 +260,7 @@ namespace DisastersSelfTest
                 Settings.ChanceTornado.Value = tornado;
                 Settings.ChanceSupertornado.Value = super;
                 Settings.ChanceFlood.Value = flood;
+                Settings.ChanceTsunami.Value = tsunami;
                 RestoreSky();
             }
         }
@@ -271,6 +273,7 @@ namespace DisastersSelfTest
             Settings.ChanceTornado.Value = 1;
             Settings.ChanceSupertornado.Value = 0;
             Settings.ChanceFlood.Value = 0;
+            Settings.ChanceTsunami.Value = 0;
             Settings.HowOften.Value = Pace.Off;
             RandomEvents.Reset(1);
             RandomEvents.Timer.Due();
