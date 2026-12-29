@@ -119,6 +119,8 @@ namespace DisastersTests
             Again(check);
             Limits(check);
             Timing(check);
+            Necks(check);
+            Area(check);
             var folder = Environment.GetEnvironmentVariable("MERGE_CSV");
             if (folder != null) Draw(folder);
         }
@@ -310,6 +312,118 @@ namespace DisastersTests
                 said += FormattableString.Invariant($" {(coarse ? "coarse" : "fine")}: median {times[30]:F2} ms, {v} vertices, {n / 3} triangles;");
             }
             check("P18 a plant tile's emit offline", ok, said);
+        }
+
+        // How often the sketch's middle pair (gap 0.66 m between the circles of R) is one shape once the pieces are lobed.
+        private static void Necks(Action<string, bool, string> check)
+        {
+            var random = new Random(31);
+            const int seeds = 1000;
+            var said = "";
+            foreach (double apart in new[] { 6.66, 6.0 })
+            {
+                int joined = 0;
+                for (int i = 0; i < seeds; i++)
+                    if (Emit(new[] { Piece(8 - apart / 2, 8, 3, bits: (uint)random.Next()), Piece(8 + apart / 2, 8, 3, bits: (uint)random.Next()) }).Parts().Count == 1)
+                        joined++;
+                said += FormattableString.Invariant($" R 3, middles {apart} m: {joined} of {seeds} joined;");
+            }
+            check("P19 necks between lobed pieces (a count, no limit)", true, said);
+        }
+
+        private const double Dot = 0.1;
+
+        // The points of a grid from the origin that a mesh's triangles cover, seen from above.
+        private static void Fill(bool[] grid, int side, int vertices, int indices, double ox, double oz)
+        {
+            for (int t = 0; t < indices; t += 3)
+            {
+                int a = 3 * Triangles[t], b = 3 * Triangles[t + 1], c = 3 * Triangles[t + 2];
+                double ax = Points[a] + ox, az = Points[a + 2] + oz, bx = Points[b] + ox, bz = Points[b + 2] + oz, cx = Points[c] + ox, cz = Points[c + 2] + oz;
+                double d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+                if (Math.Abs(d) < 1e-12) continue;
+                int i0 = Math.Max(0, (int)(Math.Min(ax, Math.Min(bx, cx)) / Dot)), i1 = Math.Min(side - 1, (int)(Math.Max(ax, Math.Max(bx, cx)) / Dot));
+                int j0 = Math.Max(0, (int)(Math.Min(az, Math.Min(bz, cz)) / Dot)), j1 = Math.Min(side - 1, (int)(Math.Max(az, Math.Max(bz, cz)) / Dot));
+                for (int j = j0; j <= j1; j++)
+                    for (int i = i0; i <= i1; i++)
+                    {
+                        double x = (i + 0.5) * Dot, z = (j + 0.5) * Dot, l = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d,
+                            m = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+                        if (l >= -1e-9 && m >= -1e-9 && l + m <= 1 + 1e-9) grid[j * side + i] = true;
+                    }
+            }
+        }
+
+        // Metres square covered by the pieces over tiles x tiles tiles from the origin: merged, or each its own dome.
+        private static double Covered(BlobRules.Piece[] pieces, int tiles, bool merged, bool coarse)
+        {
+            int side = (int)(16 * tiles / Dot);
+            var grid = new bool[side * side];
+            var points = new float[3 * BlobRules.MostVertices];
+            var normals = new float[3 * BlobRules.MostVertices];
+            var uv = new float[BlobRules.MostVertices];
+            var triangles = new int[BlobRules.MostIndices];
+            for (int tx = 0; tx < tiles; tx++)
+                for (int tz = 0; tz < tiles; tz++)
+                {
+                    var own = pieces.Where(p => (int)(p.X / 16) == tx && (int)(p.Z / 16) == tz).ToArray();
+                    int v, n;
+                    if (merged)
+                    {
+                        BlobRules.Beside(pieces.Except(own).ToArray(), pieces.Length - own.Length, Rules, 1, 16 * tx, 16 * tz);
+                        MergeRules.Emit(own, own.Length, Rules, 1, null, coarse, 16 * tx, 16 * tz, Points, Normals, Uv, Triangles, out v, out n);
+                    }
+                    else
+                    {
+                        BlobRules.Emit(own, own.Length, Rules, 1, null, coarse, 16 * tx, 16 * tz, points, normals, uv, triangles, out v, out n);
+                        Array.Copy(points, Points, 3 * v);
+                        Array.Copy(triangles, Triangles, n);
+                    }
+                    Fill(grid, side, v, n, 16 * tx, 16 * tz);
+                }
+            return grid.Count(g => g) * Dot * Dot;
+        }
+
+        private static void Area(Action<string, bool, string> check)
+        {
+            var said = "";
+            double least = double.MaxValue;
+            foreach (bool coarse in new[] { false, true })
+            {
+                // Lone pieces of each kind, one to a tile.
+                string lone = "";
+                for (int kind = 0; kind < BlobRules.Kinds; kind++)
+                {
+                    var random = new Random(41 + kind);
+                    double merged = 0, plain = 0, circle = 0;
+                    for (int i = 0; i < 60; i++)
+                    {
+                        double r = BlobRules.RadiusLeast[kind] + (BlobRules.RadiusMost[kind] - BlobRules.RadiusLeast[kind]) * random.NextDouble();
+                        var one = new[] { Piece(7 + 2 * random.NextDouble(), 7 + 2 * random.NextDouble(), r, bits: (uint)random.Next()) };
+                        merged += Covered(one, 1, true, coarse);
+                        plain += Covered(one, 1, false, coarse);
+                        circle += Math.PI * r * r;
+                    }
+                    least = Math.Min(least, merged / plain);
+                    lone += FormattableString.Invariant($" {new[] { "big", "small", "dab" }[kind]} {merged / plain:F3} ({merged / circle:F2} of R's circle)");
+                }
+                // Patches over 3 x 3 tiles, sparse to dense.
+                string patches = "";
+                foreach (var (bigs, smalls, dabs) in new[] { (8, 14, 8), (20, 30, 20), (50, 60, 30) })
+                {
+                    double merged = 0, plain = 0;
+                    for (int seed = 0; seed < 5; seed++)
+                    {
+                        var patch = Patch(100 + seed, bigs, smalls, dabs, 6, 36);
+                        merged += Covered(patch, 3, true, coarse);
+                        plain += Covered(patch, 3, false, coarse);
+                    }
+                    least = Math.Min(least, merged / plain);
+                    patches += FormattableString.Invariant($" {bigs + smalls + dabs} pieces {merged / plain:F3}");
+                }
+                said += $" {(coarse ? "coarse" : "fine")}: lone{lone}; patches{patches};";
+            }
+            check("P20 the merged sheet covers no less than the pieces did (0.97)", least >= 0.97, said + FormattableString.Invariant($" least {least:F3}"));
         }
 
         // Rows for a drawing: "scene,x1,z1,x2,z2" for each side of an outline.
