@@ -1,0 +1,481 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using ModdingToolkit;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Disasters.Goo
+{
+    internal enum Landing { Ground, Water, Picture }
+
+    /// <summary>One blob in the air.</summary>
+    internal sealed class Flying
+    {
+        internal GooBlob Blob;
+        internal Vector3 From, To, Normal = Vector3.up;
+        internal double Flight, Launched;
+        internal Landing Kind;
+    }
+
+    /// <summary>Where a splat lies.</summary>
+    internal struct SplatPlace
+    {
+        internal Vector3 Point, Normal, Travel;
+        internal float Radius;
+        /// <summary>The moving thing it sticks to, or null.</summary>
+        internal Transform On;
+        internal uint Seed;
+    }
+
+    /// <summary>The goo leak on the game's side: summoned, run in the physics step, drawn in the frame. What is still to be
+    /// seen when it ends by itself stays with <see cref="GooView"/>.</summary>
+    internal static class GooEvent
+    {
+        private const float Shown = 6f, Sky = 600f, Down = 700f, Off = 1f, FitReach = 2.5f;
+        /// <summary>A splat's body radius as a share of its blob's width.</summary>
+        private const float SplatShare = 0.6f, Small = 0.8f, Smaller = 0.6f, Bent = 0.4f, Wall = 0.5f;
+        private const int Misses = 3;
+
+        private static GooPlan _plan;
+        private static double _age;
+        private static bool _failed, _shaking;
+        private static double _stoppedAt = double.PositiveInfinity;
+        private static int _next, _nextBurst, _turn;
+        private static float _nextTell;
+        private static readonly List<Flying> InAir = new List<Flying>();
+        private static readonly HashSet<uint> Known = new HashSet<uint>();
+
+        internal static bool Live => _plan != null;
+        internal static bool Alarming => _plan != null && _plan.AlarmAt(_age) && Sirens.Wanted;
+        internal static bool Sputtering => _plan != null && Phase < GooPhase.CleanUp;
+        internal static GooPhase Phase =>
+            _plan == null ? GooPhase.Over : _age < _plan.Begins(GooPhase.Sputter) ? GooPhase.Warning
+            : _age < _plan.Begins(GooPhase.Tail) ? GooPhase.Sputter : GooPhase.Tail;
+        /// <summary>How many have begun, ever.</summary>
+        internal static int Begun { get; private set; }
+        internal static bool Broken => _failed;
+        /// <summary>Why the last summon started nothing, or null.</summary>
+        internal static string LastRefusal { get; private set; }
+
+        // For the self-test.
+        internal static double Age => _age;
+        internal static GooPlan Plan => _plan;
+        internal static IReadOnlyList<Flying> Flights => InAir;
+        internal static int Launched { get; private set; }
+        internal static int Landed { get; private set; }
+        internal static int OnGround { get; private set; }
+        internal static int OnWater { get; private set; }
+
+        internal static void Bind() => ModWorld.Unloading += _ =>
+        {
+            Over();
+            _failed = false;
+        };
+
+        /// <summary>The mod is going.</summary>
+        internal static void Quit() => Over();
+
+        // ------------------------------------------------------------------ starting
+
+        /// <summary>Why none can be called now, or null. Changes nothing.</summary>
+        internal static string Refusal(ModPlayer presser)
+        {
+            if (!Settings.ActiveHere) return "Disasters is off in this world";
+            if (!OnlineGate.Allows(out var reason)) return reason ?? "Not in this online game";
+            if (ModWorld.Kind != WorldKind.Island) return "Only on the island";
+            if (_failed) return GooTexts.Error;
+            if (Live) return GooTexts.Running;
+            if (Engine.Vortexes.Count > 0 || Flood.FloodEvent.Live || Water.HighWater.On) return GooTexts.Other;
+            if (presser == null) return null;
+            var player = Engine.Read(presser);
+            if (!player.HasPosition) return "Wait until you are in the world";
+            if (player.Dead) return "Wait until you are back on your feet";
+            return player.InCutscene ? "Not during a cutscene" : null;
+        }
+
+        internal static bool Summon(ModPlayer presser, GooSize size, uint? seed = null)
+        {
+            LastRefusal = null;
+            var refusal = Refusal(presser);
+            if (refusal != null)
+            {
+                LastRefusal = refusal;
+                Plugin.Write.LogInfo($"no goo leak: {refusal}");
+                if (presser != null) Tell(presser, refusal);
+                ModMenu.Refresh();
+                return false;
+            }
+            try { Begin(seed ?? (uint)DateTime.UtcNow.Ticks, size); }
+            catch (Exception e) { Fail(e); }
+            return _plan != null;
+        }
+
+        private static void Begin(uint seed, GooSize size)
+        {
+            // Before anything in the world changes; once per loaded world, whichever disaster comes first.
+            ObjectCatch.BackupOnce();
+            _plan = new GooPlan(seed, size);
+            _age = 0;
+            _stoppedAt = double.PositiveInfinity;
+            _next = _nextBurst = _turn = 0;
+            Launched = Landed = OnGround = OnWater = 0;
+            InAir.Clear();
+            GooHits.Clear();
+            Begun++;
+            GooView.Begin(_plan);
+            Shake(true);
+            Known.Clear();
+            foreach (var player in Net.LocalPlayers) Known.Add(player.NetworkId);
+            All(GooTexts.Warning(_plan.WindFrom));
+            Plugin.Write.LogInfo($"goo leak: {size}, seed {seed}, wind from the {_plan.WindFrom} {_plan.WindStrength:F2}, " +
+                                 $"{_plan.Bursts.Count} bursts, {_plan.Blobs.Count} blobs");
+            ModMenu.Refresh();
+        }
+
+        // ------------------------------------------------------------------ running
+
+        internal static void FixedStep()
+        {
+            if (_plan == null || !Net.IsAuthority) return;
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                var before = Phase;
+                _age += Time.fixedDeltaTime;
+                if (Phase != before) Plugin.Write.LogInfo($"goo leak: {Phase} at age {_age:F0}");
+                if (before == GooPhase.Sputter && Phase == GooPhase.Tail) Shake(false);
+                Launch();
+                for (int i = InAir.Count - 1; i >= 0; i--)
+                {
+                    var one = InAir[i];
+                    if (_age - one.Launched < one.Flight) continue;
+                    InAir.RemoveAt(i);
+                    Land(one);
+                }
+                bool nothingLeft = _next >= _plan.Blobs.Count || !_plan.Launches(_plan.Blobs[_next]);
+                bool done = Phase == GooPhase.Tail || !double.IsPositiveInfinity(_stoppedAt);
+                if (done && nothingLeft && InAir.Count == 0) Finish();
+            }
+            catch (Exception e) { Fail(e); }
+            Cost.Add(Cost.Slot.Goo, began);
+        }
+
+        private static void Launch()
+        {
+            var blobs = _plan.Blobs;
+            while (_next < blobs.Count && blobs[_next].Launch <= _age && _plan.Launches(blobs[_next]))
+            {
+                var blob = blobs[_next++];
+                var one = Resolve(blob);
+                InAir.Add(one);
+                Launched++;
+            }
+            while (_nextBurst < _plan.Bursts.Count && _plan.Bursts[_nextBurst].Time <= _age
+                   && _plan.Bursts[_nextBurst].Time <= _stoppedAt)
+            {
+                var burst = _plan.Bursts[_nextBurst++];
+                GooView.Burst(burst.Chimney, burst.Blobs);
+            }
+        }
+
+        // Where it will come down, decided as it leaves: the player it is bound to can run.
+        private static Flying Resolve(GooBlob blob)
+        {
+            Vector3 aim;
+            var bound = blob.Aim == GooAim.Player ? NextPlayer() : null;
+            if (bound.HasValue) aim = bound.Value;
+            else if (blob.Aim == GooAim.Plant)
+            {
+                var plant = _plan.PlantAim;
+                aim = new Vector3((float)plant.X, 0f, (float)plant.Z);
+            }
+            else
+            {
+                var site = SirenPlan.Sites[blob.Site];
+                aim = new Vector3((float)site.X, (float)site.Y, (float)site.Z);
+            }
+            float x = aim.x + (float)blob.OffX, z = aim.z + (float)blob.OffZ;
+            var one = new Flying { Blob = blob, Launched = _age };
+            bool hit = Physics.Raycast(new Vector3(x, Sky, z), Vector3.down, out var info, Down, Ground.Solid, QueryTriggerInteraction.Ignore);
+            bool lake = Ground.Lake(x, z);
+            if (lake || Weather.ModSea.Depth(x, z) > 0.5 && (!hit || info.point.y < Weather.ModSea.Surface(x, z) - 0.3))
+            {
+                one.Kind = Landing.Water;
+                one.To = new Vector3(x, (float)(lake ? Ground.Level(x, z) : Weather.ModSea.Surface(x, z)), z);
+            }
+            else if (hit)
+            {
+                one.Kind = Landing.Ground;
+                one.To = info.point;
+                one.Normal = info.normal;
+            }
+            else
+            {
+                one.Kind = Landing.Picture;
+                one.To = new Vector3(x, Ground.Terrain(x, z, out var h) ? (float)h : aim.y, z);
+            }
+            var chimney = GooPlan.Chimneys[blob.Chimney];
+            var rng = new Rng(_plan.Seed ^ 0x70b3u ^ unchecked((uint)blob.Index * 2654435761u));
+            double a = rng.Range(0, 2 * Math.PI), r = chimney.Radius * Math.Sqrt(rng.Next01());
+            one.From = new Vector3((float)(chimney.X + r * Math.Cos(a)), (float)chimney.Y, (float)(chimney.Z + r * Math.Sin(a)));
+            float across = new Vector2(one.To.x - one.From.x, one.To.z - one.From.z).magnitude;
+            one.Flight = GooPlan.Flight(across);
+            return one;
+        }
+
+        // The players in turn; null with nobody to aim at.
+        private static Vector3? NextPlayer()
+        {
+            var there = Net.LocalPlayers.Where(p => p.Position.HasValue && p.IsDead != true && p.InCutscene != true)
+                .Select(p => p.Position.Value).ToList();
+            return there.Count == 0 ? (Vector3?)null : there[_turn++ % there.Count];
+        }
+
+        internal static void Land(Flying one)
+        {
+            if (_plan == null) return;
+            Landed++;
+            GooView.Landed(one);
+            if (one.Kind == Landing.Ground)
+            {
+                OnGround++;
+                Splats(one);
+                GooHits.Land(one.To, one.Blob);
+            }
+            else if (one.Kind == Landing.Water)
+            {
+                OnWater++;
+                GooView.Slick(one.To, one.Blob);
+                GooHits.TintNear(one.To);
+            }
+        }
+
+        // ------------------------------------------------------------------ where a splat goes
+
+        private static int Sticky => Ground.Solid | LayerMask.GetMask("DynamicObject", "Vehicle");
+
+        private static Vector3 Point(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
+        private static V3 Point(Vector3 v) => new V3(v.x, v.y, v.z);
+
+        private static void Splats(Flying one)
+        {
+            if (GooView.CameraDistance(one.To) > 300f) return;
+            var from = Point(_plan.At(Point(one.From), Point(one.To), one.Flight, one.Flight - 0.6));
+            var way = one.To - from;
+            var travel = way.sqrMagnitude > 0.01f ? way.normalized : Vector3.down;
+            uint seed = SplatShape.Seed(_plan.Seed, one.Blob.Index);
+            if (!Physics.Raycast(from, travel, out var hit, way.magnitude + 3f, Sticky, QueryTriggerInteraction.Ignore) || Player(hit.collider))
+                Splat(one.To, one.Normal, travel, (float)one.Blob.Size * SplatShare, null, seed);
+            else Splat(hit.point, hit.normal, travel, (float)one.Blob.Size * SplatShare, hit.rigidbody, seed);
+
+            if (one.Normal.y < Wall) return;
+            var rng = new Rng(seed ^ 0x1177u);
+            double turn = rng.Range(0, 2 * Math.PI);
+            for (int i = 0; i < 3; i++)
+            {
+                double a = turn + (i + rng.Range(-0.3, 0.3)) * 2 * Math.PI / 3;
+                var out_ = new Vector3((float)Math.Cos(a), 0f, (float)Math.Sin(a));
+                float radius = (float)rng.Range(0.4, 0.8);
+                if (!Physics.Raycast(one.To + Vector3.up, out_, out var wall, 6f, Ground.Solid, QueryTriggerInteraction.Ignore)
+                    || wall.normal.y >= Wall) continue;
+                Splat(wall.point, wall.normal, out_, radius, null, unchecked(seed + (uint)(i + 1) * 7919u));
+            }
+        }
+
+        // A splat lies on things, never on people.
+        private static bool Player(Collider collider) => collider.GetComponentInParent<PlayerCharacter>();
+
+        // Fitted to what is round the hit: the plane through nine rays, else smaller, else a small one as it is.
+        internal static void Splat(Vector3 at, Vector3 normal, Vector3 travel, float radius, Rigidbody body, uint seed)
+        {
+            var place = new SplatPlace { Point = at, Normal = normal, Travel = travel, Radius = radius, Seed = seed };
+            if (!Fit(ref place, radius) && !Fit(ref place, radius * Smaller)) place.Radius = Small;
+            if (body && !body.isKinematic) place.On = body.transform;
+            GooView.Splat(place);
+        }
+
+        private static readonly Vector3[] Ring = new Vector3[8];
+
+        private static bool Fit(ref SplatPlace place, float radius)
+        {
+            var normal = place.Normal;
+            var side = Vector3.Cross(normal, Mathf.Abs(normal.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            var other = Vector3.Cross(side, normal);
+            int found = 0, missed = 0;
+            bool middle = false;
+            Vector3 centre = default, sum = Vector3.zero;
+            for (int i = 0; i < 9; i++)
+            {
+                float a = i * Mathf.PI / 4f;
+                var on = i == 8 ? place.Point : place.Point + (side * Mathf.Cos(a) + other * Mathf.Sin(a)) * radius;
+                if (!Physics.Raycast(on + normal * Off, -normal, out var hit, FitReach, Sticky, QueryTriggerInteraction.Ignore))
+                {
+                    missed++;
+                    continue;
+                }
+                sum += hit.point;
+                if (i < 8) Ring[found++] = hit.point;
+                else
+                {
+                    middle = true;
+                    centre = hit.point;
+                }
+            }
+            if (missed > Misses || found < 3) return false;
+            var mean = sum / (found + (middle ? 1 : 0));
+            // Newell's: the plane that the ring's points go round.
+            var plane = Vector3.zero;
+            for (int i = 0; i < found; i++)
+            {
+                Vector3 a = Ring[i] - mean, b = Ring[(i + 1) % found] - mean;
+                plane += Vector3.Cross(a, b);
+            }
+            if (plane.sqrMagnitude < 1e-6f) return false;
+            plane.Normalize();
+            if (Vector3.Dot(plane, normal) < 0f) plane = -plane;
+            for (int i = 0; i < found; i++)
+                if (Mathf.Abs(Vector3.Dot(Ring[i] - mean, plane)) > Bent) return false;
+            if (middle && Mathf.Abs(Vector3.Dot(centre - mean, plane)) > Bent) return false;
+            place.Point -= plane * Vector3.Dot(place.Point - mean, plane);
+            place.Normal = plane;
+            place.Radius = radius;
+            return true;
+        }
+
+        // ------------------------------------------------------------------ the frame
+
+        internal static void Tick()
+        {
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                GooView.Preload();
+                if (_plan != null)
+                {
+                    GooView.Frame(_age + Mathf.Max(0f, Time.time - Time.fixedTime), _stoppedAt, InAir);
+                    if (Time.unscaledTime >= _nextTell)
+                    {
+                        _nextTell = Time.unscaledTime + 1f;
+                        foreach (var player in Net.LocalPlayers)
+                            if (Known.Add(player.NetworkId)) Tell(player, GooTexts.Joined);
+                    }
+                }
+                else GooView.Linger();
+                GooAlarm.Tick(Time.deltaTime);
+            }
+            catch (Exception e) { Fail(e); }
+            Cost.Add(Cost.Slot.Goo, began);
+        }
+
+        // ------------------------------------------------------------------ stopping
+
+        /// <summary>The leak is shut off: nothing more leaves, what flies still lands.</summary>
+        internal static void Plug()
+        {
+            if (_plan == null) return;
+            _plan.Plug(_age);
+            _stoppedAt = Math.Min(_stoppedAt, _age);
+            Shake(false);
+        }
+
+        /// <summary>"Stop all", or a friend or the world's switch: also clears what is left of the last one.</summary>
+        internal static void Stop(bool friend)
+        {
+            if (_plan == null)
+            {
+                if (friend) GooView.End();
+                else GooView.PopAll();
+                return;
+            }
+            var phase = Phase;
+            Plug();
+            InAir.Clear();
+            All(friend ? GooTexts.Friend : phase == GooPhase.Warning ? GooTexts.CalledOff : GooTexts.Ending);
+            Plugin.Write.LogInfo($"goo leak: stopped at age {_age:F0}{(friend ? ", a friend" : "")}");
+            // At once for a friend; else the blobs shrink away first.
+            if (friend) Over();
+            else
+            {
+                Step(GooView.PopAll);
+                Finish();
+            }
+        }
+
+        // It has ended: what is still to be seen stays with the view.
+        private static void Finish()
+        {
+            Plugin.Write.LogInfo($"goo leak: over at age {_age:F0}: {Launched} left, {OnGround} on the ground, {OnWater} on water, " +
+                                 $"{GooHits.Tinted} green, {GooHits.Knocked} knocked over");
+            Step(() => Shake(false));
+            Step(GooAlarm.Silence);
+            Step(GooView.Release);
+            _plan = null;
+            InAir.Clear();
+            Step(() => ModMenu.Refresh());
+        }
+
+        // All of it gone at once. Harmless twice.
+        private static void Over()
+        {
+            Step(() => Shake(false));
+            Step(GooAlarm.Silence);
+            Step(GooView.End);
+            Step(GooHits.Clear);
+            bool was = _plan != null;
+            _plan = null;
+            InAir.Clear();
+            if (was) Step(() => ModMenu.Refresh());
+        }
+
+        private static void Step(Action step)
+        {
+            try { step(); }
+            catch (Exception e) { Plugin.Write.LogWarning("the goo leak's clean-up: " + e); }
+        }
+
+        private static void Fail(Exception e)
+        {
+            Plugin.Write.LogError($"The goo leak stopped after an error: {e}");
+            bool first = !_failed;
+            _failed = true;
+            Over();
+            if (first) Step(() => All(GooTexts.Error));
+        }
+
+        // Only what we set shaking is stopped again.
+        private static void Shake(bool on)
+        {
+            if (on == _shaking) return;
+            try { Pipes(on); }
+            catch (Exception e)
+            {
+                _shaking = false;
+                Plugin.Write.LogWarning("the plant's pipes don't shake: " + e.Message);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Pipes(bool on)
+        {
+            if (on && Object.FindObjectOfType<PowerPlantJobMission>()) return;
+            var pipes = Object.FindObjectOfType<PowerPlantPipes>();
+            if (pipes) pipes.SetShaking(on);
+            _shaking = on && pipes;
+        }
+
+        private static void All(string text)
+        {
+            foreach (var player in Net.LocalPlayers) Tell(player, text);
+        }
+
+        private static void Tell(ModPlayer player, string text) =>
+            ModNotify.Show(Plugin.Instance, player, ModNotifyPlace.UpperCenter, text, new ModNotifyOptions { Seconds = Shown });
+
+        internal static string Debug() =>
+            _plan == null ? $"goo: none{GooView.Debug()}"
+            : $"goo: {Phase} age {_age:F0}, wind from the {_plan.WindFrom} {_plan.WindStrength:F2}, " +
+              $"{Launched} of {_plan.Blobs.Count} left, {InAir.Count} flying{GooView.Debug()}";
+    }
+}

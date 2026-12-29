@@ -117,7 +117,8 @@ namespace Disasters
             return Net.LocalPlayers.Count > 0 && JobRules.Comes(Jobs.Now());
         }
 
-        private static bool Live() => Engine.Vortexes.Count > 0 || FloodEvent.Live || Water.HighWater.On;
+        private static bool Live() => Engine.Vortexes.Count > 0 || FloodEvent.Live || Water.HighWater.On
+                                     || Goo.GooEvent.Sputtering;
 
         private static void Step(double seconds, double real)
         {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Disasters.Flood;
+using Disasters.Goo;
 using Disasters.Tsunami;
 
 // What a summon's page has chosen, without the game. Nothing here or on the pages writes a world's setting: a choice is one
@@ -62,6 +63,14 @@ namespace Disasters
         internal TsunamiSize Size => (TsunamiSize)Height;
     }
 
+    internal sealed class GooChoice
+    {
+        /// <summary>The "How much" row's index.</summary>
+        internal int Much = 1;
+
+        internal GooSize Size => (GooSize)Much;
+    }
+
     internal sealed class TornadoChoice
     {
         private static readonly double[] Normal = { 60, 110, 170, 260 }, Super = { 360, 440, 520 }, Stays = { 180, 300, 600 };
@@ -95,6 +104,14 @@ namespace Disasters
         internal static TsunamiChoice Tsunami(int player)
         {
             if (!Tsunamis.TryGetValue(player, out var choice)) Tsunamis[player] = choice = new TsunamiChoice();
+            return choice;
+        }
+
+        private static readonly Dictionary<int, GooChoice> Goos = new Dictionary<int, GooChoice>();
+
+        internal static GooChoice Goo(int player)
+        {
+            if (!Goos.TryGetValue(player, out var choice)) Goos[player] = choice = new GooChoice();
             return choice;
         }
 

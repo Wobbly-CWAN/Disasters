@@ -1,5 +1,6 @@
 using System;
 using Disasters.Flood;
+using Disasters.Goo;
 using Disasters.Tsunami;
 using ModdingToolkit;
 
@@ -65,6 +66,23 @@ namespace Disasters
             var height = page.AddChoice(TsunamiTexts.SizeName(choice.Size), Icons.Height, Heights,
                 () => choice.Height, i => { choice.Height = i; ModMenu.Refresh(player); });
             height.Help = TsunamiTexts.HeightHelp;
+        }
+
+        internal static void Goo(MenuPage page)
+        {
+            var player = page.Player;
+            var choice = SummonChoices.Goo(player.LocalPlayerId);
+            var refusal = GooEvent.Refusal(player);
+            var start = page.AddButton("Start", Icons.Start, () =>
+            {
+                if (GooEvent.Summon(player, choice.Size)) ModMenu.Close(player);
+            });
+            start.Enabled = refusal == null;
+            start.Help = refusal ?? GooTexts.StartHelp;
+
+            var much = page.AddChoice("How much", Icons.Size, GooTexts.SizeNames,
+                () => choice.Much, i => { choice.Much = i; ModMenu.Refresh(player); });
+            much.Help = "How many blobs it spits";
         }
 
         private static string Reaches(FloodSize size) =>

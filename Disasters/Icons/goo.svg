@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Disasters: summon a goo leak. Original artwork, Wobbly-CWAN. A green blob with two drips. -->
+  <defs>
+    <path id="blob" d="M62 14 C78 12 82 30 94 34 C108 36 118 44 114 56 C111 65 98 64 96 72 C95 80 102 84 100 90 C98 99 86 98 82 90 C79 84 72 82 70 90 C68 98 74 106 71 113 C67 121 55 119 55 110 C55 101 60 94 54 86 C48 79 42 90 30 88 C17 86 14 74 22 68 C28 63 28 58 20 52 C10 44 16 30 30 31 C42 32 46 16 62 14 Z"/>
+  </defs>
+  <use xlink:href="#blob" fill="#FFF7DC" stroke="#FFF7DC" stroke-width="15" stroke-linejoin="round"/>
+  <use xlink:href="#blob" fill="#17171C" stroke="#17171C" stroke-width="9" stroke-linejoin="round"/>
+  <use xlink:href="#blob" fill="#6FD233" stroke="#17171C" stroke-width="4" stroke-linejoin="round"/>
+  <!-- its shine, and a loose drop -->
+  <path fill="none" stroke="#FFFDF2" stroke-width="7" stroke-linecap="round" d="M34 46 C40 38 50 40 56 28"/>
+  <path fill="none" stroke="#C8F29B" stroke-width="6" stroke-linecap="round" d="M98 46 C104 48 106 52 103 55"/>
+  <circle cx="104" cy="111" r="9" fill="#6FD233" stroke="#17171C" stroke-width="5"/>
+</svg>

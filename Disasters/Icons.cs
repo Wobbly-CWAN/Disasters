@@ -13,6 +13,7 @@ namespace Disasters
         internal static readonly ModIcon Supertornado = Own("supertornado.png");
         internal static readonly ModIcon Flood = Own("flood.png");
         internal static readonly ModIcon Tsunami = Own("tsunami.png");
+        internal static readonly ModIcon Goo = Own("goo.png");
         internal static readonly ModIcon Stop = Own("stop.png");
         // The rows of the summon pages.
         internal static readonly ModIcon Start = Own("start.png");

@@ -36,6 +36,7 @@ namespace Disasters
             CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });
             Water.HighWater.Bind();
             Flood.FloodEvent.Bind();
+            Goo.GooEvent.Bind();
             SlowLog.Bind();
             // Last, so a fault in the weather leaves the rest set up.
             Weather.WeatherModule.Start(this, Log, () => Settings.ActiveHere);
@@ -52,6 +53,7 @@ namespace Disasters
         {
             long began = Stopwatch.GetTimestamp();
             Engine.Tick(Time.deltaTime);
+            Goo.GooEvent.Tick();
             Weather.WeatherModule.Update();
             Water.Mess.Frame();
             Cost.Add(Cost.Slot.Frame, began);
@@ -64,6 +66,7 @@ namespace Disasters
             long began = Stopwatch.GetTimestamp();
             Engine.FixedTick();
             Flood.FloodEvent.FixedStep();
+            Goo.GooEvent.FixedStep();
             Water.HighWater.FixedStep();
             Water.Hanging.Step();
             Water.Stalled.Step();
@@ -77,6 +80,7 @@ namespace Disasters
         {
             Water.Stalled.Forget();
             Flood.FloodEvent.Quit();
+            Goo.GooEvent.Quit();
             Engine.End();
             NearView.End();
             Sirens.Silence();

@@ -51,7 +51,7 @@ namespace Disasters
         internal static bool Broken => _loadFailed;
         private static int _nextId = 1;
         private static uint _nextSeed;
-        private static double _nextGate, _nextWaterGate;
+        private static double _nextGate, _nextWaterGate, _nextGooGate;
         private static string _refusal;
         private static EnginePhase _shownPhase;
         private static double _nextRefresh;
@@ -84,6 +84,7 @@ namespace Disasters
                 Storm.Tick();
                 CalmSea();
                 GateHighWater();
+                GateGoo();
                 FloodEvent.Tick();
                 ObjectCatch.BackupFirstSave(Clock.Now);
                 RandomEvents.Tick(seconds);
@@ -108,6 +109,15 @@ namespace Disasters
             if (hurry == null) return;
             // Our own storm may still be in the sky for a moment; the game's is left to be met.
             Weather.ModSea.Settle(hurry.Value && Storm.State == StormState.Ours, hurry.Value ? StopCalm.Seconds : 0);
+        }
+
+        // Once a second too: a leak, or what is left of one, goes when the mod or the game no longer allows it.
+        private static void GateGoo()
+        {
+            if (Clock.Now < _nextGooGate) return;
+            _nextGooGate = Clock.Now + 1;
+            bool online = !OnlineGate.Allows(out _);
+            if (Goo.GooEvent.Live && (online || !Settings.ActiveHere)) Goo.GooEvent.Stop(online);
         }
 
         // As Run's own check, also with no tornado live: a raised sea goes down when the mod or the game no longer allows it.
@@ -540,6 +550,7 @@ namespace Disasters
         /// <summary>Ends everything: every tornado and the flood.</summary>
         internal static void StopAll()
         {
+            Goo.GooEvent.Stop(false);
             if (Vortexes.Any(v => !v.Vortex.Entry.EndedAt.HasValue)) _calm.Stopped(Clock.Now);
             StopTornados();
             FloodEvent.Stop(FloodStop.Asked);
@@ -679,6 +690,7 @@ namespace Disasters
             yield return RandomEvents.Debug();
             yield return Sirens.Debug();
             yield return FloodEvent.Debug();
+            yield return Goo.GooEvent.Debug();
             foreach (var live in Vortexes)
             {
                 var v = live.Vortex;

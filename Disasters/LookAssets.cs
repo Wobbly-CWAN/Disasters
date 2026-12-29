@@ -155,7 +155,7 @@ namespace Disasters
         }
 
         // One addressable prefab, given up on after the limit. It never throws.
-        private sealed class Request
+        internal sealed class Request
         {
             private AsyncOperationHandle<GameObject> _handle;
             private readonly float _from;

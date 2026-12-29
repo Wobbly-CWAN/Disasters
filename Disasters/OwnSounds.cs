@@ -12,9 +12,9 @@ namespace Disasters
     internal static class OwnSounds
     {
         /// <summary>Their places in the list.</summary>
-        internal const int Siren = 0, Rumble = 3;
+        internal const int Siren = 0, Rumble = 3, Alarm = 5;
         private static readonly string[] Files =
-            { "siren-a.ogg", "siren-b.ogg", "siren-c.ogg", "rumble-a.ogg", "rumble-b.ogg" };
+            { "siren-a.ogg", "siren-b.ogg", "siren-c.ogg", "rumble-a.ogg", "rumble-b.ogg", "alarm-a.ogg" };
         private const float DullAbove = 900f, EchoDelay = 620f, EchoFeedback = 28f, EchoLevel = -9f;
         /// <summary>The game's master bus lifts everything by 35 dB, so a loud sound's volume is this little.</summary>
         internal const float Loud = 0.0135f;
@@ -95,7 +95,9 @@ namespace Disasters
         /// direction: the level by distance is the caller's.</summary>
         /// <param name="level">1 is loud. About 74 dB below that it gives its voice back.</param>
         /// <param name="spread">Degrees it is spread over, so it is never in one ear alone.</param>
-        internal static void Set(ref Channel channel, int sound, bool dull, Vector3 at, float level, float pitch, float spread)
+        /// <param name="startMs">Where in the recording it starts; null for anywhere.</param>
+        internal static void Set(ref Channel channel, int sound, bool dull, Vector3 at, float level, float pitch, float spread,
+                                 uint? startMs = null)
         {
             if (!Ready || level < 0.0002f) { Stop(ref channel); return; }
             var place = new VECTOR { x = at.x, y = at.y, z = at.z };
@@ -112,9 +114,13 @@ namespace Disasters
                 channel.clearHandle();
                 return;
             }
-            Sounds[sound].getLength(out uint length, TIMEUNIT.PCM);
-            // Each somewhere else in the recording, or two of one kind would be one.
-            channel.setPosition((uint)(UnityEngine.Random.value * (length - 1)), TIMEUNIT.PCM);
+            if (startMs.HasValue) channel.setPosition(startMs.Value, TIMEUNIT.MS);
+            else
+            {
+                Sounds[sound].getLength(out uint length, TIMEUNIT.PCM);
+                // Each somewhere else in the recording, or two of one kind would be one.
+                channel.setPosition((uint)(UnityEngine.Random.value * (length - 1)), TIMEUNIT.PCM);
+            }
             channel.set3DAttributes(ref place, ref still);
             channel.set3DMinMaxDistance(9000f, 10000f);
             channel.set3DSpread(spread);

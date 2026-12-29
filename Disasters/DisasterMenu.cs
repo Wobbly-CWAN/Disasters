@@ -1,4 +1,5 @@
 using System.Linq;
+using Disasters.Goo;
 using Disasters.Flood;
 using Disasters.Tsunami;
 using ModdingToolkit;
@@ -18,6 +19,7 @@ namespace Disasters
             ModConsole.Add(mod, "tornado", "tornado [seed] [height] | tornado super [seed] [height] | tornado stop | tornado info", Command);
             ModConsole.Add(mod, "flood", FloodWords.Usage, FloodCommand);
             ModConsole.Add(mod, "tsunami", TsunamiUsage, TsunamiCommand);
+            ModConsole.Add(mod, "goo", GooUsage, GooCommand);
             DebugScreen.AddSection(mod, "Disasters", Engine.Debug);
         }
 
@@ -27,12 +29,13 @@ namespace Disasters
             SummonButton(page, SummonPages.SuperName, Icons.Supertornado, TornadoKind.Super, SummonPages.SuperHelp);
             FloodButton(page);
             TsunamiButton(page);
+            GooButton(page);
             var stop = page.AddButton("Stop all", Icons.Stop, () =>
             {
                 Engine.StopAll();
                 ModMenu.Refresh();
             });
-            stop.Enabled = Engine.Phase == EnginePhase.Running || Water.HighWater.On || FloodEvent.Live || Water.Mess.Any;
+            stop.Enabled = Engine.Phase == EnginePhase.Running || Water.HighWater.On || FloodEvent.Live || Water.Mess.Any || GooEvent.Live;
         }
 
         private static void FloodButton(MenuPage page)
@@ -83,6 +86,36 @@ namespace Disasters
                              {
                                  if (answer.Choice == 0) FloodEvent.SummonTsunami(player, size);
                              });
+        }
+
+        private static void GooButton(MenuPage page)
+        {
+            var refusal = GooEvent.Refusal(page.Player);
+            var button = page.AddSubMenu(GooTexts.Button, Icons.Goo, SummonPages.Goo);
+            button.Enabled = refusal == null;
+            button.Help = refusal ?? GooTexts.Help;
+        }
+
+        private const string GooUsage = "goo [small|big] [seed] | goo stop | goo info";
+
+        private static void GooCommand(ConsoleCall call)
+        {
+            GooSize? size = null;
+            uint? seed = null;
+            var args = call.Args;
+            string first = args.Count > 0 ? args[0].ToLowerInvariant() : "";
+            if (first == "stop") { GooEvent.Stop(false); call.Reply("Stopping"); return; }
+            if (first == "info") { call.Reply(GooEvent.Debug()); return; }
+            foreach (var arg in args)
+            {
+                string word = arg.ToLowerInvariant();
+                if (size == null && (word == "small" || word == "big")) size = word == "small" ? GooSize.Small : GooSize.Big;
+                else if (seed == null && uint.TryParse(word, out var number)) seed = number;
+                else { call.Error(GooUsage); return; }
+            }
+            if (call.Player == null) { call.Error("no player"); return; }
+            if (!GooEvent.Summon(call.Player, size ?? GooSize.Normal, seed)) call.Error(GooEvent.LastRefusal ?? "no goo leak");
+            else call.Reply("Goo leak");
         }
 
         private static void SummonButton(MenuPage page, string label, ModIcon icon, TornadoKind kind, string help)
