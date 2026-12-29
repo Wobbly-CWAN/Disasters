@@ -16,7 +16,7 @@ namespace Disasters.Goo
         internal const double GroundAt = 71 - TowerFoot;
 
         // The look's numbers: not const, so the self-test can set them.
-        internal static double WidthLeast = 4, WidthMost = 9, LengthLeast = 14, LengthSpan = 28, ThickLeast = 0.3, ThickMost = 0.5,
+        internal static double WidthLeast = 3, WidthMost = 11, LengthLeast = 14, LengthSpan = 28, ThickLeast = 0.3, ThickMost = 0.5,
             SkirtLeast = 4, SkirtMost = 9, Lift = 0.10, LiftNoSkin = 0.25, DripSizeLeast = 1.2, DripSizeMost = 2;
 
         private const double Neck = 0.88;
@@ -29,14 +29,20 @@ namespace Disasters.Goo
             internal double Angle, Width, Length, Starts, Takes, Thick, FirstDrip, DripGap;
         }
 
-        /// <summary>The <paramref name="k"/>th streak of a tower; the times are seconds after the blow.</summary>
+        /// <summary>How far the streaks are pulled together on one side of a tower and apart on the other.</summary>
+        internal const double Bunch = 0.35;
+
+        /// <summary>The <paramref name="k"/>th streak of a tower; the times are seconds after the blow. Uneven on purpose:
+        /// each strays in its place, the whole ring is bunched to a side the seed picks, and most are narrow with a few wide.</summary>
         internal static Run Of(uint seed, int tower, int k)
         {
+            double side = new Rng(seed ^ 0xb0c4u ^ unchecked((uint)tower)).Range(0, 2 * Math.PI);
             var rng = new Rng(seed ^ 0x90e5u ^ unchecked((uint)(tower * 97 + k)));
+            double even = 2 * Math.PI * (k + rng.Range(-0.3, 0.3)) / PerTower, wide = rng.Next01();
             var run = new Run
             {
-                Angle = 2 * Math.PI * (k + rng.Range(-0.3, 0.3)) / PerTower,
-                Width = rng.Range(WidthLeast, WidthMost),
+                Angle = even + Bunch * Math.Sin(even - side),
+                Width = WidthLeast + (WidthMost - WidthLeast) * wide * wide,
             };
             // Most are short.
             double u = rng.Next01();
