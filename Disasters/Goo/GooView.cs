@@ -19,7 +19,8 @@ namespace Disasters.Goo
         private const string SplatSound = "event:/Impacts/Impacts_PieSplat";
         private const int MostBlobs = 12, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 48, TailPuffs = 30;
         private const float Gravity = 19.62f, SlickLife = 40f, SplatLife = 60f, SplatGoes = 15f, PopTime = 1f, Flung = 1f;
-        private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f), TailGreen = new Color(0.10f, 0.80f, 0.05f);
+        private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f), TailGreen = new Color(0.10f, 0.80f, 0.05f),
+            HaloGreen = new Color(0.55f, 1f, 0.35f);
 
         private sealed class Blob
         {
@@ -781,7 +782,7 @@ namespace Disasters.Goo
             {
                 var look = LookAssets.Dust ?? LookAssets.Cloud;
                 if (look == null) return;
-                _tails = new Puffs(_holder.transform, "goo tails", look, MostBlobs * TailPuffs);
+                _tails = new Puffs(_holder.transform, "goo tails", look, MostBlobs * (TailPuffs + 1));
                 _drops = new Puffs(_holder.transform, "goo drops", look, 300);
             }
             catch (Exception e) { _puffsBroken = Broke("puffs", e); }
@@ -944,15 +945,19 @@ namespace Disasters.Goo
                 foreach (var (_, one, _, width) in Near)
                 {
                     double t = _age - one.Launched;
+                    // A soft glow round the head.
+                    _tails.Add(Where(one, t), width * 2.4f, 0.30f, HaloGreen, 0);
                     for (int k = 1; k <= TailPuffs; k++)
                     {
-                        double then = t - 0.05 * k;
+                        double then = t - EruptRules.TailBack(k);
                         if (then < 0) break;
                         float share = k / (float)TailPuffs;
-                        // Never so small that the tail breaks into dots.
                         var at = Where(one, then);
+                        // Near the head never so small that the tail breaks into dots; further back it does, into beads.
                         // They fade by shrinking: at low alpha green over the sky turns pale.
-                        float size = Mathf.Max(width * (1f - share * 2f / 3f) * (1f - 0.6f * share), 0.8f * (at - Where(one, then + 0.05)).magnitude);
+                        float size = k <= 10
+                            ? Mathf.Max(width * (1f - share * 2f / 3f) * (1f - 0.6f * share), 0.8f * (at - Where(one, then + 0.05)).magnitude)
+                            : width * (float)EruptRules.TailWidth(k);
                         _tails.Add(at, size, 0.95f, TailGreen, k * 53);
                     }
                 }

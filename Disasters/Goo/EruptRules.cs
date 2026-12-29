@@ -6,7 +6,7 @@ namespace Disasters.Goo
     internal static class EruptRules
     {
         // By ChimneyShape.Kind: tower, tall stack, thin stack. Rates are a second at power 1.
-        internal static readonly double[] Gobs = { 110, 45, 22 }, Drops = { 60, 25, 12 }, Mists = { 70, 30, 14 },
+        internal static readonly double[] Gobs = { 110, 45, 22 }, Drops = { 90, 36, 16 }, Mists = { 70, 30, 14 },
             SmokeBase = { 2.8, 1.8, 1.2 }, SmokeExtra = { 6, 3, 2 }, Disc = { 13, 2.2, 1.1 }, GobSlow = { 38, 40, 30 },
             GobFast = { 62, 62, 48 }, GobCone = { 24, 10, 12 }, GobSmall = { 2.5, 1.4, 1.0 }, GobLarge = { 7, 3.5, 2.5 },
             SmokeFirst = { 34, 10, 6 }, SmokeLast = { 125, 40, 24 }, Rise = { 14, 12, 9 }, RiseMore = { 10, 8, 6 }, RiseLast = { 6, 5, 4 },
@@ -60,6 +60,13 @@ namespace Disasters.Goo
             }
             return n;
         }
+
+        /// <summary>How long ago a flying drop was where the <paramref name="k"/>th puff of its tail hangs: close together
+        /// behind the head, then ever further apart, 3.5 s for the 30th.</summary>
+        internal static double TailBack(int k) => k <= 10 ? 0.05 * k : 0.5 + 0.07 * (k - 10) + 0.004 * (k - 10) * (k - 10);
+
+        /// <summary>A far tail puff's width against the head's: past the 10th they shrink to beads.</summary>
+        internal static double TailWidth(int k) => k <= 10 ? 1 : 0.62 - 0.42 * (k - 10) / 20.0;
 
         /// <summary>Rays for the splashes on the plant's walls and the cooling towers' sides.</summary>
         internal const int SideRays = 180;

@@ -18,7 +18,7 @@ namespace Disasters.Goo
         private const float MessReach = 150f;
         private const float Gravity = 19.62f, Ground = 71f, Roof = 115.3f, BitLife = 12f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
-        private static readonly int[] Caps = { 2000, 1000, 700, 640, 120 };
+        private static readonly int[] Caps = { 2000, 1300, 700, 640, 120 };
         private static readonly Color GobGreen = new Color(0.50f, 1f, 0.32f), MistGreen = new Color(0.45f, 0.95f, 0.30f),
             SmokeDark = new Color(0.04f, 0.20f, 0.05f), SmokeMid = new Color(0.10f, 0.40f, 0.08f),
             SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f),
@@ -345,9 +345,12 @@ namespace Disasters.Goo
                 for (int n = Due(c, Drop, EruptRules.Drops[kind] * power * amount * dt); n > 0 && Live[Drop] < Caps[Drop]; n--)
                 {
                     var bit = New(c, Drop, kind, mouth);
-                    float speed = Range(25, 80) * push * (kind == (int)ChimneyShape.Kind.Thin ? 0.7f : 1f);
-                    bit.Speed = Cone(22f) * speed + wind * Range(0.6, 1.2);
-                    bit.Size = Range(0.6, 1.4);
+                    // Some go wide, so there are arcs to all sides.
+                    var way = _rng.Next01() < 0.65
+                        ? Cone(22f) * (Range(25, 80) * push * (kind == (int)ChimneyShape.Kind.Thin ? 0.7f : 1f))
+                        : Band(22f, 42f) * (Range(25, 58) * push);
+                    bit.Speed = way + wind * Range(0.6, 1.2);
+                    bit.Size = Range(1.0, 2.2);
                     bit.Life = BitLife;
                     Keep(bit);
                 }
@@ -396,9 +399,12 @@ namespace Disasters.Goo
         private static float Range(double a, double b) => (float)_rng.Range(a, b);
 
         // Within so many degrees of straight up, evenly over the cone's cap.
-        private static Vector3 Cone(float half)
+        private static Vector3 Cone(float half) => Band(0f, half);
+
+        // Between so many degrees from straight up.
+        private static Vector3 Band(float least, float most)
         {
-            float cos = Range(Math.Cos(half * Mathf.Deg2Rad), 1), sin = Mathf.Sqrt(Mathf.Max(0f, 1f - cos * cos));
+            float cos = Range(Math.Cos(most * Mathf.Deg2Rad), Math.Cos(least * Mathf.Deg2Rad)), sin = Mathf.Sqrt(Mathf.Max(0f, 1f - cos * cos));
             float a = Range(0, 2 * Math.PI);
             return new Vector3(sin * Mathf.Cos(a), cos, sin * Mathf.Sin(a));
         }
@@ -525,7 +531,7 @@ namespace Disasters.Goo
             var puffs = bit.Kind == Gob ? _gobs : _strings;
             if (puffs == null) return;
             // Far off it is drawn bigger, so the fountain reads from the city.
-            float size = Mathf.Max(bit.Size, (bit.Kind == Gob ? 0.012f : 0.005f) * d) * close * left;
+            float size = Mathf.Max(bit.Size, (bit.Kind == Gob ? 0.012f : 0.007f) * d) * close * left;
             // It shrinks away over the last 3 m of its fall.
             if (bit.Speed.y < 0f) size *= Mathf.Clamp01((bit.At.y - floor) / 3f);
             puffs.Add(bit.At, size, left, GobGreen, 0, velocity: bit.Kind == Drop ? bit.Speed : default);
