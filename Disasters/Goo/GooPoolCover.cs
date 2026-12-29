@@ -110,6 +110,7 @@ namespace Disasters.Goo
                 }
                 int detail = DetailAt(away, t.Detail);
                 if (step == t.Step && detail == t.Detail) continue;
+                if (detail == MergeRules.Fine && t.Detail != MergeRules.Fine && t.Surveyed && t.WallMark != GooWalls.Evicted) t.Reprobe = true;
                 // Its pieces' size changes: so does the outline its neighbours see.
                 if (step != t.Step && t.Surveyed) Redraw(t);
                 t.Step = step;
@@ -130,6 +131,7 @@ namespace Disasters.Goo
             _raysNow = 0;
             if (_surveying != null) Survey(_surveying);
             else Next(eyes);
+            WallFrame();
             if (_raysNow > 0)
             {
                 double ms = (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
@@ -186,7 +188,8 @@ namespace Disasters.Goo
                 var t = Slots[slot];
                 t.Cover = true;
                 t.Surveyed = false;
-                t.Site = t.PieceCount = 0;
+                t.Site = t.PieceCount = t.WallSite = 0;
+                t.Reprobe = false;
                 t.CoverDirty = false;
                 if (t.Pieces == null) t.Pieces = new BlobRules.Piece[BlobRules.MostPieces];
                 if (t.Ends == null) t.Ends = new byte[BlobRules.Sites * 5];
@@ -214,6 +217,7 @@ namespace Disasters.Goo
                 if (t.Site < BlobRules.Sites) LookAt(t, rules, t.Site);
                 else Fill(t, rules, t.Site - BlobRules.Sites);
             }
+            if (!WallProbes(t)) return;
             _surveying = null;
             GooCover.Made++;
             float sum = 0;
@@ -497,6 +501,7 @@ namespace Disasters.Goo
                 done++;
                 if ((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency >= GooCover.EmitBudgetMs) break;
             }
+            DrawWalls(done, began);
         }
 
         private static double Level(Tile t) => (double)t.Step / CoverRules.Steps;
@@ -569,13 +574,35 @@ namespace Disasters.Goo
             if (!wet) return null;
             var made = new Material(wet) { name = "Disasters cover " + which, hideFlags = HideFlags.DontUnloadUnusedAsset };
             if (made.HasProperty("_Glossiness")) made.SetFloat("_Glossiness", GooCover.Gloss[which]);
-            return CoverLooks[which] = made;
+            CoverLooks[which] = made;
+            CoverGlow();
+            return made;
+        }
+
+        // The cover's own ramp: the splats' and the chimneys' stays as it is.
+        private static Texture2D _coverShade;
+
+        /// <summary>The cover's glow as GooCover's numbers say, onto the looks there are. Nothing is redrawn.</summary>
+        internal static void CoverGlow()
+        {
+            foreach (var look in CoverLooks)
+            {
+                // The plain stand-in has no lit emission.
+                if (!look || !look.HasProperty("_EmissionMap")) continue;
+                if (!_coverShade) _coverShade = GooView.NewRamp();
+                GooView.Ramp(_coverShade, GooCover.Body, GooCover.Rim);
+                look.SetTexture("_MainTex", _coverShade);
+                look.SetTexture("_EmissionMap", _coverShade);
+                look.SetColor("_EmissionColor", GooView.WetGlow * GooCover.Glow);
+            }
         }
 
         private static void Uncover(int slot)
         {
             var t = Slots[slot];
             if (_surveying == t) _surveying = null;
+            if (_reprobe == t) _reprobe = null;
+            t.Reprobe = false;
             if (t.Surveyed) Redraw(t);
             t.Cover = t.Surveyed = t.CoverDirty = false;
             t.PieceCount = 0;
@@ -613,6 +640,7 @@ namespace Disasters.Goo
             _surveying = null;
             CoverTiles = 0;
             Array.Clear(Cursor, 0, Cursor.Length);
+            DropWalls();
             FarClear();
         }
 
@@ -678,7 +706,7 @@ namespace Disasters.Goo
             int n = _surveying != null ? 1 : 0;
             foreach (var t in Slots)
                 if (t != null && t.Used && t.Cover && t.Surveyed && t.CoverDirty) n++;
-            return n + FarPending();
+            return n + FarPending() + WallPending();
         }
     }
 }

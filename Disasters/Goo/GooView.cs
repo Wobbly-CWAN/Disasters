@@ -235,8 +235,9 @@ namespace Disasters.Goo
                 _flare = Copy(found, new Color(0f, 1f, 0.05f), new Color(0f, 2f, 0.1f));
                 if (!_wet)
                 {
-                    _shade = Ramp();
-                    _wet = Wet(found, new Color(0.04f, 0.35f, 0.04f), new Color(0.12f, 1f, 0.05f));
+                    _shade = NewRamp();
+                    Ramp(_shade, 0.36f, 1f);
+                    _wet = Wet(found, new Color(0.04f, 0.35f, 0.04f), WetGlow);
                     _strong = Wet(found, new Color(0.05f, 0.55f, 0.05f), new Color(0.04f, 1.2f, 0.08f));
                 }
             }
@@ -267,26 +268,30 @@ namespace Disasters.Goo
             return material;
         }
 
-        // Along u, from a splat's middle to its rim: a dark rich middle, a bright rim and drops, a thin dark edge at the ground.
-        private static Texture2D Ramp()
+        /// <summary>The wet goo's emission.</summary>
+        internal static readonly Color WetGlow = new Color(0.12f, 1f, 0.05f);
+
+        private const int RampWide = 64;
+
+        internal static Texture2D NewRamp() => new Texture2D(RampWide, 1, TextureFormat.RGBA32, false)
         {
-            float[] at = { 0f, 0.55f, 0.8f, 0.93f, 0.97f, 1f }, share = { 0.36f, 0.5f, 1f, 1f, 0.15f, 0.15f };
-            const int wide = 64;
-            var texture = new Texture2D(wide, 1, TextureFormat.RGBA32, false)
+            hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+        };
+
+        // Along u, from a splat's middle to its rim: a dark rich middle, a bright rim and drops, a thin dark edge at the ground.
+        internal static void Ramp(Texture2D texture, float body, float rim)
+        {
+            float[] at = { 0f, 0.55f, 0.8f, 0.93f, 0.97f, 1f }, share = { body, body + (rim - body) * 0.22f, rim, rim, 0.15f, 0.15f };
+            var pixels = new Color32[RampWide];
+            for (int i = 0, k = 0; i < RampWide; i++)
             {
-                hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
-            };
-            var pixels = new Color32[wide];
-            for (int i = 0, k = 0; i < wide; i++)
-            {
-                float u = i / (wide - 1f);
+                float u = i / (RampWide - 1f);
                 while (k < at.Length - 2 && u > at[k + 1]) k++;
-                byte grey = (byte)Mathf.RoundToInt(255f * Mathf.Lerp(share[k], share[k + 1], (u - at[k]) / (at[k + 1] - at[k])));
+                byte grey = (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(Mathf.Lerp(share[k], share[k + 1], (u - at[k]) / (at[k + 1] - at[k]))));
                 pixels[i] = new Color32(grey, grey, grey, 255);
             }
             texture.SetPixels32(pixels);
             texture.Apply(false);
-            return texture;
         }
 
         private static Material Copy(Material from, Color colour, Color glow)

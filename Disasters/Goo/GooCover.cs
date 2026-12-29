@@ -32,6 +32,10 @@ namespace Disasters.Goo
         /// every distance (owner: "we'll leave the shininess on"); it was 0.9, 0.6, 0.2 for a matt far cover.</summary>
         internal static float[] Gloss = { 0.9f, 0.9f, 0.9f };
         internal static double WetWithin = 40, MattBeyond = 56;
+        /// <summary>The cover's glow, to match the goo on the chimneys (owner: "a more emmisive bright green"): the wet goo's
+        /// emission times <see cref="Glow"/>, and the ramp's grey in the body and in the light band of the outline. The
+        /// splats' own are 1, 0.36 and 1. Call GooPool.CoverGlow after setting them.</summary>
+        internal static float Glow = 1.3f, Body = 0.65f, Rim = 1f;
         /// <summary>A frame starts no more sites once it has cast this many rays; <see cref="SlowRays"/> once a frame's looking
         /// took over <see cref="SlowLookMs"/>.</summary>
         internal static int MostRays = 120, SlowRays = 60;
@@ -105,6 +109,7 @@ namespace Disasters.Goo
             NotWanted = NoHit = Steep = Moving = Wet = RimMiss = OffPlane = Second = SecondKept = Fills = FillsKept = Nudges = NudgesKept = 0;
             Array.Clear(Pieces, 0, Pieces.Length);
             Array.Clear(Has, 0, Has.Length);
+            GooWalls.Reset();
             FarMade = FarBuilds = FarNoSlot = FarBySky = FarByTerrain = FarByMap = 0;
             FarSurveyWorst = FarBuildWorst = 0;
             RaysAFrame = MostRays;
@@ -176,7 +181,11 @@ namespace Disasters.Goo
         /// <summary>All of it gone at once. Harmless twice.</summary>
         internal static void Clear()
         {
-            if (Rules != null && Made > 0) Plugin.Write.LogInfo(Report());
+            if (Rules != null && Made > 0)
+            {
+                Plugin.Write.LogInfo(Report());
+                if (GooWalls.On) Plugin.Write.LogInfo(GooWalls.Report());
+            }
             Rules = null;
             GooPool.DropCover();
         }

@@ -83,6 +83,7 @@ namespace DisastersSelfTest
                 yield return Goo9Picture("2-out300", OnGround(away + out_ * 104f), away + high, away + out_ * 104f, away + out_ * 40f, 70f);
                 Goo9Share("share-300", away + out_ * 40f, 70f, 35, 70);
                 var padSpeck = Goo9Seen(0.195f, 0.31f);
+                yield return Goo9OldGlow("2-out300");
                 yield return Goo9Amounts("2-out300", away + out_ * 40f, 70f);
 
                 yield return Goo9Picture("3-city", City, City - out_ * 104f + high, City, City, 150f);
@@ -106,6 +107,7 @@ namespace DisastersSelfTest
                 }
                 Info($"DATA goo9cover street at {street}, open {widest:F0} m");
                 yield return Goo9Picture("4-street", street - open * 3f, street + Vector3.up * 1.9f, street + open * 14f + Vector3.up * 0.3f, street, 20f);
+                yield return Goo9OldGlow("4-street");
 
                 // Along the street with the sun in front: the wet near look and where it turns matt.
                 if (sun == Vector3.zero) sun = open;
@@ -150,6 +152,24 @@ namespace DisastersSelfTest
                 RestoreSky();
                 Teleport(Character(), home);
             }
+        }
+
+        // The same camera with the splats' own glow, which the cover had before: a pair for goo9cover-<name>.
+        private IEnumerator Goo9OldGlow(string name)
+        {
+            float glow = GooCover.Glow, body = GooCover.Body, rim = GooCover.Rim;
+            Info($"DATA goo9cover glow {name}: new {glow:F2} x emission, body {body:F2}, rim {rim:F2}; old 1.00, 0.36, 1.00");
+            GooCover.Glow = 1f;
+            GooCover.Body = 0.36f;
+            GooCover.Rim = 1f;
+            GooPool.CoverGlow();
+            yield return Wait(1f);
+            yield return PinnedShot("goo9cover-old-" + name);
+            GooCover.Glow = glow;
+            GooCover.Body = body;
+            GooCover.Rim = rim;
+            GooPool.CoverGlow();
+            yield return Wait(1f);
         }
 
         // The nearest parked road vehicle to the city that stands on the street and is seen from the open.

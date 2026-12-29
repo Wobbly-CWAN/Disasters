@@ -40,6 +40,9 @@ namespace Disasters.Goo
             /// <summary>Which of the cover's looks its mesh has: wet near a camera, matt far off.</summary>
             internal int Look;
             internal int Step, Site, Held, PieceCount;
+            // The walls' (GooPoolWalls.cs): the probes' next, the evictions seen when they ran, and owed again.
+            internal int WallSite, WallMark;
+            internal bool Reprobe;
             internal float Mid;
             internal double Far;
             internal BlobRules.Piece[] Pieces;
