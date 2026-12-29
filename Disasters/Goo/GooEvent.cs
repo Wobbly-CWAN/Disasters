@@ -192,6 +192,7 @@ namespace Disasters.Goo
                 return;
             }
             long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            GooSlow.Begin(began);
             try
             {
                 var before = Phase;
@@ -238,6 +239,8 @@ namespace Disasters.Goo
                 }
             }
             catch (Exception e) { Fail(e); }
+            GooSlow.Mark(GooSlow.Part.Step);
+            GooSlow.End(began, _age);
             Cost.Add(Cost.Slot.Goo, began);
         }
 
@@ -669,12 +672,17 @@ namespace Disasters.Goo
         internal static void Tick()
         {
             long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            GooSlow.Begin(began);
             try
             {
                 GooView.Preload();
+                GooSlow.Mark(GooSlow.Part.Preload);
                 Puddles.Frame(Time.deltaTime);
+                GooSlow.Mark(GooSlow.Part.Puddles);
+                // Marks its own two parts.
                 if (_plan != null) GooCover.Frame(_age + Mathf.Max(0f, Time.time - Time.fixedTime), _stoppedAt);
                 GooPool.Frame();
+                GooSlow.Mark(GooSlow.Part.Pool);
                 if (_plan != null)
                 {
                     GooView.Frame(_age + Mathf.Max(0f, Time.time - Time.fixedTime), _stoppedAt, InAir);
@@ -686,14 +694,21 @@ namespace Disasters.Goo
                     }
                 }
                 else GooView.Linger();
+                GooSlow.Mark(GooSlow.Part.View);
                 GooSounds.Frame(_plan != null ? InAir : null, _plan != null ? _age + Mathf.Max(0f, Time.time - Time.fixedTime) : 0,
                                 _plan?.Seed ?? 0, Time.deltaTime);
+                GooSlow.Mark(GooSlow.Part.Sounds);
                 GooBar.Frame(Time.deltaTime);
+                GooSlow.Mark(GooSlow.Part.Bar);
                 if (!Cleaning && Net.IsAuthority) GooMops.Tidy();
+                GooSlow.Mark(GooSlow.Part.Mops);
                 GooTrucks.Tick();
+                GooSlow.Mark(GooSlow.Part.Trucks);
                 GooAlarm.Tick(Time.deltaTime);
+                GooSlow.Mark(GooSlow.Part.Alarm);
             }
             catch (Exception e) { Fail(e); }
+            GooSlow.End(began, _age);
             Cost.Add(Cost.Slot.Goo, began);
         }
 
