@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using BepInEx.Logging;
 using Disasters;
 using Disasters.Goo;
 using CleanBar = Disasters.Goo.GooBar;
@@ -78,6 +79,7 @@ namespace DisastersSelfTest
                 yield return Goo23Step("8-bar", Goo23Bar(), 110f);
                 yield return Guard("goo23 split screen gone", DropJoinedPlayers(), 60f);
                 yield return Goo23Step("9-mop", Goo23Mop(), 50f);
+                yield return Goo23Step("9r-mop-real", Goo23MopReal(), 150f);
                 yield return Goo23Step("10-wall", Goo23Wall(), 40f);
                 yield return Goo23Step("11-hose", Goo23Hose(), 60f);
                 yield return Goo23Step("12-clean", Goo23Clean(), 70f);
@@ -838,6 +840,200 @@ namespace DisastersSelfTest
             Info($"DATA goo23 credit mop player={player.NetworkId} share={GooClean.Ledger.Share(player.NetworkId):F2} popups={_goo23Popups}");
             Goo23("9-mop", holds && took >= 3f && took <= 4.5f && _goo23Popups > 0,
                   $"holder is the player {holds}, gone {took:F1} s after the head first wiped, head came to {nearest:F2} m, popups {_goo23Popups}, {keepers} keepers");
+        }
+
+        // ------------------------------------------------------------------ the game's own grab
+
+        private static List<string> GooHear(out Action stop)
+        {
+            var lines = new List<string>();
+            EventHandler<LogEventArgs> hear = (_, e) => lines.Add(e.Data?.ToString() ?? "");
+            Plugin.Write.LogEvent += hear;
+            stop = () => Plugin.Write.LogEvent -= hear;
+            return lines;
+        }
+
+        private static RagdollHandJoint[] GooHands()
+        {
+            var body = Character().GetPlayerBody();
+            return new[] { body.GetLeftHand(), body.GetRightHand() };
+        }
+
+        // How far a palm is from the nearest part of a thing.
+        private static float GooPalm(RagdollHandJoint hand, GameObject thing)
+        {
+            var palm = hand.GetAnchorTransform().position;
+            float least = float.MaxValue;
+            foreach (var c in thing.GetComponentsInChildren<Collider>())
+                if (!c.isTrigger) least = Mathf.Min(least, Vector3.Distance(palm, c.bounds.ClosestPoint(palm)));
+            return least;
+        }
+
+        private static string GooHandsSay(GameObject thing) =>
+            string.Join("; ", GooHands().Select((h, i) =>
+                $"{(i == 0 ? "left" : "right")} pointing {h.IsPointing()}, grabbing {h.IsGrabbing()} " +
+                $"'{(h.GetGrabbingObject() ? h.GetGrabbingObject().name : "nothing")}', palm {GooPalm(h, thing):F2} m from it"));
+
+        // Walks towards a place with both arms out, looking further down as long as it gets nothing, until the game's own
+        // grab has what is wanted. A hand that took hold of something else lets go and tries again.
+        private IEnumerator GooReach(Func<Vector3> target, Func<bool> got, float[] pitches, Outcome held)
+        {
+            var keys = KeysOf(0);
+            keys.OneHand = false;
+            held.Ok = false;
+            float began = Time.time, letGo = 0f;
+            while (Time.time - began < 8f && !got())
+            {
+                if (GooHands().Any(h => h.IsGrabbing())) letGo = Time.time + 0.4f;
+                keys.Grab = Time.time >= letGo;
+                keys.Pitch = pitches[Mathf.Min((int)((Time.time - began) / 2f), pitches.Length - 1)];
+                var to = Goo23Flat(target() - Character().GetPlayerPosition());
+                if (to.magnitude > 0.3f) keys.Heading = GooHeading(to);
+                keys.Stick = to.magnitude > 0.6f ? 0.3f : 0f;
+                yield return null;
+            }
+            keys.Stick = 0f;
+            held.Ok = got();
+        }
+
+        private static Vector3 GooHandleAt(GooMops.Made mop)
+        {
+            var handle = mop.Object.GetComponentsInChildren<Renderer>().Where(r => r != mop.Head)
+                .OrderByDescending(r => r.bounds.size.sqrMagnitude).FirstOrDefault();
+            return handle ? handle.bounds.center : mop.Object.transform.position;
+        }
+
+        // Turned so that its handle runs one way from the head, the head at a place. Before any hand is near it.
+        private static void GooLayFlat(GooMops.Made mop, Vector3 headAt, Vector3 along)
+        {
+            var pivot = mop.Head.bounds.center;
+            var turn = Quaternion.FromToRotation((GooHandleAt(mop) - pivot).normalized, along);
+            var poses = mop.Object.GetComponentsInChildren<Rigidbody>()
+                .Select(b => (Body: b, At: pivot + turn * (b.position - pivot), Turn: turn * b.rotation)).ToList();
+            foreach (var (body, at, rotation) in poses)
+            {
+                body.transform.SetPositionAndRotation(at, rotation);
+                body.position = at;
+                body.rotation = rotation;
+                body.velocity = body.angularVelocity = Vector3.zero;
+            }
+            Physics.SyncTransforms();
+            Goo23MoveThing(mop.Object, mop.Object.transform.position + headAt - mop.Head.bounds.center);
+        }
+
+        // ------------------------------------------------------------------ 9r: taken and swung as a person does it
+
+        private IEnumerator Goo23MopReal()
+        {
+            var g = _gooGround;
+            var player = Net.LocalPlayers[0];
+            uint id = player.NetworkId;
+            var keys = KeysOf(0);
+            Goo23LetGo();
+            keys.Grab = keys.OneHand = false;
+            var lines = GooHear(out var stop);
+            var passes = new List<string>();
+            int passed = 0;
+            try
+            {
+                // The walk line crosses the handle this far from the head.
+                foreach (float far in new[] { 0.25f, 0.85f, 1.45f })
+                {
+                    keys.Grab = false;
+                    keys.Stick = 0f;
+                    keys.Pitch = 0f;
+                    Puddles.Clear();
+                    lines.Clear();
+                    var p = Goo23Road(16f, 1.2f);
+                    Goo23Keepers();
+                    if (p == null) { passes.Add($"{far}: no road puddle"); continue; }
+                    var cross = p.Place.Point - g.Way * 3f;
+                    var stand = cross - g.Way * 3.5f;
+                    Character().GetRagdollController().Wakeup(true);
+                    GooPlace(stand + g.Side * 8f + Vector3.up * 0.5f, GooHeading(g.Way));
+                    yield return Wait(1f);
+                    Func<GooMops.Made> free = () => GooMops.Mops.FirstOrDefault(m => m.Object && m.Head && GooMops.Holder(m.Object) == null);
+                    // The game's own spawn when none is left.
+                    if (free() == null) GooMops.LayAt(cross + Vector3.up * 0.2f, g.Side, 1);
+                    yield return Until(() => free() != null, 8f);
+                    var mop = free();
+                    if (mop == null) { passes.Add($"{far}: no mop"); continue; }
+                    GooLayFlat(mop, cross - g.Side * far + Vector3.up * 0.2f, g.Side);
+                    yield return Wait(1.5f);
+                    GooPlace(stand + Vector3.up * 0.5f, GooHeading(g.Way));
+                    yield return Wait(1f);
+                    Func<Vector3> at = () => mop.Head.bounds.center + Goo23Flat(GooHandleAt(mop) - mop.Head.bounds.center).normalized * far;
+                    var held = new Outcome();
+                    yield return GooReach(at, () => mop.Object && GooMops.Holder(mop.Object) != null, new[] { 50f, 50f, 70f, 85f }, held);
+                    if (!held.Ok)
+                    {
+                        passes.Add($"{far}: the game's grab did not take the mop ({GooHandsSay(mop.Object)})");
+                        continue;
+                    }
+                    var hand = GooHands().First(h => h.GetGrabbingObject() && h.GetGrabbingObject().transform.IsChildOf(mop.Object.transform));
+                    Info($"DATA goo23 9r {far}: held at pitch {keys.Pitch:F0} by '{hand.GetGrabbingObject().name}', " +
+                         $"{Vector3.Distance(hand.GetAnchorTransform().position, mop.Head.bounds.center):F2} m from the head; {GooHandsSay(mop.Object)}");
+
+                    keys.Grab = true;
+                    keys.Pitch = 0f;
+                    float began = Time.time, touched = -1f, gone = -1f;
+                    bool dropped = false;
+                    while (Time.time - began < 8f && Goo23Flat(Character().GetPlayerPosition() - p.Place.Point).magnitude > p.Body + 0.5)
+                    {
+                        keys.Heading = GooHeading(Goo23Flat(p.Place.Point - Character().GetPlayerPosition()));
+                        keys.Stick = 0.3f;
+                        if (touched < 0f && p.Amount < 1) touched = Time.time - Time.deltaTime;
+                        yield return null;
+                    }
+                    float towards = GooHeading(Goo23Flat(p.Place.Point - Character().GetPlayerPosition()));
+                    began = Time.time;
+                    float traced = 0f;
+                    var trace = new List<string>();
+                    bool shot = false;
+                    while (Time.time - began < 8f && gone < 0f && mop.Object)
+                    {
+                        float t = Time.time - began;
+                        keys.Heading = towards + ((int)(t / 0.4f) % 2 == 0 ? 40f : -40f);
+                        keys.Pitch = (int)(t / 0.7f) % 2 == 0 ? 10f : 45f;
+                        keys.Stick = 0.15f;
+                        bool holds = GooMops.Holder(mop.Object) != null;
+                        if (!holds && !dropped)
+                        {
+                            dropped = true;
+                            Info($"DATA goo23 9r {far}: the mop left the hand at {t:F1} s; {GooHandsSay(mop.Object)}");
+                        }
+                        if (Time.time >= traced)
+                        {
+                            traced = Time.time + 0.5f;
+                            var local = p.Local(mop.Head.bounds.center);
+                            trace.Add($"{local.z:F2}/{new Vector2(local.x, local.y).magnitude:F2}/" +
+                                      $"{(CleanRules.MopOn(local.x, local.y, local.z, p.Body, false) ? "on" : "off")}/{p.Amount:F2}/{(holds ? "held" : "free")}");
+                        }
+                        if (touched < 0f && p.Amount < 1) touched = Time.time - Time.deltaTime;
+                        if (!shot && t > 1.5f) { shot = true; StartCoroutine(Shot($"goo23-swing-{(int)(far * 100)}")); }
+                        if (p.Gone || p.Amount <= 0) gone = Time.time;
+                        yield return null;
+                    }
+                    keys.Stick = 0f;
+                    keys.Pitch = 0f;
+                    float took = gone >= 0f && touched >= 0f ? gone - touched : -1f;
+                    bool credited = GooClean.Ledger.Share(id) > 0;
+                    bool said = lines.Any(l => l.StartsWith($"goo mop: player {id} holds one"));
+                    Info($"DATA goo23 9r {far}: head over the plane / from the middle / MopOn / amount / held, twice a second: {string.Join(" ", trace)}");
+                    bool ok = !dropped && took >= 0f && took <= 6f && credited && said;
+                    if (ok) passed++;
+                    passes.Add($"{far}: held to the end {!dropped}, gone {took:F1} s after the first wipe, credited {credited}, logged {said}");
+                    keys.Grab = false;
+                    yield return Wait(1.5f);
+                }
+            }
+            finally
+            {
+                stop();
+                keys.Grab = false;
+                keys.Stick = keys.Pitch = 0f;
+            }
+            Goo23("9r-mop-real", passed == 3, string.Join(" | ", passes));
         }
 
         private IEnumerator Goo23Wall()
