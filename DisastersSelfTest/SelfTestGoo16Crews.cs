@@ -334,6 +334,7 @@ namespace DisastersSelfTest
                   $"gone {gone}, stands again {again.Ok} (was finished {finished}), {clean.Count} cleaned patches with {string.Join(" ", lefts.Select(l => l.ToString("F2")))} left");
         }
 
+        // A laid hose has nothing for a hand to take: a grab of it threw the player (run crews1).
         private IEnumerator Goo16Grab()
         {
             var laid = new Outcome();
@@ -343,31 +344,11 @@ namespace DisastersSelfTest
                 yield return Teleport(GooGate);
                 yield return Until(() => GooSites.Standing.Any(c => c.Laid), 60f, laid);
             }
-            var camp = GooSites.Standing.Where(c => c.Laid).OrderBy(c => (c.Point - Character().GetPlayerPosition()).sqrMagnitude).FirstOrDefault();
-            if (camp == null) { Check("goo16crews C8 a crew's hose can be taken", false, "no laid hose"); yield break; }
-            var hose = camp.Hose;
-            var side = Vector3.Cross(Vector3.up, Quaternion.Euler(0f, camp.Aim, 0f) * Vector3.forward);
-            Character().GetRagdollController().Wakeup(true);
-            var stand = GooHit(hose.transform.position + side * 1.5f);
-            if (stand.y > hose.transform.position.y + 1f) stand = hose.transform.position + side * 1.5f;
-            GooPlace(stand + Vector3.up * 0.5f, GooHeading(-side));
-            yield return Wait(3f);
-            Info($"DATA goo16crews grab: hose {hose.transform.position}, stand {stand}, player {Character().GetPlayerPosition()}");
-            Character().GetPlayerBody().GetLeftHand().ForceGrab(hose.gameObject, null, true);
-            var keys = KeysOf(0);
-            keys.OneHand = keys.Grab = true;
-            yield return Wait(1.5f);
-            Info($"DATA goo16crews grab: 1.5 s on, player {Character().GetPlayerPosition()}, hose {(hose ? hose.transform.position.ToString() : "gone")}");
-            bool held = hose && hose.IsPlayersGrabbing(), ours = held && GooSites.Ours(hose.gameObject), laidHeld = camp.Laid;
-            yield return Wait(1.5f);
-            keys.Grab = keys.OneHand = false;
-            var body = Character().GetPlayerBody();
-            foreach (var hand in new[] { body.GetLeftHand(), body.GetRightHand() })
-                if (hand.GetGrabbingObject()) hand.ForceUngrab();
-            yield return Wait(9f);
-            bool again = camp.Laid && hose && GooSites.Ours(hose.gameObject);
-            Check("goo16crews C8 a crew's hose can be taken and is laid again", held && !ours && !laidHeld && again,
-                  $"held {held}, ours while held {ours}, laid while held {laidHeld}, laid again with water {again} (site standing {GooSites.Standing.Contains(camp)}, finished {camp.Finished})");
+            var camp = GooSites.Standing.Where(c => c.Laid && c.Hose).OrderBy(c => (c.Point - Character().GetPlayerPosition()).sqrMagnitude).FirstOrDefault();
+            if (camp == null) { Check("goo16crews C8 a crew's laid hose can't be taken", false, "no laid hose"); yield break; }
+            var colliders = camp.Hose.GetComponentsInChildren<Collider>(true);
+            int on = colliders.Count(c => c.enabled), off = camp.Untouchable.Count;
+            Check("goo16crews C8 a crew's laid hose can't be taken", off > 0 && on == 0, $"{colliders.Length} colliders, {on} on, {off} turned off while laid");
         }
     }
 }

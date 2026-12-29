@@ -27,6 +27,8 @@ namespace Disasters.Goo
             internal float Aim, NextAim, RelayAt, NextWipe;
             internal GooCrew.Patch AimAt;
             internal bool Laid, HoseBroken;
+            /// <summary>The hose's colliders, off while it is laid out.</summary>
+            internal readonly List<Collider> Untouchable = new List<Collider>();
             /// <summary>Since when it has been behind everyone near; negative: it is not.</summary>
             internal float BehindSince = -1f;
         }
@@ -759,6 +761,7 @@ namespace Disasters.Goo
             if (hose.IsPlayersGrabbing())
             {
                 if (camp.Laid) body.isKinematic = false;
+                Touchable(camp);
                 camp.Laid = false;
                 camp.RelayAt = now + 5f;
                 return;
@@ -798,6 +801,14 @@ namespace Disasters.Goo
                 limit.limit = 10f;
                 joint.linearLimit = limit;
                 body.isKinematic = true;
+                // No hand takes it: a grab of a laid hose, held in its place, throws the player (run crews1: 55 m off and
+                // under the map). It is for looks and for cleaning.
+                foreach (var one in hose.GetComponentsInChildren<Collider>(true))
+                {
+                    if (!one.enabled) continue;
+                    one.enabled = false;
+                    camp.Untouchable.Add(one);
+                }
                 camp.Aim = heading;
                 camp.Nozzle = nozzle;
             }
@@ -815,6 +826,13 @@ namespace Disasters.Goo
             hose.SetWaterParticleOn(true);
             camp.Laid = true;
             Plugin.Write.LogInfo($"goo site at {camp.Point}: hose laid, nozzle {camp.Nozzle}, {far:F1} m from stowed to the patch");
+        }
+
+        private static void Touchable(Camp camp)
+        {
+            for (int i = 0; i < camp.Untouchable.Count; i++)
+                if (camp.Untouchable[i]) camp.Untouchable[i].enabled = true;
+            camp.Untouchable.Clear();
         }
 
         // The next patch with cover left that the water reaches, after the one it was on.
@@ -860,6 +878,7 @@ namespace Disasters.Goo
             var hose = camp.Hose;
             if (!hose) return;
             hose.GetComponent<Rigidbody>().isKinematic = false;
+            Touchable(camp);
             if (hose.IsPlayersGrabbing()) return;
             Stowed[_stowed++ % Stowed.Length] = (hose, Time.time + Drops);
             var joint = hose.GetComponent<ConfigurableJoint>();
