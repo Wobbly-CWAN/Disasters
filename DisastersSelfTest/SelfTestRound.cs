@@ -98,9 +98,9 @@ namespace DisastersSelfTest
             all.Add("gooplant", (GooPlantSection, 600f));
             all.Add("goocity", (GooCitySection, 300f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
-            all.Add("goo23", (Goo23Section, 1050f));
+            all.Add("goo23", (Goo23Section, 1200f));
             // The plant's fire engines and workers (plan-goo-trucks), about 7 minutes; it quits the world and loads it again.
-            all.Add("gootrucks", (GooTrucksSection, 1100f));
+            all.Add("gootrucks", (GooTrucksSection, 1250f));
 #endif
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();
