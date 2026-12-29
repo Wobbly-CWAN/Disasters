@@ -290,6 +290,10 @@ namespace Disasters.Goo
             if (Look(t, rules, hit, BlobRules.Dab, slot, (float)r, bits, far, noise) == Fail.None) GooCover.FillsKept++;
         }
 
+        // The last try's rim points with nothing or a step under them, and the way away from them (in the plane).
+        private static int _bad;
+        private static Vector3 _away;
+
         private enum Fail { None, NoHit, Steep, Moving, Wet, RimMiss, OffPlane, NotWanted }
 
         private const byte SmallKept = 20, DabKept = 21;
@@ -343,6 +347,18 @@ namespace Disasters.Goo
         {
             var failed = TryAt(t, rules, hit, kind, slot, r, bits, far, noise);
             Count(failed);
+            // At an edge or a step: once more, half a radius away from the side that had nothing under it.
+            if ((failed == Fail.RimMiss || failed == Fail.OffPlane) && _bad > 0 && _away.sqrMagnitude > 0.04f)
+            {
+                GooCover.Nudges++;
+                var n = hit.normal;
+                var from = hit.point + n * RimUp + _away.normalized * (0.5f * r);
+                if (Cast(from, -n, RimLong, out var beside) && TryAt(t, rules, beside, kind, slot, r, bits, far, noise) == Fail.None)
+                {
+                    GooCover.NudgesKept++;
+                    return Fail.None;
+                }
+            }
             // Steep too: a tree's crown or a rock's side, with ground under it.
             if (failed != Fail.RimMiss && failed != Fail.OffPlane && failed != Fail.Steep) return failed;
             if (_building == 0) _building = 1 << LayerMask.NameToLayer("Building");
@@ -374,6 +390,8 @@ namespace Disasters.Goo
         {
             var point = hit.point;
             var n = hit.normal;
+            _bad = 0;
+            _away = Vector3.zero;
             if (n.y < BlobRules.LeastUp) return Fail.Steep;
             // What can move carries no goo.
             if (hit.collider.attachedRigidbody) return Fail.Moving;
@@ -384,16 +402,30 @@ namespace Disasters.Goo
             BlobRules.Basis(n.x, n.y, n.z, out var ux, out var uy, out var uz, out var vx, out var vy, out var vz);
             int rim = BlobRules.Rim[kind];
             double turn = BlobRules.Turn(bits);
+            float tolerance = (float)BlobRules.Tolerance[kind];
+            bool missed = false;
             for (int k = 0; k < rim; k++)
             {
                 double a = turn + 2 * Math.PI * k / rim, c = Math.Cos(a) * r, s = Math.Sin(a) * r;
-                var from = point + n * RimUp + new Vector3((float)(ux * c + vx * s), (float)(uy * c + vy * s), (float)(uz * c + vz * s));
-                if (!Cast(from, -n, RimLong, out var under)) return Fail.RimMiss;
+                var out_ = new Vector3((float)(ux * c + vx * s), (float)(uy * c + vy * s), (float)(uz * c + vz * s));
+                if (!Cast(point + n * RimUp + out_, -n, RimLong, out var under))
+                {
+                    missed = true;
+                    _bad++;
+                    _away -= out_ / r;
+                    continue;
+                }
                 var at = under.point;
+                if (Mathf.Abs(Vector3.Dot(at - point, n)) > tolerance)
+                {
+                    _bad++;
+                    _away -= out_ / r;
+                }
                 Hits[3 * k + 3] = at.x;
                 Hits[3 * k + 4] = at.y;
                 Hits[3 * k + 5] = at.z;
             }
+            if (missed) return Fail.RimMiss;
             if (!BlobRules.Fit(Hits, rim + 1, BlobRules.Tolerance[kind], out var nx, out var ny, out var nz, out var px, out var py, out var pz,
                                out var off))
                 return ny < BlobRules.LeastUp ? Fail.Steep : Fail.OffPlane;

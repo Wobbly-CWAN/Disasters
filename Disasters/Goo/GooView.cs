@@ -746,20 +746,27 @@ namespace Disasters.Goo
         private static void Draw(List<Flying> flying)
         {
             MakePuffs();
+            GooSlow.Mark(GooSlow.Part.ViewPuffs);
             GooClog.Frame(_plan, _age, _stoppedAt);
+            GooSlow.Mark(GooSlow.Part.ViewClog);
             Smoke();
+            GooSlow.Mark(GooSlow.Part.ViewSmoke);
             GooErupt.Frame(_plan, _age, _stoppedAt);
+            GooSlow.Mark(GooSlow.Part.ViewErupt);
             Coughs();
             Throws();
             DrawBlobs(flying);
             DrawRings(flying);
+            GooSlow.Mark(GooSlow.Part.ViewBlobs);
             DrawSlicks();
             DrawSplats();
             Build();
             Sides();
+            GooSlow.Mark(GooSlow.Part.ViewSplats);
             int shown = GooErupt.Flush();
             shown += Flushed(_tails);
             shown += Flushed(_drops);
+            GooSlow.Mark(GooSlow.Part.ViewFlush);
             MostShown = Math.Max(MostShown, shown);
         }
 

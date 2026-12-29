@@ -43,7 +43,7 @@ namespace Disasters.Goo
         internal static int Made, Rays, NoSlot, Emits;
         internal static double LookWorst, MsSum, MsWorst;
         internal static readonly int[] Pieces = new int[BlobRules.Kinds];
-        internal static int NotWanted, NoHit, Steep, Moving, Wet, RimMiss, OffPlane, Second, SecondKept, Fills, FillsKept;
+        internal static int NotWanted, NoHit, Steep, Moving, Wet, RimMiss, OffPlane, Second, SecondKept, Fills, FillsKept, Nudges, NudgesKept;
         /// <summary>The self-test's places, the first met of each: ground found by a second look, a kerb (a big off the plane
         /// with smalls kept), a roof's edge (a big on a building whose rim missed). <see cref="Watch"/> is set by it.</summary>
         internal const int Thin = 0, Kerb = 1, Roof = 2;
@@ -63,7 +63,7 @@ namespace Disasters.Goo
             Lying = 1;
             Made = Rays = NoSlot = Emits = 0;
             LookWorst = MsSum = MsWorst = 0;
-            NotWanted = NoHit = Steep = Moving = Wet = RimMiss = OffPlane = Second = SecondKept = Fills = FillsKept = 0;
+            NotWanted = NoHit = Steep = Moving = Wet = RimMiss = OffPlane = Second = SecondKept = Fills = FillsKept = Nudges = NudgesKept = 0;
             Array.Clear(Pieces, 0, Pieces.Length);
             Array.Clear(Has, 0, Has.Length);
             FarMade = FarBuilds = FarNoSlot = FarBySky = FarByTerrain = FarByMap = 0;
@@ -129,7 +129,7 @@ namespace Disasters.Goo
         internal static string Report() =>
             FormattableString.Invariant($"goo cover: {Made} tiles made, pieces {Pieces[0]} big, {Pieces[1]} small, {Pieces[2]} dabs; {NotWanted} sites not wanted; ") +
             FormattableString.Invariant($"failed: rim miss {RimMiss}, off plane {OffPlane}, steep {Steep}, moving {Moving}, wet {Wet}, no hit {NoHit}; ") +
-            FormattableString.Invariant($"second looks {Second} tried, {SecondKept} kept; fillers {Fills} tried, {FillsKept} kept; {Rays} rays, worst looking {LookWorst:F2} ms in a frame ({RaysAFrame} rays a frame); ") +
+            FormattableString.Invariant($"second looks {Second} tried, {SecondKept} kept; fillers {Fills} tried, {FillsKept} kept; nudges {Nudges} tried, {NudgesKept} kept; {Rays} rays, worst looking {LookWorst:F2} ms in a frame ({RaysAFrame} rays a frame); ") +
             FormattableString.Invariant($"{Emits} emits, mean {(Emits > 0 ? MsSum / Emits : 0):F2} ms, worst {MsWorst:F2} ms; no slot {NoSlot}; ") +
             FormattableString.Invariant($"far: {FarMade} tiles surveyed (nodes {FarBySky} by the sky, {FarByTerrain} by the terrain, {FarByMap} by the map), ") +
             FormattableString.Invariant($"worst survey {FarSurveyWorst:F2} ms, {FarBuilds} builds, worst {FarBuildWorst:F2} ms, no slot {FarNoSlot}");
