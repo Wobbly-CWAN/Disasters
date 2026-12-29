@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.2
+## 0.3.2 (2026-12-29)
 
 - Fixed: helicopters lost their rotor when they only touched the sea or a flood's shallows, and could not take off again. Now the water has to be above the middle of the helicopter.
 - Where Disasters is off for the world, its rule that water stops engines is off too.
