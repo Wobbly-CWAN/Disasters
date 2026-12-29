@@ -106,6 +106,10 @@ The wave knocks you down and sweeps you off. You can't drown until the water has
 
 A tsunami also comes by itself now and then, about one disaster in fifteen, and that one is a City (medium) one. Tsunamis start only while no flood is under way. The wave has no sound of its own yet. From a Farm (big) one you can't run from everywhere.
 
+## Goo leak
+
+Summon "Goo leak" in the mods menu (or `goo` in the console). The power plant's own alarm sounds, its chimneys cough green, and then it spits goo downwind over the island. A green ring shows where a big drop will land. Stand too close and you turn green, or get knocked over. The goo splats on whatever it hits and soaks away after a minute. Nobody drowns in it and nothing breaks. It never comes by itself yet.
+
 ## How often they come
 
 One timer for all disasters. "How often disasters come" sets the average play time from the start of one to the start of the next; the real time is random, from about a third of it to not quite twice. When one is due, the four chance sliders decide which: a higher number comes up more often than a lower one, and they don't change how often disasters come.
@@ -213,12 +217,13 @@ For the in-game self-test, copy `local.env.example` to `local.env`, fill it in, 
 
 ## Thanks
 
-The sirens and the deep wind come from recordings that their authors shared as CC0 on Freesound. Thank you.
+The sirens, the plant's alarm and the deep wind come from recordings that their authors shared as CC0 on Freesound. Thank you.
 
 - [Tornado Warning Siren](https://freesound.org/people/qvantor/sounds/882920/) by Qvantor
 - [Air raid siren (Prague)](https://freesound.org/people/nooly/sounds/382611/) by nooly
 - [Alarm, Air Raid Siren, Test, Devonport](https://freesound.org/people/audiojacked/sounds/336640/) by audiojacked
 - [BoardwalkSurround](https://freesound.org/people/conradhughes/sounds/165512/) by conradhughes, recorded during Typhoon Samba in South Korea, 2012
+- [Alarm](https://freesound.org/people/randomwizkid/sounds/706111/) by randomwizkid
 
 ## License
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New: the goo leak. Summoned from the menu: the power plant sounds its alarm and spits green goo over the island. It splats on roads, walls, roofs and cars, turns you green, and soaks away.
+
 ## 0.3.2
 
 - Tsunamis now come by themselves, like tornados and floods. Rarely: about one disaster in fifteen. They always reach the city; the farm and the mountain stay dry. Never during a job.
