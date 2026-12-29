@@ -196,7 +196,8 @@ namespace DisastersSelfTest
                 if (controller != null && character && controller.GetPlayerCharacter()
                     && controller.GetPlayerCharacter().GetInstanceID() == character.GetInstanceID()) return player.NetworkId;
             }
-            return 0;
+            // Not 0: that is a player's ID.
+            return uint.MaxValue;
         }
 
         private static PlayerCatch.Local Caught(uint id) => PlayerCatch.Entries.TryGetValue(id, out var one) ? one : null;

@@ -753,6 +753,7 @@ namespace DisastersSelfTest
             Unpin();
             bool holds = mop.Object && GooMops.Holder(mop.Object)?.NetworkId == player.NetworkId;
             float took = gone >= 0f && touched >= 0f ? gone - touched : -1f;
+            Info($"DATA goo23 credit mop player={player.NetworkId} share={GooClean.Ledger.Share(player.NetworkId):F2} popups={_goo23Popups}");
             Goo23("9-mop", holds && took >= 3f && took <= 4.5f && _goo23Popups > 0,
                   $"holder is the player {holds}, gone {took:F1} s after the head first wiped, head came to {nearest:F2} m, popups {_goo23Popups}, {keepers} keepers");
         }
@@ -853,6 +854,7 @@ namespace DisastersSelfTest
             yield return Wait(1f);
             float took = gone >= 0f && touched >= 0f ? gone - touched : -1f;
             double credit = GooClean.Ledger.Share(player);
+            Info($"DATA goo23 credit hose player={player} share={credit:F2} popups={_goo23Popups}");
             Goo23("11-hose", took >= 1.5f && took <= 2.5f && credit > 0.5 && _goo23Popups > 0,
                   $"gone {took:F1} s after the water first counted, the player credited {credit:F2}, popups {_goo23Popups}, {keepers} keepers");
         }
