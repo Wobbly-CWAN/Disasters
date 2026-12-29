@@ -337,6 +337,7 @@ namespace Disasters.Weather
         private const float SurgeFog = 1800, FarPast = 300, FarPerMetre = 10;
         private static float _savedFog, _savedFar;
         private static bool _fogSaved;
+        internal static bool FogPushed => _fogSaved;
         private static Camera _lens;
         private static PatchGroup _underwater;
         private static MethodBase _setWater;

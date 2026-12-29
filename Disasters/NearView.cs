@@ -52,6 +52,7 @@ namespace Disasters
         private static ModCameraHook _farPlane, _before, _after;
         private static PostProcessProfile _stormProfile;
         private static bool _saved, _broken;
+        internal static bool FogPushed => _saved;
         private static float _savedEnd;
 
         internal static bool Active => _scope != null;

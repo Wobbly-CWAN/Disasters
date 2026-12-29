@@ -105,6 +105,8 @@ namespace DisastersSelfTest
             all.Add("goo15land", (Goo15LandSection, 1100f));
             // The cover on walls (plan-goo-14), five pictures; about 8 minutes.
             all.Add("goo14walls", (Goo14WallsSection, 900f));
+            // The green fog and the ground vapour (plan-goo-17), twelve pictures; about 9 minutes.
+            all.Add("goo17fog", (Goo17FogSection, 900f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
             all.Add("goo23", (Goo23Section, 1200f));
             // The plant's fire engines and workers (plan-goo-trucks), about 7 minutes; it quits the world and loads it again.
@@ -132,7 +134,7 @@ namespace DisastersSelfTest
                 // The other goo parts run without the trucks: they would stand on their road and add mops.
                 Disasters.Goo.GooTrucks.Off = name != "gootrucks" && name.StartsWith("goo");
                 // The older leak parts count and walk their own puddles: no cover under them.
-                Disasters.Goo.GooCover.On = name == "goo9cover" || name == "goo14walls" || name == "goo15land" || name == "gooplant" || !name.StartsWith("goo");
+                Disasters.Goo.GooCover.On = name == "goo9cover" || name == "goo14walls" || name == "goo15land" || name == "goo17fog" || name == "gooplant" || !name.StartsWith("goo");
 #endif
                 Info($"DATA round {name} start at {DateTime.Now:HH:mm:ss}, {began:F0} s");
                 yield return Guard(name, part.Run(), part.Limit);
