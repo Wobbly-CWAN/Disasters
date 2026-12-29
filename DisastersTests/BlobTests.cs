@@ -19,6 +19,7 @@ namespace DisastersTests
             Holds(check);
             Joined(check);
             Union(check);
+            MergeTests.Run(check);
         }
 
         // Light on the outline of a mass only: two bigs that overlap, a small inside a big, and the same pair across a border.

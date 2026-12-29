@@ -185,18 +185,20 @@ namespace Disasters.Goo
         /// other's plane.</summary>
         private const double OnePlane = 0.7, OnePlaneOff = 0.6;
         /// <summary>Pieces of the tiles round about that one mesh takes into account, at most.</summary>
-        private const int MostBeside = MostPieces * 5, MostHeld = MostPieces + MostBeside;
+        internal const int MostBeside = MostPieces * 5;
+        private const int MostHeld = MostPieces + MostBeside;
         // A tile's pieces as they are drawn, then its neighbours': radius (0 when not there), the spokes' lengths, the plane's
         // axes, the turn.
         private static readonly double[] Drawn = new double[MostHeld], Lengths = new double[MostHeld * Spokes],
             Axes = new double[MostHeld * 6], Turned = new double[MostHeld * 2];
         private static readonly int[] Near = new int[MostHeld];
-        private static readonly Piece[] Others = new Piece[MostBeside];
-        private static readonly double[] OtherRadius = new double[MostBeside];
+        internal static readonly Piece[] Others = new Piece[MostBeside];
+        internal static readonly double[] OtherRadius = new double[MostBeside];
         private static int _others;
 
         /// <summary>The shown pieces of a tile beside the one whose corner is (<paramref name="ox"/>, <paramref name="oz"/>) that
-        /// may reach into its pieces: taken into account by the next <see cref="Emit"/>, and by no later one.</summary>
+        /// may reach into its pieces: taken into account by the next <see cref="Emit"/> or <see cref="MergeRules.Emit"/>, and by no
+        /// later one.</summary>
         internal static void Beside(Piece[] pieces, int count, CoverRules rules, double level, double ox, double oz)
         {
             for (int i = 0; i < count && _others < MostBeside; i++)
@@ -210,6 +212,14 @@ namespace Disasters.Goo
                 Others[_others] = p;
                 OtherRadius[_others++] = radius;
             }
+        }
+
+        /// <summary>How many <see cref="Beside"/> took into <see cref="Others"/>; the next call starts from none.</summary>
+        internal static int TakeBeside()
+        {
+            int taken = _others;
+            _others = 0;
+            return taken;
         }
 
         // The outline of a piece as drawn, for those who look whether they are inside it.
