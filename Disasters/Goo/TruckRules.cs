@@ -17,6 +17,17 @@ namespace Disasters.Goo
         /// <see cref="NearFar"/> isn't theirs any more, and after this many seconds of that it leaves (plan-goo-6-bugs 2).</summary>
         internal static double NearGoo = 45, NearMost = 36, NearFar = 50, NearWait = 5;
 
+        /// <summary>A new engine is set upright if it stands more askew than this, so many times at most, once it has been
+        /// still so long, or has been there <see cref="SettleLongest"/>.</summary>
+        internal static double Askew = 4, Rightings = 2, SettleStill = 0.5, SettleLongest = 6;
+
+        /// <summary>0: wait; 1: set it upright; 2: it is parked.</summary>
+        internal static int Parking(double age, double stillFor, double tilt, int righted, bool mayRight)
+        {
+            if (age < 1 || stillFor < SettleStill && age < SettleLongest) return 0;
+            return tilt > Askew && righted < Rightings && mayRight ? 1 : 2;
+        }
+
         /// <summary>The k-th angle of a search from its first way: 0, 30, -30, 60, -60, ... 180 degrees.</summary>
         internal static float Offset(int k) => ((k + 1) / 2) * 30f * (k % 2 == 1 ? 1 : -1);
 

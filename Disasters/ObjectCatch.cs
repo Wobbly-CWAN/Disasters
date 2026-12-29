@@ -637,13 +637,19 @@ namespace Disasters
         /// <summary>Also for the wind; <see cref="TrafficCare"/> puts the pin back once the car is still.</summary>
         internal static void Unpin(PlayerVehicle vehicle)
         {
+            WakeUp(vehicle);
+            Hold(vehicle);
+        }
+
+        /// <summary>Its colliders on, where the game keeps them off far from players.</summary>
+        internal static void WakeUp(PlayerVehicle vehicle)
+        {
             if (_wakes)
             {
                 try { WakeColliders(vehicle); }
                 catch (TypeLoadException) { _wakes = false; }
                 catch (MissingMethodException) { _wakes = false; }
             }
-            Hold(vehicle);
         }
 
         // A mission or a shop holds it when the pin is still there a frame after our hold.

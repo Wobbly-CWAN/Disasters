@@ -31,6 +31,9 @@ namespace Disasters.Goo
             internal GooSites.Camp Site;
             /// <summary>Times it was found askew and set upright.</summary>
             internal int Righted;
+            /// <summary>When it came, since when it is still (negative: it isn't), and whether the game may pin it again.</summary>
+            internal float Born, StillSince = -1f;
+            internal bool Parked;
             internal int CrewWanted;
             /// <summary>A site's engine that was taken: nobody is staffed at it any more.</summary>
             internal bool NoCrew;
@@ -52,6 +55,9 @@ namespace Disasters.Goo
         private static int _wantPlant, _leak, _world;
         private static float _nextPlant, _nextTown, _nextTidy, _nextFollow, _nextNoPlace;
         private static RoadSpot.Search _search;
+        // Keeps the game from pinning a new engine before it has settled.
+        private static GameObject _park;
+        private static float _nextSettle;
         private static bool _searchPlant, _broken, _toldNoRoom, _toldFull;
         /// <summary>The player a town search is for, where they stood, the way they looked and why no road would do.</summary>
         private static ModPlayer _for;
@@ -126,6 +132,7 @@ namespace Disasters.Goo
                 try
                 {
                     TruckPaint.Step();
+                    Settle();
                     if (TruckPaint.Broken)
                     {
                         for (int i = Count - 1; i >= 0; i--) Remove(i);
@@ -459,6 +466,7 @@ namespace Disasters.Goo
                 }
                 truck.Object = engine;
                 truck.Vehicle = engine.GetComponent<PlayerVehicle>();
+                if (truck.Vehicle) Loose(truck);
                 Trucks.Add(truck);
                 TruckPaint.Apply(engine);
                 if (truck.Site != null)
@@ -479,6 +487,76 @@ namespace Disasters.Goo
                 GooCrew.Staff(truck);
             }
             catch (Exception e) { Break(e); }
+        }
+
+        // The game pins a vehicle with no player by it as it is, in the air too: not before it stands.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Loose(Made truck)
+        {
+            var vehicle = truck.Vehicle;
+            ObjectCatch.WakeUp(vehicle);
+            if (!_park) _park = new GameObject("Disasters goo park handle");
+            vehicle.AddNotAllowedOptimizationHandle(_park);
+            vehicle.SetIsOptimized(false);
+            truck.Born = Time.time;
+            Plugin.Write.LogInfo($"goo truck at {truck.Post}: came, pinned {vehicle.IsLockedMovement()}, {Tilt(truck):F0} degrees");
+        }
+
+        private static float Tilt(Made truck) => Vector3.Angle(truck.Object.transform.up, Vector3.up);
+
+        // Each new engine until it stands: upright again out of sight if need be, then the game's to pin.
+        private static void Settle()
+        {
+            float now = Time.time;
+            if (now < _nextSettle) return;
+            _nextSettle = now + 0.25f;
+            for (int i = 0; i < Trucks.Count; i++)
+            {
+                var truck = Trucks[i];
+                if (!truck.Object || !truck.Vehicle || truck.Parked) continue;
+                if (Used(truck))
+                {
+                    Park(truck);
+                    continue;
+                }
+                var body = truck.Object.GetComponent<Rigidbody>();
+                bool still = !body || body.velocity.magnitude < 0.2f && body.angularVelocity.magnitude < 0.2f;
+                if (!still) truck.StillSince = -1f;
+                else if (truck.StillSince < 0f) truck.StillSince = now;
+                var frame = truck.Object.transform;
+                float tilt = Tilt(truck);
+                bool mayRight = (truck.Plant || truck.Site != null) && tilt > TruckRules.Askew && GooSites.Unseen(frame.position);
+                int what = TruckRules.Parking(now - truck.Born, truck.StillSince < 0f ? 0 : now - truck.StillSince, tilt, truck.Righted, mayRight);
+                if (what == 2) Park(truck);
+                if (what != 1) continue;
+                truck.Righted++;
+                var at = truck.Post + Vector3.up * 0.3f;
+                if (body)
+                {
+                    body.velocity = body.angularVelocity = Vector3.zero;
+                    body.position = at;
+                    body.rotation = truck.Turn;
+                }
+                frame.SetPositionAndRotation(at, truck.Turn);
+                truck.Born = now - 1f;
+                truck.StillSince = -1f;
+            }
+        }
+
+        private static void Park(Made truck)
+        {
+            Unpark(truck);
+            float tilt = Tilt(truck);
+            Plugin.Write.LogInfo($"goo truck at {truck.Post}: parked {tilt:F0} degrees, " +
+                                 $"{truck.Object.transform.position.y - truck.Post.y:F2} m over its spot, righted {truck.Righted}");
+            if (tilt > 8f) Plugin.Write.LogWarning($"goo truck at {truck.Post}: stays {tilt:F0} degrees askew");
+        }
+
+        private static void Unpark(Made truck)
+        {
+            if (truck.Parked) return;
+            truck.Parked = true;
+            if (truck.Vehicle && _park) truck.Vehicle.RemoveNotAllowedOptimizationHandle(_park);
         }
 
         // Where it is, said to the player it came for.
@@ -556,6 +634,7 @@ namespace Disasters.Goo
         private static void Remove(int index)
         {
             GooCrew.Leave(Trucks[index]);
+            Unpark(Trucks[index]);
             Spawned.Remove(Trucks[index].Object);
             Trucks.RemoveAt(index);
         }
@@ -576,7 +655,7 @@ namespace Disasters.Goo
             Coming.Clear();
             _search = null;
             _wantPlant = 0;
-            _nextPlant = _nextTown = _nextTidy = _nextFollow = _nextNoPlace = 0f;
+            _nextPlant = _nextTown = _nextTidy = _nextFollow = _nextNoPlace = _nextSettle = 0f;
             _broken = _toldNoRoom = _toldFull = false;
             _for = null;
             TruckPaint.Forget();

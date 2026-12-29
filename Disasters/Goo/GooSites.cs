@@ -155,7 +155,6 @@ namespace Disasters.Goo
                     _nextGo = now + 2f;
                     Going(now);
                     Again();
-                    Level();
                 }
                 Lap(1);
                 if (_placing != null)
@@ -822,32 +821,6 @@ namespace Disasters.Goo
             for (int i = 0; i < players.Count; i++)
                 if (players[i].Position.HasValue && Vector3.Distance(players[i].Position.Value, at) <= within) return true;
             return false;
-        }
-
-        // Upright on its wheels where it was parked, out of sight: an engine that settled askew.
-        private static void Level()
-        {
-            var trucks = GooTrucks.Trucks;
-            for (int i = 0; i < trucks.Count; i++)
-            {
-                var truck = trucks[i];
-                if (!truck.Object || !truck.Plant && truck.Site == null || truck.Righted >= 3) continue;
-                var frame = truck.Object.transform;
-                float tilt = Vector3.Angle(frame.up, Vector3.up), dx = frame.position.x - truck.Post.x, dz = frame.position.z - truck.Post.z;
-                if (tilt <= 8f || dx * dx + dz * dz > 25f || GooTrucks.Used(truck) || truck.Vehicle && Candidates.Occupied(truck.Vehicle)
-                    || !Unseen(frame.position)) continue;
-                truck.Righted++;
-                var at = truck.Post + Vector3.up * 0.6f;
-                var body = truck.Object.GetComponent<Rigidbody>();
-                if (body)
-                {
-                    body.velocity = body.angularVelocity = Vector3.zero;
-                    body.position = at;
-                    body.rotation = truck.Turn;
-                }
-                frame.SetPositionAndRotation(at, truck.Turn);
-                Plugin.Write.LogInfo($"goo truck at {truck.Post}: stood {tilt:F0} degrees askew, set upright");
-            }
         }
 
         // Its clean patches, and when all are, the next ones within reach or none.

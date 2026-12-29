@@ -75,6 +75,7 @@ namespace DisastersTests
             Giving(check);
             Way(check);
             Patches(check);
+            Parks(check);
             Bar(check);
             check("N102 crew sites: a 300 m line through the city ring passes three sites within 40 m in 16 of 20 leaks", lines >= 16,
                   $"{lines} of 20; {string.Join(" ", said)}");
@@ -123,6 +124,18 @@ namespace DisastersTests
             bool idle = !SiteRules.Idle(19.9, true) && SiteRules.Idle(20, true) && !SiteRules.Idle(60, false);
             check("N106 crew sites: a big patch before a small near one, and a site nobody works at for 20 s goes unseen",
                   big && near && idle, $"big {big}, near {near}, idle {idle}");
+        }
+
+        private static void Parks(Action<string, bool, string> check)
+        {
+            var cases = new[]
+            {
+                (0.5, 0.5, 0.0, 0, true, 0), (2.0, 0.2, 0.0, 0, true, 0), (2.0, 0.5, 2.0, 0, true, 2), (2.0, 0.5, 10.0, 0, true, 1),
+                (2.0, 0.5, 10.0, 2, true, 2), (2.0, 0.5, 10.0, 0, false, 2), (6.0, 0.0, 10.0, 0, true, 1), (6.0, 0.0, 1.0, 0, false, 2),
+            };
+            var got = cases.Select(c => TruckRules.Parking(c.Item1, c.Item2, c.Item3, c.Item4, c.Item5)).ToArray();
+            check("N107 crew sites: an engine waits until it stands, is set upright twice at most and unseen only, else parks",
+                  got.SequenceEqual(cases.Select(c => c.Item6)), string.Join(" ", got));
         }
 
         private static System.Collections.Generic.List<SiteRules.Candidate> Row(int first, int many, params int[] kinds)
