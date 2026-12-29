@@ -148,10 +148,10 @@ namespace Disasters.Goo
             try
             {
                 var who = Grabber(p.Hit.From);
-                if (who != 0) return who;
+                if (who != CleanRules.NoPlayer) return who;
             }
             catch (Exception) { }
-            uint best = 0;
+            uint best = CleanRules.NoPlayer;
             float least = (float)GooPlan.CreditReach;
             foreach (var player in Net.LocalPlayers)
             {
@@ -167,13 +167,13 @@ namespace Disasters.Goo
         {
             var hose = water ? water.GetComponentInParent<FireTruckHose>() : null;
             var character = hose ? hose.GetLastGrabber() : null;
-            if (!character) return 0;
+            if (!character) return CleanRules.NoPlayer;
             foreach (var player in Net.LocalPlayers)
             {
                 var controller = ModInterop.As<PlayerController>(player.GameController);
                 if (controller != null && controller.GetPlayerCharacter() == character) return player.NetworkId;
             }
-            return 0;
+            return CleanRules.NoPlayer;
         }
 
         private static Puddle Next()
@@ -199,6 +199,7 @@ namespace Disasters.Goo
 
         internal static void End()
         {
+            Plugin.Write.LogInfo("goo leak: all clean; " + Ledger.Credits());
             foreach (var player in Net.LocalPlayers) GooEvent.Tell(player, Ledger.EndText(player.NetworkId));
             Drop();
         }

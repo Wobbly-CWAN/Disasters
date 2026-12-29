@@ -652,7 +652,8 @@ namespace DisastersTests
             for (int i = 0; i < 10000; i++)
             {
                 now += 0.1;
-                uint player = (uint)random.Next(0, 4);
+                uint player = (uint)random.Next(0, 5);
+                if (player == 4) player = CleanRules.NoPlayer;
                 double weight = Math.Min(ledger.Left, random.NextDouble() * 0.01);
                 switch (random.Next(5))
                 {
@@ -668,20 +669,20 @@ namespace DisastersTests
                         if (random.Next(50) == 0) { ledger.Add(GooPlan.CarWeight, true); added += GooPlan.CarWeight; }
                         break;
                 }
-                for (uint p = 1; p < 4; p++)
+                for (uint p = 0; p < 4; p++)
                 {
                     int n = ledger.Popup(p, now, random.Next(100) == 0);
                     never &= n >= 0;
                     popped[p] += n;
                 }
             }
-            double sum = ledger.Share(1) + ledger.Share(2) + ledger.Share(3) + ledger.Dried + ledger.Sea + ledger.Nobody;
+            double sum = ledger.Share(0) + ledger.Share(1) + ledger.Share(2) + ledger.Share(3) + ledger.Dried + ledger.Sea + ledger.Nobody;
             check("N32 shares, dried, sea and nobody's add up to what was taken",
                   Math.Abs(sum - (added - ledger.Left)) <= 1e-9 && ledger.Left >= 0 && fair && ledger.CarCreditUsed <= 4 + 1e-9,
                   $"{sum:F6} {added - ledger.Left:F6} {fair} {ledger.CarCreditUsed:F2}");
 
             bool add = never;
-            for (uint p = 1; p < 4; p++)
+            for (uint p = 0; p < 4; p++)
             {
                 popped[p] += ledger.Popup(p, now + 10, true);
                 add &= ledger.EndText(p) == GooTexts.Cleaned(popped[p]);
@@ -699,6 +700,27 @@ namespace DisastersTests
             none.Add(1, false);
             check("N34 end text: nobody helped, someone else did, you did",
                   none.EndText(1) == GooTexts.Dried && quick.EndText(2) == GooTexts.AllClean && quick.EndText(1).StartsWith("All clean! You cleaned"), "");
+
+            var first0 = new Ledger();
+            for (int i = 0; i < 10; i++) first0.Add(1, false);
+            first0.Took(0, 1, false, CleanRules.NoPlayer, 0);
+            double share0 = first0.Share(0);
+            int pop0 = first0.Popup(0, 3, false);
+            check("N37 player id 0 gets a share, a popup and the thanks",
+                  share0 == 1 && pop0 == 7 && first0.Nobody == 0 && first0.EndText(0) == GooTexts.Cleaned(7), $"{share0} {pop0} {first0.EndText(0)}");
+            first0.Took(CleanRules.NoPlayer, 1, false, CleanRules.NoPlayer, 4);
+            check("N37 nobody gives no share and no popup",
+                  first0.Share(CleanRules.NoPlayer) == 0 && first0.Popup(CleanRules.NoPlayer, 10, true) == 0 && first0.Nobody == 1
+                  && first0.Share(0) == 1, $"{first0.Nobody}");
+            first0.Took(1, 2, false, CleanRules.NoPlayer, 5);
+            int pop1 = first0.Popup(1, 8, false);
+            // 0's own car splat still counts nothing for 0, and does for the other.
+            first0.Add(2, true);
+            first0.Took(0, 1, true, 0, 9);
+            first0.Took(1, 1, true, 0, 9);
+            check("N37 two players, 0 and 1, share right",
+                  first0.Share(0) == 1 && first0.Share(1) == 3 && pop1 == 14 && first0.Popup(0, 20, true) == 0
+                  && first0.Credits().StartsWith("credited player 0 ") && first0.Credits().Contains(", player 1 "), first0.Credits());
 
             int removed = 0;
             for (int i = 0; i < 8; i++) if (CleanRules.MayRemove((i & 1) != 0, (i & 2) != 0, (i & 4) != 0)) removed += 1 + i;

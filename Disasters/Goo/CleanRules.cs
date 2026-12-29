@@ -8,6 +8,9 @@ namespace Disasters.Goo
     /// <summary>The clean-up's sums, in puddle weights (plan-goo-23 1.2). No Unity types.</summary>
     internal static class CleanRules
     {
+        /// <summary>No player's network ID: 0 is one, the host's first player's in the first world after launch.</summary>
+        internal const uint NoPlayer = uint.MaxValue;
+
         /// <summary>The weight drying takes in so many seconds; the goo laid by blobs takes <see cref="GooPlan.DryTakes"/>.</summary>
         internal static double Dry(double seconds, double laid) => seconds * laid / GooPlan.DryTakes;
 
@@ -57,12 +60,12 @@ namespace Disasters.Goo
             return one;
         }
 
-        /// <summary>Goo a player (0: nobody) took off. A car splat counts for no one who drove that car, and all of
+        /// <summary>Goo a player (<see cref="CleanRules.NoPlayer"/>: nobody) took off. A car splat counts for no one who drove that car, and all of
         /// them together for no more than <see cref="GooPlan.CarCredit"/>.</summary>
         internal void Took(uint player, double weight, bool fromCar, uint driver, double now)
         {
             Left = Math.Max(0, Left - weight);
-            if (player == 0) { Nobody += weight; return; }
+            if (player == CleanRules.NoPlayer) { Nobody += weight; return; }
             var one = Of(player);
             one.LastStep = now;
             double share = weight;
@@ -96,6 +99,16 @@ namespace Disasters.Goo
             foreach (var one in _cleaners.Values)
                 if (Percentage(one.Share) >= 1) return GooTexts.AllClean;
             return GooTexts.Dried;
+        }
+
+        /// <summary>Who was credited how much, for the log.</summary>
+        internal string Credits()
+        {
+            var each = new List<string>();
+            foreach (var one in _cleaners)
+                each.Add(FormattableString.Invariant($"player {one.Key} {Percentage(one.Value.Share)}% (weight {one.Value.Share:F2})"));
+            return (each.Count == 0 ? "no player credited" : "credited " + string.Join(", ", each))
+                   + FormattableString.Invariant($"; nobody {Nobody:F2}, dried {Dried:F2}, sea {Sea:F2}");
         }
 
         internal void Add(double weight, bool fromCar)

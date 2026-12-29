@@ -15,7 +15,8 @@ namespace Disasters.Goo
         internal bool FromCar, Parked, Gone;
         /// <summary>Amount a second while it is being cleared away, else 0.</summary>
         internal double Fading;
-        internal uint Driver;
+        /// <summary>Who drove the car that left it, else <see cref="CleanRules.NoPlayer"/>.</summary>
+        internal uint Driver = CleanRules.NoPlayer;
         /// <summary>What a hose's water hits, made in the clean-up.</summary>
         internal GameObject Wet;
         internal PuddleHit Hit;
@@ -82,7 +83,7 @@ namespace Disasters.Goo
             GooClean.Ledger.Take(took * p.Weight, sea);
         }
 
-        /// <summary>Taken off by a player (0: nobody). True when that was the last of it.</summary>
+        /// <summary>Taken off by a player (<see cref="CleanRules.NoPlayer"/>: nobody). True when that was the last of it.</summary>
         internal static bool Clean(Puddle p, double amount, uint player)
         {
             double took = Math.Min(p.Amount, amount);

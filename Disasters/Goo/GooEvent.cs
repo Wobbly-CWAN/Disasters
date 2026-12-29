@@ -347,7 +347,7 @@ namespace Disasters.Goo
             bool moving = body && !body.isKinematic;
             if (moving) place.On = body.transform;
             // Without a leak (the self-test's pictures) a splat only looks.
-            if (_plan != null && Counts(place, moving) && Puddles.Add(place, weight, false, 0) != null) return;
+            if (_plan != null && Counts(place, moving) && Puddles.Add(place, weight, false, CleanRules.NoPlayer) != null) return;
             GooView.Splat(place);
         }
 
