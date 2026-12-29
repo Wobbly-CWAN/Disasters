@@ -17,12 +17,18 @@ namespace Disasters.Goo
             BubbleR = new double[PoolRules.MostSpots];
         internal readonly double[] DropX = new double[PoolRules.MostSpots], DropZ = new double[PoolRules.MostSpots],
             DropR = new double[PoolRules.MostSpots];
+        /// <summary>Places inside the disc where the ground shows, unless another disc lies over them.</summary>
+        internal int Holes;
+        /// <summary>A hole is longer one way: its long axis is the unit vector (HoleC, HoleS), its short one HoleFlat of it.</summary>
+        internal readonly double[] HoleX = new double[PoolRules.MostHoles], HoleZ = new double[PoolRules.MostHoles],
+            HoleR = new double[PoolRules.MostHoles], HoleC = new double[PoolRules.MostHoles], HoleS = new double[PoolRules.MostHoles],
+            HoleFlat = new double[PoolRules.MostHoles];
     }
 
     /// <summary>What every rebuild of a tile works in, and the mesh it leaves. Shared: nothing is made per frame.</summary>
     internal sealed class PoolScratch
     {
-        internal const int MostVertices = 6000, MostIndices = 24000;
+        internal const int MostVertices = 14000, MostIndices = 66000;
 
         /// <summary>The field and the ground's height at the nodes, at <see cref="PoolRules.Node"/>.</summary>
         internal readonly double[] F = new double[PoolRules.Side * PoolRules.Side], G = new double[PoolRules.Side * PoolRules.Side];
@@ -50,11 +56,15 @@ namespace Disasters.Goo
         /// <summary>A splat's body radius as a share of its blob's width.</summary>
         internal const double SplatShare = 0.6;
         /// <summary>A pooled puddle's disc against its splat.</summary>
-        internal static double WideBy = 1.6;
+        internal static double WideBy = 2.2;
         internal static double Wide(double size) => size * SplatShare * WideBy;
 
+        /// <summary>The near followers that fly with every leader of a small, a normal and a big leak; one stray more.
+        /// The big one's 60 leaders with three each make 240 puddles of the 256.</summary>
+        internal static readonly int[] NearEach = { 3, 3, 2 };
+        internal const double FollowerWeight = 0.2;
         /// <summary>A leader's group weighs one, as one blob did.</summary>
-        internal static double Weight(byte kind) => kind == Leader ? 0.6 : 0.2;
+        internal static double Weight(byte kind, int nears) => kind != Leader ? FollowerWeight : nears == 0 ? 1 : 1 - FollowerWeight * (nears + 1);
 
         /// <summary>The soft disc fades from this far inside its rim to this far outside.</summary>
         internal static double Melt = 1.2;
@@ -66,9 +76,17 @@ namespace Disasters.Goo
         internal static double EdgeHigh = 0.02, DomeHigh = 0.14, StackHigh = 0.05;
         /// <summary>The rim's waves of 2, 3 and 5 lobes.</summary>
         internal static double Wobble2 = 0.10, Wobble3 = 0.07, Wobble5 = 0.05;
-        internal static double BubbleLeast = 0.18, BubbleMost = 0.38, BubbleHigh = 0.6, DropLeast = 0.15, DropMost = 0.3, DropHigh = 0.05;
-        internal static int BubblesEach = 5, DropsEach = 4;
+        /// <summary>Bubbles and drops: most are small, a few large (the share between least and most is squared).
+        /// A bubble is so high for its radius; a drop is <see cref="DropHigh"/> and so much of its radius.</summary>
+        internal static double BubbleLeast = 0.16, BubbleMost = 0.7, BubbleHigh = 0.8, DropLeast = 0.12, DropMost = 0.45, DropHigh = 0.04,
+            DropRound = 0.3;
+        internal static int BubblesEach = 6, DropsEach = 12;
         internal const int MostSpots = 12;
+        /// <summary>Holes: each of a disc's two has this chance; so far from the middle and so wide, as shares of the
+        /// radius, never narrower than <see cref="HoleLeast"/>; the goo fades over <see cref="HoleSoft"/> each side of its rim.</summary>
+        internal static double HoleChance = 0.6, HoleNear = 0.4, HoleFar = 0.68, HoleThin = 0.2, HoleWide = 0.34, HoleLeast = 0.9,
+            HoleSoft = 0.5, HoleFrom = 2.2;
+        internal const int MostHoles = 2;
 
         private const double BubbleFrom = 0.95, DropUnder = 0.2, DropShown = 0.6;
         /// <summary>A disc with no more than this left is not drawn.</summary>
@@ -76,7 +94,7 @@ namespace Disasters.Goo
 
         internal const double Tile = 16, SkirtDown = 0.25;
         /// <summary>Every blob's disc pools: the deep one reaches under 9 m, so three tiles a side.</summary>
-        internal const int MostTiles = 9, MostInTile = 12;
+        internal const int MostTiles = 9, MostInTile = 24;
         /// <summary>Field nodes a side: 33 for 32 cells of half a metre, and one ring round them.</summary>
         internal const int Side = 35;
 
@@ -128,18 +146,35 @@ namespace Disasters.Goo
                 double far = rng.Range(0.15, 0.8) * radius, a = rng.Range(0, 2 * Math.PI);
                 part.BubbleX[i] = far * Math.Cos(a);
                 part.BubbleZ[i] = far * Math.Sin(a);
-                part.BubbleR[i] = rng.Range(BubbleLeast, BubbleMost);
+                double u = rng.Next01();
+                part.BubbleR[i] = BubbleLeast + (BubbleMost - BubbleLeast) * u * u;
             }
             part.Drops = Math.Max(0, Math.Min(MostSpots, DropsEach));
             for (int i = 0; i < part.Drops; i++)
             {
-                double a = rng.Range(0, 2 * Math.PI), r = rng.Range(DropLeast, DropMost);
+                double a = rng.Range(0, 2 * Math.PI), u = rng.Next01(), r = DropLeast + (DropMost - DropLeast) * u * u;
                 double c = Math.Cos(a), s = Math.Sin(a);
                 // Never out of a mop's reach of its own puddle.
-                double far = Math.Min(radius * Rim(part, c, s) + rng.Range(0.3, 0.6), radius + 0.75 - r);
+                double far = Math.Min(radius * Rim(part, c, s) + rng.Range(0.55, 1.5), radius + 0.75 - r);
                 part.DropX[i] = far * c;
                 part.DropZ[i] = far * s;
                 part.DropR[i] = r;
+            }
+            for (int i = 0; i < MostHoles; i++)
+            {
+                // Always the same draws, so that a disc's look does not hang on the chance.
+                double chance = rng.Next01(), far = rng.Range(HoleNear, HoleFar) * radius, a = rng.Range(0, 2 * Math.PI);
+                double r = Math.Max(HoleLeast, rng.Range(HoleThin, HoleWide) * radius);
+                double lie = rng.Range(0, Math.PI), flat = rng.Range(0.5, 0.9);
+                if (chance >= HoleChance || radius < HoleFrom) continue;
+                // The middle stays goo.
+                far = Math.Max(far, r + HoleSoft + 0.1);
+                part.HoleX[part.Holes] = far * Math.Cos(a);
+                part.HoleZ[part.Holes] = far * Math.Sin(a);
+                part.HoleC[part.Holes] = Math.Cos(lie);
+                part.HoleS[part.Holes] = Math.Sin(lie);
+                part.HoleFlat[part.Holes] = flat;
+                part.HoleR[part.Holes++] = r;
             }
             return part;
         }
@@ -170,7 +205,19 @@ namespace Disasters.Goo
             if (far2 >= reach * reach) return 0;
             double far = Math.Sqrt(far2);
             double rim = far < 0.001 ? 1 : Rim(p, dx / far, dz / far);
-            return Soft(far - p.Radius * grow * rim);
+            double soft = Soft(far - p.Radius * grow * rim);
+            for (int h = 0; h < p.Holes && soft > 0; h++)
+            {
+                double hx = dx - p.HoleX[h], hz = dz - p.HoleZ[h], open = p.HoleR[h] + HoleSoft, off2 = hx * hx + hz * hz;
+                if (off2 >= open * open) continue;
+                // Across its short axis the distance counts for more.
+                double along = hx * p.HoleC[h] + hz * p.HoleS[h], across = (hz * p.HoleC[h] - hx * p.HoleS[h]) / p.HoleFlat[h];
+                double off = Math.Sqrt(along * along + across * across);
+                if (off >= open) continue;
+                double u = Math.Max(0, (off - p.HoleR[h] + HoleSoft) / (2 * HoleSoft));
+                soft *= u * u * (3 - 2 * u);
+            }
+            return soft;
         }
 
         /// <summary>The field at a world point; goo is where it is 0.5 or more.</summary>
@@ -247,16 +294,16 @@ namespace Disasters.Goo
         }
 
         private static readonly int[] RoundI = { 0, 0, 1, 1 }, RoundJ = { 0, 1, 1, 0 };
-        private static readonly double[] SixC = Six(Math.Cos), SixS = Six(Math.Sin);
+        private static readonly double[] RoundC = Round(Math.Cos), RoundS = Round(Math.Sin);
         private static readonly int[] Polygon = new int[8];
         private static readonly bool[] Crossed = new bool[8], Inside = new bool[4];
         /// <summary>No cell adds more than this.</summary>
-        private const int CellVertices = 16, CellIndices = 36, SpotVertices = 7, SpotIndices = 18;
+        private const int CellVertices = 16, CellIndices = 36, SpotSides = 8, SpotVertices = 2 * SpotSides + 1, SpotIndices = 9 * SpotSides;
 
-        private static double[] Six(Func<double, double> of)
+        private static double[] Round(Func<double, double> of)
         {
-            var all = new double[6];
-            for (int i = 0; i < 6; i++) all[i] = of(i * Math.PI / 3);
+            var all = new double[SpotSides];
+            for (int i = 0; i < SpotSides; i++) all[i] = of(i * 2 * Math.PI / SpotSides);
             return all;
         }
 
@@ -421,7 +468,7 @@ namespace Disasters.Goo
                     double f = Field(parts, count, x + ox, z + oz);
                     if (f < BubbleFrom) continue;
                     double y = GroundAt(s, x, z, cell, cells) + Top(f), r = p.BubbleR[n];
-                    Dome(s, x, z, r, y - 0.01, y - 0.01 + BubbleHigh * r, 0.5, 0.8, 1);
+                    Dome(s, x, z, r, y - 0.03, y - 0.03 + BubbleHigh * r, 0.4, 0.62, 0.88);
                 }
                 if (p.Shown < DropShown) continue;
                 for (int n = 0; n < p.Drops; n++)
@@ -430,23 +477,31 @@ namespace Disasters.Goo
                     if (x < 0 || x >= Tile || z < 0 || z >= Tile) continue;
                     if (Field(parts, count, x + ox, z + oz) >= DropUnder) continue;
                     double y = GroundAt(s, x, z, cell, cells) + 0.02;
-                    Dome(s, x, z, p.DropR[n], y, y + DropHigh, 1, 0.3, 1);
+                    Dome(s, x, z, p.DropR[n], y, y + DropHigh + DropRound * p.DropR[n], 1, 0.86, 0.4);
                 }
             }
         }
 
-        // Six points round and one on top.
-        private static void Dome(PoolScratch s, double x, double z, double r, double low, double high, double rimU, double topU, double up)
+        // A ring on the ground or the sheet, a second one most of the way up, and the top.
+        private static void Dome(PoolScratch s, double x, double z, double r, double low, double high, double rimU, double midU, double topU)
         {
             if (s.Vertices + SpotVertices > PoolScratch.MostVertices || s.Indices + SpotIndices > PoolScratch.MostIndices)
             {
                 s.Overrun = true;
                 return;
             }
-            int first = s.Vertices;
-            for (int k = 0; k < 6; k++) Vertex(s, x + r * SixC[k], low, z + r * SixS[k], SixC[k], up, SixS[k], rimU);
+            int first = s.Vertices, n = SpotSides;
+            double mid = low + 0.72 * (high - low);
+            for (int k = 0; k < n; k++) Vertex(s, x + r * RoundC[k], low, z + r * RoundS[k], RoundC[k], 0.35, RoundS[k], rimU);
+            for (int k = 0; k < n; k++) Vertex(s, x + 0.7 * r * RoundC[k], mid, z + 0.7 * r * RoundS[k], 0.7 * RoundC[k], 0.75, 0.7 * RoundS[k], midU);
             int top = Vertex(s, x, high, z, 0, 1, 0, topU);
-            for (int k = 0; k < 6; k++) Triangle(s, top, first + (k + 1) % 6, first + k);
+            for (int k = 0; k < n; k++)
+            {
+                int next = (k + 1) % n;
+                Triangle(s, first + n + k, first + next, first + k);
+                Triangle(s, first + n + k, first + n + next, first + next);
+                Triangle(s, top, first + n + next, first + n + k);
+            }
         }
     }
 }

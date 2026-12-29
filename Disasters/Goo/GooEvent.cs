@@ -45,6 +45,10 @@ namespace Disasters.Goo
         // A leader's aim, which its followers land by.
         private static readonly Vector3[] Aims = new Vector3[64];
         private static readonly bool[] Aimed = new bool[64];
+        /// <summary>Where each leader comes down, x and z.</summary>
+        private static readonly Vector2[] Lands = new Vector2[64];
+        /// <summary>Followers turned from a roof to the ground.</summary>
+        internal static int Steered { get; private set; }
 
         private static GooPlan _plan;
         private static double _age;
@@ -145,7 +149,7 @@ namespace Disasters.Goo
             _age = 0;
             _stoppedAt = double.PositiveInfinity;
             _next = _nextBurst = _turn = 0;
-            Launched = Landed = OnGround = OnWater = 0;
+            Launched = Landed = OnGround = OnWater = Steered = 0;
             InAir.Clear();
             GooHits.Clear();
             GooPool.Reset();
@@ -315,6 +319,29 @@ namespace Disasters.Goo
             float x = aim.x + (float)blob.OffX, z = aim.z + (float)blob.OffZ;
             var one = new Flying { Blob = blob, Launched = _age };
             bool hit = Physics.Raycast(new Vector3(x, Sky, z), Vector3.down, out var info, Down, Ground.Solid, QueryTriggerInteraction.Ignore);
+            if (!follows) Lands[blob.Index] = new Vector2(x, z);
+            else if (known && hit && Roof(info.point))
+            {
+                // A follower bound for a roof slides off it: the nearest ground along eight ways, its own way from
+                // its leader's landing (a stray: its aim) first, 5 m at a time.
+                var pivot = blob.Kind == PoolRules.Near ? Lands[blob.Leader] : new Vector2(aim.x, aim.z);
+                var way = new Vector2(x - pivot.x, z - pivot.y).normalized;
+                if (way == Vector2.zero) way = Vector2.up;
+                bool found = false;
+                for (int step = 1; step <= SteerSteps && !found; step++)
+                    for (int turn = 0; turn < 8 && !found; turn++)
+                    {
+                        float bend = turn * Mathf.PI / 4f, c = Mathf.Cos(bend), s = Mathf.Sin(bend);
+                        float tx = x + (way.x * c - way.y * s) * step * SteerStep, tz = z + (way.x * s + way.y * c) * step * SteerStep;
+                        if (!Physics.Raycast(new Vector3(tx, Sky, tz), Vector3.down, out var other, Down, Ground.Solid,
+                                             QueryTriggerInteraction.Ignore) || Roof(other.point)) continue;
+                        x = tx;
+                        z = tz;
+                        info = other;
+                        found = true;
+                        Steered++;
+                    }
+            }
             bool lake = Ground.Lake(x, z);
             if (lake || Weather.ModSea.Depth(x, z) > 0.5 && (!hit || info.point.y < Weather.ModSea.Surface(x, z) - 0.3))
             {
@@ -340,6 +367,12 @@ namespace Disasters.Goo
             one.Flight = GooPlan.Flight(across);
             return one;
         }
+
+        private const int SteerSteps = 6;
+        private const float SteerStep = 5f;
+
+        // High over the terrain: goo there is not a puddle.
+        private static bool Roof(Vector3 at) => Ground.Terrain(at.x, at.z, out var ground) && at.y - ground > GooPlan.HighMost;
 
         // The players in turn; null with nobody to aim at.
         private static Vector3? NextPlayer()
@@ -380,7 +413,7 @@ namespace Disasters.Goo
                 Point = one.To, Normal = Vector3.up, Travel = Vector3.down, Radius = (float)one.Blob.Size * SplatShare,
                 Seed = SplatShape.Seed(_plan.Seed, one.Blob.Index), Layer = -1,
             };
-            Puddles.Owe(place, PoolRules.Weight(one.Blob.Kind));
+            Puddles.Owe(place, PoolRules.Weight(one.Blob.Kind, _plan.Nears));
         }
 
         /// <summary>Owed goo, now that its place is loaded: laid as a landing would be, or taken off.</summary>
@@ -425,8 +458,11 @@ namespace Disasters.Goo
             var way = one.To - from;
             var travel = way.sqrMagnitude > 0.01f ? way.normalized : Vector3.down;
             uint seed = SplatShape.Seed(_plan.Seed, one.Blob.Index);
-            double weight = PoolRules.Weight(one.Blob.Kind);
-            if (!Physics.Raycast(from, travel, out var hit, way.magnitude + 3f, Sticky, QueryTriggerInteraction.Ignore) || Player(hit.collider))
+            double weight = PoolRules.Weight(one.Blob.Kind, _plan.Nears);
+            // Only a leader stops at what stands in its way (a wall, a car): its followers come down behind it, on the
+            // ground they were bound for, or a street between houses would stay dry.
+            if (one.Blob.Kind != PoolRules.Leader
+                || !Physics.Raycast(from, travel, out var hit, way.magnitude + 3f, Sticky, QueryTriggerInteraction.Ignore) || Player(hit.collider))
                 Splat(one.To, one.Normal, travel, (float)one.Blob.Size * SplatShare, null, seed, -1, weight);
             else Splat(hit.point, hit.normal, travel, (float)one.Blob.Size * SplatShare, hit.rigidbody, seed, hit.collider.gameObject.layer, weight);
 
@@ -787,7 +823,7 @@ namespace Disasters.Goo
         internal static string Debug() =>
             _plan == null ? $"goo: none{GooView.Debug()}"
             : $"goo: {Phase} age {_age:F0}, wind from the {_plan.WindFrom} {_plan.WindStrength:F2}, " +
-              $"{Launched} of {_plan.Blobs.Count} left, {InAir.Count} flying, {Puddles.List.Count(Puddles.Loaded)} puddles " +
+              $"{Launched} of {_plan.Blobs.Count} left, {Steered} steered off roofs, {InAir.Count} flying, {Puddles.List.Count(Puddles.Loaded)} puddles " +
               $"({Puddles.List.Count(p => p.Parked)} parked), {GooClean.Ledger.Percent}% gone, {GooTouch.Tracked} cars, " +
               $"{GooTouch.Budget.Left} car splats left{GooView.Debug()}";
     }

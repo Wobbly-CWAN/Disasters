@@ -65,7 +65,7 @@ namespace DisastersSelfTest
                 yield return Guard("goopool P4", GooPoolParked(), 40f);
                 Time.timeScale = 1f;
                 yield return Guard("goopool P5", GooPoolOwed(), 80f);
-                yield return Guard("goopool P6", GooPoolLeak(), 420f);
+                yield return Guard("goopool P6", GooPoolLeak(), 460f);
                 yield return Snapshot("pool c", copies);
                 GooPoolSaves(copies);
                 Check("goopool no exception from the mod or the test", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
@@ -174,10 +174,10 @@ namespace DisastersSelfTest
             // With the clock stopped no physics step unparks them.
             Time.timeScale = 0f;
             foreach (var p in five) { p.Parked = true; GooPool.Show(p, false); }
-            yield return Frames(30);
+            yield return Frames(1.5f);
             int off = GooPoolObjects();
             foreach (var p in five) { p.Parked = false; GooPool.Show(p, true); }
-            yield return Frames(30);
+            yield return Frames(1.5f);
             int back = GooPoolObjects();
             Time.timeScale = 1f;
             GooPoolSay("P4-parked", on > 0 && off == 0 && back == on, $"tile objects on {on}, parked {off}, back {back}");
@@ -241,18 +241,45 @@ namespace DisastersSelfTest
             try
             {
                 Disasters.Cost.Reset();
-                if (!GooEvent.Summon(player, GooSize.Small, 4321u)) { GooPoolSay("P6-leak", false, "no leak: " + GooEvent.LastRefusal); yield break; }
+                if (!GooEvent.Summon(player, GooSize.Normal, 4321u)) { GooPoolSay("P6-leak", false, "no leak: " + GooEvent.LastRefusal); yield break; }
                 var cleaning = new Outcome();
                 yield return Until(() => GooEvent.Cleaning, 300f, cleaning);
                 double mean = Disasters.Cost.Of(Disasters.Cost.Slot.Goo).Ms / Math.Max(1, Disasters.Cost.Of(Disasters.Cost.Slot.Goo).Calls);
                 double worst = Disasters.Cost.WorstOf(Disasters.Cost.Slot.Goo);
-                bool kinds = lines.Any(l => l.Contains("72 blobs (24 leaders, 24 near, 24 strays)"));
+                bool kinds = lines.Any(l => l.Contains("210 blobs (42 leaders, 126 near, 42 strays)"));
                 string report = lines.FirstOrDefault(l => l.StartsWith("goo pool:"));
                 Info($"DATA goopool P6 at the clean-up: {report}; {GooEvent.Debug()}");
                 GooPoolSay("P6-leak", cleaning.Ok && kinds && report != null && GooPool.Pooled > 0,
-                           $"clean-up {cleaning.Ok}, 72 blobs by kind {kinds}, {GooPool.Pooled} pooled, {Puddles.Count} puddles, " +
+                           $"clean-up {cleaning.Ok}, 210 blobs by kind {kinds}, {GooPool.Pooled} pooled, {Puddles.Count} puddles, " +
                            $"{Puddles.List.Count(p => p.Unplaced)} still owed");
                 GooPoolSay("P6-cost", mean < 1.0 && worst < 4.0, $"goo mean {mean:F3} ms, worst {worst:F2} ms (targets 1.0 and 4.0)");
+
+                // The street where the player stood through the leak: from high over it both ways, and at eye level.
+                var stood = Character().GetPlayerPosition();
+                // On the test's road when they are still near it: a player in an alley shows the cameras only roofs.
+                if (Vector3.Distance(stood, g.Road) <= 35f) stood = g.Road + g.Way * Vector3.Dot(stood - g.Road, g.Way);
+                stood = OnGround(stood);
+                int round = Puddles.List.Count(p => p.Pooled && !p.Gone && Vector3.Distance(p.Place.Point, stood) <= 40f);
+                Info($"DATA goopool P6 street: stood at {stood}, {round} pooled puddles within 40 m, " +
+                     $"{Puddles.List.Count(p => !p.Pooled && !p.Unplaced && !p.Gone && Vector3.Distance(p.Place.Point, stood) <= 40f)} splats");
+                // The two most open of eight ways from there: the cameras look along them.
+                Vector3 open = g.Way, second = -g.Way;
+                float widest = -1f, next = -1f;
+                for (int a = 0; a < 360; a += 45)
+                {
+                    var way = Quaternion.Euler(0f, a, 0f) * g.Way;
+                    float free = Physics.Raycast(stood + Vector3.up * 1.9f, way, out var wall, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                        ? wall.distance : 60f;
+                    if (free > widest) { second = open; next = widest; open = way; widest = free; }
+                    else if (free > next) { second = way; next = free; }
+                }
+                Info($"DATA goopool P6 street: open {widest:F0} m and {next:F0} m");
+                yield return GooShot("goopool-h", stood - open * 14f + Vector3.up * 26f, stood + open * 12f, 3.6f);
+                yield return GooShot("goopool-i", stood - second * 14f + Vector3.up * 26f, stood + second * 12f, 3.6f);
+                yield return GooShot("goopool-j", stood + Vector3.up * 70f - g.Way * 0.5f, stood, 3.6f);
+                yield return GooShot("goopool-k", stood + Vector3.up * 1.9f, stood + open * 14f + Vector3.up * 0.3f, 3.6f);
+                yield return GooShot("goopool-l", stood + Vector3.up * 1.9f, stood + second * 14f + Vector3.up * 0.3f, 3.6f);
+                Unpin();
 
                 // 150 m on foot, in steps, so that what was parked or owed there comes.
                 var walk = Character().GetPlayerPosition();

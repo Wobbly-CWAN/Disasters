@@ -119,10 +119,12 @@ namespace Disasters.Goo
             new Speaker(5, "west wall", -772, 100, -225),
         };
 
-        private static readonly int[] Counts = { 24, 42, 60 }, PlayerAims = { 14, 24, 34 }, TownAims = { 6, 10, 14 };
+        private static readonly int[] Counts = { 24, 42, 60 }, PlayerAims = { 16, 28, 40 }, TownAims = { 6, 10, 14 };
 
         internal readonly uint Seed;
         internal readonly GooSize Size;
+        /// <summary>The near followers of every leader.</summary>
+        internal int Nears => Followers ? PoolRules.NearEach[(int)Size] : 0;
         /// <summary>Where the wind blows to, a unit vector; how strong; and the side it comes from.</summary>
         internal readonly double WindX, WindZ;
         internal double WindStrength { get; set; }
@@ -261,25 +263,29 @@ namespace Disasters.Goo
             }
         }
 
-        // Two more with every leader, from their own stream so that the leaders stay as they were: one that lands so close
-        // that the two melt into one sheet, and one far from where the leader was aimed.
+        /// <summary>How far from its leader's aim a stray comes down.</summary>
+        internal static double StrayLeast = 25, StrayMost = 90;
+
+        // More with every leader, from their own stream so that the leaders stay as they were: near ones that land so
+        // close that they melt into one sheet with it, on different sides of it, and one far from where the leader was aimed.
         private void Follow(Rng rng)
         {
-            int leaders = _blobs.Count;
+            int leaders = _blobs.Count, nears = Nears;
             for (int i = 0; i < leaders; i++)
             {
                 var leader = _blobs[i];
-                for (byte kind = PoolRules.Near; kind <= PoolRules.Stray; kind++)
+                double turn = rng.Range(0, 2 * Math.PI);
+                for (int k = 0; k <= nears; k++)
                 {
+                    bool near = k < nears;
                     var blob = leader;
                     blob.Index = _blobs.Count;
-                    blob.Kind = kind;
+                    blob.Kind = near ? PoolRules.Near : PoolRules.Stray;
                     blob.Deep = false;
                     blob.Launch = leader.Launch + rng.Range(0.15, 0.4);
                     blob.Size = rng.Range(2.0, 2.6);
-                    bool near = kind == PoolRules.Near;
-                    double d = near ? rng.Range(0.7, 1.1) * (PoolRules.Wide(leader.Size) + PoolRules.Wide(blob.Size)) : rng.Range(60, 140);
-                    double a = rng.Range(0, 2 * Math.PI);
+                    double d = near ? rng.Range(0.7, 1.1) * (PoolRules.Wide(leader.Size) + PoolRules.Wide(blob.Size)) : rng.Range(StrayLeast, StrayMost);
+                    double a = near ? turn + (k + rng.Range(-0.3, 0.3)) * 2 * Math.PI / nears : rng.Range(0, 2 * Math.PI);
                     blob.OffX = (near ? leader.OffX : 0) + d * Math.Cos(a);
                     blob.OffZ = (near ? leader.OffZ : 0) + d * Math.Sin(a);
                     _blobs.Add(blob);
@@ -288,11 +294,14 @@ namespace Disasters.Goo
             _blobs.Sort((a, b) => a.Launch != b.Launch ? a.Launch.CompareTo(b.Launch) : a.Index.CompareTo(b.Index));
         }
 
+        /// <summary>Where most of a player's blobs come down, metres from them.</summary>
+        internal static double CloseFrom = 10, CloseTo = 40;
+
         // How far off a player's blob is aimed: a quarter within 8 m, one in nine within 4 m or so.
         private static double Close(Rng rng)
         {
             double u = rng.Next01();
-            return u < 0.08 ? rng.Range(0, 3) : u < 0.25 ? rng.Range(3, 8) : rng.Range(12, 55);
+            return u < 0.08 ? rng.Range(0, 3) : u < 0.25 ? rng.Range(3, 8) : rng.Range(CloseFrom, CloseTo);
         }
 
         private static int ByShare(double u)
