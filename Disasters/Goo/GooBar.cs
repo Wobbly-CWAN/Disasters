@@ -111,7 +111,7 @@ namespace Disasters.Goo
             var rect = Part("text", back, new Vector2(0.5f, 0f));
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
             rect.anchoredPosition = new Vector2(0f, 2f);
-            float size = Mathf.Max(10f, 0.011f * wide);
+            float size = Mathf.Max(0.011f * wide, 0.022f * canvas.rect.height);
             rect.sizeDelta = new Vector2(wide * 0.4f, size * 1.4f);
             var text = rect.gameObject.AddComponent<TextMeshProUGUI>();
             if (found)
@@ -181,7 +181,7 @@ namespace Disasters.Goo
             text.text = popped ? GooTexts.Pop(bar.Popped) : $"{GooTexts.Bar} {percent}%";
             text.color = popped ? PopGreen : Color.white;
             text.outlineColor = new Color32(0, 0, 0, 255);
-            text.outlineWidth = popped ? 0.2f : 0f;
+            text.outlineWidth = 0.22f;
             float scale = popped ? Mathf.Lerp(1.4f, 1f, since / 0.3f) : 1f;
             text.rectTransform.localScale = new Vector3(scale, scale, 1f);
             bar.Percent = percent;

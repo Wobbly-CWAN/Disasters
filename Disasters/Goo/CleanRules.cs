@@ -21,9 +21,12 @@ namespace Disasters.Goo
         /// <summary>A mop that was laid goes only when nobody holds it, is near it or sees it.</summary>
         internal static bool MayRemove(bool held, bool playerNear, bool seen) => !held && !playerNear && !seen;
 
-        /// <summary>The mop head's middle in a puddle's frame: is it on the goo?</summary>
-        internal static bool MopOn(double along, double across, double off, double body, bool wall) =>
-            along * along + across * across <= (body + 0.3) * (body + 0.3) && Math.Abs(off) - 0.45 <= (wall ? 0.6 : 0.15);
+        /// <summary>The mop head's middle against a puddle: is it on the goo? On the ground, <paramref name="a"/> and
+        /// <paramref name="b"/> are along and across the splat. On a wall they are along the wall and up: the head stays
+        /// near the floor, so anywhere under the splat counts.</summary>
+        internal static bool MopOn(double a, double b, double off, double body, bool wall) =>
+            wall ? Math.Abs(a) <= body + 0.3 && b <= body + 0.3 && b >= -(GooPlan.HighMost + 0.5) && Math.Abs(off) <= 1.05
+                 : a * a + b * b <= (body + 0.3) * (body + 0.3) && Math.Abs(off) - 0.45 <= 0.15;
 
         /// <summary>A parked puddle first, else the one farthest from the players; ties by the lowest index. -1 for none.</summary>
         internal static int NextToDry(bool[] parked, double[] farness, int count)

@@ -81,9 +81,10 @@ namespace Disasters.Goo
                 foreach (var p in Puddles.List)
                 {
                     if (!Puddles.Loaded(p)) continue;
-                    var at = p.Local(head);
+                    bool wall = p.Place.Normal.y < 0.5f;
+                    var at = wall ? OnWall(p, head) : p.Local(head);
                     double away = at.x * at.x + at.y * at.y;
-                    if (away >= least || !CleanRules.MopOn(at.x, at.y, at.z, p.Body, p.Place.Normal.y < 0.5f)) continue;
+                    if (away >= least || !CleanRules.MopOn(at.x, at.y, at.z, p.Body, wall)) continue;
                     least = away;
                     best = p;
                 }
@@ -97,6 +98,14 @@ namespace Disasters.Goo
                 // Six puffs every 1.5 s: four a second.
                 if (puff) GooView.Few(head);
             }
+        }
+
+        // Along the wall, up, and off it.
+        private static Vector3 OnWall(Puddle p, Vector3 head)
+        {
+            var from = head - p.Place.Point;
+            var side = Vector3.Cross(Vector3.up, p.Place.Normal).normalized;
+            return new Vector3(Vector3.Dot(from, side), from.y, Vector3.Dot(from, p.Place.Normal));
         }
 
         private static void Wash(float seconds)
@@ -117,7 +126,7 @@ namespace Disasters.Goo
                     }
                 if (!p.Hit || Time.time - p.Hit.WetAt >= GooPlan.WetFor) continue;
                 uint player = Sprayer(p);
-                if (Puddles.Clean(p, CleanRules.Take(CleanKind.Water, seconds, p.Weight), player)) Gone.Add(player);
+                if (Puddles.Clean(p, CleanRules.Take(CleanKind.Water, seconds, p.Weight), player) && player != CleanRules.NoPlayer) Gone.Add(player);
             }
         }
 

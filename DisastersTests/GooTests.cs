@@ -729,6 +729,10 @@ namespace DisastersTests
             check("N36 mop on: ground, wall and the body's edge",
                   CleanRules.MopOn(0, 0, 0.45, 1, false) && !CleanRules.MopOn(0, 0, 0.7, 1, false) && CleanRules.MopOn(0, 0, 1.0, 1, true)
                   && !CleanRules.MopOn(0, 0, 1.1, 1, true) && CleanRules.MopOn(1.29, 0, 0.45, 1, false) && !CleanRules.MopOn(1.31, 0, 0.45, 1, false), "");
+            check("N36 a wall splat is mopped from the floor, not from the side, above or far off",
+                  CleanRules.MopOn(0, -1.2, 0.25, 0.9, true) && !CleanRules.MopOn(1.5, -1.2, 0.25, 0.9, true)
+                  && !CleanRules.MopOn(0, 1.4, 0.25, 0.9, true) && !CleanRules.MopOn(0, -1.2, 1.2, 0.9, true)
+                  && !CleanRules.MopOn(0, -2.8, 0.25, 0.9, true), "");
         }
 
         // Drying alone, puddle by puddle, with car splats coming in at 100 s: how far at 450 s, and when it is done.
