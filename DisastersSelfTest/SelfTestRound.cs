@@ -128,7 +128,7 @@ namespace DisastersSelfTest
                 // The other goo parts run without the trucks: they would stand on their road and add mops.
                 Disasters.Goo.GooTrucks.Off = name != "gootrucks" && name.StartsWith("goo");
                 // The older leak parts count and walk their own puddles: no cover under them.
-                Disasters.Goo.GooCover.On = name == "goo9cover" || !name.StartsWith("goo");
+                Disasters.Goo.GooCover.On = name == "goo9cover" || name == "gooplant" || !name.StartsWith("goo");
 #endif
                 Info($"DATA round {name} start at {DateTime.Now:HH:mm:ss}, {began:F0} s");
                 yield return Guard(name, part.Run(), part.Limit);

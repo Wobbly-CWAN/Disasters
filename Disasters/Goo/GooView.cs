@@ -88,6 +88,17 @@ namespace Disasters.Goo
         private static readonly List<float> BurstTimes = new List<float>();
         private static int _coughed, _bursting;
         private static Puffs _tails, _drops;
+
+        // The first call of each maker and drawer has a frame of its own after Begin (all in one, the summon's frame took
+        // 36 ms). Frame 0 is the alarm's. Nothing of these shows before the first sputter.
+        private const int PuffsFrame = 1, SmokersFrame = 2, ClogFrame = 3, SmokeFrame = 9, BlobsFrame = 10, SplatsFrame = 11,
+            SoundsFrame = 12, CoverFrame = 13, EruptFrame = 14;
+        // Drawn frames since Begin.
+        private static int _warm;
+        // Goo of the last leak still lies at Begin: its splats are placed from the first frame.
+        private static bool _old;
+        internal static bool SoundsDue => _warm >= SoundsFrame;
+        internal static bool CoverDue => _warm >= CoverFrame;
         private static readonly List<(ParticleSystem System, ParticleSystem.MinMaxGradient Colour)> Stacks =
             new List<(ParticleSystem, ParticleSystem.MinMaxGradient)>();
         private static float _nextStacks;
@@ -164,7 +175,9 @@ namespace Disasters.Goo
 
         internal static void Begin(GooPlan plan)
         {
-            End(Puddles.Count > 0);
+            _old = Puddles.Count > 0;
+            End(_old);
+            _warm = 0;
             _plan = plan;
             _age = 0;
             _stoppedAt = double.PositiveInfinity;
@@ -756,25 +769,35 @@ namespace Disasters.Goo
 
         private static void Draw(List<Flying> flying)
         {
-            MakePuffs();
+            int warm = _warm;
+            if (_warm < EruptFrame) _warm++;
+            if (warm >= PuffsFrame) MakePuffs();
             GooSlow.Mark(GooSlow.Part.ViewPuffs);
-            GooClog.Frame(_plan, _age, _stoppedAt);
+            // The look for the chimneys' smoke systems goes through the whole scene.
+            if (warm == SmokersFrame) GameSmoke();
+            if (warm >= ClogFrame) GooClog.Frame(_plan, _age, _stoppedAt);
             GooSlow.Mark(GooSlow.Part.ViewClog);
             GooRuns.Frame(_plan, _age, _stoppedAt);
             GooSlow.Mark(GooSlow.Part.ViewRuns);
-            Smoke();
+            if (warm >= SmokeFrame) Smoke();
             GooSlow.Mark(GooSlow.Part.ViewSmoke);
-            GooErupt.Frame(_plan, _age, _stoppedAt);
+            if (warm >= EruptFrame) GooErupt.Frame(_plan, _age, _stoppedAt);
             GooSlow.Mark(GooSlow.Part.ViewErupt);
-            Coughs();
-            Throws();
-            DrawBlobs(flying);
-            DrawRings(flying);
+            if (warm >= BlobsFrame)
+            {
+                Coughs();
+                Throws();
+                DrawBlobs(flying);
+                DrawRings(flying);
+            }
             GooSlow.Mark(GooSlow.Part.ViewBlobs);
-            DrawSlicks();
-            DrawSplats();
-            Build();
-            Sides();
+            if (warm >= SplatsFrame || _old)
+            {
+                DrawSlicks();
+                DrawSplats();
+                Build();
+                Sides();
+            }
             GooSlow.Mark(GooSlow.Part.ViewSplats);
             int shown = GooErupt.Flush();
             shown += Flushed(_tails);

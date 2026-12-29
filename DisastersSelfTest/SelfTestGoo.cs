@@ -118,12 +118,14 @@ namespace DisastersSelfTest
             yield return GooPrepare(seed);
             Disasters.Cost.Reset();
             GooWatchStart();
+            GooSlow.Reset();
             yield return GooSummon(GooSize.Normal, "plant", seed);
             yield return GooUntil(() => GooAlarm.Voices > 0, 2f);
             Check("goo plant: the alarm plays within 2 s", GooAlarm.Voices > 0, $"{GooAlarm.Voices} channels");
             yield return GooTimeline();
             // Puddles stay, so the leak goes on into the clean-up, which goo23 looks at.
             GooLine("plant");
+            Info($"DATA goo plant {GooSlow.Report()}");
             Info($"DATA goo frames: calm {_gooCalm.DefaultIfEmpty().Average():F2} ms mean, {_gooCalm.DefaultIfEmpty().Max():F1} worst; " +
                  $"sputter {_gooBusy.DefaultIfEmpty().Average():F2} mean, {_gooBusy.DefaultIfEmpty().Max():F1} worst");
             Check("goo plant: warning, sputter, tail, and the clean-up by 140 s",

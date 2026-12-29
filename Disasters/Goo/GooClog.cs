@@ -82,7 +82,12 @@ namespace Disasters.Goo
                 {
                     _tries++;
                     _nextFind = Time.time + 1f;
-                    Find();
+                    // One skin a frame: a frame that made one is no try, and the next goes on.
+                    if (Find())
+                    {
+                        _tries--;
+                        _nextFind = 0f;
+                    }
                 }
                 float far = RenderSettings.fog ? RenderSettings.fogEndDistance + FarBeyondFog : float.MaxValue;
                 for (int c = 0; c < Skins.Length; c++)
@@ -121,8 +126,8 @@ namespace Disasters.Goo
             }
         }
 
-        // The chimneys the game's smoke systems hang on.
-        private static void Find()
+        // The chimneys the game's smoke systems hang on: true when it made one skin.
+        private static bool Find()
         {
             foreach (var system in GooView.GameSmoke())
             {
@@ -142,11 +147,12 @@ namespace Disasters.Goo
                     Mouths[c] = new Vector3((float)chimney.X, (float)chimney.Y, (float)chimney.Z);
                     Had[c] = true;
                     Made++;
-                    break;
+                    return true;
                 }
             }
-            if (Made == Skins.Length || _tries < Tries) return;
+            if (Made == Skins.Length || _tries < Tries) return false;
             Plugin.Write.LogInfo($"goo: no skin for {Missing()}: their mouths stay where the plan has them");
+            return false;
         }
 
         private static string Missing()

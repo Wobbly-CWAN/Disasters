@@ -688,7 +688,7 @@ namespace Disasters.Goo
                 Puddles.Frame(Time.deltaTime);
                 GooSlow.Mark(GooSlow.Part.Puddles);
                 // Marks its own two parts.
-                if (_plan != null) GooCover.Frame(_age + Mathf.Max(0f, Time.time - Time.fixedTime), _stoppedAt);
+                if (_plan != null && GooView.CoverDue) GooCover.Frame(_age + Mathf.Max(0f, Time.time - Time.fixedTime), _stoppedAt);
                 GooPool.Frame();
                 GooSlow.Mark(GooSlow.Part.Pool);
                 if (_plan != null)
@@ -703,8 +703,9 @@ namespace Disasters.Goo
                 }
                 else GooView.Linger();
                 GooSlow.Mark(GooSlow.Part.View);
-                GooSounds.Frame(_plan != null ? InAir : null, _plan != null ? _age + Mathf.Max(0f, Time.time - Time.fixedTime) : 0,
-                                _plan?.Seed ?? 0, Time.deltaTime);
+                if (_plan == null || GooView.SoundsDue)
+                    GooSounds.Frame(_plan != null ? InAir : null, _plan != null ? _age + Mathf.Max(0f, Time.time - Time.fixedTime) : 0,
+                                    _plan?.Seed ?? 0, Time.deltaTime);
                 GooSlow.Mark(GooSlow.Part.Sounds);
                 GooBar.Frame(Time.deltaTime);
                 GooSlow.Mark(GooSlow.Part.Bar);
