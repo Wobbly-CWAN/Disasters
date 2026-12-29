@@ -40,8 +40,8 @@ namespace DisastersTests
                 var rules = new CoverRules(seed, GooSize.Normal);
                 var again = new CoverRules(seed, GooSize.Normal);
                 int near = 0;
-                for (int cx = -35; cx <= 12; cx++)
-                    for (int cz = -28; cz <= 20; cz++)
+                for (int cx = -70; cx <= 24; cx++)
+                    for (int cz = -56; cz <= 40; cz++)
                     {
                         if (!SiteRules.At(rules, seed, cx, cz, out var site)) continue;
                         double d = site.Far;
@@ -49,17 +49,17 @@ namespace DisastersTests
                             if (d >= rings[r].From && d < rings[r].To) count[r]++;
                         all++;
                         kinds[site.Kind]++;
-                        if (!(rules.Field(site.X, site.Z, 1) >= 0.5) || site.X < cx * 64 || site.X > cx * 64 + 64 || site.Z < cz * 64 || site.Z > cz * 64 + 64) off++;
+                        if (!(rules.Field(site.X, site.Z, 1) >= 0.5) || site.X < cx * SiteRules.Cell || site.X > (cx + 1) * SiteRules.Cell || site.Z < cz * SiteRules.Cell || site.Z > (cz + 1) * SiteRules.Cell) off++;
                         if (!SiteRules.At(again, seed, cx, cz, out var same) || same.X != site.X || same.Z != site.Z || same.Kind != site.Kind
                             || same.Workers != site.Workers) differ++;
                         if (site.Kind == SiteRules.Mops && (site.Workers < 2 || site.Workers > 4)) odd++;
                         if (site.Kind == SiteRules.Engine && site.Workers != 0 || site.Kind == SiteRules.Both && site.Workers != 2) engineWorkers++;
                         // The line runs east and west 460 m along z from the plant.
                         double along = Math.Max(0, Math.Abs(site.X - GooPlan.PlantX) - 150), aside = site.Z - (GooPlan.PlantZ + 460);
-                        if (along * along + aside * aside <= 80 * 80) near++;
+                        if (along * along + aside * aside <= 40 * 40) near++;
                     }
                 said.Add(near);
-                if (near >= 2) lines++;
+                if (near >= 3) lines++;
             }
             var density = Enumerable.Range(0, 3)
                 .Select(r => count[r] / 20.0 / (Math.PI * (rings[r].To * rings[r].To - rings[r].From * rings[r].From) / 1e6)).ToArray();
@@ -67,14 +67,15 @@ namespace DisastersTests
                   && count[2] / 20.0 >= 25, $"{density[0]:F0}, {density[1]:F0}, {density[2]:F0} per km2; {count[2] / 20.0:F1} in the far ring");
             var share = kinds.Select(k => 100.0 * k / Math.Max(1, all)).ToArray();
             check("N99 crew sites: on goo in their cell, the same seed the same, kinds 40 / 30 / 30, two to four moppers",
-                  off == 0 && differ == 0 && odd == 0 && engineWorkers == 0 && all >= 2000 && Math.Abs(share[0] - 40) <= 6
+                  off == 0 && differ == 0 && odd == 0 && engineWorkers == 0 && all >= 8000 && Math.Abs(share[0] - 40) <= 6
                   && Math.Abs(share[1] - 30) <= 6 && Math.Abs(share[2] - 30) <= 6,
                   $"{all} sites, off {off}, differ {differ}, {share[0]:F1} / {share[1]:F1} / {share[2]:F1}");
 
             Chosen(check);
             Giving(check);
+            Way(check);
             Bar(check);
-            check("N102 crew sites: a 300 m line through the city ring passes two sites in 18 of 20 leaks", lines >= 18,
+            check("N102 crew sites: a 300 m line through the city ring passes three sites within 40 m in 16 of 20 leaks", lines >= 16,
                   $"{lines} of 20; {string.Join(" ", said)}");
         }
 
@@ -82,23 +83,37 @@ namespace DisastersTests
         {
             // Walking east: what is west of the player is behind.
             bool behind = SiteRules.Behind(-100, 20, 1, 0) && !SiteRules.Behind(100, 20, 1, 0) && !SiteRules.Behind(-100, 0, 0, 0);
-            bool far = SiteRules.GivesUp(false, 151, 0) && !SiteRules.GivesUp(false, 149, 0) && !SiteRules.GivesUp(true, 400, 60);
-            bool back = SiteRules.GivesUp(false, 111, 5) && !SiteRules.GivesUp(false, 111, 4.9) && !SiteRules.GivesUp(false, 109, 60)
+            bool far = SiteRules.GivesUp(false, 181, 0) && !SiteRules.GivesUp(false, 179, 0) && !SiteRules.GivesUp(true, 400, 60);
+            bool back = SiteRules.GivesUp(false, 81, 3) && !SiteRules.GivesUp(false, 81, 2.9) && !SiteRules.GivesUp(false, 79, 60)
                         && !SiteRules.GivesUp(true, 120, 60);
-            bool wanted = SiteRules.Wanted(130, false) && !SiteRules.Wanted(130, true) && SiteRules.Wanted(100, true) && !SiteRules.Wanted(151, false);
-            check("N103 crew sites: unseen ones give up past 150 m, or past 110 m once behind for 5 s; seen ones never, and none is taken that would",
+            bool wanted = SiteRules.Wanted(130, false) && !SiteRules.Wanted(100, true) && !SiteRules.Wanted(181, false);
+            check("N103 crew sites: unseen ones give up past 180 m, or past 80 m once behind for 3 s; seen ones never, and none is taken behind a walker",
                   behind && far && back && wanted, $"behind {behind}, far {far}, back {back}, wanted {wanted}");
             bool cone = SiteRules.Ahead(100, 0, 1, 0) && SiteRules.Ahead(52, 85, 1, 0) && !SiteRules.Ahead(48, 88, 1, 0) && !SiteRules.Ahead(-100, 0, 1, 0)
                         && !SiteRules.Ahead(59, 0, 1, 0) && !SiteRules.Ahead(141, 0, 1, 0) && !SiteRules.Ahead(100, 0, 0, 0);
             var row = Row(0, 4, SiteRules.Mops);
             // The row is given farthest first: its first is the farthest, Cx 3.
             var farthest = row[0];
-            farthest.Ahead = true;
+            farthest.Rank = 1;
             row[0] = farthest;
             var into = new System.Collections.Generic.List<SiteRules.Site>();
             SiteRules.Choose(new[] { row }, 0, 0, 0, into);
             check("N104 crew sites: one within 60 degrees ahead, 60 to 140 m, is taken first",
                   cone && into.Count > 1 && into[0].Cx == 3 && into[1].Cx == 0, $"cone {cone}, first {(into.Count > 0 ? into[0].Cx : -1)}");
+        }
+
+        private static void Way(Action<string, bool, string> check)
+        {
+            bool ranks = SiteRules.Rank(100, 0, 1, 0) == 0 && SiteRules.Rank(100, 30, 1, 0) == 0 && SiteRules.Rank(100, 31, 1, 0) == 1
+                         && SiteRules.Rank(165, 0, 1, 0) == 0 && SiteRules.Rank(171, 0, 1, 0) == 2 && SiteRules.Rank(49, 0, 1, 0) == 2
+                         && SiteRules.Rank(-100, 0, 1, 0) == 2 && SiteRules.Rank(100, 0, 0, 0) == 2;
+            var row = new System.Collections.Generic.List<SiteRules.Candidate>();
+            foreach (var (cx, rank, away) in new[] { (2, 2, 20.0), (1, 1, 70.0), (0, 0, 160.0) })
+                row.Add(new SiteRules.Candidate { Site = new SiteRules.Site { Cx = cx, Kind = SiteRules.Mops, Workers = 2 }, Rank = rank, Away = away });
+            var into = new System.Collections.Generic.List<SiteRules.Site>();
+            SiteRules.Choose(new[] { row }, 0, 0, 0, into);
+            check("N105 crew sites: on the way before ahead before the rest", ranks && into.Select(s => s.Cx).SequenceEqual(new[] { 0, 1, 2 }),
+                  $"ranks {ranks}, order {string.Join(" ", into.Select(s => s.Cx))}");
         }
 
         private static System.Collections.Generic.List<SiteRules.Candidate> Row(int first, int many, params int[] kinds)
@@ -110,6 +125,7 @@ namespace DisastersTests
                 {
                     Site = new SiteRules.Site { Cx = first + i, Kind = kinds[i % kinds.Length], Workers = kinds[i % kinds.Length] == SiteRules.Engine ? 0 : 2 },
                     Away = 60 + i,
+                    Rank = 2,
                 });
             return row;
         }

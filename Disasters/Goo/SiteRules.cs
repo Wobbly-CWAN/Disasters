@@ -11,7 +11,7 @@ namespace Disasters.Goo
         internal static bool On = true;
 
         /// <summary>The island is cut in cells this wide, a site at most in each.</summary>
-        internal const double Cell = 64;
+        internal const double Cell = 32;
         internal const int Mops = 0, Engine = 1, Both = 2;
 
         /// <summary>The chance of a site in a cell at the plant and far out; in between it falls as the goo does.</summary>
@@ -19,16 +19,22 @@ namespace Disasters.Goo
 
         /// <summary>A site is made between these from the nearest camera; unseen past <see cref="ShowFar"/>; gone past
         /// <see cref="HideFar"/> from everyone.</summary>
-        internal static double ShowLeast = 60, ShowReach = 210, ShowFar = 140, HideFar = 260;
+        internal static double ShowLeast = 60, ShowReach = 190, ShowFar = 140, HideFar = 260;
         /// <summary>An unseen site gives up its place this far from every player, or this far behind them once they have moved
         /// away from it for so long; new ones are taken ahead of a walker first.</summary>
-        internal static double GiveFar = 150, GiveBehind = 110, BehindSeconds = 5, AheadLeast = 60, AheadMost = 140;
+        internal static double GiveFar = 180, GiveBehind = 80, BehindSeconds = 3, AheadLeast = 60, AheadMost = 140;
+        /// <summary>A walker's way: sites this far along it and no more than so far to a side come first; a site is kept out
+        /// of the view from so far ahead of them too; standing this long, they have no way.</summary>
+        internal static double WayLeast = 50, WayMost = 170, WayAside = 30, Lead = 10, StillSeconds = 3;
+        /// <summary>A look round the cells takes so many of them a frame at most, and this long.</summary>
+        internal static double ScanMs = 0.15;
+        internal static int ScanCells = 8;
         /// <summary>No engine of ours this near a new site, and no other site this near.</summary>
         internal static double EngineApart = 60, SiteApart = 40;
         /// <summary>For the whole PC.</summary>
         internal static int SiteEngines = 3, SiteMost = 6, SiteWorkers = 14;
         /// <summary>Road spots tried a frame.</summary>
-        internal static int SiteChecks = 20;
+        internal static int SiteChecks = 6;
         /// <summary>Of a cover piece's byte, a half second: a worker's mop, and a crew's hose.</summary>
         internal static int MopAmount = 4, HoseAmount = 8;
         /// <summary>Wipes that draw the cover again, a second, for all crews.</summary>
@@ -89,24 +95,32 @@ namespace Disasters.Goo
             return d >= AheadLeast && d <= AheadMost && dx * wx + dz * wz >= 0.5 * d;
         }
 
+        /// <summary>0 on the walker's way, 1 else ahead of them, 2 the rest.</summary>
+        internal static int Rank(double dx, double dz, double wx, double wz)
+        {
+            double along = dx * wx + dz * wz;
+            if ((wx != 0 || wz != 0) && along >= WayLeast && along <= WayMost && Math.Abs(dx * wz - dz * wx) <= WayAside) return 0;
+            return Ahead(dx, dz, wx, wz) ? 1 : 2;
+        }
+
         /// <summary><paramref name="nearest"/>: from the nearest player; <paramref name="behindFor"/>: seconds it has been behind
         /// all who are within <see cref="GiveFar"/>. Never while a camera sees it.</summary>
         internal static bool GivesUp(bool seen, double nearest, double behindFor) =>
             !seen && (nearest > GiveFar || nearest > GiveBehind && behindFor >= BehindSeconds);
 
-        /// <summary>A candidate that would not be given up at once.</summary>
-        internal static bool Wanted(double nearest, bool behind) => nearest <= GiveFar && !(behind && nearest > GiveBehind);
+        /// <summary>A candidate that would not be given up at once; none starts behind someone who moves.</summary>
+        internal static bool Wanted(double nearest, bool behind) => nearest <= GiveFar && !behind;
 
         internal struct Candidate
         {
-            internal bool Ahead;
+            internal int Rank;
             internal Site Site;
             /// <summary>From that player's camera.</summary>
             internal double Away;
         }
 
         private static readonly Comparison<Candidate> Nearest = (a, b) =>
-            a.Ahead != b.Ahead ? a.Ahead ? -1 : 1 : a.Away.CompareTo(b.Away);
+            a.Rank != b.Rank ? a.Rank.CompareTo(b.Rank) : a.Away.CompareTo(b.Away);
 
         /// <summary>Which candidates to stand, in order: each player's nearest first, dealt out in turn, while the caps hold
         /// with what stands already. The lists are sorted in place.</summary>

@@ -31,11 +31,14 @@ namespace Disasters.Goo
             internal readonly List<Collider> Untouchable = new List<Collider>();
             /// <summary>Since when it has been behind everyone near; negative: it is not.</summary>
             internal float BehindSince = -1f;
+            /// <summary>Its engine came in view and was taken back.</summary>
+            internal bool Withdrawn;
         }
 
         // The players' places and the way each last moved (none: zero), looked at once a second.
         private const int Walkers = 8;
         private static readonly Vector3[] At = new Vector3[Walkers], Way = new Vector3[Walkers];
+        private static readonly int[] Still = new int[Walkers];
         private static int _walkers;
         private static float _nextWalk;
 
@@ -58,13 +61,20 @@ namespace Disasters.Goo
         private static readonly (FireTruckHose Hose, float Until)[] Stowed = new (FireTruckHose, float)[8];
         private static int _stowed;
         private static readonly Dictionary<long, Cleaned> Cells = new Dictionary<long, Cleaned>();
-        private static readonly Dictionary<long, (bool Has, SiteRules.Site Site)> Known = new Dictionary<long, (bool, SiteRules.Site)>();
+        // Ground: 0 not asked, 1 found there, 2 none.
+        private static readonly Dictionary<long, (bool Has, SiteRules.Site Site, byte Ground, Vector3 At)> Known =
+            new Dictionary<long, (bool, SiteRules.Site, byte, Vector3)>();
         private static readonly List<List<SiteRules.Candidate>> Seen = new List<List<SiteRules.Candidate>>();
         private static readonly List<List<SiteRules.Candidate>> PerCamera = new List<List<SiteRules.Candidate>>();
         private static readonly List<SiteRules.Site> Picks = new List<SiteRules.Site>();
         private static readonly List<(Vector3 At, float R)> Pieces = new List<(Vector3, float)>();
         private static readonly List<Vector3> Eyes = new List<Vector3>();
         private static readonly Func<Vector3, bool> Allowed = SiteAllowed;
+        // The look round the cells, a few a frame: the cameras it is for, which one, and the cell it is at.
+        private static readonly List<Vector3> ScanEyes = new List<Vector3>();
+        private static bool _scanning;
+        private static int _scanEye, _cx, _cz, _cx0, _cz0, _cx1, _cz1;
+        private static int _ticks;
 
         private static CoverRules _rules;
         private static Camp _placing;
@@ -77,7 +87,15 @@ namespace Disasters.Goo
         private static bool _broken, _phase, _saidLights, _spawning;
 
         // For the log and the self-test.
-        internal static int Made, MadeInView, Wipes, Redraws;
+        internal static int Made, MadeInView, Wipes, Redraws, CameInView;
+        /// <summary>The first tick since the rules came, which the rest of the numbers leave out; and of the ticks without a
+        /// spawn, those over 0.3 and 1 ms.</summary>
+        internal static double FirstMs;
+        internal static int Over03, Over1;
+        internal static int Ticks => _ticks;
+        /// <summary>Why cells were passed over, in the scan's order; the last: picks that were in view.</summary>
+        internal static readonly int[] Refused = new int[8];
+        private static readonly string[] Why = { "no site", "not reached", "ground", "cover", "band", "apart", "unwanted", "in view" };
         internal static double WorstMs, WorstSpawnMs;
         /// <summary>Where the slowest tick's time went.</summary>
         internal static string Slowest = "";
@@ -110,8 +128,11 @@ namespace Disasters.Goo
                 {
                     Close();
                     _rules = rules;
-                    Made = MadeInView = Wipes = Redraws = 0;
-                    WorstMs = WorstSpawnMs = _slowest = 0;
+                    Made = MadeInView = Wipes = Redraws = CameInView = 0;
+                    WorstMs = WorstSpawnMs = _slowest = FirstMs = 0;
+                    _ticks = Over03 = Over1 = 0;
+                    _scanning = false;
+                    Array.Clear(Refused, 0, Refused.Length);
                     Slowest = "";
                     _nextGo = _nextSeek = _nextSound = _nextFlash = _window = _nextMake = _nextWalk = 0f;
                     _walkers = 0;
@@ -140,10 +161,9 @@ namespace Disasters.Goo
                     Place(now);
                     Lap(2);
                 }
-                else if (now >= _nextSeek)
+                else if (_scanning || now >= _nextSeek)
                 {
-                    _nextSeek = now + 1f;
-                    Seek(now);
+                    Scan(now);
                     Lap(3);
                 }
                 for (int i = 0; i < Standing.Count; i++)
@@ -156,6 +176,14 @@ namespace Disasters.Goo
                 if (now >= _nextFlash) Lights(now);
                 Lap(7);
                 double ms = (_mark - began) * 1000.0 / Stopwatch.Frequency;
+                // The first pays the compiling of everything: kept apart.
+                if (++_ticks == 1)
+                {
+                    FirstMs = ms;
+                    return;
+                }
+                if (!_spawning && ms > 0.3) Over03++;
+                if (!_spawning && ms > 1) Over1++;
                 // Said only as a tick is the slowest yet.
                 if (ms > 2 && ms > _slowest)
                 {
@@ -202,11 +230,18 @@ namespace Disasters.Goo
                 if (n < _walkers)
                 {
                     float dx = here.x - At[n].x, dz = here.z - At[n].z, moved = Mathf.Sqrt(dx * dx + dz * dz);
+                    // Who has stood a while is nobody's "behind".
+                    if (moved > 1.5f) Still[n] = 0;
+                    else if (++Still[n] >= SiteRules.StillSeconds) Way[n] = Vector3.zero;
                     // A jump is not a way walked.
                     if (moved > 60f) Way[n] = Vector3.zero;
                     else if (moved > 1.5f) Way[n] = new Vector3(dx / moved, 0f, dz / moved);
                 }
-                else Way[n] = Vector3.zero;
+                else
+                {
+                    Way[n] = Vector3.zero;
+                    Still[n] = 0;
+                }
                 At[n++] = here;
             }
             _walkers = n;
@@ -229,11 +264,12 @@ namespace Disasters.Goo
             return nearest;
         }
 
-        private static bool AheadOfOne(double x, double z)
+        private static int RankOf(double x, double z)
         {
+            int rank = 2;
             for (int i = 0; i < _walkers; i++)
-                if (SiteRules.Ahead(x - At[i].x, z - At[i].z, Way[i].x, Way[i].z)) return true;
-            return false;
+                rank = Math.Min(rank, SiteRules.Rank(x - At[i].x, z - At[i].z, Way[i].x, Way[i].z));
+            return rank;
         }
 
         /// <summary>No camera can see a crew here: far, outside its view, or behind something.</summary>
@@ -250,13 +286,28 @@ namespace Disasters.Goo
                 var eye = camera.transform.position;
                 float away = Vector3.Distance(eye, at);
                 if (away > within) continue;
-                if (!GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(camera), new Bounds(at + Vector3.up * 2f, new Vector3(12f, 4f, 12f))))
+                // An engine's size, and a little.
+                if (!GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(camera), new Bounds(at + Vector3.up * 2.5f, new Vector3(16f, 6f, 16f))))
                     continue;
-                for (int k = 0; k < 3; k++)
-                    if (!Physics.Linecast(eye, at + Vector3.up * (0.5f + 1.5f * k), Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
-                        return true;
+                if (!Hidden(eye, at)) return true;
+                // Nor from where one who walks will be in a moment.
+                for (int k = 0; k < _walkers; k++)
+                    if (Way[k] != Vector3.zero && !Hidden(eye + Way[k] * (float)SiteRules.Lead, at)) return true;
             }
             return false;
+        }
+
+        private static readonly Vector3[] Rays =
+        {
+            new Vector3(0f, 0.5f, 0f), new Vector3(0f, 2f, 0f), new Vector3(0f, 3.5f, 0f), new Vector3(4f, 2.5f, 0f),
+            new Vector3(-4f, 2.5f, 0f), new Vector3(0f, 2.5f, 4f), new Vector3(0f, 2.5f, -4f),
+        };
+
+        private static bool Hidden(Vector3 eye, Vector3 at)
+        {
+            for (int i = 0; i < Rays.Length; i++)
+                if (!Physics.Linecast(eye, at + Rays[i], Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
+            return true;
         }
 
         // Flood, high water or a vortex: as the workers hide.
@@ -299,50 +350,135 @@ namespace Disasters.Goo
 
         // ------------------------------------------------------------------ which
 
-        private static void Seek(float now)
+        // The cells round each camera, a few a frame; then the picks.
+        private static void Scan(float now)
         {
-            if (Away() || GooEvent.Cleaning && !(GooCover.Lying > 0.1)) return;
-            int engines = Engines(out int workers);
-            if (Standing.Count >= SiteRules.SiteMost) return;
-            while (PerCamera.Count < Eyes.Count) PerCamera.Add(new List<SiteRules.Candidate>());
-            Seen.Clear();
-            var seed = GooCover.Seed;
-            float reach = (float)SiteRules.ShowReach;
-            for (int e = 0; e < Eyes.Count; e++)
+            if (!_scanning)
             {
-                var into = PerCamera[e];
-                into.Clear();
-                Seen.Add(into);
-                var eye = Eyes[e];
-                int x1 = (int)Math.Floor((eye.x + reach) / SiteRules.Cell), z1 = (int)Math.Floor((eye.z + reach) / SiteRules.Cell);
-                for (int cx = (int)Math.Floor((eye.x - reach) / SiteRules.Cell); cx <= x1; cx++)
-                    for (int cz = (int)Math.Floor((eye.z - reach) / SiteRules.Cell); cz <= z1; cz++)
-                    {
-                        long key = SiteRules.Key(cx, cz);
-                        if (Cells.TryGetValue(key, out var cell) && (cell.Finished || now < cell.RetryAt) || Of(key) != null) continue;
-                        if (!Known.TryGetValue(key, out var known))
-                        {
-                            bool has = SiteRules.At(_rules, seed, cx, cz, out var made);
-                            Known[key] = known = (has, made);
-                        }
-                        if (!known.Has) continue;
-                        var site = known.Site;
-                        double dx = site.X - eye.x, dz = site.Z - eye.z;
-                        // The goo has reached the cell 20 s ago.
-                        if (dx * dx + dz * dz > reach * reach || !(GooCover.Lands?.Level(GooCover.Since - 20, site.Far) >= 0.5)) continue;
-                        if (!GroundAt(site.X, site.Z, out var at) || !Puddles.Ground(at)) continue;
-                        float nearest = Nearest(at);
-                        if (nearest < SiteRules.ShowLeast || nearest > SiteRules.ShowReach || !Clear(at)) continue;
-                        double players = FromPlayers(site.X, site.Z, out bool behind);
-                        if (!SiteRules.Wanted(players, behind)) continue;
-                        into.Add(new SiteRules.Candidate { Site = site, Away = Vector3.Distance(eye, at), Ahead = AheadOfOne(site.X, site.Z) });
-                    }
+                if (now < _nextSeek) return;
+                _nextSeek = now + 1f;
+                if (Away() || GooEvent.Cleaning && !(GooCover.Lying > 0.1)) return;
+                if (Standing.Count >= SiteRules.SiteMost || Eyes.Count == 0) return;
+                ScanEyes.Clear();
+                ScanEyes.AddRange(Eyes);
+                while (PerCamera.Count < ScanEyes.Count) PerCamera.Add(new List<SiteRules.Candidate>());
+                Seen.Clear();
+                for (int e = 0; e < ScanEyes.Count; e++)
+                {
+                    PerCamera[e].Clear();
+                    Seen.Add(PerCamera[e]);
+                }
+                _scanEye = 0;
+                Square();
+                _scanning = true;
             }
+            long began = Stopwatch.GetTimestamp();
+            for (int n = 0; n < SiteRules.ScanCells; n++)
+            {
+                Look(now, _scanEye, _cx, _cz);
+                if (++_cz > _cz1)
+                {
+                    _cz = _cz0;
+                    if (++_cx > _cx1)
+                    {
+                        if (++_scanEye >= ScanEyes.Count)
+                        {
+                            Pick(now);
+                            return;
+                        }
+                        Square();
+                    }
+                }
+                if ((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency >= SiteRules.ScanMs) return;
+            }
+        }
+
+        // The cells within reach of the scan's camera.
+        private static void Square()
+        {
+            var eye = ScanEyes[_scanEye];
+            float reach = (float)SiteRules.ShowReach;
+            _cx = _cx0 = (int)Math.Floor((eye.x - reach) / SiteRules.Cell);
+            _cz = _cz0 = (int)Math.Floor((eye.z - reach) / SiteRules.Cell);
+            _cx1 = (int)Math.Floor((eye.x + reach) / SiteRules.Cell);
+            _cz1 = (int)Math.Floor((eye.z + reach) / SiteRules.Cell);
+        }
+
+        private static void Look(float now, int e, int cx, int cz)
+        {
+            long key = SiteRules.Key(cx, cz);
+            if (Cells.TryGetValue(key, out var cell) && (cell.Finished || now < cell.RetryAt) || Of(key) != null) return;
+            if (!Known.TryGetValue(key, out var known))
+            {
+                bool has = SiteRules.At(_rules, GooCover.Seed, cx, cz, out var made);
+                Known[key] = known = (has, made, 0, default);
+            }
+            if (!known.Has)
+            {
+                Refused[0]++;
+                return;
+            }
+            var site = known.Site;
+            var eye = ScanEyes[e];
+            double dx = site.X - eye.x, dz = site.Z - eye.z, reach = SiteRules.ShowReach;
+            // The goo has reached the cell 20 s ago.
+            if (dx * dx + dz * dz > reach * reach || !(GooCover.Lands?.Level(GooCover.Since - 20, site.Far) >= 0.5))
+            {
+                Refused[1]++;
+                return;
+            }
+            if (known.Ground == 0 && Puddles.Ground(new Vector3((float)site.X, 0f, (float)site.Z)))
+            {
+                known.Ground = GroundAt(site.X, site.Z, out var found) && Puddles.Ground(found) ? (byte)1 : (byte)2;
+                known.At = found;
+                Known[key] = known;
+            }
+            if (known.Ground != 1)
+            {
+                Refused[2]++;
+                return;
+            }
+            var at = known.At;
+            if (!GooPool.CoverKnows(at))
+            {
+                Refused[3]++;
+                return;
+            }
+            float nearest = Nearest(at);
+            if (nearest < SiteRules.ShowLeast || nearest > SiteRules.ShowReach)
+            {
+                Refused[4]++;
+                return;
+            }
+            if (!Clear(at))
+            {
+                Refused[5]++;
+                return;
+            }
+            double players = FromPlayers(site.X, site.Z, out bool behind);
+            if (!SiteRules.Wanted(players, behind))
+            {
+                Refused[6]++;
+                return;
+            }
+            PerCamera[e].Add(new SiteRules.Candidate { Site = site, Away = Vector3.Distance(eye, at), Rank = RankOf(site.X, site.Z) });
+        }
+
+        private static void Pick(float now)
+        {
+            _scanning = false;
+            _nextSeek = now + 0.5f;
+            int engines = Engines(out int workers);
             SiteRules.Choose(Seen, Standing.Count, engines, workers, Picks);
             for (int i = 0; i < Picks.Count && i < 4; i++)
             {
                 var site = Picks[i];
-                if (!GroundAt(site.X, site.Z, out var at) || !Unseen(at)) continue;
+                if (!GroundAt(site.X, site.Z, out var at)) continue;
+                if (!Unseen(at))
+                {
+                    Refused[7]++;
+                    continue;
+                }
                 _placing = new Camp { Def = site, Kind = site.Kind, Workers = site.Workers, Point = at };
                 Next(Step.Patches, now);
                 _nextStep = 0f;
@@ -397,7 +533,7 @@ namespace Disasters.Goo
                 int n = GooPool.CoverPatches(camp.Point, GooCrew.SiteReach, Pieces);
                 if (n < 0)
                 {
-                    if (now - _stepSince > 20f) Drop(now, 1f, "its cover isn't looked at");
+                    if (now - _stepSince > 3f) Drop(now, 1f, "its cover isn't looked at");
                 }
                 else if (n == 0)
                 {
@@ -450,6 +586,13 @@ namespace Disasters.Goo
             }
             else if (_step == Step.Coming)
             {
+                if (camp.Withdrawn)
+                {
+                    camp.Withdrawn = false;
+                    Standing.Remove(camp);
+                    Demote(now, "its engine came in view");
+                    return;
+                }
                 if (camp.Truck != null) Next(Step.Workers, now);
                 else if (now - _stepSince > 10f) Drop(now, 30f, "its engine never came");
             }
@@ -551,8 +694,21 @@ namespace Disasters.Goo
                 GooTrucks.Remove(truck);
                 return;
             }
+            // The frames between the order and the engine: the player has moved on.
+            if (!Unseen(truck.Object.transform.position))
+            {
+                CameInView++;
+                Plugin.Write.LogInfo($"goo site at {camp.Point}: its engine came in view, taken back");
+                camp.Withdrawn = true;
+                try { GooTrucks.Remove(truck); }
+                catch (Exception e)
+                {
+                    MadeInView++;
+                    Plugin.Write.LogWarning("a goo engine in view stays: " + e.Message);
+                }
+                return;
+            }
             camp.Truck = truck;
-            if (!Unseen(truck.Object.transform.position)) MadeInView++;
         }
 
         // ------------------------------------------------------------------ going
@@ -727,6 +883,7 @@ namespace Disasters.Goo
             }
             _placing = null;
             _search = null;
+            _scanning = false;
             for (int i = 0; i < Standing.Count; i++)
             {
                 var camp = Standing[i];
@@ -1094,7 +1251,16 @@ namespace Disasters.Goo
                 if (w.Site != null) workers++;
             return FormattableString.Invariant($"goo sites: {Standing.Count} standing ({mops} mops, {engine} engine, {both} both, {finished} finished), ") +
                    FormattableString.Invariant($"{engine + both} engines, {streams} streaming, {workers} workers; {Made} made, {MadeInView} in view; ") +
-                   FormattableString.Invariant($"{Wipes} wipes, {Redraws} redraws asked; worst tick {WorstMs:F2} ms, with a spawn {WorstSpawnMs:F2} ms");
+                   FormattableString.Invariant($"{Wipes} wipes, {Redraws} redraws asked; worst tick {WorstMs:F2} ms, with a spawn {WorstSpawnMs:F2} ms") +
+                   FormattableString.Invariant($"; first tick {FirstMs:F2} ms, {Over03} of {_ticks} ticks over 0.3 ms, {Over1} over 1 ms; {CameInView} engines taken back; refused: ") +
+                   string.Join(", ", RefusedSaid());
+        }
+
+        private static string[] RefusedSaid()
+        {
+            var said = new string[Refused.Length];
+            for (int i = 0; i < said.Length; i++) said[i] = $"{Why[i]} {Refused[i]}";
+            return said;
         }
 
         /// <summary>The world is going.</summary>
@@ -1106,7 +1272,7 @@ namespace Disasters.Goo
             _placing = null;
             _search = null;
             _rules = null;
-            _broken = _saidLights = false;
+            _broken = _saidLights = _scanning = false;
             Array.Clear(Stowed, 0, Stowed.Length);
         }
     }
