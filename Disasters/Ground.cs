@@ -11,12 +11,15 @@ namespace Disasters
         private const float From = 600f, Depth = 900f, HeadRadius = 0.7f, RoofReach = 60f;
 
         /// <summary>What something falling comes to rest on.</summary>
-        internal static int Solid => LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain");
+        internal static int Solid => _solidMask != 0 ? _solidMask : _solidMask = LayerMask.GetMask("Building", "World", "WorldLarge", "Road", "Terrain");
+
+        // Kept: looking a mask up by names makes garbage.
+        private static int _solidMask, _terrainMask;
 
         internal static bool Terrain(double x, double z, out double height)
         {
             var hit = Physics.Raycast(new Vector3((float)x, From, (float)z), Vector3.down, out var info, Depth,
-                                      LayerMask.GetMask("Terrain"), QueryTriggerInteraction.Ignore);
+                                      _terrainMask != 0 ? _terrainMask : _terrainMask = LayerMask.GetMask("Terrain"), QueryTriggerInteraction.Ignore);
             height = hit ? info.point.y : double.NaN;
             return hit;
         }

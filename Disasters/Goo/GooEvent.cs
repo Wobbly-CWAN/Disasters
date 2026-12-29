@@ -42,6 +42,10 @@ namespace Disasters.Goo
         private const float SplatShare = (float)PoolRules.SplatShare, Small = 0.8f, Smaller = 0.6f, Bent = 0.4f, Wall = 0.5f;
         private const int Misses = 3;
 
+        // A leader's aim, which its followers land by.
+        private static readonly Vector3[] Aims = new Vector3[64];
+        private static readonly bool[] Aimed = new bool[64];
+
         private static GooPlan _plan;
         private static double _age;
         /// <summary>When the clean-up began.</summary>
@@ -144,6 +148,8 @@ namespace Disasters.Goo
             Launched = Landed = OnGround = OnWater = 0;
             InAir.Clear();
             GooHits.Clear();
+            GooPool.Reset();
+            Array.Clear(Aimed, 0, Aimed.Length);
             Begun++;
             GooSounds.Begin();
             GooView.Begin(_plan);
@@ -153,9 +159,13 @@ namespace Disasters.Goo
             foreach (var player in Net.LocalPlayers) Known.Add(player.NetworkId);
             All(GooTexts.Warning(_plan.WindFrom));
             Plugin.Write.LogInfo($"goo leak: {size}, seed {seed}, wind from the {_plan.WindFrom} {_plan.WindStrength:F2}, " +
-                                 $"{_plan.Bursts.Count} bursts, {_plan.Blobs.Count} blobs{Players()}");
+                                 $"{_plan.Bursts.Count} bursts, {_plan.Blobs.Count} blobs ({Kinds(_plan)}){Players()}");
             ModMenu.Refresh();
         }
+
+        private static string Kinds(GooPlan plan) =>
+            $"{plan.Blobs.Count(b => b.Kind == PoolRules.Leader)} leaders, {plan.Blobs.Count(b => b.Kind == PoolRules.Near)} near, " +
+            $"{plan.Blobs.Count(b => b.Kind == PoolRules.Stray)} strays";
 
         private static string Players()
         {
@@ -217,6 +227,7 @@ namespace Disasters.Goo
                             _cleanFrom = _age;
                             GooClean.Begin();
                             Status();
+                            Plugin.Write.LogInfo(GooPool.Report());
                         }
                     }
                 }
@@ -280,8 +291,12 @@ namespace Disasters.Goo
         private static Flying Resolve(GooBlob blob)
         {
             Vector3 aim;
-            var bound = blob.Aim == GooAim.Player ? NextPlayer() : null;
-            if (bound.HasValue) aim = bound.Value;
+            bool follows = blob.Kind != PoolRules.Leader;
+            bool known = follows && Aimed[blob.Leader];
+            // Only a leader takes a player's turn.
+            var bound = !follows && blob.Aim == GooAim.Player ? NextPlayer() : null;
+            if (known) aim = Aims[blob.Leader];
+            else if (bound.HasValue) aim = bound.Value;
             else if (blob.Aim == GooAim.Plant)
             {
                 var plant = _plan.PlantAim;
@@ -291,6 +306,11 @@ namespace Disasters.Goo
             {
                 var site = SirenPlan.Sites[blob.Site];
                 aim = new Vector3((float)site.X, (float)site.Y, (float)site.Z);
+            }
+            if (!follows)
+            {
+                Aims[blob.Index] = aim;
+                Aimed[blob.Index] = true;
             }
             float x = aim.x + (float)blob.OffX, z = aim.z + (float)blob.OffZ;
             var one = new Flying { Blob = blob, Launched = _age };
@@ -337,8 +357,11 @@ namespace Disasters.Goo
             if (one.Kind == Landing.Ground)
             {
                 OnGround++;
-                Splats(one);
-                GooHits.Land(one.To, one.Blob);
+                if (PoolRules.Owed(false, true, Puddles.Ground(one.To))) Owe(one);
+                else Splats(one);
+                // Only the leading blobs knock over.
+                if (one.Blob.Kind == PoolRules.Leader) GooHits.Land(one.To, one.Blob);
+                else GooHits.TintNear(one.To);
             }
             else if (one.Kind == Landing.Water)
             {
@@ -346,27 +369,68 @@ namespace Disasters.Goo
                 GooView.Slick(one.To, one.Blob);
                 GooHits.TintNear(one.To);
             }
+            else Owe(one);
+        }
+
+        // Nothing is loaded where it came down.
+        private static void Owe(Flying one)
+        {
+            var place = new SplatPlace
+            {
+                Point = one.To, Normal = Vector3.up, Travel = Vector3.down, Radius = (float)one.Blob.Size * SplatShare,
+                Seed = SplatShape.Seed(_plan.Seed, one.Blob.Index), Layer = -1,
+            };
+            Puddles.Owe(place, PoolRules.Weight(one.Blob.Kind));
+        }
+
+        /// <summary>Owed goo, now that its place is loaded: laid as a landing would be, or taken off.</summary>
+        internal static void Place(Puddle p)
+        {
+            var at = p.Place.Point;
+            bool hit = Physics.Raycast(new Vector3(at.x, Sky, at.z), Vector3.down, out var info, Down, Ground.Solid, QueryTriggerInteraction.Ignore);
+            bool water = Ground.Lake(at.x, at.z)
+                         || Weather.ModSea.Depth(at.x, at.z) > 0.5 && (!hit || info.point.y < Weather.ModSea.Surface(at.x, at.z) - 0.3);
+            if (hit && !water)
+            {
+                var place = new SplatPlace
+                {
+                    Point = info.point, Normal = info.normal, Travel = p.Place.Travel, Radius = p.Place.Radius, Seed = p.Place.Seed,
+                    Layer = info.collider.gameObject.layer,
+                };
+                if (Lay(ref place, place.Radius, info.rigidbody, out var wide) && Puddles.Draw(p, place, wide))
+                {
+                    p.Unplaced = p.Parked = false;
+                    GooPool.OwedPlaced++;
+                    return;
+                }
+                GooView.Splat(place);
+            }
+            GooPool.OwedDried++;
+            // Not laid, so Frame has nothing to count when it goes.
+            p.Unplaced = false;
+            Puddles.Take(p, p.Amount, water);
         }
 
         // ------------------------------------------------------------------ where a splat goes
 
-        private static int Sticky => Ground.Solid | LayerMask.GetMask("DynamicObject", "Vehicle");
+        private static int _moving;
+        private static int Sticky => Ground.Solid | (_moving != 0 ? _moving : _moving = LayerMask.GetMask("DynamicObject", "Vehicle"));
 
         private static Vector3 Point(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
         private static V3 Point(Vector3 v) => new V3(v.x, v.y, v.z);
 
         private static void Splats(Flying one)
         {
-            if (GooView.CameraDistance(one.To) > 300f) return;
             var from = Point(_plan.At(Point(one.From), Point(one.To), one.Flight, one.Flight - 0.6));
             var way = one.To - from;
             var travel = way.sqrMagnitude > 0.01f ? way.normalized : Vector3.down;
             uint seed = SplatShape.Seed(_plan.Seed, one.Blob.Index);
+            double weight = PoolRules.Weight(one.Blob.Kind);
             if (!Physics.Raycast(from, travel, out var hit, way.magnitude + 3f, Sticky, QueryTriggerInteraction.Ignore) || Player(hit.collider))
-                Splat(one.To, one.Normal, travel, (float)one.Blob.Size * SplatShare, null, seed);
-            else Splat(hit.point, hit.normal, travel, (float)one.Blob.Size * SplatShare, hit.rigidbody, seed, hit.collider.gameObject.layer);
+                Splat(one.To, one.Normal, travel, (float)one.Blob.Size * SplatShare, null, seed, -1, weight);
+            else Splat(hit.point, hit.normal, travel, (float)one.Blob.Size * SplatShare, hit.rigidbody, seed, hit.collider.gameObject.layer, weight);
 
-            if (one.Normal.y < Wall) return;
+            if (one.Normal.y < Wall || one.Blob.Kind != PoolRules.Leader) return;
             var rng = new Rng(seed ^ 0x1177u);
             double turn = rng.Range(0, 2 * Math.PI);
             for (int i = 0; i < 3; i++)
@@ -389,13 +453,28 @@ namespace Disasters.Goo
                                    double weight = 1)
         {
             var place = new SplatPlace { Point = at, Normal = normal, Travel = travel, Radius = radius, Seed = seed, Layer = layer };
-            if (normal.y >= Wall) Settle(ref place, radius);
+            // Without a leak (the self-test's pictures) a splat only looks.
+            if (Lay(ref place, radius, body, out var wide) && _plan != null
+                && Puddles.Add(place, weight, false, CleanRules.NoPlayer, wide) != null) return;
+            GooView.Splat(place);
+        }
+
+        // Settled or fitted on what it hit; whether it stays, and how wide its disc in a pool would be (0: none).
+        private static bool Lay(ref SplatPlace place, float radius, Rigidbody body, out float wide)
+        {
+            wide = 0f;
+            if (place.Normal.y >= Wall) Settle(ref place, radius);
             else if (!Fit(ref place, radius) && !Fit(ref place, radius * Smaller)) place.Radius = Small;
             bool moving = body && !body.isKinematic;
             if (moving) place.On = body.transform;
-            // Without a leak (the self-test's pictures) a splat only looks.
-            if (_plan != null && Counts(place, moving) && Puddles.Add(place, weight, false, CleanRules.NoPlayer) != null) return;
-            GooView.Splat(place);
+            bool counts = Counts(place, moving);
+            if (_plan != null && GooPool.Working && PoolRules.Poolable(place.Normal.y, moving, counts, false))
+            {
+                // The blob's own width, not what the ground shrank its splat to.
+                float disc = (float)(radius * PoolRules.WideBy);
+                if (GooPool.Fits(place, disc)) wide = disc;
+            }
+            return counts;
         }
 
         private static bool Counts(SplatPlace place, bool moving)
@@ -556,6 +635,7 @@ namespace Disasters.Goo
             {
                 GooView.Preload();
                 Puddles.Frame(Time.deltaTime);
+                GooPool.Frame();
                 if (_plan != null)
                 {
                     GooView.Frame(_age + Mathf.Max(0f, Time.time - Time.fixedTime), _stoppedAt, InAir);

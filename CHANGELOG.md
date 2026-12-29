@@ -7,6 +7,7 @@
 - New: clean it up faster. When the leak is over, green mops lie near you; wipe the goo or hose it off. A small bar shows how far the clean-up is.
 - New: the power plant has its own green fire engines, "as if it knew this would happen", with workers who mop up with you. When the clean-up starts, one drives up wherever you are among the goo, and comes along when you move on.
 - New: the goo has its own sounds: it splats, splashes, squelches under your feet and bubbles where it lies, and you hear what comes down near you before it lands. New fine-tuning: `goosound`, how loud they are.
+- New: the goo that lands close together runs into one thick pool, with a wavy bright rim, bubbles and drops round it. There is about six times as much of it as before.
 
 ## 0.3.2
 

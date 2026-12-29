@@ -21,6 +21,11 @@ namespace Disasters.Goo
         internal GameObject Wet;
         internal PuddleHit Hit;
         internal double WetBody;
+        /// <summary>Owed to a place that wasn't loaded: not laid yet.</summary>
+        internal bool Unplaced;
+        /// <summary>Drawn as part of a pool, with this disc.</summary>
+        internal bool Pooled;
+        internal PoolPart Part;
 
         internal double Body => Place.Radius * SplatShape.Scale(Amount);
 
@@ -54,23 +59,67 @@ namespace Disasters.Goo
         /// <summary>One that is there to step in: loaded and not being cleared away.</summary>
         internal static bool Loaded(Puddle p) => !p.Parked && !p.Gone && p.Fading <= 0 && p.Amount > 0;
 
-        /// <summary>Null when there is no room for one more: the caller shows a splat that only looks.</summary>
-        internal static Puddle Add(SplatPlace place, double weight, bool fromCar, uint driver)
+        /// <summary>Null when there is no room for one more: the caller shows a splat that only looks.
+        /// <paramref name="wide"/> over 0: pooled with a disc that wide, if its tiles take it.</summary>
+        internal static Puddle Add(SplatPlace place, double weight, bool fromCar, uint driver, float wide = 0f)
+        {
+            if (!Room()) return null;
+            var one = new Puddle { Id = _ids + 1, Place = place, Weight = weight, FromCar = fromCar, Driver = driver, View = -1 };
+            if (!Draw(one, place, wide)) return null;
+            _ids++;
+            All.Add(one);
+            GooClean.Ledger.Add(weight, fromCar);
+            Told();
+            return one;
+        }
+
+        /// <summary>Goo for a place that isn't loaded: counted at once, laid when somebody comes.</summary>
+        internal static Puddle Owe(SplatPlace place, double weight)
+        {
+            if (!Room()) return null;
+            var one = new Puddle { Id = ++_ids, Place = place, Weight = weight, View = -1, Unplaced = true, Parked = true };
+            All.Add(one);
+            GooClean.Ledger.Add(weight, false);
+            GooPool.Owed++;
+            Told();
+            return one;
+        }
+
+        /// <summary>A puddle's look at its place: its disc in the pool, else its own splat. False when there is neither.</summary>
+        internal static bool Draw(Puddle p, SplatPlace place, float wide)
+        {
+            var before = p.Place;
+            if (wide > 0f && GooView.Standing)
+            {
+                p.Place = place;
+                p.Place.Radius = wide;
+                if (GooPool.Add(p)) return true;
+            }
+            int view = GooView.Puddle(place);
+            if (view < 0)
+            {
+                p.Place = before;
+                return false;
+            }
+            p.Place = place;
+            p.View = view;
+            return true;
+        }
+
+        private static bool Room()
         {
             int live = 0;
             foreach (var p in All) if (p.Fading <= 0) live++;
-            if (live >= GooPlan.PuddleCap) return null;
-            int view = GooView.Puddle(place);
-            if (view < 0) return null;
-            var one = new Puddle { Id = ++_ids, Place = place, Weight = weight, FromCar = fromCar, Driver = driver, View = view };
-            All.Add(one);
-            GooClean.Ledger.Add(weight, fromCar);
-            if (!_told)
-            {
-                _told = true;
-                GooEvent.All(GooTexts.Avoid);
-            }
-            return one;
+            if (live < GooPlan.PuddleCap) return true;
+            if (GooPool.OverCap++ == 0) Plugin.Write.LogInfo($"goo: {live} puddles lie, more only show");
+            return false;
+        }
+
+        private static void Told()
+        {
+            if (_told) return;
+            _told = true;
+            GooEvent.All(GooTexts.Avoid);
         }
 
         /// <summary>Takes so much of its amount off; the ledger hears the weight that went.</summary>
@@ -120,15 +169,26 @@ namespace Disasters.Goo
 
         internal static void Step()
         {
+            int placed = 0;
             foreach (var p in All)
             {
                 if (p.Fading > 0 || p.Amount <= 0) continue;
                 var at = p.Place.Point;
+                if (p.Unplaced)
+                {
+                    if (placed < PoolRules.PlacedAStep && Ground(at))
+                    {
+                        placed++;
+                        GooEvent.Place(p);
+                    }
+                    continue;
+                }
                 bool parked = !Ground(at);
                 if (parked != p.Parked)
                 {
                     p.Parked = parked;
-                    GooView.Show(p.View, !parked);
+                    if (p.Pooled) GooPool.Show(p, !parked);
+                    else GooView.Show(p.View, !parked);
                 }
                 if (parked) continue;
                 if (Weather.ModSea.Depth(at.x, at.z) > 0 && Weather.ModSea.Surface(at.x, at.z) > at.y + 0.3) Take(p, p.Amount, true);
@@ -163,10 +223,13 @@ namespace Disasters.Goo
                 {
                     p.Gone = true;
                     GooView.Few(p.Place.Point);
+                    if (p.Unplaced) GooPool.OwedDried++;
+                    GooPool.Remove(p);
                     GooView.Free(p.View);
                     if (p.Wet) Object.Destroy(p.Wet);
                     All.RemoveAt(i);
                 }
+                else if (p.Pooled) GooPool.Changed(p, (float)p.Drawn);
                 else GooView.Amount(p.View, (float)p.Drawn);
             }
         }
@@ -190,6 +253,7 @@ namespace Disasters.Goo
                 if (p.Wet) Object.Destroy(p.Wet);
             }
             All.Clear();
+            GooPool.Clear();
             GooClean.Ledger.Clear();
             _told = false;
         }

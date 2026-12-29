@@ -75,7 +75,8 @@ namespace Disasters.Goo
         internal const double LeastShown = 0.02;
 
         internal const double Tile = 16, SkirtDown = 0.25;
-        internal const int MostTiles = 4, MostInTile = 12;
+        /// <summary>Every blob's disc pools: the deep one reaches under 9 m, so three tiles a side.</summary>
+        internal const int MostTiles = 9, MostInTile = 12;
         /// <summary>Field nodes a side: 33 for 32 cells of half a metre, and one ring round them.</summary>
         internal const int Side = 35;
 
@@ -208,7 +209,7 @@ namespace Disasters.Goo
             int x0 = (int)Math.Floor((x - reach - 0.5) / Tile), x1 = (int)Math.Floor((x + reach + 0.5) / Tile);
             int z0 = (int)Math.Floor((z - reach - 0.5) / Tile), z1 = (int)Math.Floor((z + reach + 0.5) / Tile);
             // No blob's disc spans more; a wider one is refused before it costs anything.
-            if (x1 - x0 > 3 || z1 - z0 > 3) return -1;
+            if (x1 - x0 > 2 || z1 - z0 > 2) return -1;
             for (int i = x0; i <= x1; i++)
                 for (int j = z0; j <= z1; j++)
                 {
