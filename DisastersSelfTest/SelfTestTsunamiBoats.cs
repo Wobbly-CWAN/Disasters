@@ -485,14 +485,24 @@ namespace DisastersSelfTest
             yield return Until(() => PlayerAt(0).IsSeated == true, 10f, seated);
             Check(_tsuId + " player 1 gets into the bumper boat", seated.Ok);
             if (!seated.Ok) yield break;
-            var pedal = ModPatches.Group(this, "test bumper " + (++_groups), g => g.Patch(
-                g.Method(typeof(PlayerBumperBoatMovement), "SimulateInput", typeof(BumperBoatInput)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(TsuBumperPedal))));
-            yield return Wait(2f);
             var boat = Driven(0);
             var from = boat ? boat.transform.position : default;
-            yield return Wait(4f);
-            float went = boat ? Flat(boat.transform.position - from) : 0f;
-            Check(_tsuId + " the bumper boat moves when driven", went > 1f, $"{went:F1} m in 4 s, patch {pedal.Active} {pedal.Error}");
+            var body = boat ? boat.GetComponent<Rigidbody>() : null;
+            bool wetAtStart = boat && boat.GetVehicleMovementBase().IsInWater();
+            var pedal = ModPatches.Group(this, "test bumper " + (++_groups), g => g.Patch(
+                g.Method(typeof(PlayerBumperBoatMovement), "SimulateInput", typeof(BumperBoatInput)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(TsuBumperPedal))));
+            float went = 0f, top = 0f, until = Time.time + 6f;
+            while (boat && Time.time < until)
+            {
+                yield return new WaitForFixedUpdate();
+                if (!boat) break;
+                went = Mathf.Max(went, Flat(boat.transform.position - from));
+                if (body) top = Mathf.Max(top, Flat(body.velocity));
+            }
+            Info($"DATA {_tsuId} bumper boat driven 6 s: farthest {went:F2} m, top speed {top:F2} m/s, from {from:F2} to {(boat ? boat.transform.position.ToString("F2") : "gone")}, "
+                 + $"in water {wetAtStart} at the start, {(boat ? boat.GetVehicleMovementBase().IsInWater().ToString() : "gone")} at the end, "
+                 + $"kinematic {(body ? body.isKinematic.ToString() : "no body")}, enabled {(boat ? boat.enabled.ToString() : "gone")}");
+            Check(_tsuId + " the bumper boat moves when driven", went > 1f, $"{went:F1} m in 6 s, patch {pedal.Active} {pedal.Error}");
             pedal.Harmony.UnpatchSelf();
             if (boat) boat.GetActionEnterExitInteract().RequestExit(LocalPc(0));
             yield return Until(() => PlayerAt(0).IsSeated != true, 10f, new Outcome());
@@ -603,7 +613,6 @@ namespace DisastersSelfTest
                     TsuPoolStep(age, pool, pool + 3, pool + 20);
                     TsuHighStep(age, TsuRun.Phase >= FloodPhase.Fall);
                     if (moving == null && age > plan.Launch && TsuRun.Phase < FloodPhase.High) moving = (Wet.Currents.Force, ModSea.Sweeps);
-                    if (falling == null && TsuRun.Phase == FloodPhase.Fall) falling = (Wet.Currents.Force, ModSea.Sweeps);
                 }
             }
             var watch = StartCoroutine(Watch());
@@ -626,6 +635,9 @@ namespace DisastersSelfTest
             }
 
             yield return TsuAge("the fall", () => plan.Begins(FloodPhase.Fall), 200f);
+            yield return Until(() => TsuRun == null || TsuRun.Phase >= FloodPhase.Fall, 30f, new Outcome());
+            yield return new WaitForFixedUpdate();
+            if (TsuRun != null && TsuRun.Phase == FloodPhase.Fall) falling = (Wet.Currents.Force, ModSea.Sweeps);
             F23Cap(false);
             var over = new Outcome();
             yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On, 480f, over);
