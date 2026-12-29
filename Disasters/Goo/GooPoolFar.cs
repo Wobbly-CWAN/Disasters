@@ -249,7 +249,7 @@ namespace Disasters.Goo
                 if (!t.Object)
                 {
                     var stays = GooView.Stays;
-                    var look = GooView.WetLook;
+                    var look = CoverLook(2);
                     if (!stays || !look) return;
                     if (!t.Mesh) t.Mesh = new Mesh { name = "Disasters far cover", hideFlags = HideFlags.DontUnloadUnusedAsset };
                     t.Object = GooView.Thing("far", t.Mesh, look, stays.transform);
