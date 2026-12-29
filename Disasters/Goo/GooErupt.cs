@@ -155,6 +155,15 @@ namespace Disasters.Goo
             catch (Exception again) { Plugin.Write.LogWarning("its puffs stay: " + again.Message); }
         }
 
+        /// <summary>One gob that falls from a streak's end, with the gobs' own flight and landing. False when there is no
+        /// room for it.</summary>
+        internal static bool Drip(Vector3 at, float size, Vector3 sideways = default)
+        {
+            if (_broken || _billows == null || Live[Gob] >= Caps[Gob] || _count >= Bits.Length) return false;
+            Keep(new Bit { At = at, Speed = new Vector3(sideways.x, -2f, sideways.z), Size = size, Life = BitLife, Kind = Gob });
+            return true;
+        }
+
         // ------------------------------------------------------------------ looks
 
         private static void Make(GooPlan plan)

@@ -174,6 +174,7 @@ namespace Disasters.Goo
             GooSounds.Begin();
             if (!Sirens.Wanted) Plugin.Write.LogInfo("goo alarm: off (air raid sirens are switched off in this world or fine-tuned to 0)");
             GooClog.Begin(_holder.transform);
+            GooRuns.Begin(_holder.transform);
             GooErupt.Begin(_holder.transform);
             Materials();
             _ball = Ball();
@@ -731,6 +732,8 @@ namespace Disasters.Goo
                 foreach (var blob in Blobs) if (blob.Object.activeSelf) blob.Object.transform.localScale *= left;
                 // What erupted shrinks away with them.
                 GooClog.Frame(_plan, _age, _stoppedAt);
+                GooRuns.Shrink(left);
+                GooRuns.Frame(_plan, _age, _stoppedAt);
                 GooErupt.Frame(_plan, _age, _stoppedAt);
                 GooErupt.Flush();
                 return;
@@ -746,6 +749,7 @@ namespace Disasters.Goo
         {
             MakePuffs();
             GooClog.Frame(_plan, _age, _stoppedAt);
+            GooRuns.Frame(_plan, _age, _stoppedAt);
             Smoke();
             GooErupt.Frame(_plan, _age, _stoppedAt);
             Coughs();
@@ -1107,6 +1111,7 @@ namespace Disasters.Goo
         private static void End(bool keep)
         {
             GooClog.End();
+            GooRuns.End();
             GooErupt.End();
             GooSounds.Rumble(0f);
             _released = false;
