@@ -392,12 +392,48 @@ namespace DisastersSelfTest
             _goo23Picturing = false;
         }
 
+        // Where the vehicles about the strip stood before the first drive: a drive can shove one onto it.
+        private readonly List<(PlayerVehicle Car, Rigidbody Body, Vector3 At, Quaternion Turn)> _goo23Parked =
+            new List<(PlayerVehicle, Rigidbody, Vector3, Quaternion)>();
+
+        private void Goo23Park()
+        {
+            _goo23Parked.Clear();
+            foreach (var car in Object.FindObjectsOfType<PlayerVehicle>())
+                if (Vector3.Distance(car.transform.position, _gooGround.Road) <= 90f && !Candidates.Occupied(car))
+                    foreach (var body in car.GetComponentsInChildren<Rigidbody>())
+                        if (!body.isKinematic) _goo23Parked.Add((car, body, body.position, body.rotation));
+        }
+
+        // They go back, and what still stands on the strip is logged.
+        private void Goo23Unshove(string name)
+        {
+            var g = _gooGround;
+            var moved = new List<string>();
+            foreach (var (car, body, at, turn) in _goo23Parked)
+            {
+                if (!car || !body || Candidates.Occupied(car) || Vector3.Distance(body.position, at) <= 0.5f) continue;
+                if (!moved.Contains(car.name)) moved.Add(car.name);
+                body.transform.SetPositionAndRotation(at, turn);
+                body.position = at;
+                body.rotation = turn;
+                body.velocity = body.angularVelocity = Vector3.zero;
+            }
+            Physics.SyncTransforms();
+            var there = Object.FindObjectsOfType<PlayerVehicle>()
+                .Select(v => (v.name, From: v.transform.position - g.Road))
+                .Where(v => Vector3.Dot(v.From, g.Way) > -5f && Vector3.Dot(v.From, g.Way) < 45f && Mathf.Abs(Vector3.Dot(v.From, g.Side)) < 6f)
+                .Select(v => $"{v.name} {Vector3.Dot(v.From, g.Way):F0} m along, {Vector3.Dot(v.From, g.Side):F0} m aside");
+            Info($"DATA goo23 6 {name}: put back {(moved.Count == 0 ? "nothing" : string.Join(", ", moved))}; on the strip: {string.Join("; ", there)}");
+        }
+
         private IEnumerator Goo23Drive(string name, Goo23Drove drove, double comparison, bool last)
         {
             var g = _gooGround;
             _goo23Picturing = false;
             GooTouch.Clear();
             yield return Goo23Over();
+            Goo23Unshove(name);
             yield return Board(g.Road + g.Way * 2f, g.Way);
             if (!_driven) yield break;
             _pedal = ModPatches.Group(this, "test pedal " + (++_groups), x => x.Patch(
@@ -543,6 +579,7 @@ namespace DisastersSelfTest
             double comparison = 0;
             var passed = new List<string>();
             var facts = new List<string>();
+            Goo23Park();
             foreach (var one in tries)
             {
                 GooPlan.SlickCarry = one.Carry;
@@ -603,6 +640,15 @@ namespace DisastersSelfTest
             return canvas ? rect.rect.width / canvas.rect.width : -1f;
         }
 
+        // The bar's letters as a share of its view's height.
+        private static float Goo23Letters(uint player)
+        {
+            var rect = CleanBar.Rect(player);
+            var canvas = rect ? rect.parent as RectTransform : null;
+            var text = canvas ? rect.GetComponentInChildren<TMPro.TextMeshProUGUI>(true) : null;
+            return text ? text.fontSize / canvas.rect.height : -1f;
+        }
+
         private IEnumerator Goo23Bar()
         {
             var g = _gooGround;
@@ -639,6 +685,8 @@ namespace DisastersSelfTest
                 Unpin();
             }
 
+            float letters = Goo23Letters(player.NetworkId);
+            bool alike = false;
             var join = new Outcome();
             yield return JoinLocalPlayer(join);
             string second = "no second player: " + join.Detail;
@@ -647,10 +695,15 @@ namespace DisastersSelfTest
                 yield return Until(() => CleanBar.Count == 2, 8f);
                 yield return Wait(6f);
                 var other = Net.LocalPlayers.FirstOrDefault(x => x.NetworkId != player.NetworkId);
-                second = $"two players: {CleanBar.Count} bars, the second's {(other == null ? -1f : Goo23BarWidth(other.NetworkId)):F3} wide, {GooMops.Count} mops";
+                // The first's bar was made on the whole screen: it has to have followed its view.
+                float first = Goo23BarWidth(player.NetworkId), its = Goo23Letters(player.NetworkId);
+                float theirs = other == null ? -1f : Goo23BarWidth(other.NetworkId), read = other == null ? -1f : Goo23Letters(other.NetworkId);
+                alike = first >= 0.14f && first <= 0.16f && theirs >= 0.14f && theirs <= 0.16f && its > 0.02f && Mathf.Abs(its - read) < 0.002f;
+                second = $"two players: {CleanBar.Count} bars, {first:F3} and {theirs:F3} wide, letters {its:F3} and {read:F3} of the view's height " +
+                         $"(alone {letters:F3}), {GooMops.Count} mops";
                 yield return Shot("goo23-bar-2p");
             }
-            Goo23("8-bar", mops.Count == 2 && far.All(d => d >= 2.5f && d <= 6f) && clear && width >= 0.14f && width <= 0.16f && percent == 37,
+            Goo23("8-bar", mops.Count == 2 && far.All(d => d >= 2.5f && d <= 6f) && clear && width >= 0.14f && width <= 0.16f && percent == 37 && (!join.Ok || alike),
                   $"{mops.Count} mops at {string.Join(" ", far.Select(d => d.ToString("F1")))} m, clear of puddles {clear}, bar {width:F3} of the view at {percent}%; {second}");
         }
 
@@ -751,15 +804,23 @@ namespace DisastersSelfTest
             var keys = KeysOf(0);
             float began = Time.time, touched = -1f, gone = -1f, next = 0f, nearest = float.MaxValue;
             int picture = 0;
+            float traced = 0f;
+            var trace = new List<string>();
             while (Time.time - began < 14f && gone < 0f && mop.Object)
             {
                 var head = mop.Head.bounds.center;
                 var to = Goo23Flat(p.Place.Point - head);
-                var hip = Character().GetHipRigidbody().position;
                 nearest = Mathf.Min(nearest, to.magnitude);
-                keys.Heading = GooHeading(Goo23Flat(p.Place.Point - hip));
-                keys.Stick = to.magnitude > 0.5f && Vector3.Dot(to, g.Way) > 0f ? 0.4f : 0f;
-                if (touched < 0f && p.Amount < 1) { touched = Time.time; next = touched; }
+                // The head is brought to the middle and kept there: the puddle shrinks away from one left at its rim.
+                if (to.magnitude > 0.4f) keys.Heading = GooHeading(to);
+                keys.Stick = to.magnitude > 0.4f ? 0.3f : 0f;
+                if (Time.time >= traced)
+                {
+                    traced = Time.time + 0.5f;
+                    trace.Add($"{to.magnitude:F2}/{p.Body + 0.3:F2}/{head.y - p.Place.Point.y:F2}");
+                }
+                // The mod's step of this frame has already wiped for its length.
+                if (touched < 0f && p.Amount < 1) { touched = Time.time - Time.deltaTime; next = Time.time; }
                 if (touched >= 0f && picture < 6 && Time.time >= next)
                 {
                     next += 0.5f;
@@ -773,6 +834,7 @@ namespace DisastersSelfTest
             Unpin();
             bool holds = mop.Object && GooMops.Holder(mop.Object)?.NetworkId == player.NetworkId;
             float took = gone >= 0f && touched >= 0f ? gone - touched : -1f;
+            Info($"DATA goo23 9-mop head from the middle / mop's reach / head's height, m, twice a second: {string.Join(" ", trace)}");
             Info($"DATA goo23 credit mop player={player.NetworkId} share={GooClean.Ledger.Share(player.NetworkId):F2} popups={_goo23Popups}");
             Goo23("9-mop", holds && took >= 3f && took <= 4.5f && _goo23Popups > 0,
                   $"holder is the player {holds}, gone {took:F1} s after the head first wiped, head came to {nearest:F2} m, popups {_goo23Popups}, {keepers} keepers");
@@ -804,7 +866,7 @@ namespace DisastersSelfTest
                 // Up to 0.8 m from the wall, then on with a light push.
                 walking &= hip > 0.8f;
                 keys.Stick = walking ? 0.4f : 0.2f;
-                if (touched < 0f && p.Amount < 1) touched = Time.time;
+                if (touched < 0f && p.Amount < 1) touched = Time.time - Time.deltaTime;
                 if (!shot && touched >= 0f && Time.time - touched > 1f) { shot = true; StartCoroutine(Shot("goo23-wall-wipe")); }
                 if (p.Gone || p.Amount <= 0) gone = Time.time;
                 yield return null;
@@ -862,7 +924,7 @@ namespace DisastersSelfTest
             int picture = 0;
             while (Time.time - began < 8f && (gone < 0f || picture < 6))
             {
-                if (touched < 0f && p.Amount < 1) { touched = Time.time; next = touched; }
+                if (touched < 0f && p.Amount < 1) { touched = Time.time - Time.deltaTime; next = Time.time; }
                 if (touched >= 0f && picture < 6 && Time.time >= next)
                 {
                     next += 0.35f;

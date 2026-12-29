@@ -227,14 +227,15 @@ namespace DisastersSelfTest
         private IEnumerator GtCrew()
         {
             var trucks = GtTrucks(true);
-            if (trucks.Count < 2) { Gt("T2", false, "no plant trucks"); yield break; }
-            yield return Until(() => GooCrew.Count >= 4, 4f);
+            if (trucks.Count == 0) { Gt("T2", false, "no plant trucks"); yield break; }
+            // T1 says how many came; the workers are looked at with one as well.
+            yield return Until(() => GooCrew.Count >= 2 * trucks.Count, 4f);
             int workers = GooCrew.Count;
             bool template = GooCrew.Template;
             Info($"DATA gootrucks T2 {GooCrew.Debug()}");
             GooEvent.Plug();
             var post = trucks[0].Post;
-            var away = post - trucks[1].Post;
+            var away = trucks.Count > 1 ? post - trucks[1].Post : trucks[0].Side;
             float turn = GooHeading(away.sqrMagnitude > 0.1f ? away : Vector3.forward);
             var puddles = new List<Puddle>();
             foreach (var (far, from) in new[] { (10f, turn + 60f), (16f, turn - 60f), (40f, turn) })
@@ -292,7 +293,7 @@ namespace DisastersSelfTest
             }
             bool runs = animator && animator.GetCurrentAnimatorStateInfo(0).normalizedTime != animated;
             bool quiet = _allExceptions + _exceptions.Count == exceptions;
-            Gt("T2", template && workers >= 4 && first >= 0f && first <= 12f && at > 0f && mopped > 0.02f && idle < 0.01f && moved > 1f && runs && quiet,
+            Gt("T2", template && workers >= 2 * trucks.Count && first >= 0f && first <= 12f && at > 0f && mopped > 0.02f && idle < 0.01f && moved > 1f && runs && quiet,
                $"template {template}, {workers} workers, mopping after {first:F1} s, then the mopped puddle lost {mopped:F2} and the far one {idle:F2}, " +
                $"most moved in a second {moved:F1} m, animator runs {runs}, no new error {quiet}");
         }
@@ -302,8 +303,9 @@ namespace DisastersSelfTest
         private IEnumerator GtHose()
         {
             var trucks = GtTrucks(true);
-            var hose = trucks.Count > 1 ? trucks[1].Object.GetComponentsInChildren<FireTruckHose>().FirstOrDefault() : null;
-            if (!hose) { Gt("T3", false, "no second plant truck with a hose"); yield break; }
+            var hosed = trucks.LastOrDefault();
+            var hose = hosed != null ? hosed.Object.GetComponentsInChildren<FireTruckHose>().FirstOrDefault() : null;
+            if (!hose) { Gt("T3", false, "no plant truck with a hose"); yield break; }
             GooClean.Rate = 1;
             var player = Net.LocalPlayers[0];
             if (!GooEvent.Live)
@@ -311,7 +313,7 @@ namespace DisastersSelfTest
                 if (!GooEvent.Summon(player, GooSize.Small, 1234)) { Gt("T3", false, "no leak"); yield break; }
                 GooEvent.Plug();
             }
-            var out_ = Vector3.ProjectOnPlane(hose.transform.position - trucks[1].Object.transform.position, Vector3.up).normalized;
+            var out_ = Vector3.ProjectOnPlane(hose.transform.position - hosed.Object.transform.position, Vector3.up).normalized;
             Character().GetRagdollController().Wakeup(true);
             GooPlace(GooHit(hose.transform.position + out_ * 1.5f) + Vector3.up * 0.5f, GooHeading(out_));
             yield return Wait(3f);
@@ -330,7 +332,7 @@ namespace DisastersSelfTest
                 Gt("T3", false, $"no ground 2 m along the nozzle at {nozzle}");
                 yield break;
             }
-            var eye = GooEye(below.point + Vector3.Cross(Vector3.up, flat) * 4f + Vector3.up * 2.2f, trucks[1].Object.transform, below.point + Vector3.up * 0.3f);
+            var eye = GooEye(below.point + Vector3.Cross(Vector3.up, flat) * 4f + Vector3.up * 2.2f, hosed.Object.transform, below.point + Vector3.up * 0.3f);
             yield return GtSpace();
             yield return Pin(eye, Vector3.Lerp(nozzle, below.point, 0.6f));
             var p = GooEvent.TestPuddle(below.point, below.normal, flat, 1.2f);
@@ -363,7 +365,8 @@ namespace DisastersSelfTest
         private IEnumerator GtDriven()
         {
             var trucks = GtTrucks(true);
-            if (trucks.Count < 2) { Gt("T4", false, "no plant trucks"); yield break; }
+            if (trucks.Count == 0) { Gt("T4", false, "no plant trucks"); yield break; }
+            int plant = trucks.Count;
             var truck = trucks[0];
             var engine = truck.Object.transform;
             Character().GetRagdollController().Wakeup(true);
@@ -402,7 +405,7 @@ namespace DisastersSelfTest
             GooClean.Rate = 1;
             int had = GooCrew.Count;
             yield return Wait(6f);
-            bool kept = GtTrucks(true).Count == 2 && GooCrew.Count > 0 && Presser.IsSeated == true;
+            bool kept = GtTrucks(true).Count == plant && GooCrew.Count > 0 && Presser.IsSeated == true;
             Info($"DATA gootrucks T4 seated after all clean: {GooTrucks.Count} trucks, {GooCrew.Count} of {had} workers");
             truck.Vehicle.GetActionEnterExitInteract().RequestExit(LocalPc(0));
             yield return Wait(2f);
@@ -435,6 +438,7 @@ namespace DisastersSelfTest
             GooPlace(g.Road + Vector3.up * 1.2f, GooHeading(g.Way));
             yield return Wait(3f);
             var player = Net.LocalPlayers[0];
+            if (GooEvent.Live) Engine.StopAll();
             yield return Until(() => GooEvent.Refusal(player) == null, 20f);
             int headlines = GooTrucks.Headlines;
             GooClean.Rate = 0;
