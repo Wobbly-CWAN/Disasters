@@ -73,6 +73,7 @@ internal static partial class Tests
         Add("climbout", 1, () => DisastersTests.Weather.ClimbOutTests.Run(Check));
         Add("mess", 5, () => DisastersTests.MessTests.Run(Check));
         Add("goo", 2, () => DisastersTests.GooTests.Run(Check));
+        Add("cover", 2, () => DisastersTests.CoverTests.Run(Check));
         Add("goopool", 2, () => DisastersTests.PoolTests.Run(Check));
         Add("goo sounds", 1, () => DisastersTests.GooSoundTests.Run(Check));
         Add("goo trucks", 1, () => DisastersTests.TruckTests.Run(Check));
