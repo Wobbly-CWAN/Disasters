@@ -18,6 +18,7 @@ namespace DisastersTests
             Puddle(check);
             Chimneys(check);
             Eruption(check);
+            Fountains(check);
         }
 
         private static void Plans(Action<string, bool, string> check)
@@ -368,8 +369,8 @@ namespace DisastersTests
                     bits += 0.01 * (EruptRules.Gobs[kind] + EruptRules.Drops[kind] + EruptRules.Mists[kind])
                             * EruptRules.Power(seeded, c, begins + t, never);
                 }
-            check("N16 eruption: 2000 to 2500 bits by the end of the blow's hold, under 650 at a quarter",
-                  bits * EruptRules.Amount(1, 1) >= 2000 && bits <= 2500 && bits * EruptRules.Amount(0.25, 1) < 650, $"{bits:F0}");
+            check("N16 eruption: 2500 to 3000 bits by the end of the blow's hold, under 750 at a quarter",
+                  bits * EruptRules.Amount(1, 1) >= 2500 && bits <= 3000 && bits * EruptRules.Amount(0.25, 1) < 750, $"{bits:F0}");
 
             int towers = 0, faces = 0, wrong = 0;
             for (int k = 0; k < EruptRules.SideRays; k++)
@@ -382,6 +383,82 @@ namespace DisastersTests
             }
             check("N66 stains: the side rays are level, from outside, and a third of the building's go at its east face",
                   wrong == 0 && towers == 60 && faces > 30 && faces < 55, $"{wrong} wrong, {towers} at towers, {faces} from the east");
+        }
+
+        // Plan goo 8: the jets, the core and the tails.
+        private static void Fountains(Action<string, bool, string> check)
+        {
+            var jets = new EruptRules.Jet[EruptRules.MostJets];
+            var again = new EruptRules.Jet[EruptRules.MostJets];
+            int wrongCount = 0, differ = 0, same = 0, crooked = 0;
+            double closest = 99, reach = 0, fromMiddle = 0, lowest = 999, highest = 0, real = 0;
+            var towerMouth = GooPlan.Chimneys[0].Y - 71;   // over the ground
+            double push = Math.Sqrt(1.4);
+            for (uint seed = 1; seed <= 1000; seed++)
+                for (int c = 0; c < GooPlan.Chimneys.Length; c++)
+                    for (int epoch = 1; epoch <= 2; epoch++)
+                    {
+                        bool blow = epoch == 1;
+                        int kind = (int)ChimneyShape.KindOf(c);
+                        int n = EruptRules.Jets(seed, c, kind, epoch, blow, jets);
+                        EruptRules.Jets(seed, c, kind, epoch, blow, again);
+                        if (n != (blow ? EruptRules.JetsAtBlow : EruptRules.JetsLater)[kind]) wrongCount++;
+                        for (int k = 0; k < n; k++)
+                        {
+                            var jet = jets[k];
+                            if (jet.X != again[k].X || jet.Speed != again[k].Speed || jet.FootZ != again[k].FootZ) same++;
+                            double length = Math.Sqrt(jet.X * jet.X + jet.Y * jet.Y + jet.Z * jet.Z);
+                            if (!Near(length, 1) || jet.Y < Math.Cos((k == 0 ? 5 : 30) * Math.PI / 180) - 1e-9) crooked++;
+                            if (kind != 0) continue;
+                            double up = jet.Speed * jet.Y, out_ = jet.Speed * Math.Sqrt(jet.X * jet.X + jet.Z * jet.Z);
+                            double flight = (up + Math.Sqrt(up * up + 2 * 19.62 * towerMouth)) / 19.62;
+                            reach = Math.Max(reach, out_ * flight);
+                            fromMiddle = Math.Max(fromMiddle, out_ * flight + Math.Sqrt(jet.FootX * jet.FootX + jet.FootZ * jet.FootZ));
+                            double fast = up * push;
+                            real = Math.Max(real, out_ * push * (fast + Math.Sqrt(fast * fast + 2 * 19.62 * towerMouth)) / 19.62);
+                            if (k == 0)
+                            {
+                                double top = up * up / (2 * 19.62);
+                                lowest = Math.Min(lowest, top);
+                                highest = Math.Max(highest, top);
+                            }
+                        }
+                        if (kind == 0 && blow)
+                            for (int k = 1; k < n; k++)
+                            {
+                                var a = jets[k];
+                                var b = jets[k == n - 1 ? 1 : k + 1];
+                                double apart = Math.Abs(Math.IEEERemainder(Math.Atan2(a.Z, a.X) - Math.Atan2(b.Z, b.X), 2 * Math.PI));
+                                closest = Math.Min(closest, apart);
+                            }
+                        EruptRules.Jets(seed, c, kind, epoch + 1, blow, again);
+                        if (jets[0].X == again[0].X) differ++;
+                    }
+            check("N68 jets: the same for the same, others for the next epoch, as many as the tables say",
+                  same == 0 && differ == 0 && wrongCount == 0, $"{same} not the same, {differ} not different, {wrongCount} wrong counts");
+            check("N69 jets: unit axes within 30 degrees of up, the first within 5, five jets' side ones 0.9 rad apart",
+                  crooked == 0 && closest >= 0.9, $"{crooked} crooked, {closest:F3} rad");
+            check("N70 jets: a tower's tallest tops 80 to 115 m over the mouth and every jet down within 180 m of its foot, at power 1",
+                  lowest >= 80 && highest <= 115 && reach < 180, $"tops {lowest:F1} to {highest:F1}, reach {reach:F1} ({fromMiddle:F1} from the mouth's middle, {real:F1} with the blow's push)");
+            int lean = EruptRules.Jets(7, 0, 0, 1, true, jets, true);
+            check("N71 jets: a slow frame leaves a tower 3 at the blow",
+                  lean == 3 && EruptRules.Lean(0.55) && !EruptRules.Lean(0.6) && EruptRules.Jets(7, 2, 1, 1, true, jets, true) == 2, $"{lean}");
+
+            var plan = new GooPlan(1234, GooSize.Normal);
+            const double never = double.PositiveInfinity;
+            double blowAt = plan.Bursts[0].Time, gone = plan.Begins(GooPhase.Tail) + 60;
+            check("N72 core: none while clogged or once the smoke is gone, 8 a second from a tower at power 1",
+                  EruptRules.CoreRate(plan, 0, blowAt - 0.1, never, 1) == 0 && plan.Smoke(gone, never) == 0
+                  && EruptRules.CoreRate(plan, 0, gone, never, 1) == 0 && Near(EruptRules.CoreRate(plan, 0, blowAt + 20, never, 1), 8)
+                  && EruptRules.CoreRate(plan, 2, blowAt + 20, never, 1) == 0,
+                  $"{EruptRules.CoreRate(plan, 0, blowAt + 20, never, 1):F2}");
+
+            bool tails = true;
+            for (int k = 1; k <= 30; k++)
+                tails &= EruptRules.TailBack(k) > EruptRules.TailBack(k - 1) && EruptRules.TailWidth(k) > 0.2 - 1e-9
+                         && EruptRules.TailWidth(k) <= 1 && (k <= 10 || EruptRules.TailWidth(k) < EruptRules.TailWidth(k - 1));
+            check("N73 tails: ever further back, 3.5 s for the 30th, the far ones ever narrower",
+                  tails && EruptRules.TailBack(30) > 3.4 && EruptRules.TailBack(30) < 3.6, $"{EruptRules.TailBack(30):F2} s");
         }
 
         // For the arc "with no wind".

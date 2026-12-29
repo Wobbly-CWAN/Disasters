@@ -154,7 +154,7 @@ namespace DisastersSelfTest
             double blow = bursts[0].Time;
             double big = bursts.Where(b => b.Time > blow + 5 && b.Time < 68).OrderByDescending(b => b.Blobs).Select(b => b.Time)
                 .DefaultIfEmpty(blow + 8).First();
-            var shots = new List<(double Age, string Name)> { (blow + 1.8, "goo-city-blow"), (big + 1.2, "goo-city-peak") };
+            var shots = new List<(double Age, string Name)> { (blow + 1.8, "goo-city-blow"), (big + 1.2, "goo8-city-arcs"), (blow + 10, "goo8-far") };
             foreach (var other in new[] { (Age: blow + 18, Name: "goo-city-column") }
                          .Concat(Enumerable.Range(1, 9).Select(i => (Age: 38.0 + 4 * (i - 1), Name: $"goo-city-{i:00}"))))
                 if (shots.All(s => Math.Abs(s.Age - other.Age) >= GooApart)) shots.Add(other);

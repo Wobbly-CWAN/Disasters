@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Disasters.Goo;
 using HarmonyLib;
+using ModdingToolkit;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -368,15 +369,23 @@ namespace DisastersSelfTest
             Shot(4.5, "ground", groundEye, groundLook, "goo-clog-rest");
             Shot(cough.Time - 0.5, "ground", groundEye, groundLook, "goo-clog-swollen");
             Shot(blow - 0.3, "wide", wideEye, wideLook, "goo-clog-choke");
-            Shot(blow + 0.7, "wide", wideEye, wideLook, "goo-blow-1");
-            Shot(blow + 4.5, "wide", wideEye, wideLook, "goo-blow-2");
+            // Plan goo 8 section 7: the jets by day and night, and the column with its core at night. The clock is turned
+            // early enough for the game's light to follow.
+            void Clock(double age, float time) => At(age, () => { if (ModTime.HasCycle) DayNightCycle.Instance.SetTimeOfDay(time); });
+            Shot(blow + 1.5, "wide", wideEye, wideLook, "goo8-blow-1");
+            Clock(blow + 1.6, 270f);
+            Shot(blow + 3, "night", wideEye, wideLook, "goo8-blow-night");
+            Clock(blow + 3.2, DayTime);
+            Clock(blow + 33.5, 270f);
+            Shot(blow + 35, "night", wideEye, wideLook, "goo8-column-night");
+            Clock(blow + 35.2, DayTime);
             Shot(big + 1.2, "gate", gateEye, gateLook, "goo-gate-peak");
             Shot(70, "under", underEye, underLook, "goo-under-1");
             Shot(90, "under", underEye, underLook, "goo-under-2");
             Shot(80, "plant", plantEye, plantLook, "goo-plant-1");
             Shot(110, "plant", plantEye, plantLook, "goo-plant-2");
             Shot(100, "column", wideEye, new Vector3(-765f, 215f, -300f), "goo-column");
-            Shot(124, "after", wideEye, wideLook, "goo-after-1");
+            Shot(plan.Begins(GooPhase.Tail) + 5, "after", wideEye, wideLook, "goo8-after-1");
             Shot(135, "after", wideEye, wideLook, "goo-after-2");
             Shot(150, "plant", plantEye, plantLook, "goo-plant-mess");
             Shot(156, "after", groundEye, groundLook, "goo-after-ground");
@@ -411,6 +420,8 @@ namespace DisastersSelfTest
                 }
             }
             _gooSpan = null;
+            Info($"DATA goo {GooErupt.Debug()}");
+            Check("goo plant: the jets were laid out for the blow and again as bursts passed", GooErupt.JetFills >= 3, $"{GooErupt.JetFills} times");
 
             double tail = GooEvent.Live ? GooEvent.Plan.Begins(GooPhase.Tail) : 0;
             yield return GooUntil(() => !GooEvent.Live || GooErupt.Alive == 0 || GooEvent.Age >= tail + 60, 70f);
