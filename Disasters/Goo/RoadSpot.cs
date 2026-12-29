@@ -11,6 +11,10 @@ namespace Disasters.Goo
             internal Vector3 Near;
             internal float Least, Most;
             internal bool Road;
+            /// <summary>Flat under the wheels too, so that an engine stands level.</summary>
+            internal bool Level;
+            /// <summary>With <see cref="Level"/>: give up after this many spots that only the slope refused; 0: never.</summary>
+            internal int Slopes;
             /// <summary>Room to each side for those who get out.</summary>
             internal float CrewRoom;
             /// <summary>The way, in degrees, tried first: the others fan out from it, left and right.</summary>
@@ -18,7 +22,7 @@ namespace Disasters.Goo
             internal Func<Vector3, bool> Allowed;
             internal float[] Headings;
             /// <summary>How many candidates each test refused, in the order of <see cref="Tests"/>.</summary>
-            internal readonly int[] Refused = new int[7];
+            internal readonly int[] Refused = new int[8];
             private int _ring, _angle, _heading;
 
             /// <summary>The next candidate, or false when all have been tried.</summary>
@@ -46,7 +50,7 @@ namespace Disasters.Goo
             }
         }
 
-        private static readonly string[] Tests = { "ground", "road", "place", "corners", "overhead", "room", "water" };
+        private static readonly string[] Tests = { "ground", "road", "place", "corners", "overhead", "room", "water", "slope" };
 
         /// <summary>For the log: how many candidates each test refused.</summary>
         internal static string Why(Search s)
@@ -68,9 +72,16 @@ namespace Disasters.Goo
                     return false;
                 }
                 int no = Fits(c, heading, s.Road, s.CrewRoom, s.Allowed, out var ground);
+                if (no < 0 && s.Level && !Flat(ground, heading)) no = 7;
                 if (no >= 0)
                 {
                     s.Refused[no]++;
+                    if (no == 7 && s.Slopes > 0 && s.Refused[no] >= s.Slopes)
+                    {
+                        at = default;
+                        turn = default;
+                        return false;
+                    }
                     continue;
                 }
                 turn = Quaternion.Euler(0f, heading, 0f);
@@ -79,7 +90,8 @@ namespace Disasters.Goo
                     var right = turn * Vector3.right;
                     var from = ground;
                     int slide = TruckRules.Kerb(k => Fits(from + right * k, heading, true, s.CrewRoom, s.Allowed, out _) < 0, 5);
-                    if (slide != 0 && Fits(from + right * slide, heading, true, s.CrewRoom, s.Allowed, out var kerb) < 0) ground = kerb;
+                    if (slide != 0 && Fits(from + right * slide, heading, true, s.CrewRoom, s.Allowed, out var kerb) < 0
+                        && (!s.Level || Flat(kerb, heading))) ground = kerb;
                 }
                 at = ground;
                 return true;
@@ -87,6 +99,22 @@ namespace Disasters.Goo
             at = default;
             turn = default;
             return null;
+        }
+
+        // Under 8 degrees at the middle and where the four wheels come down.
+        private const float LevelNormal = 0.9903f;
+
+        private static bool Flat(Vector3 ground, float heading)
+        {
+            if (!Down(ground, out var middle) || middle.normal.y <= LevelNormal) return false;
+            var turn = Quaternion.Euler(0f, heading, 0f);
+            Vector3 forward = turn * Vector3.forward * 3f, right = turn * Vector3.right * 1.2f;
+            for (int i = 0; i < 4; i++)
+            {
+                var wheel = ground + (i < 2 ? forward : -forward) + (i % 2 == 0 ? right : -right);
+                if (!Down(wheel, out var there) || there.normal.y <= LevelNormal || Mathf.Abs(there.point.y - ground.y) > 0.25f) return false;
+            }
+            return true;
         }
 
         // Cheapest first. -1: it fits; else the test that refused it.

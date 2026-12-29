@@ -29,6 +29,8 @@ namespace Disasters.Goo
             internal int CrewSaid = -1;
             /// <summary>The crew site it is the engine of (plan-goo-16), and how many workers that wants.</summary>
             internal GooSites.Camp Site;
+            /// <summary>Times it was found askew and set upright.</summary>
+            internal int Righted;
             internal int CrewWanted;
             /// <summary>A site's engine that was taken: nobody is staffed at it any more.</summary>
             internal bool NoCrew;
@@ -340,7 +342,7 @@ namespace Disasters.Goo
 
         private static RoadSpot.Search Plant(float crewRoom) => new RoadSpot.Search
         {
-            Near = Forecourt, Least = 0f, Most = 50f, Road = false, Headings = new[] { 0f, 45f, 315f, 90f },
+            Near = Forecourt, Least = 0f, Most = 50f, Road = false, Level = true, Headings = new[] { 0f, 45f, 315f, 90f },
             Allowed = AtPlant, CrewRoom = crewRoom,
         };
 
