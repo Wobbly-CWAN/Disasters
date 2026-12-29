@@ -1,6 +1,7 @@
 // Part "goo": slice 1 of the goo leak in the game (plan-goo.md 3.1). Three leaks: watched from the plant, landing round a
 // player in the city and then stopped with blobs in the air, and at the docks at night. Splat pictures are in "goosplats",
-// puddles, mops and "Stop all" with mops in "goo23". Test only, never in the mod.
+// puddles, mops and "Stop all" with mops in "goo23". The chimneys and the eruption are in SelfTestGooVolcano.cs.
+// Test only, never in the mod.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -26,10 +27,12 @@ namespace DisastersSelfTest
         private void GooWatch()
         {
             _gooSirens |= Sirens.Sounding;
+            if (_gooSkip > 0) _gooSkip--;
+            else GooFrameTime();
             if (!GooEvent.Live) return;
             var phase = GooEvent.Phase.ToString();
             if (!_gooPhases.EndsWith(phase + " ")) _gooPhases += phase + " ";
-            if (GooEvent.Phase == GooPhase.Sputter) _gooBusy.Add(Time.unscaledDeltaTime * 1000f);
+            GooVolcanoWatch();
         }
 
         private IEnumerator GooUntil(Func<bool> done, float limit)
@@ -46,12 +49,12 @@ namespace DisastersSelfTest
 
         private static Vector3 GooHip() => Character().GetHipRigidbody().position;
 
-        private IEnumerator GooSummon(GooSize size, string what)
+        private IEnumerator GooSummon(GooSize size, string what, uint seed = 1234)
         {
             _gooPhases = "";
             var player = Net.LocalPlayers[0];
             yield return GooUntil(() => GooEvent.Refusal(player) == null, 20f);
-            bool begun = GooEvent.Summon(player, size, 1234);
+            bool begun = GooEvent.Summon(player, size, seed);
             Check($"goo {what}: summoned", begun, GooEvent.LastRefusal ?? "");
             GooWatch();
         }
@@ -68,24 +71,27 @@ namespace DisastersSelfTest
             _gooCalm.Clear();
             yield return GooUntil(() => { _gooCalm.Add(Time.unscaledDeltaTime * 1000f); return false; }, 3f);
             _gooBusy.Clear();
+            GooVolcanoReset();
+            uint seed = GooSeed();
+            yield return GooPrepare(seed);
             Disasters.Cost.Reset();
-            yield return GooSummon(GooSize.Normal, "plant");
+            yield return GooSummon(GooSize.Normal, "plant", seed);
             yield return GooUntil(() => GooAlarm.Voices > 0, 2f);
             Check("goo plant: the alarm plays within 2 s", GooAlarm.Voices > 0, $"{GooAlarm.Voices} channels");
-            yield return GooUntilAge(34);
-            Check("goo plant: the alarm has stopped 3 s after 30 s", GooAlarm.Voices == 0, $"{GooAlarm.Voices} channels at {GooEvent.Age:F0} s");
+            yield return GooTimeline();
             // Puddles stay, so the leak goes on into the clean-up, which goo23 looks at.
-            yield return GooUntil(() => !GooEvent.Live || !GooEvent.Sputtering, 150f);
             GooWatch();
             GooLine("plant");
             Info($"DATA goo frames: calm {_gooCalm.DefaultIfEmpty().Average():F2} ms mean, {_gooCalm.DefaultIfEmpty().Max():F1} worst; " +
                  $"sputter {_gooBusy.DefaultIfEmpty().Average():F2} mean, {_gooBusy.DefaultIfEmpty().Max():F1} worst");
             Check("goo plant: warning, sputter, tail, and the clean-up by 140 s",
-                  _gooPhases == "Warning Sputter Tail CleanUp " && GooEvent.Cleaning && GooEvent.Age <= 140, $"{_gooPhases}age {GooEvent.Age:F0}");
+                  _gooPhases == "Warning Sputter Tail CleanUp " && GooEvent.Cleaning && _gooCleanAt > 0 && _gooCleanAt <= 140,
+                  $"{_gooPhases}clean-up from age {_gooCleanAt:F0}");
             Check("goo plant: 42 blobs left", GooEvent.Launched == 42, $"{GooEvent.Launched}");
             Check("goo plant: green at least 3 times", GooHits.Tinted >= 3, $"{GooHits.Tinted}");
             Check("goo plant: the town sirens stayed silent", !_gooSirens);
             GooEvent.Stop(false);
+            yield return GooAsBefore();
         }
 
         private IEnumerator GooCityLeak()
@@ -99,28 +105,40 @@ namespace DisastersSelfTest
             yield return Wait(3f);
             Check("goo city: the alarm barely heard", GooAlarm.Level < 0.01f, $"{GooAlarm.Level:F4}");
             yield return GooUntilAge(38);
-            var above = GooHip() + Vector3.up * 25f;
-            yield return Pin(above, new Vector3(-760f, 150f, -290f));
+            var eye = GooCityCamera(GooHip());
+            yield return Pin(eye, GooCityLook);
+            // Every 2 s, and the blow, the biggest burst after it and the column once it has risen.
+            var bursts = GooEvent.Plan.Bursts;
+            double blow = bursts[0].Time;
+            double big = bursts.Where(b => b.Time > blow + 5 && b.Time < 68).OrderByDescending(b => b.Blobs).Select(b => b.Time)
+                .DefaultIfEmpty(blow + 8).First();
+            var shots = Enumerable.Range(1, 17).Select(i => (Age: 38.0 + 2 * (i - 1), Name: $"goo-city-{i:00}"))
+                .Concat(new[] { (Age: blow + 1.8, Name: "goo-city-blow"), (Age: big + 1.2, Name: "goo-city-peak"),
+                                (Age: blow + 18, Name: "goo-city-column") })
+                .OrderBy(x => x.Age).ToList();
             bool stood = false;
-            for (int i = 1; i <= 17; i++)
+            foreach (var shot in shots)
             {
-                double next = 38 + 2 * (i - 1);
-                yield return GooUntil(() => !GooEvent.Live || GooEvent.Age >= next
-                    || !stood && GooEvent.Flights.Any(f => Ringed(f, road)), 40f);
-                var ringed = stood ? null : GooEvent.Flights.FirstOrDefault(f => Ringed(f, road));
+                yield return GooUntil(() => !GooEvent.Live || GooEvent.Age >= shot.Age
+                    || !stood && GooEvent.Age > blow + 3 && GooEvent.Flights.Any(f => Ringed(f, road)), 40f);
+                var ringed = stood || GooEvent.Age <= blow + 3 ? null : GooEvent.Flights.FirstOrDefault(f => Ringed(f, road));
                 if (ringed != null)
                 {
                     stood = true;
                     yield return GooStandUnder(ringed);
                 }
-                yield return GooUntilAge(next);
-                yield return PinnedShot($"goo-city-{i:00}");
+                yield return GooUntilAge(shot.Age);
+                yield return GooPicture("city", eye, GooCityLook, shot.Name);
             }
+            _gooSpan = null;
+            Info($"DATA goo city frame spans (ms): {GooFrames("city")}");
             Unpin();
             Check("goo city: a ring came within 60 m to stand under", stood);
 
             // Stopped while blobs still fly, once enough have landed.
             yield return GooUntil(() => !GooEvent.Sputtering || GooEvent.OnGround >= 20 && GooEvent.Flights.Count > 0, 90f);
+            // Read while the view still lives.
+            GooEvent.Plug();
             GooLine("city");
             Check("goo city: at least 20 landings on the ground", GooEvent.OnGround >= 20, $"{GooEvent.OnGround}");
             yield return GooStopped();
@@ -128,12 +146,16 @@ namespace DisastersSelfTest
 
         private IEnumerator GooStopped()
         {
-            Info($"DATA goo stopped at age {GooEvent.Age:F0}: {GooEvent.Flights.Count} flying, {Puddles.Count} puddles");
+            Info($"DATA goo stopped at age {GooEvent.Age:F0}: {GooEvent.Flights.Count} flying, {Puddles.Count} puddles, " +
+                 $"{GooErupt.Alive} bits, {GooSkins().Count} skins");
             Engine.StopAll();
             yield return Frames(2);
             Check("goo stopped: not live and nothing flying", !GooEvent.Live && GooEvent.Flights.Count == 0, $"{GooEvent.Flights.Count} flying");
             Check("goo stopped: no alarm channel", GooAlarm.Voices == 0, $"{GooAlarm.Voices}");
-            yield return Wait(3.5f);
+            yield return Wait(2f);
+            Check("goo stopped: no bit of the eruption and no skin 2 s after", GooErupt.Alive == 0 && GooSkins().Count == 0,
+                  $"{GooErupt.Alive} bits, {GooSkins().Count} skins");
+            yield return Wait(1.5f);
             Check("goo stopped: the puddles have sunk after 3.5 s", Puddles.Count == 0, $"{Puddles.Count}");
             // Then the rest shrinks away, as with no puddles.
             yield return Wait(1.5f);
@@ -177,6 +199,17 @@ namespace DisastersSelfTest
             yield return Wait(4f);
             Disasters.Cost.Reset();
             yield return GooSummon(GooSize.Small, "docks");
+            // The eruption by night first, from far enough to see it whole.
+            var wide = GooWideCamera();
+            var wideLook = new Vector3(-765f, 200f, -300f);
+            double blow = GooEvent.Plan.Bursts[0].Time;
+            yield return GooUntilAge(blow - 2);
+            yield return Pin(wide, wideLook);
+            yield return GooUntilAge(blow + 1.8);
+            yield return GooPicture(null, wide, wideLook, "goo-night-blow");
+            yield return GooUntilAge(60);
+            yield return GooPicture(null, wide, wideLook, "goo-night");
+            Unpin();
             yield return GooUntil(() => !GooEvent.Live || GooView.SlicksLying > 0 || GooEvent.Age >= 70, 100f);
             var at = GooHip();
             var sea = GooEvent.Flights.Where(f => f.Kind == Disasters.Goo.Landing.Water).OrderBy(f => (f.To - at).sqrMagnitude).Select(f => (Vector3?)f.To).FirstOrDefault();
@@ -189,10 +222,6 @@ namespace DisastersSelfTest
                 yield return PinnedShot($"goo-docks-{i:00}");
                 if (i == 1) Info($"DATA goo docks slicks lying {GooView.SlicksLying}");
             }
-            yield return GooUntilAge(60);
-            yield return Pin(at + Vector3.up * 6f, new Vector3(-760f, 150f, -290f));
-            yield return Wait(0.5f);
-            yield return PinnedShot("goo-night");
             Unpin();
             yield return GooUntil(() => !GooEvent.Live || GooEvent.OnWater > 0 && GooView.SlicksLying > 0, 40f);
             Check("goo docks: a landing on water with a slick", GooEvent.OnWater > 0 && GooView.SlicksLying > 0,
@@ -214,6 +243,8 @@ namespace DisastersSelfTest
             var home = Character().GetPlayerPosition();
             PatchGroup patch = null;
             _gooSirens = false;
+            _gooWide = null;
+            GooVolcanoReset();
             HookLog(null);
             try
             {
@@ -232,6 +263,7 @@ namespace DisastersSelfTest
             }
             finally
             {
+                _gooSpan = null;
                 foreach (var keys in ClimbKeys.Values) { keys.Stick = 0; keys.Jump = keys.Grab = keys.OneHand = false; }
                 patch?.Harmony.UnpatchSelf();
                 GooEvent.Stop(false);
