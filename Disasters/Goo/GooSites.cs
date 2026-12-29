@@ -41,7 +41,12 @@ namespace Disasters.Goo
         /// <summary>Metres the water lands ahead of its nozzle, and the nozzle goes at most from where it is stowed.</summary>
         private const float Ahead = 2.5f, HoseOut = 8f, AimRate = 40f, NozzleRate = 2f;
 
+        /// <summary>A stowed hose's last drops are still a crew's for this long (they live 3 s).</summary>
+        private const float Drops = 4f;
+
         internal static readonly List<Camp> Standing = new List<Camp>();
+        private static readonly (FireTruckHose Hose, float Until)[] Stowed = new (FireTruckHose, float)[8];
+        private static int _stowed;
         private static readonly Dictionary<long, Cleaned> Cells = new Dictionary<long, Cleaned>();
         private static readonly Dictionary<long, (bool Has, SiteRules.Site Site)> Known = new Dictionary<long, (bool, SiteRules.Site)>();
         private static readonly List<List<SiteRules.Candidate>> Seen = new List<List<SiteRules.Candidate>>();
@@ -592,7 +597,7 @@ namespace Disasters.Goo
         /// <summary>The water is from a hose a site holds laid out: nobody's.</summary>
         internal static bool Ours(GameObject water)
         {
-            if (Standing.Count == 0 || !water) return false;
+            if (!water) return false;
             try { return Held(water); }
             catch (Exception) { return false; }
         }
@@ -604,6 +609,8 @@ namespace Disasters.Goo
             if (!hose) return false;
             for (int i = 0; i < Standing.Count; i++)
                 if (Standing[i].Laid && Standing[i].Hose == hose) return !hose.IsPlayersGrabbing();
+            for (int i = 0; i < Stowed.Length; i++)
+                if (Stowed[i].Hose == hose && Time.time < Stowed[i].Until) return !hose.IsPlayersGrabbing();
             return false;
         }
 
@@ -751,6 +758,7 @@ namespace Disasters.Goo
             if (!hose) return;
             hose.GetComponent<Rigidbody>().isKinematic = false;
             if (hose.IsPlayersGrabbing()) return;
+            Stowed[_stowed++ % Stowed.Length] = (hose, Time.time + Drops);
             var joint = hose.GetComponent<ConfigurableJoint>();
             var limit = joint.linearLimit;
             limit.limit = 0.001f;
@@ -933,6 +941,7 @@ namespace Disasters.Goo
             _search = null;
             _rules = null;
             _broken = _saidLights = false;
+            Array.Clear(Stowed, 0, Stowed.Length);
         }
     }
 }
