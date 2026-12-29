@@ -19,7 +19,7 @@ namespace Disasters.Water
 
         /// <summary>The setting: how much of it there is.</summary>
         internal static double Strength = 1;
-        /// <summary>More than the setting: a tsunami's drain.</summary>
+        /// <summary>More than the setting: while a tsunami's wave moves.</summary>
         internal static double Force = 1;
 
         internal static bool Ready => _x != null;

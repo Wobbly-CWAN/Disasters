@@ -20,6 +20,7 @@ internal static class TsunamiEventTests
         Refusals();
         ByItself();
         OwnSize();
+        EndsWithTheWave();
         Covered();
         Sirens();
         SeaDepth.Load();
@@ -175,6 +176,19 @@ internal static class TsunamiEventTests
             && Outside("RandomEvents.cs").Contains("FloodEvent.StartTsunami(");
         _check("B958 one that comes by itself is a City one",
             TsunamiPlan.Own == TsunamiSize.City && least >= 47 && most <= 51 && asked, $"peaks {least:F2} to {most:F2}, asked for {asked}");
+    }
+
+    private static void EndsWithTheWave()
+    {
+        var wrong = new List<string>();
+        foreach (var phase in new[] { FloodPhase.Warning, FloodPhase.Climb, FloodPhase.Streets })
+            if (!TsunamiPlan.Sweeps(phase)) wrong.Add($"not in {phase}");
+        foreach (var phase in new[] { FloodPhase.High, FloodPhase.Fall, FloodPhase.After })
+            if (TsunamiPlan.Sweeps(phase)) wrong.Add($"still in {phase}");
+        double drain = Math.Abs(Currents.Speed(-0.5));
+        if (!Outside("Flood/FloodEvent.cs").Contains("TsunamiPlan.Sweeps(_run.Phase)")) wrong.Add("the event doesn't ask");
+        _check("B959 the strong current ends with the wave", wrong.Count == 0 && Math.Abs(drain - 1.68) <= 0.001,
+            $"drain {drain:F3} m/s; " + string.Join(", ", wrong));
     }
 
     // The stop as the event and high water make it: the surge's water goes over 29 s while the level eases to the flat sea.

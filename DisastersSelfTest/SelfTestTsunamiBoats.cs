@@ -587,6 +587,8 @@ namespace DisastersSelfTest
             StartCoroutine(TsuFrames());
             double front = double.NaN;
             var body = boat ? boat.GetComponent<Rigidbody>() : null;
+            // The current's force and sweep: at the first step after the launch with the wave moving, and the first in the fall.
+            (double Force, bool Sweeps)? moving = null, falling = null;
             IEnumerator Watch()
             {
                 while (_tsuHear && TsuRun != null && Sea.Built != null)
@@ -600,6 +602,8 @@ namespace DisastersSelfTest
                     double pool = TsuFront(plan, _tsuBumperFrom);
                     TsuPoolStep(age, pool, pool + 3, pool + 20);
                     TsuHighStep(age, TsuRun.Phase >= FloodPhase.Fall);
+                    if (moving == null && age > plan.Launch && TsuRun.Phase < FloodPhase.High) moving = (Wet.Currents.Force, ModSea.Sweeps);
+                    if (falling == null && TsuRun.Phase == FloodPhase.Fall) falling = (Wet.Currents.Force, ModSea.Sweeps);
                 }
             }
             var watch = StartCoroutine(Watch());
@@ -630,6 +634,9 @@ namespace DisastersSelfTest
             Check("tsuboats ends with the sea flat", over.Ok && Math.Abs(ModSea.Level - Sea.Flat) < 0.01 && !ModSea.SurgeLive,
                   $"level {ModSea.Level:F2}, {FloodEvent.Debug()}");
             TsuBoatsChecks();
+            Check("tsuboats the strong current ends with the wave",
+                  moving == (2 * Disasters.Tuning.TsunamiCurrent, true) && falling == (1, false),
+                  $"moving {moving?.ToString() ?? "not seen"}, falling {falling?.ToString() ?? "not seen"}");
 
             // The put-back: nobody near the pool or the boats.
             if (PlayerAt(0).IsSeated == true && Driven(0))

@@ -4,6 +4,7 @@
 
 - Tsunamis now come by themselves, like tornados and floods. Rarely: about one disaster in fifteen. They always reach the city; the farm and the mountain stay dry. Never during a job.
 - New settings per world: Tsunamis (on) and Chance of a tsunami (0.1). Existing worlds get them switched on.
+- Once a tsunami's wave is through, the water drains as calmly as a flood's.
 
 ## 0.3.1 (2026-12-29)
 

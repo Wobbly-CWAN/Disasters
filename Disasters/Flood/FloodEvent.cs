@@ -317,8 +317,9 @@ namespace Disasters.Flood
                     Weather.ModSea.SurgeTime(_run.Age - wave.Launch, 1);
                     if (Weather.ModSea.SurgeLive) TsunamiFront.Step();
                 }
-                // A tsunami's current is twice a flood's, its drain too, and it takes boats and heavy things along.
-                bool sweeps = wave != null && _run.Stopped == FloodStop.None;
+                // A tsunami's current is twice a flood's while the wave moves, and takes boats and heavy things along; after it a
+                // flood's own.
+                bool sweeps = wave != null && _run.Stopped == FloodStop.None && TsunamiPlan.Sweeps(_run.Phase);
                 Currents.Force = sweeps ? 2 * Tuning.TsunamiCurrent : 1;
                 Weather.ModSea.Sweeps = sweeps;
                 // Our own storm stays in the sky through High, and alone would hold the sea up.
