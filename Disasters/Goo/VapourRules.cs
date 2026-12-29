@@ -8,7 +8,7 @@ namespace Disasters.Goo
         internal const int Wisp = 0, Haze = 1;
         /// <summary>A puff's alpha at its most, without the lift at the plant. Run fog1 had 0.16 and 0.07, in a dark green:
         /// nothing of it showed in any picture (the chimneys' smoke, the same puffs, has 0.9 twice).</summary>
-        internal static double WispAlpha = 0.45, HazeAlpha = 0.16;
+        internal static double WispAlpha = 0.6, HazeAlpha = 0.22;
         /// <summary>A wisp fades between these metres over where it was born.</summary>
         internal const double FadeFrom = 5, FadeBy = 9;
 

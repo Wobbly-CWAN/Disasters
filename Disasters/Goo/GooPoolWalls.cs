@@ -10,7 +10,7 @@ namespace Disasters.Goo
     /// of their own, so nothing in play reads them.</summary>
     internal static partial class GooPool
     {
-        private const int MostPanels = 640, PanelChecks = 6, FacesAPanel = 2, PerFace = BlobRules.Sites * 4;
+        private const int MostPanels = 960, PanelChecks = 6, FacesAPanel = 2, PerFace = BlobRules.Sites * 4;
         // Curtains (plan-goo-14 4.2): a face's and all of them. Of a panel's pieces the curtains leave this many for its
         // blobs, and the drips, laid after every blob of the panel, leave none: a full panel loses drips, never blobs.
         private const int CurtainsAFace = 3, MostCurtains = 600, CurtainSpare = 48;

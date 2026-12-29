@@ -276,7 +276,7 @@ namespace DisastersSelfTest
             yield return Pin(eye, new Vector3(Goo9Plant.x, stand.y + 3f, Goo9Plant.z));
             ledger.Left = total * 0.5;
             yield return Wait(12f);
-            int want = VapourRules.Target(GooVapour.Caps[0], GooVapour.Amount, System.Math.Pow(0.5, 0.7), GooErupt.GovernorNow);
+            int want = VapourRules.Target(GooVapour.Caps[0], GooVapour.Amount, System.Math.Pow(0.5, 0.7), GooVapour.Governor);
             Check("goo17fog half clean, the fog and the vapour are at 0.62", Mathf.Abs(GooFog.Weight - 0.62f) <= 0.03f
                   && Mathf.Abs(GooVapour.Target(0) - want) <= 0.05f * want,
                   $"weight {GooFog.Weight:F3}, {GooVapour.Target(0)} wisps wanted of {want}, {GooVapour.Alive(0)} alive");

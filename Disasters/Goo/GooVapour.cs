@@ -14,11 +14,15 @@ namespace Disasters.Goo
 
         private const int Most = 400, Tries = 12, MostVents = 40;
         // Wisps rise within Near of a camera, most of them within Close; the haze from HazeFrom on, small up to HazeFull.
-        private const float Near = 70f, Close = 28f, HazeFrom = 30f, HazeFull = 110f, MostOwed = 8f;
+        private const float Near = 70f, Close = 22f, High = 6f, HazeFrom = 30f, HazeFull = 110f, MostOwed = 8f;
         internal static readonly int[] Caps = { 240, 160 };
         private static readonly double[] MeanLife = { 7, 9.5 };
         // Paler than the goo, which glows a full green under it: a wisp has to show against goo, walls and sky alike.
-        private static readonly Color Body = new Color(0.30f, 0.66f, 0.26f), Lit = new Color(0.66f, 1.00f, 0.46f);
+        private static readonly Color Body = new Color(0.38f, 0.80f, 0.30f), Lit = new Color(0.70f, 1.00f, 0.50f);
+        /// <summary>The eruption's governor counts for the vapour no lower than this: on a slow PC (the laptop: 0.34) a third
+        /// of the wisps was too few to be seen, and they cost a tenth of a millisecond (run look1).</summary>
+        private const double GovernorLeast = 0.75;
+        internal static double Governor => Math.Max(GovernorLeast, GooErupt.GovernorNow);
 
         /// <summary>A place the goo smokes from for a while: its wisps follow each other up as one plume.</summary>
         private struct Vent
@@ -108,7 +112,7 @@ namespace Disasters.Goo
             }
             bool make = On && GooCover.Rules != null && GooCover.On;
             double strength = make ? VapourRules.Strength(GooCover.Since, GooCover.Lying) : 0;
-            double governor = GooErupt.GovernorNow;
+            double governor = Governor;
             for (int k = 0; k < 2; k++) Wanted[k] = make ? VapourRules.Target(Caps[k], Amount, strength, governor) : 0;
             if (_count == 0 && Wanted[0] == 0 && Wanted[1] == 0)
             {
@@ -153,7 +157,7 @@ namespace Disasters.Goo
                 }
                 if (vent.Next <= 0f && Due(VapourRules.Wisp) && _count < Most)
                 {
-                    vent.Next = (float)_rng.Range(0.7, 1.3);
+                    vent.Next = (float)_rng.Range(0.5, 1.0);
                     Owed[VapourRules.Wisp] -= 1;
                     Live[VapourRules.Wisp]++;
                     var from = vent.At + new Vector3((float)_rng.Range(-0.25, 0.25), 0f, (float)_rng.Range(-0.25, 0.25)) * vent.R;
@@ -174,6 +178,8 @@ namespace Disasters.Goo
                 {
                     // Most of them close by, where they are seen.
                     if (away > Close && _rng.Next01() > Close / away) continue;
+                    // And most at the camera's own height: a roof's plume is seen from the air, seldom from the street.
+                    if (at.y - NearestY(at) > High && _rng.Next01() > 0.3) continue;
                     Vents[_vents++] = new Vent
                     {
                         At = at, R = r, Glow = (float)VapourRules.Plant(far), Left = (float)_rng.Range(8, 16), Next = (float)_rng.Range(0, 1),
@@ -200,6 +206,20 @@ namespace Disasters.Goo
             float nearest = float.MaxValue;
             for (int i = 0; i < GooCover.EyeCount; i++) nearest = Mathf.Min(nearest, (at - GooCover.Eyes[i]).sqrMagnitude);
             return Mathf.Sqrt(nearest);
+        }
+
+        // The height of the camera nearest a place.
+        private static float NearestY(Vector3 at)
+        {
+            float nearest = float.MaxValue, y = at.y;
+            for (int i = 0; i < GooCover.EyeCount; i++)
+            {
+                float d = (at - GooCover.Eyes[i]).sqrMagnitude;
+                if (d >= nearest) continue;
+                nearest = d;
+                y = GooCover.Eyes[i].y;
+            }
+            return y;
         }
 
         private static void Step(float dt)
