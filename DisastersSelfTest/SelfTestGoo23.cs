@@ -1,0 +1,919 @@
+// Part "goo23": puddles that stay, what they do to walkers and cars, mops, hoses, the bar and the popup
+// (scratch/disasters/nuclear/plan-goo-23.md section 5). Each step ends with one "DATA goo23 <step> yes|no <facts>" line.
+// The goo's dryness is off but for the last step, so nothing goes by itself. Kerb, wall, slope and night splats are
+// "goosplats"'. Test only, never in the mod.
+#if !NET6_0_OR_GREATER
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Disasters;
+using Disasters.Goo;
+using CleanBar = Disasters.Goo.GooBar;
+using HarmonyLib;
+using ModdingToolkit;
+using TMPro;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DisastersSelfTest
+{
+    public partial class SelfTest
+    {
+        private readonly HashSet<string> _goo23Said = new HashSet<string>();
+        private int _goo23Popped, _goo23Popups;
+        private bool _goo23Held;
+
+        private void Goo23(string step, bool yes, string facts)
+        {
+            _goo23Said.Add(step);
+            Info($"DATA goo23 {step} {(yes ? "yes" : "no")} {facts}");
+            Check($"goo23 {step}", yes, facts);
+        }
+
+        private IEnumerator Goo23Step(string step, IEnumerator run, float limit)
+        {
+            yield return Guard("goo23 " + step, run, limit);
+            Unpin();
+            Goo23LetGo();
+            _floor = false;
+            _wheel = 0f;
+            if (!_goo23Said.Contains(step)) Goo23(step, false, "the step did not finish (see the log)");
+        }
+
+        private IEnumerator Goo23Section()
+        {
+            var ready = new Outcome();
+            yield return SkyReady(ready);
+            var looks = new Outcome();
+            yield return Until(() => LookAssets.Done, 120f, looks);
+            var w = ready.Ok ? ReadWeathers() : null;
+            Check("goo23 the weathers and the looks are there", w != null && looks.Ok);
+            if (w == null) yield break;
+            var home = Character().GetPlayerPosition();
+            PatchGroup patch = null;
+            double rate = GooClean.Rate, carry = GooPlan.SlickCarry, wobble = GooPlan.SlickWobble;
+            bool slick = GooPlan.Slick;
+            _goo23Said.Clear();
+            HookLog(null);
+            try
+            {
+                patch = ModPatches.Group(this, "test goo keys", g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
+                    postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
+                Check("goo23 the input patch applies", patch.Active, patch.Error);
+                w.Set(w.Calm, 3000f);
+                yield return SetTimeAndWait(DayTime);
+                yield return GooGroundReady();
+                GooClean.Rate = 0;
+
+                yield return Goo23Step("1-count", Goo23Count(), 30f);
+                yield return Goo23Step("2-looks", Goo23Looks(), 50f);
+                yield return Goo23Step("3-walk", Goo23Walk(), 40f);
+                yield return Goo23Step("4-run", Goo23Run(), 40f);
+                yield return Goo23Step("5-jump", Goo23Jump(), 30f);
+                yield return Goo23Step("6-skid", Goo23Skid(), 300f);
+                yield return Goo23Step("cost", Goo23Cost(), 60f);
+                yield return Guard("goo23 cars gone", DrivenDone(), 20f);
+                yield return Goo23Step("8-bar", Goo23Bar(), 110f);
+                yield return Guard("goo23 split screen gone", DropJoinedPlayers(), 60f);
+                yield return Goo23Step("9-mop", Goo23Mop(), 50f);
+                yield return Goo23Step("10-wall", Goo23Wall(), 40f);
+                yield return Goo23Step("11-hose", Goo23Hose(), 60f);
+                yield return Goo23Step("12-clean", Goo23Clean(), 70f);
+                yield return Goo23Step("13-stop", Goo23Stop(), 40f);
+                Check("goo23 no exception from the mod or the test", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+            }
+            finally
+            {
+                GooClean.Rate = rate;
+                GooPlan.SlickCarry = carry;
+                GooPlan.SlickWobble = wobble;
+                GooPlan.Slick = slick;
+                if (_goo23Watcher != null) StopCoroutine(_goo23Watcher);
+                _goo23Watcher = null;
+                Goo23LetGo();
+                foreach (var keys in ClimbKeys.Values) { keys.Stick = 0; keys.Jump = keys.Grab = keys.OneHand = false; }
+                _floor = false;
+                _wheel = 0f;
+                _pedal?.Harmony.UnpatchSelf();
+                _pedal = null;
+                patch?.Harmony.UnpatchSelf();
+                GooEvent.Stop(false);
+                UnhookLog();
+                Unpin();
+                RestoreClock();
+                RestoreSky();
+                Teleport(Character(), home);
+            }
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        // A puddle, in a leak that is shut off at once so that no blob flies. Both in the same frame, or the leak is over
+        // before the puddle lies. Null when the splat didn't stay.
+        private static Puddle Goo23Lay(Vector3 at, Vector3 normal, Vector3 travel, float radius)
+        {
+            if (!GooEvent.Live)
+            {
+                if (!GooEvent.Summon(Net.LocalPlayers[0], GooSize.Small, 1234)) return null;
+                GooEvent.Plug();
+            }
+            return GooEvent.TestPuddle(at, normal, travel, radius);
+        }
+
+        // On the ground so far along the strip and so far to its side.
+        private Puddle Goo23Road(float along, float radius, float across = 0f)
+        {
+            var g = _gooGround;
+            return GooDown(g.Road + g.Way * along + g.Side * across + Vector3.up * 4f, out var on)
+                ? Goo23Lay(on.point, on.normal, g.Way, radius) : null;
+        }
+
+        private static Vector3 Goo23Flat(Vector3 v) => Vector3.ProjectOnPlane(v, Vector3.up);
+
+        // The mops of earlier steps are in the way of cars and of counting.
+        private static void Goo23SweepMops()
+        {
+            foreach (var mop in GooMops.Mops)
+                if (mop.Object) Spawned.Remove(mop.Object);
+            GooMops.Mops.Clear();
+        }
+
+        private static IEnumerator Goo23Over()
+        {
+            Puddles.Clear();
+            yield return Until(() => !GooEvent.Live, 5f);
+        }
+
+        // ------------------------------------------------------------------ 1, 2: what stays, and how it looks
+
+        private IEnumerator Goo23Count()
+        {
+            var g = _gooGround;
+            GooPlace(g.Road + Vector3.up * 1.2f, GooHeading(g.Way));
+            yield return Wait(3f);
+            Puddles.Clear();
+            bool road = Goo23Road(8f, 1.2f) != null;
+            bool kerb = g.Kerbed && Goo23Lay(g.Kerb, Vector3.up, g.Way, 1.3f) != null;
+            bool slope = g.Sloped && Goo23Lay(g.Slope.point, g.Slope.normal, g.Way, 1.2f) != null;
+            bool wall = g.Walled && Goo23Lay(g.Foot + Vector3.up * 1.2f, g.Out, -g.Out, 0.9f) != null;
+            bool high = g.Walled && Goo23Lay(g.Foot + Vector3.up * 4f, g.Out, -g.Out, 0.9f) != null;
+            bool roofed = false, roofStays = false;
+            if (g.Walled && GooDown(g.Foot - g.Out * 0.6f + Vector3.up * 20f, out var roof) && roof.point.y > g.Foot.y + 2.5f)
+            {
+                roofed = true;
+                roofStays = Goo23Lay(roof.point, roof.normal, -g.Out, 1f) != null;
+            }
+            Goo23("1-count", road && kerb && slope && wall && !high && !roofStays && Puddles.Count == 4,
+                  $"road {road}, kerb {kerb} (found {g.Kerbed}), slope {slope} (found {g.Sloped}), wall 1.2 m {wall} (found {g.Walled}), " +
+                  $"wall 4 m {high}, roof {(roofed ? roofStays.ToString() : "no roof there")}, {Puddles.Count} puddles");
+        }
+
+        private IEnumerator Goo23Picture(string name, Vector3 at)
+        {
+            var g = _gooGround;
+            var eye = GooEye(at - g.Way * 5f + g.Side * 2f + Vector3.up * 3f, null, at + Vector3.up * 0.4f);
+            yield return GooShot(name, eye, at);
+            Unpin();
+        }
+
+        // A patch of this ground near the strip; the paint of one terrain tile a second is read.
+        private static bool Goo23Painted(Vector3 near, DustGround wanted, out Vector3 at)
+        {
+            for (float r = 6f; r <= 240f; r += 6f)
+                for (int a = 0; a < 360; a += 15)
+                {
+                    at = near + Quaternion.Euler(0f, a, 0f) * Vector3.forward * r;
+                    if (!Disasters.Ground.Terrain(at.x, at.z, out var h) || !Disasters.Ground.Surface(at.x, at.z, h + 2, out var y, out var ground)
+                        || ground != wanted || y - h > 0.3) continue;
+                    at.y = (float)y;
+                    return true;
+                }
+            at = default;
+            return false;
+        }
+
+        private IEnumerator Goo23Looks()
+        {
+            var g = _gooGround;
+            yield return Wait(1f);
+            var road = Puddles.List.FirstOrDefault(p => Vector3.Distance(p.Place.Point, g.Road + g.Way * 8f) < 3f);
+            if (road != null) yield return Goo23Picture("goo23-p-road", road.Place.Point);
+            var kerb = g.Kerbed ? Puddles.List.FirstOrDefault(p => Vector3.Distance(p.Place.Point, g.Kerb) < 1f) : null;
+            if (kerb != null) yield return Goo23Picture("goo23-p-kerb", kerb.Place.Point);
+            var facts = new List<string> { $"road {road != null}", $"kerb {kerb != null}" };
+            bool all = road != null && kerb != null;
+            foreach (var (name, ground) in new[] { ("snow", DustGround.Snow), ("grass", DustGround.Grass) })
+            {
+                Vector3 at = default;
+                bool found = false;
+                for (int pass = 0; pass < 5 && !found; pass++)
+                {
+                    found = Goo23Painted(g.Road, ground, out at);
+                    if (!found) yield return Wait(1.2f);
+                }
+                if (!found) { facts.Add($"no {name} within 240 m"); continue; }
+                bool stays = GooDown(at + Vector3.up * 4f, out var on) && Goo23Lay(on.point, on.normal, g.Way, 1.2f) != null;
+                facts.Add($"{name} at {at} stays {stays}");
+                all &= stays;
+                yield return Wait(1f);
+                yield return Goo23Picture("goo23-p-" + name, at);
+            }
+            Goo23("2-looks", all, string.Join(", ", facts) + "; the look is judged from the pictures");
+        }
+
+        // ------------------------------------------------------------------ 3 to 5: on foot
+
+        private const float Goo23At = 14f, Goo23Size = 1.5f;
+
+        private Puddle Goo23Walked()
+        {
+            Puddles.Clear();
+            return Goo23Road(Goo23At, Goo23Size);
+        }
+
+        private float Goo23Along(Puddle p) => Vector3.Dot(Character().GetHipRigidbody().position - p.Place.Point, _gooGround.Way);
+
+        private void Goo23Start(Puddle p, float back) =>
+            GooPlace(p.Place.Point - _gooGround.Way * back + Vector3.up * 1.2f, GooHeading(_gooGround.Way));
+
+        private IEnumerator Goo23Walk()
+        {
+            var p = Goo23Walked();
+            if (p == null) { Goo23("3-walk", false, "no road puddle"); yield break; }
+            Goo23Start(p, 5f);
+            yield return Wait(2f);
+            int tinted = GooHits.Tinted, slipped = GooTouch.Slipped;
+            var keys = KeysOf(0);
+            keys.Stick = 0.4f;
+            float began = Time.time, entered = -1f, green = -1f, fastest = 0f;
+            while (Time.time - began < 15f)
+            {
+                var hip = Character().GetHipRigidbody();
+                fastest = Mathf.Max(fastest, Goo23Flat(hip.velocity).magnitude);
+                if (entered < 0f && p.Holds(hip.position)) entered = Time.time;
+                if (green < 0f && GooHits.Tinted > tinted) green = Time.time;
+                // They stop in the middle of it, for the picture.
+                if (Goo23Along(p) >= 0f) keys.Stick = 0f;
+                if (keys.Stick == 0f && green >= 0f) break;
+                yield return new WaitForFixedUpdate();
+            }
+            keys.Stick = 0f;
+            yield return Wait(0.5f);
+            var at = Character().GetHipRigidbody().position;
+            var eye = GooEye(at + _gooGround.Way * 3f + _gooGround.Side * 1.5f + Vector3.up * 1.2f, null, at + Vector3.up * 0.4f);
+            yield return GooShot("goo23-green-player", eye, at, 0.5f);
+            Unpin();
+            var colour = Character().GetPlayerCharacterCustomize().GetCharacterColor();
+            bool inTime = entered >= 0f && green >= 0f && green - entered <= 1.2f;
+            Goo23("3-walk", inTime && GooTouch.Slipped == slipped,
+                  $"entered {(entered < 0f ? "never" : "yes")}, green after {(green < 0f ? -1f : green - entered):F2} s, colour {colour}, " +
+                  $"slips {GooTouch.Slipped - slipped}, fastest {fastest:F1} m/s");
+        }
+
+        // Runs at the puddle from six metres back until past it, a slip, or three seconds.
+        private IEnumerator Goo23Dash(Puddle p, Outcome entered)
+        {
+            var ragdoll = Character().GetRagdollController();
+            ragdoll.Wakeup(true);
+            yield return Wait(0.2f);
+            Goo23Start(p, 6f);
+            yield return Wait(0.3f);
+            int slipped = GooTouch.Slipped;
+            var keys = KeysOf(0);
+            keys.Stick = 1f;
+            float began = Time.time;
+            entered.Ok = false;
+            while (Time.time - began < 3f && GooTouch.Slipped == slipped && Goo23Along(p) < p.Body + 1.5f)
+            {
+                entered.Ok |= p.Holds(Character().GetHipRigidbody().position);
+                yield return new WaitForFixedUpdate();
+            }
+            entered.Ok |= GooTouch.Slipped > slipped;
+            keys.Stick = 0f;
+        }
+
+        private IEnumerator Goo23Run()
+        {
+            var p = Goo23Walked();
+            if (p == null) { Goo23("4-run", false, "no road puddle"); yield break; }
+            yield return Wait(5f);
+            int before = GooTouch.Slipped;
+            var entered = new Outcome();
+            yield return Goo23Dash(p, entered);
+            float slipAt = Time.time;
+            int first = GooTouch.Slipped - before;
+            yield return new WaitForFixedUpdate();
+            yield return Wait(0.1f);
+            bool down = Character().GetRagdollController().IsKnockedout();
+            yield return Wait(1.4f);
+            float on = Goo23Along(p) - (float)p.Body;
+
+            var again = new Outcome();
+            yield return Goo23Dash(p, again);
+            float soon = Time.time - slipAt;
+            int second = GooTouch.Slipped - before;
+
+            yield return Wait(Mathf.Max(0f, 6f - (Time.time - slipAt)));
+            var late = new Outcome();
+            yield return Goo23Dash(p, late);
+            int third = GooTouch.Slipped - before;
+            Goo23("4-run", first == 1 && down && on >= 3f && on <= 8f && again.Ok && second == 1 && third == 2,
+                  $"slips {first}, knocked out {down}, hip {on:F1} m past the edge; again {soon:F1} s later (in it {again.Ok}): {second}; " +
+                  $"after 6 s (in it {late.Ok}): {third}");
+        }
+
+        private IEnumerator Goo23Jump()
+        {
+            var p = Goo23Walked();
+            if (p == null) { Goo23("5-jump", false, "no road puddle"); yield break; }
+            var ragdoll = Character().GetRagdollController();
+            ragdoll.Wakeup(true);
+            yield return Wait(0.5f);
+            GooPlace(p.Place.Point + Vector3.up * 1.2f, GooHeading(_gooGround.Way));
+            yield return Wait(2f);
+            double left = GooClean.Ledger.Left;
+            float lowest = Character().GetHipRigidbody().position.y, top = lowest;
+            var keys = KeysOf(0);
+            for (int i = 0; i < 6; i++)
+            {
+                keys.Jump = true;
+                yield return Wait(0.2f);
+                keys.Jump = false;
+                yield return Watching(0.8f, () => top = Mathf.Max(top, Character().GetHipRigidbody().position.y));
+            }
+            double took = left - GooClean.Ledger.Left;
+            Goo23("5-jump", Math.Abs(took) <= 1e-6 && top - lowest > 0.2f,
+                  $"the goo lost {took:G3} in 6 jumps, the hip rose {top - lowest:F2} m");
+        }
+
+        // ------------------------------------------------------------------ 6, 7: cars
+
+        private sealed class Goo23Drove
+        {
+            internal bool Ran, Seated = true;
+            internal float Speed2, Travel2, Slip, Tilt, Steers;
+        }
+
+        // Every moving body of the car, turned to face a way, at a place, at a speed.
+        private static void Goo23MoveCar(List<Rigidbody> bodies, Rigidbody main, Vector3 to, Vector3 way, float speed)
+        {
+            var turn = Quaternion.FromToRotation(Goo23Flat(main.transform.forward).normalized, way);
+            var from = main.position;
+            float height = GooDown(from + Vector3.up, out var under) ? from.y - under.point.y : 1f;
+            if (GooDown(to + Vector3.up * 3f, out var there)) to.y = there.point.y + height;
+            var poses = bodies.Select(b => (Body: b, At: to + turn * (b.position - from), Turn: turn * b.rotation)).ToList();
+            foreach (var (b, at, rotation) in poses)
+            {
+                b.transform.SetPositionAndRotation(at, rotation);
+                b.position = at;
+                b.rotation = rotation;
+                b.velocity = way * speed;
+                b.angularVelocity = Vector3.zero;
+            }
+            Physics.SyncTransforms();
+        }
+
+        private IEnumerator Goo23CarShot(string name, Vector3 offset, Vector3 look)
+        {
+            var eye = GooEye(look + offset, _driven.transform, look + Vector3.up);
+            yield return Pin(eye, look);
+            StartCoroutine(Shot(name));
+        }
+
+        private IEnumerator Goo23Drive(string name, Goo23Drove drove, double comparison, bool last)
+        {
+            var g = _gooGround;
+            GooTouch.Clear();
+            yield return Goo23Over();
+            yield return Board(g.Road + g.Way * 2f, g.Way);
+            if (!_driven) yield break;
+            _pedal = ModPatches.Group(this, "test pedal " + (++_groups), x => x.Patch(
+                x.Method(typeof(PlayerVehicleRoadMovement), "SimulateVehicleInput", typeof(VehicleRoadInput)),
+                prefix: new HarmonyMethod(typeof(SelfTest), nameof(Pedal))));
+            Check($"goo23 {name} the drive patch applies", _pedal.Active, _pedal.Error);
+            var bodies = _driven.GetComponentsInChildren<Rigidbody>().Where(b => !b.isKinematic).ToList();
+            var main = bodies.OrderByDescending(b => b.mass).FirstOrDefault();
+            if (!main) yield break;
+            var go = Goo23Flat(_driven.transform.forward).normalized;
+            if (!GooDown(main.position + go * 10f + Vector3.up * 2f, out var ahead)) yield break;
+            var p = Goo23Lay(ahead.point, ahead.normal, go, 2f);
+            if (p == null) yield break;
+            var dosed = p.Place.Point;
+            // The clean-up that the puddle begins lays mops on the car's way.
+            yield return Wait(1.5f);
+            Goo23SweepMops();
+            bool comparing = name == "cmp";
+            if (comparing) GooTouch.Budget.Left = 1;
+            int greened = GooTouch.Greened, splats = GooTouch.CarSplats;
+            _floor = true;
+            foreach (var b in bodies) { b.WakeUp(); b.velocity = go * 12f; }
+            float began = Time.time;
+            while (GooTouch.Greened == greened && Time.time - began < 4f) yield return new WaitForFixedUpdate();
+            if (GooTouch.Greened == greened) { Info($"DATA goo23 6 {name}: never dosed, car at {main.position}, puddle at {dosed}"); yield break; }
+
+            _wheel = 1f;
+            began = Time.time;
+            drove.Ran = true;
+            var was = Goo23Flat(main.velocity);
+            var marks = new[] { 0.5f, 1f, 2f, 4f, 7f, 9f };
+            float nose = 0f, travel = 0f, travel7 = 0f;
+            var heading = Goo23Flat(main.transform.forward);
+            int mark = 0;
+            bool shot = false, tail = false, trail = false;
+            while (mark < marks.Length && main && _driven)
+            {
+                yield return new WaitForFixedUpdate();
+                float t = Time.time - began;
+                var v = Goo23Flat(main.velocity);
+                var front = Goo23Flat(main.transform.forward);
+                nose += Vector3.SignedAngle(heading, front, Vector3.up);
+                heading = front;
+                if (v.magnitude > 1f)
+                {
+                    travel += Vector3.SignedAngle(was, v, Vector3.up);
+                    was = v;
+                    if (t <= 7f) drove.Slip = Mathf.Max(drove.Slip, Vector3.Angle(front, v));
+                }
+                drove.Tilt = Mathf.Max(drove.Tilt, Vector3.Angle(main.transform.up, Vector3.up));
+                if (t >= marks[mark])
+                {
+                    drove.Seated &= Presser.IsSeated == true;
+                    Info($"DATA goo23 6 {name} at {marks[mark]:F1} s: speed {v.magnitude:F1} m/s, nose turned {nose:F0}, travel turned {travel:F0}, " +
+                         $"most nose off travel {drove.Slip:F0}, most tilt {drove.Tilt:F0}, seated {Presser.IsSeated}, {GooTouch.CarSplats - splats} splats");
+                    if (mark == 2) { drove.Speed2 = v.magnitude; drove.Travel2 = travel; }
+                    if (mark == 4) travel7 = travel;
+                    mark++;
+                }
+                var way = v.sqrMagnitude > 1f ? v.normalized : front.normalized;
+                var side = Vector3.Cross(Vector3.up, way);
+                if (!shot && t >= 1.85f)
+                {
+                    shot = true;
+                    yield return Goo23CarShot("goo23-skid-" + name, Vector3.up * 12f - way * 6f + side * 2f, main.position + way * 3f);
+                }
+                if (name != "S1") continue;
+                if (!tail && t >= 3.5f)
+                {
+                    tail = true;
+                    yield return Goo23CarShot("goo23-car-trail", Vector3.up * 6f - way * 11f + side * 5f, main.position - way * 3f);
+                }
+                var dropped = Puddles.List.Where(x => x.FromCar).ToList();
+                if (!trail && t >= 6f && dropped.Count > 0)
+                {
+                    trail = true;
+                    var middle = dropped.Aggregate(Vector3.zero, (sum, x) => sum + x.Place.Point) / dropped.Count;
+                    yield return Goo23CarShot("goo23-trail", Vector3.up * 24f - way * 8f, middle);
+                }
+            }
+            Unpin();
+            drove.Steers = Mathf.Abs(travel - travel7);
+
+            var trailed = Puddles.List.Where(x => x.FromCar).OrderBy(x => x.Id).Select(x => x.Place.Point).ToList();
+            var gaps = trailed.Skip(1).Select((at, i) => Vector3.Distance(at, trailed[i])).ToList();
+            int green = GooTouch.Greened - greened, laid = GooTouch.CarSplats - splats, wanted = comparing ? 1 : 4;
+            bool spaced = gaps.All(d => d >= 6f && d <= 10f), near = trailed.All(at => Vector3.Distance(at, dosed) <= 40f);
+            string facts = $"green {green}, {laid} splats (of {wanted}), gaps {string.Join(" ", gaps.Select(d => d.ToString("F1")))} m, all within 40 m {near}";
+            bool good = green == 1 && laid == wanted && (comparing || spaced && near);
+
+            if (name == "S1" && main && _driven)
+            {
+                // Through the same puddle again within the car's 20 s: nothing new.
+                _wheel = 0f;
+                Goo23MoveCar(bodies, main, dosed - go * 5f, go, 10f);
+                yield return Watching(1.2f, () => { });
+                int regreen = GooTouch.Greened - greened - green, more = GooTouch.CarSplats - splats - laid;
+                facts += $"; same puddle again: green {regreen}, splats {more}";
+                good &= regreen == 0 && more == 0;
+                // And over one of its own car splats, the car's memory gone and the first puddle too.
+                var own = Puddles.List.LastOrDefault(x => x.FromCar);
+                if (own != null)
+                {
+                    _floor = false;
+                    Puddles.Clean(p, 1, 0);
+                    foreach (var b in bodies) b.velocity = b.angularVelocity = Vector3.zero;
+                    yield return Wait(1f);
+                    GooTouch.Clear();
+                    int had = GooTouch.Greened;
+                    Goo23MoveCar(bodies, main, own.Place.Point - go * 4f, go, 8f);
+                    float closest = float.MaxValue;
+                    yield return Watching(1.2f, () => closest = Mathf.Min(closest, Goo23Flat(main.position - own.Place.Point).magnitude));
+                    facts += $"; over a car splat (came to {closest:F1} m): green {GooTouch.Greened - had}";
+                    good &= closest <= 2f && GooTouch.Greened == had;
+                }
+                else good = false;
+            }
+            Goo23($"7-{name}", good, facts);
+            _floor = false;
+            _wheel = 0f;
+            if (!last) yield break;
+            // Left where it is, tracked, for the cost step.
+            _pedal?.Harmony.UnpatchSelf();
+            _pedal = null;
+            if (_driven) _driven.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+            yield return Wait(2f);
+            _driven = null;
+        }
+
+        private IEnumerator Goo23Skid()
+        {
+            var tries = new[] { (Name: "cmp", Carry: 0.8, Wobble: 1.4, Slick: false), (Name: "S1", Carry: 0.8, Wobble: 1.4, Slick: true),
+                                (Name: "S2", Carry: 0.9, Wobble: 2.0, Slick: true), (Name: "S3", Carry: 0.6, Wobble: 1.0, Slick: true) };
+            double comparison = 0;
+            var passed = new List<string>();
+            var facts = new List<string>();
+            foreach (var one in tries)
+            {
+                GooPlan.SlickCarry = one.Carry;
+                GooPlan.SlickWobble = one.Wobble;
+                GooPlan.Slick = one.Slick;
+                var drove = new Goo23Drove();
+                bool last = one.Name == "S3";
+                yield return Guard("goo23 skid " + one.Name, Goo23Drive(one.Name, drove, comparison, last), 60f);
+                Unpin();
+                _floor = false;
+                _wheel = 0f;
+                // The last one that drove as it should has left its car, with _driven empty.
+                if (!last || _driven) yield return Guard("goo23 skid done", DrivenDone(), 20f);
+                if (!drove.Ran) { facts.Add($"{one.Name}: did not run"); continue; }
+                if (!one.Slick)
+                {
+                    comparison = drove.Travel2;
+                    facts.Add($"without the skid travel turned {drove.Travel2:F0} deg at 2 s, speed {drove.Speed2:F1}");
+                    continue;
+                }
+                bool yes = drove.Speed2 >= 10f && Mathf.Abs(drove.Travel2) < 25f && Math.Abs(comparison) > 45 && drove.Slip >= 6f && drove.Slip <= 30f
+                           && drove.Tilt < 25f && drove.Seated && drove.Steers > 20f;
+                facts.Add($"{one.Name}: speed {drove.Speed2:F1}, travel {drove.Travel2:F0} at 2 s, nose off {drove.Slip:F0}, tilt {drove.Tilt:F0}, " +
+                          $"seated {drove.Seated}, steers {drove.Steers:F0} deg from 7 to 9 s: {(yes ? "passes" : "fails")}");
+                if (yes) passed.Add(one.Name);
+            }
+            GooPlan.SlickCarry = 0.8;
+            GooPlan.SlickWobble = 1.4;
+            GooPlan.Slick = true;
+            Goo23("6-skid", passed.Count > 0, $"passing: {(passed.Count > 0 ? string.Join(",", passed) : "none")}. {string.Join(" | ", facts)}");
+        }
+
+        // Forty-eight puddles, the last skid's car still tracked and a second one.
+        private IEnumerator Goo23Cost()
+        {
+            var g = _gooGround;
+            if (Puddles.Count == 0) Goo23Road(8f, 1f);
+            yield return Board(g.Road + g.Way * Mathf.Max(6f, g.Length - 10f), g.Way);
+            yield return Wait(1f);
+            for (int i = 0; i < 200 && Puddles.Count < (int)GooPlan.PuddleCap; i++)
+                Goo23Road(6f + 2f * (i / 4), 0.8f, (i % 4 - 1.5f) * 2f);
+            yield return Wait(3f);
+            Goo23SweepMops();
+            Disasters.Cost.Reset();
+            yield return Wait(5f);
+            var cost = Disasters.Cost.Of(Disasters.Cost.Slot.Goo);
+            double mean = cost.Ms / Math.Max(1, cost.Calls), worst = Disasters.Cost.WorstOf(Disasters.Cost.Slot.Goo);
+            Goo23("cost", Puddles.Count == (int)GooPlan.PuddleCap && GooTouch.Tracked >= 2 && mean < 0.15 && worst < 1.5,
+                  $"{Puddles.Count} puddles, {GooTouch.Tracked} cars: {mean:F3} ms mean, {worst:F2} ms worst, frame {Time.smoothDeltaTime * 1000f:F1} ms");
+        }
+
+        // ------------------------------------------------------------------ 8: mops and the bar
+
+        private static float Goo23BarWidth(uint player)
+        {
+            var rect = CleanBar.Rect(player);
+            var canvas = rect ? rect.parent as RectTransform : null;
+            return canvas ? rect.rect.width / canvas.rect.width : -1f;
+        }
+
+        private IEnumerator Goo23Bar()
+        {
+            var g = _gooGround;
+            GooTouch.Clear();
+            yield return Goo23Over();
+            Goo23SweepMops();
+            Character().GetRagdollController().Wakeup(true);
+            GooPlace(g.Road + g.Way * 12f + Vector3.up * 1.2f, GooHeading(g.Way));
+            yield return Wait(3f);
+            var p = Goo23Road(19f, 1.5f);
+            if (p == null) { Goo23("8-bar", false, "no puddle"); yield break; }
+            yield return Wait(3f);
+            var player = Net.LocalPlayers[0];
+            var at = Character().GetPlayerPosition();
+            var mops = GooMops.Mops.Where(m => m.Object).ToList();
+            var far = mops.Select(m => Goo23Flat(m.Object.transform.position - at).magnitude).ToList();
+            bool clear = mops.All(m => Puddles.List.All(x => Vector3.Distance(x.Place.Point, m.Object.transform.position) > x.Body + 1.5));
+            float width = Goo23BarWidth(player.NetworkId);
+            // 37 % of it gone, as if it had dried.
+            Puddles.Take(p, 0.371, false);
+            yield return Wait(1.5f);
+            int percent = GooClean.Ledger.Percent;
+            yield return Shot("goo23-bar-1p");
+            CleanBar.Pop(player, 7);
+            yield return Wait(0.45f);
+            yield return Shot("goo23-bar-pop");
+
+            var mop = mops.FirstOrDefault();
+            if (mop != null)
+            {
+                var middle = mop.Object.transform.position;
+                var eye = GooEye(middle + g.Side * 2f + Vector3.up * 1.4f, mop.Object.transform, middle + Vector3.up * 0.3f);
+                yield return GooShot("goo23-mop", eye, middle);
+                Unpin();
+            }
+
+            var join = new Outcome();
+            yield return JoinLocalPlayer(join);
+            string second = "no second player: " + join.Detail;
+            if (join.Ok)
+            {
+                yield return Until(() => CleanBar.Count == 2, 8f);
+                yield return Wait(6f);
+                var other = Net.LocalPlayers.FirstOrDefault(x => x.NetworkId != player.NetworkId);
+                second = $"two players: {CleanBar.Count} bars, the second's {(other == null ? -1f : Goo23BarWidth(other.NetworkId)):F3} wide, {GooMops.Count} mops";
+                yield return Shot("goo23-bar-2p");
+            }
+            Goo23("8-bar", mops.Count == 2 && far.All(d => d >= 3f && d <= 6f) && clear && width >= 0.14f && width <= 0.16f && percent == 37,
+                  $"{mops.Count} mops at {string.Join(" ", far.Select(d => d.ToString("F1")))} m, clear of puddles {clear}, bar {width:F3} of the view at {percent}%; {second}");
+        }
+
+        // ------------------------------------------------------------------ 9, 10: the mop in the hand
+
+        private void Goo23LetGo()
+        {
+            foreach (var keys in ClimbKeys.Values) { keys.Stick = 0; keys.Jump = keys.Grab = keys.OneHand = false; }
+            if (!_goo23Held) return;
+            _goo23Held = false;
+            var character = Character();
+            if (character) character.GetPlayerBody().GetLeftHand().ForceUngrab();
+        }
+
+        private static void Goo23MoveThing(GameObject thing, Vector3 to)
+        {
+            var delta = to - thing.transform.position;
+            var poses = thing.GetComponentsInChildren<Rigidbody>().Select(b => (Body: b, At: b.position + delta)).ToList();
+            foreach (var (b, at) in poses)
+            {
+                b.position = b.transform.position = at;
+                b.velocity = b.angularVelocity = Vector3.zero;
+            }
+            Physics.SyncTransforms();
+        }
+
+        // The player and a mop put side by side, then the mop into the left hand. A held mop is never teleported.
+        private IEnumerator Goo23Grab(Vector3 stand, Vector3 way, Outcome held, Action<GooMops.Made> got)
+        {
+            var mop = GooMops.Mops.FirstOrDefault(m => m.Object && m.Head);
+            held.Ok = false;
+            if (mop == null) yield break;
+            Character().GetRagdollController().Wakeup(true);
+            GooPlace(stand + Vector3.up * 0.5f, GooHeading(way));
+            Goo23MoveThing(mop.Object, stand + way * 0.6f + Vector3.up * 0.8f);
+            yield return Wait(1f);
+            Character().GetPlayerBody().GetLeftHand().ForceGrab(mop.Object, null, true);
+            _goo23Held = true;
+            var keys = KeysOf(0);
+            keys.OneHand = keys.Grab = true;
+            yield return Wait(1.2f);
+            held.Ok = mop.Object && GooMops.Holder(mop.Object) != null;
+            got(mop);
+        }
+
+        // Adds up what the bar's popups said, as they show.
+        private IEnumerator Goo23Popups()
+        {
+            var player = Net.LocalPlayers[0].NetworkId;
+            string last = "";
+            float since = 0f;
+            while (true)
+            {
+                var rect = CleanBar.Rect(player);
+                var text = rect ? rect.GetComponentInChildren<TextMeshProUGUI>() : null;
+                var shown = text ? text.text : "";
+                if (shown.StartsWith("+") && (shown != last || Time.time - since > 2.55f)
+                    && int.TryParse(shown.Substring(1).Split('%')[0], out var n))
+                {
+                    _goo23Popped += n;
+                    _goo23Popups++;
+                    since = Time.time;
+                    Info($"DATA goo23 popup '{shown}'");
+                }
+                last = shown;
+                yield return null;
+            }
+        }
+
+        private Coroutine _goo23Watcher;
+
+        private int Goo23Keepers()
+        {
+            int keepers = 0;
+            foreach (float along in new[] { 34f, 42f, 50f, 58f, 66f, 28f })
+                if (keepers < 3 && Goo23Road(along, 0.8f) != null) keepers++;
+            return keepers;
+        }
+
+        private IEnumerator Goo23Mop()
+        {
+            var g = _gooGround;
+            var player = Net.LocalPlayers[0];
+            // Three puddles out of the way keep the clean-up going.
+            Puddles.Clear();
+            var p = Goo23Road(16f, 1.2f);
+            int keepers = Goo23Keepers();
+            if (p == null) { Goo23("9-mop", false, "no road puddle"); yield break; }
+            _goo23Popped = _goo23Popups = 0;
+            if (_goo23Watcher != null) StopCoroutine(_goo23Watcher);
+            _goo23Watcher = StartCoroutine(Goo23Popups());
+            if (GooMops.Count == 0) yield return Wait(3f);
+            var held = new Outcome();
+            GooMops.Made mop = null;
+            yield return Goo23Grab(p.Place.Point - g.Way * 3.5f, g.Way, held, m => mop = m);
+            if (!held.Ok) { Goo23("9-mop", false, $"no mop in the hand (mop {mop != null}, {GooMops.Count} mops)"); yield break; }
+            var eye = GooEye(p.Place.Point + g.Side * 3.5f - g.Way * 1f + Vector3.up * 2f, mop.Object.transform, p.Place.Point + Vector3.up * 0.3f);
+            yield return Pin(eye, p.Place.Point + Vector3.up * 0.4f);
+            var keys = KeysOf(0);
+            float began = Time.time, touched = -1f, gone = -1f, next = 0f, nearest = float.MaxValue;
+            int picture = 0;
+            while (Time.time - began < 14f && gone < 0f && mop.Object)
+            {
+                var head = mop.Head.bounds.center;
+                var to = Goo23Flat(p.Place.Point - head);
+                var hip = Character().GetHipRigidbody().position;
+                nearest = Mathf.Min(nearest, to.magnitude);
+                keys.Heading = GooHeading(Goo23Flat(p.Place.Point - hip));
+                keys.Stick = to.magnitude > 0.5f && Vector3.Dot(to, g.Way) > 0f ? 0.4f : 0f;
+                if (touched < 0f && p.Amount < 1) { touched = Time.time; next = touched; }
+                if (touched >= 0f && picture < 6 && Time.time >= next)
+                {
+                    next += 0.5f;
+                    StartCoroutine(Shot($"goo23-wipe-{++picture}"));
+                }
+                if (p.Gone || p.Amount <= 0) gone = Time.time;
+                yield return null;
+            }
+            keys.Stick = 0f;
+            yield return Wait(1f);
+            Unpin();
+            bool holds = mop.Object && GooMops.Holder(mop.Object)?.NetworkId == player.NetworkId;
+            float took = gone >= 0f && touched >= 0f ? gone - touched : -1f;
+            Goo23("9-mop", holds && took >= 3f && took <= 4.5f && _goo23Popups > 0,
+                  $"holder is the player {holds}, gone {took:F1} s after the head first wiped, head came to {nearest:F2} m, popups {_goo23Popups}, {keepers} keepers");
+        }
+
+        private IEnumerator Goo23Wall()
+        {
+            var g = _gooGround;
+            if (!g.Walled) { Goo23("10-wall", false, "no wall"); yield break; }
+            var p = Goo23Lay(g.Foot + Vector3.up * 1.2f, g.Out, -g.Out, 0.9f);
+            if (p == null) { Goo23("10-wall", false, "the wall splat didn't stay"); yield break; }
+            var stand = GooDown(g.Foot + g.Out * 2f + Vector3.up * 3f, out var floor) ? floor.point : g.Foot + g.Out * 2f;
+            var held = new Outcome();
+            GooMops.Made mop = null;
+            yield return Goo23Grab(stand, -g.Out, held, m => mop = m);
+            if (!held.Ok) { Goo23("10-wall", false, $"no mop in the hand ({GooMops.Count} mops)"); yield break; }
+            var eye = GooEye(p.Place.Point + g.Face * 3.5f + g.Out * 2f + Vector3.up * 1f, mop.Object.transform, p.Place.Point + g.Out * 0.3f);
+            yield return Pin(eye, p.Place.Point);
+            var keys = KeysOf(0);
+            keys.Heading = GooHeading(-g.Out);
+            float began = Time.time, touched = -1f, gone = -1f, next = 0f;
+            var distances = new List<string>();
+            bool walking = true, shot = false;
+            while (Time.time - began < 12f && gone < 0f && mop.Object)
+            {
+                float off = Vector3.Dot(mop.Head.bounds.center - p.Place.Point, p.Place.Normal);
+                float hip = Vector3.Dot(Character().GetHipRigidbody().position - p.Place.Point, p.Place.Normal);
+                if (Time.time >= next) { next = Time.time + 0.25f; distances.Add(off.ToString("F2")); }
+                // Up to 0.8 m from the wall, then on with a light push.
+                walking &= hip > 0.8f;
+                keys.Stick = walking ? 0.4f : 0.2f;
+                if (touched < 0f && p.Amount < 1) touched = Time.time;
+                if (!shot && touched >= 0f && Time.time - touched > 1f) { shot = true; StartCoroutine(Shot("goo23-wall-wipe")); }
+                if (p.Gone || p.Amount <= 0) gone = Time.time;
+                yield return null;
+            }
+            keys.Stick = 0f;
+            float took = gone >= 0f && touched >= 0f ? gone - touched : -1f;
+            Goo23("10-wall", took >= 3f && took <= 6f, $"gone {took:F1} s after the first wipe; head off the wall's plane, m: {string.Join(" ", distances)}");
+        }
+
+        // ------------------------------------------------------------------ 11: the station's hose
+
+        private IEnumerator Goo23Hose()
+        {
+            yield return Wait(1f);
+            var hose = GooNearest(Object.FindObjectsOfType<FireTruckHose>().Where(h => !h.GetComponentInParent<PortableHosePipe>()))
+                       ?? GooNearest(Object.FindObjectsOfType<FireTruckHose>());
+            if (!hose) { Goo23("11-hose", false, "no hose loaded"); yield break; }
+            var owner = hose.GetComponentInParent<PlayerVehicle>();
+            var out_ = Goo23Flat(hose.transform.position - (owner ? owner.transform : hose.transform.root).position);
+            if (out_.sqrMagnitude < 0.5f) out_ = Goo23Flat(hose.transform.forward);
+            out_.Normalize();
+            var stand = GooHit(hose.transform.position + out_ * 1.5f);
+            if (stand.y > hose.transform.position.y + 1f) stand = hose.transform.position + out_ * 1.5f;
+            Character().GetRagdollController().Wakeup(true);
+            GooPlace(stand + Vector3.up * 0.5f, GooHeading(out_));
+            yield return Wait(3f);
+            Character().GetPlayerBody().GetLeftHand().ForceGrab(hose.gameObject, null, true);
+            _goo23Held = true;
+            var keys = KeysOf(0);
+            keys.OneHand = keys.Grab = true;
+            yield return Wait(1.5f);
+            var held = Object.FindObjectsOfType<FireTruckHose>().FirstOrDefault(h => h.IsPlayersGrabbing());
+            var spray = held ? GooSpray(held, "waterParticleSystem") : null;
+            if (!spray) { Goo23("11-hose", false, $"held {held != null}, no spray"); yield break; }
+            var nozzle = spray.transform.position;
+            var flat = Goo23Flat(spray.transform.forward).normalized;
+            var point = nozzle + flat * 2.5f;
+            if (!Physics.Raycast(point + Vector3.up * 2f, Vector3.down, out var below, 20f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+            {
+                Goo23("11-hose", false, $"no ground 2.5 m along the nozzle at {nozzle}");
+                yield break;
+            }
+            var player = Net.LocalPlayers[0].NetworkId;
+            var eye = GooEye(below.point + Vector3.Cross(Vector3.up, flat) * 4f + Vector3.up * 2.2f, held.transform.root, below.point + Vector3.up * 0.3f);
+            yield return Pin(eye, Vector3.Lerp(nozzle, below.point, 0.6f));
+            // A new tally from here to the end, all of it laid before any is cleaned, as in a leak: this puddle and the three
+            // that stay for the next step.
+            Puddles.Clear();
+            var p = Goo23Lay(below.point, below.normal, flat, 1.2f);
+            int keepers = Goo23Keepers();
+            _goo23Popped = _goo23Popups = 0;
+            if (_goo23Watcher == null) _goo23Watcher = StartCoroutine(Goo23Popups());
+            if (p == null) { Goo23("11-hose", false, "no puddle there"); yield break; }
+            float began = Time.time, touched = -1f, gone = -1f, next = 0f;
+            int picture = 0;
+            while (Time.time - began < 8f && (gone < 0f || picture < 6))
+            {
+                if (touched < 0f && p.Amount < 1) { touched = Time.time; next = touched; }
+                if (touched >= 0f && picture < 6 && Time.time >= next)
+                {
+                    next += 0.35f;
+                    StartCoroutine(Shot($"goo23-hose-{++picture}"));
+                }
+                if (gone < 0f && (p.Gone || p.Amount <= 0)) gone = Time.time;
+                yield return null;
+            }
+            yield return Wait(1f);
+            float took = gone >= 0f && touched >= 0f ? gone - touched : -1f;
+            double credit = GooClean.Ledger.Share(player);
+            Goo23("11-hose", took >= 1.5f && took <= 2.5f && credit > 0.5 && _goo23Popups > 0,
+                  $"gone {took:F1} s after the water first counted, the player credited {credit:F2}, popups {_goo23Popups}, {keepers} keepers");
+        }
+
+        // ------------------------------------------------------------------ 12, 13: all clean, and Stop all
+
+        private IEnumerator Goo23Clean()
+        {
+            var player = Net.LocalPlayers[0];
+            var at = Character().GetPlayerPosition();
+            var held = new Outcome();
+            GooMops.Made mop = null;
+            var forward = Goo23Flat(Character().GetPlayerRotation() * Vector3.forward).normalized;
+            yield return Goo23Grab(GooDown(at + Vector3.up, out var under) ? under.point : at, forward, held, m => mop = m);
+            int left = Puddles.Count;
+            GooClean.Rate = 60;
+            float began = Time.time;
+            yield return Until(() => !GooEvent.Live, 16f);
+            float took = Time.time - began;
+            GooClean.Rate = 0;
+            bool over = !GooEvent.Live;
+            int percent = GooClean.Ledger.Percent;
+            var said = GooClean.Ledger.EndText(player.NetworkId);
+            yield return Wait(0.5f);
+            if (_goo23Watcher != null) StopCoroutine(_goo23Watcher);
+            _goo23Watcher = null;
+            bool matches = _goo23Popped > 0 && said == GooTexts.Cleaned(_goo23Popped);
+
+            var here = Character().GetPlayerPosition();
+            var near = GooMops.Mops.Where(m => m.Object && Vector3.Distance(m.Object.transform.position, here) <= 40f).Select(m => m.Object).ToList();
+            yield return Wait(20f);
+            bool kept = held.Ok && mop.Object && GooMops.Holder(mop.Object) != null && near.All(m => m);
+            int before = GooMops.Count;
+
+            Goo23LetGo();
+            GooPlace(GooMuseum + Vector3.up * 1.2f, 0f);
+            float left_ = Time.time;
+            yield return Until(() => GooMops.Count == 0, 6f);
+            float cleared = Time.time - left_;
+            Goo23("12-clean", over && percent == 100 && matches && kept && GooMops.Count == 0,
+                  $"{left} puddles left: over {over} after {took:F1} s at {percent}%, said '{said}', popups summed to {_goo23Popped}% in {_goo23Popups}; " +
+                  $"20 s with a mop held: kept {kept} ({near.Count} near); 300 m away: {before} mops to {GooMops.Count} in {cleared:F1} s");
+        }
+
+        private IEnumerator Goo23Stop()
+        {
+            var g = _gooGround;
+            yield return Teleport(g.Road);
+            var a = Goo23Road(8f, 1.2f);
+            var b = Goo23Road(14f, 1.2f);
+            yield return Wait(3f);
+            int mops = GooMops.Count, puddles = Puddles.Count;
+            Engine.StopAll();
+            yield return Wait(3.5f);
+            bool sunk = Puddles.Count == 0 && !GooEvent.Live && CleanBar.Count == 0 && GooTouch.Tracked == 0;
+            string facts = $"{puddles} puddles and {mops} mops down; 3.5 s after: {Puddles.Count} puddles, live {GooEvent.Live}, {CleanBar.Count} bars, {GooTouch.Tracked} cars";
+            yield return Wait(1.5f);
+            var things = Object.FindObjectsOfType<GameObject>().Where(o => o.name.StartsWith("Disasters goo")).Select(o => o.name).ToList();
+            Goo23("13-stop", a != null && b != null && mops > 0 && sunk && things.Count == 0 && GooMops.Count == mops,
+                  $"{facts}; {things.Count} objects of it left {string.Join(", ", things.Distinct().Take(6))}; {GooMops.Count} mops still standing");
+        }
+    }
+}
+#endif
