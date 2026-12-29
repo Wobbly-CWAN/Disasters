@@ -34,6 +34,8 @@ namespace Disasters.Goo
             // The cover's (GooPoolCover.cs): wanted by it, its sites all looked at, the level and detail it is drawn at, the
             // next site to look at, the middle's height and distance from the plant, the last of a puddle's calls that needs
             // it; its pieces (made on the slot's first use by the cover) and their mesh.
+            /// <summary>Mopped or hosed, by the piece's slot; made with the pieces.</summary>
+            internal byte[] Left;
             internal bool Cover, Surveyed, Shows, CoverDirty;
             /// <summary>The cover's detail here: <see cref="MergeRules.Fine"/> and on.</summary>
             internal int Detail;

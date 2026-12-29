@@ -135,6 +135,8 @@ namespace Disasters.Goo
                 GooSlow.Mark(GooSlow.Part.CoverNear);
                 GooPool.FarFrame();
                 GooSlow.Mark(GooSlow.Part.CoverFar);
+                // Mops and hoses on it, on this machine only.
+                GooWipe.Frame(Time.deltaTime);
             }
             catch (Exception e)
             {
@@ -188,6 +190,7 @@ namespace Disasters.Goo
             }
             Rules = null;
             GooPool.DropCover();
+            GooWipe.Forget();
         }
     }
 }

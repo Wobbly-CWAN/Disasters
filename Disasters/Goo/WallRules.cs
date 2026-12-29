@@ -49,5 +49,78 @@ namespace Disasters.Goo
 
         /// <param name="facing">The wall's flat normal dot the flat way to the plant.</param>
         internal static double WallBy(double facing) => Wall * (FacingLeast + (1 - FacingLeast) * Math.Max(0, Math.Min(1, facing)));
+
+        // ------------------------------------------------------------------ drips and curtains (plan-goo-14 4)
+
+        /// <summary>One ball of a drip or a curtain: along the wall and up from where it hangs, and its chain (a curtain's row is
+        /// 0, each drip has its own). A chain is in order downwards, so a ball that can't be laid ends it.</summary>
+        internal struct Ball
+        {
+            internal double X, Z, R;
+            internal int Chain;
+        }
+
+        /// <summary>A drip's balls at most, its end drop with them, and a curtain's.</summary>
+        internal const int MostDrip = 7, MostCurtain = 48;
+        private const int MostChain = 11;
+        // A ball's radius in parts of its blob's, from the top down; the next one's middle lies Overlap of both radii lower.
+        private static readonly double[] Taper = { 0.30, 0.24, 0.19, 0.15 };
+        /// <summary>Both under what the plan had (0.9, and balls down to 0.15 r): at level a half a ball is drawn 0.78 of its
+        /// size while the middles stay, so the chain beaded apart; and nothing under 0.45 m shows on half-metre cells.</summary>
+        internal static double Overlap = 0.6, DripLeast = 0.45, CurtainLeast = 0.55, EndDrop = 1.3, CurtainTaper = 0.75;
+
+        private static double Unit(uint bits, int k) => CoverRules.Hash(bits, k, 29) / 4294967296.0;
+
+        /// <summary>The drips under a small blob: none for half of them, else one or two.</summary>
+        internal static int Drips(uint bits) => Unit(bits, 0) < 0.5 ? 0 : Unit(bits, 1) < 0.5 ? 1 : 2;
+
+        /// <summary>Drip <paramref name="k"/> of a blob of radius <paramref name="r"/>, from the blob's middle: it starts to one
+        /// side at the lower edge and tapers down to a drop. Returns the number of balls.</summary>
+        internal static int Drip(uint bits, int k, double r, Ball[] balls)
+        {
+            double side = (Unit(bits, 2) < 0.5 ? -1 : 1) * (k == 0 ? 1 : -1), u = 0.3 + 0.5 * Unit(bits, 3 + k);
+            double x = side * u * r, z = -0.7 * r * Math.Sqrt(1 - u * u);
+            int chain = 3 + Math.Min(2, (int)(Unit(bits, 5 + k) * 3)), n = 0;
+            double last = 0;
+            for (int i = 0; i <= chain; i++)
+            {
+                double radius = i == chain ? EndDrop * last : Math.Max(DripLeast, r * Taper[Math.Min(i, Taper.Length - 1)]);
+                if (i > 0) z -= Overlap * (last + radius);
+                balls[n++] = new Ball { X = x, Z = z, R = radius, Chain = 1 + k };
+                last = radius;
+            }
+            return n;
+        }
+
+        /// <summary>A curtain under a roof's edge for a roof piece of radius <paramref name="r"/>: a row of 3 to 5 balls (chain 0,
+        /// at z 0) and 2 to 4 drips of uneven length, 1.5 to 6 m, under them. Returns the number of balls.</summary>
+        internal static int Curtain(uint bits, double r, Ball[] balls)
+        {
+            double each = 0.5 + 0.3 * Unit(bits, 10);
+            // Wide as 1.2 r, but never so wide that the row falls apart.
+            int row = Math.Max(3, Math.Min(5, 1 + (int)Math.Ceiling(1.2 * r / (1.4 * each))));
+            double wide = Math.Min(1.2 * r, (row - 1) * 1.4 * each);
+            int n = 0;
+            for (int i = 0; i < row; i++) balls[n++] = new Ball { X = wide * (i / (row - 1.0) - 0.5), R = each };
+            int drips = Math.Min(row, 2 + Math.Min(2, (int)(Unit(bits, 11) * 3)));
+            for (int d = 0; d < drips; d++)
+            {
+                // Spread over the row, each under a ball of its own.
+                int under = (int)Math.Round(d * (row - 1.0) / (drips - 1));
+                double x = balls[under].X, z = 0, last = each, length = 1.5 + 3.8 * Unit(bits, 12 + d);
+                for (int i = 0; i < MostChain && -z < length && n < balls.Length - 1; i++)
+                {
+                    double radius = Math.Max(CurtainLeast, last * CurtainTaper);
+                    z -= Overlap * (last + radius);
+                    balls[n++] = new Ball { X = x, Z = z, R = radius, Chain = 1 + d };
+                    last = radius;
+                }
+                if (n >= balls.Length) break;
+                double drop = EndDrop * last;
+                z -= Overlap * (last + drop);
+                balls[n++] = new Ball { X = x, Z = z, R = drop, Chain = 1 + d };
+            }
+            return n;
+        }
     }
 }
