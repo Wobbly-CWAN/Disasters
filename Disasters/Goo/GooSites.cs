@@ -33,6 +33,8 @@ namespace Disasters.Goo
             internal float BehindSince = -1f;
             /// <summary>Its engine came in view and was taken back.</summary>
             internal bool Withdrawn;
+            /// <summary>Since when none of its workers has been at its goo; negative: one is.</summary>
+            internal float IdleSince = -1f;
         }
 
         // The players' places and the way each last moved (none: zero), looked at once a second.
@@ -530,7 +532,7 @@ namespace Disasters.Goo
                 _nextStep = now + 1f;
                 long key = SiteRules.Key(camp.Def.Cx, camp.Def.Cz);
                 if (Cells.TryGetValue(key, out var cell)) Again(cell);
-                int n = GooPool.CoverPatches(camp.Point, GooCrew.SiteReach, Pieces);
+                int n = GooPool.CoverPatches(camp.Point, GooCrew.SiteReach, Pieces, 0.85f, true);
                 if (n < 0)
                 {
                     if (now - _stepSince > 3f) Drop(now, 1f, "its cover isn't looked at");
@@ -543,7 +545,13 @@ namespace Disasters.Goo
                 else
                 {
                     Take(camp);
-                    if (camp.Kind == SiteRules.Mops) Next(Step.Workers, now);
+                    if (!Workable(camp))
+                    {
+                        Plugin.Write.LogInfo($"goo site at {camp.Point}: not made, no goo a worker can stand at");
+                        Cell(key).RetryAt = now + 300f;
+                        _placing = null;
+                    }
+                    else if (camp.Kind == SiteRules.Mops) Next(Step.Workers, now);
                     else if (!Spawned.Usable || TruckPaint.Broken) Demote(now, "no engine can be made");
                     else
                     {
@@ -667,9 +675,12 @@ namespace Disasters.Goo
             _placing = null;
             if (!Standing.Contains(camp)) Standing.Add(camp);
             Made++;
+            var first = camp.Patches[0];
+            float slope = Physics.Raycast(first.At + Vector3.up * 1.5f, Vector3.down, out var hit, 3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                ? Vector3.Angle(hit.normal, Vector3.up) : -1f;
             Plugin.Write.LogInfo($"goo site {Kinds(camp.Kind)} at {camp.Point}: {camp.Patches.Count} patches, {(camp.Kind == SiteRules.Mops ? _made : camp.Workers)} workers" +
                                  (camp.Truck == null ? "" : $", engine at {camp.Truck.Post}, {Vector3.Distance(camp.Truck.Post, camp.Patches[0].At):F0} m from its first patch") +
-                                 $"; {Nearest(camp.Point):F0} m from the nearest camera");
+                                 $"; {Nearest(camp.Point):F0} m from the nearest camera, first patch R {first.R:F1} at slope {slope:F0}");
         }
 
         private static string Kinds(int kind) => kind == SiteRules.Mops ? "mops" : kind == SiteRules.Engine ? "engine" : "both";
@@ -683,6 +694,25 @@ namespace Disasters.Goo
         {
             camp.Patches.Clear();
             for (int i = 0; i < Pieces.Count; i++) camp.Patches.Add(new GooCrew.Patch { At = Pieces[i].At, R = Pieces[i].R });
+        }
+
+        // Without the patches no worker could stand at: too steep, or off a ledge. False: none is left.
+        private static bool Workable(Camp camp)
+        {
+            for (int i = camp.Patches.Count - 1; i >= 0; i--)
+            {
+                var patch = camp.Patches[i];
+                float rim = (float)TruckRules.Rim(patch.R * 0.6);
+                int good = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    var point = patch.At + Quaternion.Euler(0f, k * 90f, 0f) * Vector3.forward * rim;
+                    if (Physics.Raycast(point + Vector3.up * 1.5f, Vector3.down, out var hit, 2.5f, Disasters.Ground.Solid)
+                        && hit.normal.y >= 0.8f && Mathf.Abs(hit.point.y - patch.At.y) <= 0.5f) good++;
+                }
+                if (good < 2) camp.Patches.RemoveAt(i);
+            }
+            return camp.Patches.Count > 0;
         }
 
         /// <summary>A site's engine is there.</summary>
@@ -749,7 +779,20 @@ namespace Disasters.Goo
                     }
                 }
                 Check(camp);
-                if (!camp.Finished) continue;
+                if (!camp.Finished)
+                {
+                    if (camp.Workers == 0 || AtWork(camp)) camp.IdleSince = -1f;
+                    else if (camp.IdleSince < 0f) camp.IdleSince = now;
+                    else if (SiteRules.Idle(now - camp.IdleSince, Unseen(camp.Point)))
+                    {
+                        Plugin.Write.LogInfo($"goo site at {camp.Point} left: nobody reaches its goo ({GooCrew.Debug(camp)})");
+                        Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).RetryAt = now + 300f;
+                        Remove(camp);
+                        OneGone(now);
+                        return;
+                    }
+                    continue;
+                }
                 if (!Unseen(camp.Point) || PlayerNear(camp.Point, 40f) || camp.Truck != null && GooTrucks.Used(camp.Truck)) continue;
                 Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).Finished = true;
                 Plugin.Write.LogInfo($"goo site at {camp.Point} left: all clean");
@@ -757,6 +800,17 @@ namespace Disasters.Goo
                 OneGone(now);
                 return;
             }
+        }
+
+        private static bool AtWork(Camp camp)
+        {
+            var workers = GooCrew.Workers;
+            for (int i = 0; i < workers.Count; i++)
+            {
+                var w = workers[i];
+                if (w.Site == camp && w.State == GooCrew.State.Work && (w.Patch != null || w.Target != null)) return true;
+            }
+            return false;
         }
 
         // A site goes with its engine and workers: one a tick, the next soon after.
@@ -809,7 +863,7 @@ namespace Disasters.Goo
             if (left) return;
             if (!camp.AskedAgain)
             {
-                int n = GooPool.CoverPatches(camp.Patches[0].At, 25f, Pieces);
+                int n = GooPool.CoverPatches(camp.Patches[0].At, 25f, Pieces, 0.85f, true);
                 if (n < 0) return;
                 camp.AskedAgain = true;
                 if (n > 0)
@@ -1100,7 +1154,6 @@ namespace Disasters.Goo
                 _window = now;
                 _drawn = 0;
             }
-            if (_drawn >= SiteRules.RedrawsASecond) return;
             var workers = GooCrew.Workers;
             int n = workers.Count + Standing.Count;
             for (int k = 0; k < n; k++)
@@ -1130,15 +1183,17 @@ namespace Disasters.Goo
                     radius = Mathf.Max(2f, camp.AimAt.R);
                     amount = SiteRules.HoseAmount;
                 }
-                int before = GooPool.CoverRedraws;
-                if (GooPool.CoverWipe(at, radius, amount)) Wipes++;
-                _drawn += GooPool.CoverRedraws - before;
-                Redraws += GooPool.CoverRedraws - before;
+                // Every wipe takes; only the drawing waits its turn.
+                if (GooPool.CoverWipe(at, radius, amount, false)) Wipes++;
                 if (worker != null) Stepped(worker);
                 else Check(camp, camp.AimAt);
                 _wiper = i + 1;
-                return;
+                break;
             }
+            if (_drawn >= SiteRules.RedrawsASecond) return;
+            int drawn = GooPool.CoverDrawDue();
+            _drawn += drawn;
+            Redraws += drawn;
         }
 
         // A puff as a patch steps down a quarter, and it is remembered once clean.

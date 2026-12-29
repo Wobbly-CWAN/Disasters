@@ -45,6 +45,8 @@ namespace Disasters.Goo
             // The walls' (GooPoolWalls.cs): the probes' next, the evictions seen when they ran, and owed again.
             internal int WallSite, WallMark;
             internal bool Reprobe;
+            /// <summary>A crew's wipe is to draw it again.</summary>
+            internal bool WipeDue;
             internal float Mid;
             internal double Far;
             internal BlobRules.Piece[] Pieces;

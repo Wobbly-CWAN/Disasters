@@ -687,6 +687,20 @@ namespace Disasters.Goo
             _broken = false;
         }
 
+        /// <summary>A site's workers: what each does, on what, and how far from its middle.</summary>
+        internal static string Debug(GooSites.Camp site)
+        {
+            var parts = new List<string>();
+            foreach (var w in Workers)
+            {
+                if (w.Site != site || !w.Object) continue;
+                string on = w.Patch != null ? site.Patches.IndexOf(w.Patch).ToString() : w.Target != null ? "puddle" : "-";
+                string off = w.Patch == null && w.Target == null ? "" : " " + Flat(Centre(w) - w.Object.transform.position).magnitude.ToString("F1");
+                parts.Add($"{w.State}{(w.Blocked ? " blocked" : "")} {on}{off}");
+            }
+            return string.Join("; ", parts);
+        }
+
         internal static string Debug()
         {
             var parts = new List<string>();

@@ -74,6 +74,7 @@ namespace DisastersTests
             Chosen(check);
             Giving(check);
             Way(check);
+            Patches(check);
             Bar(check);
             check("N102 crew sites: a 300 m line through the city ring passes three sites within 40 m in 16 of 20 leaks", lines >= 16,
                   $"{lines} of 20; {string.Join(" ", said)}");
@@ -114,6 +115,14 @@ namespace DisastersTests
             SiteRules.Choose(new[] { row }, 0, 0, 0, into);
             check("N105 crew sites: on the way before ahead before the rest", ranks && into.Select(s => s.Cx).SequenceEqual(new[] { 0, 1, 2 }),
                   $"ranks {ranks}, order {string.Join(" ", into.Select(s => s.Cx))}");
+        }
+
+        private static void Patches(Action<string, bool, string> check)
+        {
+            bool big = SiteRules.PatchKey(10, 3) < SiteRules.PatchKey(3, 1), near = SiteRules.PatchKey(3, 1) < SiteRules.PatchKey(10, 1);
+            bool idle = !SiteRules.Idle(19.9, true) && SiteRules.Idle(20, true) && !SiteRules.Idle(60, false);
+            check("N106 crew sites: a big patch before a small near one, and a site nobody works at for 20 s goes unseen",
+                  big && near && idle, $"big {big}, near {near}, idle {idle}");
         }
 
         private static System.Collections.Generic.List<SiteRules.Candidate> Row(int first, int many, params int[] kinds)

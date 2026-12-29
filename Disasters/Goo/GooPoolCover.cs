@@ -644,7 +644,7 @@ namespace Disasters.Goo
             var t = Slots[slot];
             if (_surveying == t) _surveying = null;
             if (_reprobe == t) _reprobe = null;
-            t.Reprobe = false;
+            t.Reprobe = t.WipeDue = false;
             if (t.Surveyed) Redraw(t);
             t.Cover = t.Surveyed = t.CoverDirty = false;
             t.PieceCount = 0;

@@ -32,11 +32,16 @@ namespace Disasters.Goo
         /// <summary>Tiles and panels a wipe has had drawn again, ever.</summary>
         internal static int CoverRedraws;
 
-        /// <summary>The shown, not yet wiped away, nearly level pieces within a flat radius and 1 m up or down, the nearest
-        /// five of them at most. -1: the tile under the middle is not looked at yet.</summary>
-        internal static int CoverPatches(Vector3 middle, float radius, List<(Vector3 At, float R)> into)
+        private static readonly List<double> Keys = new List<double>();
+
+        /// <summary>The shown, not yet wiped away pieces within a flat radius and 1 m up or down whose normal's height is at
+        /// least <paramref name="leastUp"/>, the nearest five of them at most; with <paramref name="big"/> a bigger one before
+        /// a nearer. -1: the tile under the middle is not looked at yet.</summary>
+        internal static int CoverPatches(Vector3 middle, float radius, List<(Vector3 At, float R)> into, float leastUp = 0.7f,
+                                         bool big = false)
         {
             into.Clear();
+            Keys.Clear();
             var rules = GooCover.Rules;
             var under = Find(Mathf.FloorToInt(middle.x / 16f), Mathf.FloorToInt(middle.z / 16f));
             if (rules == null || under == null || !under.Cover || !under.Surveyed) return -1;
@@ -50,19 +55,21 @@ namespace Disasters.Goo
                     {
                         ref readonly var p = ref t.Pieces[i];
                         float dx = p.X - middle.x, dz = p.Z - middle.z, away = dx * dx + dz * dz;
-                        if (away > radius * radius || p.Ny < 0.7f || Mathf.Abs(p.Y - middle.y) > 1f || t.Left[p.Slot] == 0
+                        if (away > radius * radius || p.Ny < leastUp || Mathf.Abs(p.Y - middle.y) > 1f || t.Left[p.Slot] == 0
                             || !LandRules.Has(t.Landed, LandRules.SiteOf(p)) || !BlobRules.Shown(p, rules, Level(t))) continue;
+                        double key = big ? SiteRules.PatchKey(Mathf.Sqrt(away), p.R) : away;
                         int k = into.Count;
-                        while (k > 0 && Flat2(into[k - 1].At, middle) > away) k--;
+                        while (k > 0 && Keys[k - 1] > key) k--;
                         if (k >= 5) continue;
                         into.Insert(k, (new Vector3(p.X, p.Y, p.Z), p.R));
-                        if (into.Count > 5) into.RemoveAt(5);
+                        Keys.Insert(k, key);
+                        if (into.Count <= 5) continue;
+                        into.RemoveAt(5);
+                        Keys.RemoveAt(5);
                     }
                 }
             return into.Count;
         }
-
-        private static float Flat2(Vector3 a, Vector3 b) => (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
 
         /// <summary>What is left, 0 to 1, of the shown pieces whose middles lie within a flat radius and 1 m up or down; 0 when
         /// there are none.</summary>
@@ -91,7 +98,8 @@ namespace Disasters.Goo
             return n == 0 ? 0f : sum / n;
         }
 
-        internal static bool CoverWipe(Vector3 at, float radius, int amount)
+        /// <summary>With <paramref name="draw"/> false, what would be drawn again waits for <see cref="CoverDrawDue"/>.</summary>
+        internal static bool CoverWipe(Vector3 at, float radius, int amount, bool draw = true)
         {
             bool took = false;
             float reach = radius + Reaches + 2f;
@@ -103,10 +111,8 @@ namespace Disasters.Goo
                     if (t == null || !t.Cover || !t.Surveyed) continue;
                     took |= BlobRules.Take(t.Pieces, t.PieceCount, t.Left, at.x, at.y, at.z, radius, amount, out bool redraw);
                     if (!redraw) continue;
-                    CoverRedraws++;
-                    // The sheets round it have its pieces in them too.
-                    Redraw(t);
-                    t.CoverDirty = true;
+                    if (draw) DrawWiped(t);
+                    else t.WipeDue = true;
                 }
             // A panel's pieces reach at most so far from its middle: its half diagonal and a little depth.
             float near = 14f + reach;
@@ -117,11 +123,61 @@ namespace Disasters.Goo
                 var local = ToLocal(WallN(p.Bin), at);
                 took |= BlobRules.Take(p.Pieces, p.Count, p.Left, local.x, local.y, local.z, radius, amount, out bool redraw);
                 if (!redraw) continue;
-                CoverRedraws++;
-                RedrawWall(p);
-                p.Dirty = true;
+                if (draw) DrawWiped(p);
+                else p.WipeDue = true;
             }
             return took;
+        }
+
+        private static void DrawWiped(Tile t)
+        {
+            CoverRedraws++;
+            // The sheets round it have its pieces in them too.
+            Redraw(t);
+            t.CoverDirty = true;
+        }
+
+        private static void DrawWiped(Panel p)
+        {
+            CoverRedraws++;
+            RedrawWall(p);
+            p.Dirty = true;
+        }
+
+        /// <summary>Draws the one waiting tile or panel nearest a camera. 0: none waits.</summary>
+        internal static int CoverDrawDue()
+        {
+            Tile tile = null;
+            Panel panel = null;
+            float least = float.MaxValue;
+            foreach (var t in Slots)
+            {
+                if (t == null || !t.WipeDue || !t.Used || !t.Cover || !t.Surveyed) continue;
+                float away = Away(t);
+                if (away > least) continue;
+                least = away;
+                tile = t;
+            }
+            for (int i = 0; i < MostPanels; i++)
+            {
+                var p = Walls[i];
+                if (p == null || !p.WipeDue || !p.Used || !p.Surveyed) continue;
+                float away = PanelAway(p);
+                if (away >= least) continue;
+                least = away;
+                panel = p;
+                tile = null;
+            }
+            if (tile != null)
+            {
+                tile.WipeDue = false;
+                DrawWiped(tile);
+                return 1;
+            }
+            if (panel == null) return 0;
+            panel.WipeDue = false;
+            DrawWiped(panel);
+            return 1;
         }
     }
 }

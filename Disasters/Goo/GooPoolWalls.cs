@@ -18,7 +18,7 @@ namespace Disasters.Goo
 
         private sealed class Panel
         {
-            internal bool Used, Surveyed, Dirty;
+            internal bool Used, Surveyed, Dirty, WipeDue;
             internal int Bin, Ix, Iz, Faces, Next, Count, Step, Detail, Look, Vertices;
             internal readonly double[] Depth = new double[FacesAPanel];
             internal double Far, Ms, WallBy;
@@ -234,7 +234,7 @@ namespace Disasters.Goo
             }
             var p = Walls[free] ?? (Walls[free] = new Panel());
             p.Used = true;
-            p.Surveyed = p.Dirty = false;
+            p.Surveyed = p.Dirty = p.WipeDue = false;
             p.Bin = bin;
             p.Ix = ix;
             p.Iz = iz;

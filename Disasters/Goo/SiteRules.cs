@@ -108,6 +108,12 @@ namespace Disasters.Goo
         internal static bool GivesUp(bool seen, double nearest, double behindFor) =>
             !seen && (nearest > GiveFar || nearest > GiveBehind && behindFor >= BehindSeconds);
 
+        /// <summary>The order of a site's patches, least first: the nearer, but a big one before a small one near by.</summary>
+        internal static double PatchKey(double away, double r) => away - 4 * Math.Min(r, 3);
+
+        /// <summary>A site none of whose workers has been at its goo for so long goes, unseen.</summary>
+        internal static bool Idle(double noneFor, bool unseen) => unseen && noneFor >= 20;
+
         /// <summary>A candidate that would not be given up at once; none starts behind someone who moves.</summary>
         internal static bool Wanted(double nearest, bool behind) => nearest <= GiveFar && !behind;
 
