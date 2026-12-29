@@ -28,7 +28,7 @@ namespace Disasters.Goo
     /// <summary>What every rebuild of a tile works in, and the mesh it leaves. Shared: nothing is made per frame.</summary>
     internal sealed class PoolScratch
     {
-        internal const int MostVertices = 14000, MostIndices = 66000;
+        internal const int MostVertices = 18000, MostIndices = 90000;
 
         /// <summary>The field and the ground's height at the nodes, at <see cref="PoolRules.Node"/>.</summary>
         internal readonly double[] F = new double[PoolRules.Side * PoolRules.Side], G = new double[PoolRules.Side * PoolRules.Side];
@@ -78,7 +78,7 @@ namespace Disasters.Goo
         internal static double Wobble2 = 0.10, Wobble3 = 0.07, Wobble5 = 0.05;
         /// <summary>Bubbles and drops: most are small, a few large (the share between least and most is squared).
         /// A bubble is so high for its radius; a drop is <see cref="DropHigh"/> and so much of its radius.</summary>
-        internal static double BubbleLeast = 0.16, BubbleMost = 0.7, BubbleHigh = 0.8, DropLeast = 0.12, DropMost = 0.45, DropHigh = 0.04,
+        internal static double BubbleLeast = 0.12, BubbleMost = 0.45, BubbleHigh = 0.65, DropLeast = 0.12, DropMost = 0.45, DropHigh = 0.04,
             DropRound = 0.3;
         internal static int BubblesEach = 6, DropsEach = 12;
         internal const int MostSpots = 12;
@@ -94,7 +94,7 @@ namespace Disasters.Goo
 
         internal const double Tile = 16, SkirtDown = 0.25;
         /// <summary>Every blob's disc pools: the deep one reaches under 9 m, so three tiles a side.</summary>
-        internal const int MostTiles = 9, MostInTile = 24;
+        internal const int MostTiles = 9, MostInTile = 32;
         /// <summary>Field nodes a side: 33 for 32 cells of half a metre, and one ring round them.</summary>
         internal const int Side = 35;
 
@@ -467,6 +467,16 @@ namespace Disasters.Goo
                     if (x < 0 || x >= Tile || z < 0 || z >= Tile) continue;
                     double f = Field(parts, count, x + ox, z + oz);
                     if (f < BubbleFrom) continue;
+                    // Where discs lie on each other only the first one's bubbles rise, or a crowded place is all bubbles.
+                    bool under = false;
+                    for (int o = 0; o < k && !under; o++)
+                    {
+                        var first = parts[o];
+                        if (first.Shown <= LeastShown) continue;
+                        double grow = Grow(first.Shown);
+                        under = At(first, grow, Reach(first, grow), x + ox, z + oz) >= BubbleFrom;
+                    }
+                    if (under) continue;
                     double y = GroundAt(s, x, z, cell, cells) + Top(f), r = p.BubbleR[n];
                     Dome(s, x, z, r, y - 0.03, y - 0.03 + BubbleHigh * r, 0.4, 0.62, 0.88);
                 }

@@ -34,7 +34,8 @@ namespace DisastersTests
                     GooPlan.Followers = true;
                     var all = with.Blobs;
                     int n = new[] { 24, 42, 60 }[(int)size];
-                    if (all.Count != 3 * n || without.Blobs.Count != n || all.Count(b => b.Kind == PoolRules.Near) != n
+                    int nears = PoolRules.NearEach[(int)size];
+                    if (with.Nears != nears || all.Count != (nears + 2) * n || without.Blobs.Count != n || all.Count(b => b.Kind == PoolRules.Near) != nears * n
                         || all.Count(b => b.Kind == PoolRules.Stray) != n) counts++;
                     for (int i = 1; i < all.Count; i++)
                         if (all[i].Launch < all[i - 1].Launch || all[i].Launch == all[i - 1].Launch && all[i].Index < all[i - 1].Index) order++;
@@ -55,18 +56,19 @@ namespace DisastersTests
                         else
                         {
                             double far = Math.Sqrt(Sq(b.OffX) + Sq(b.OffZ));
-                            if (far < 60 - 1e-9 || far > 140 + 1e-9) stray++;
+                            if (far < GooPlan.StrayLeast - 1e-9 || far > GooPlan.StrayMost + 1e-9) stray++;
                         }
                     }
-                    double sum = all.Sum(b => PoolRules.Weight(b.Kind));
-                    if (Math.Abs(sum - n) > 1e-9 || leaders.Any(l => Math.Abs(all.Where(b => b.Leader == l.Index).Sum(b => PoolRules.Weight(b.Kind)) - 1) > 1e-9)) group++;
+                    double sum = all.Sum(b => PoolRules.Weight(b.Kind, nears));
+                    if (Math.Abs(sum - n) > 1e-9 || leaders.Any(l => Math.Abs(all.Where(b => b.Leader == l.Index).Sum(b => PoolRules.Weight(b.Kind, nears)) - 1) > 1e-9)
+                        || PoolRules.Weight(PoolRules.Leader, 0) != 1) group++;
                 }
             check("N70 followers: the leaders, bursts and coughs are as without them", changed == 0, $"{changed} plans differ");
-            check("N70 followers: 72, 126, 180, a third each kind", counts == 0, $"{counts} wrong");
+            check("N70 followers: 120, 210, 240: three near ones a leader, two in a big leak, and a stray", counts == 0, $"{counts} wrong");
             check("N70 followers: in order of launch, then index", order == 0, $"{order} wrong");
             check("N70 followers: as their leader, 0.15 to 0.4 s after it", late == 0, $"{late} wrong");
             check("N70 followers: near ones land 0.7 to 1.1 of the two radii from their leader", near == 0, $"{near} wrong");
-            check("N70 followers: strays 60 to 140 m from the aim", stray == 0, $"{stray} wrong");
+            check("N70 followers: strays 25 to 90 m from the aim", stray == 0, $"{stray} wrong");
             check("N71 weights: a group is one, a plan its leaders", group == 0, $"{group} wrong");
         }
 
@@ -307,7 +309,7 @@ namespace DisastersTests
                 vertices = Math.Max(vertices, Scratch.Vertices);
                 indices = Math.Max(indices, Scratch.Indices);
             }
-            check("N78 pools: twelve deep discs in a tile fit the arrays", fits && PoolRules.MostInTile == 12, $"{vertices} vertices, {indices} indices");
+            check("N78 pools: 32 deep discs in a tile fit the arrays", fits && PoolRules.MostInTile == 32, $"{vertices} vertices, {indices} indices");
         }
 
         private static void Spots(Action<string, bool, string> check)
@@ -371,7 +373,7 @@ namespace DisastersTests
                 && PoolRules.Redraw(1, 0.92, true) && PoolRules.Redraw(0.05, 0.02, false) && !PoolRules.Redraw(0.02, 0.02, false), "");
             // Owed goo counts on the bar at once and dries first, being parked.
             var ledger = new Ledger();
-            ledger.Add(PoolRules.Weight(PoolRules.Stray), false);
+            ledger.Add(PoolRules.Weight(PoolRules.Stray, 3), false);
             check("N81 owed goo: a landing where nothing is loaded, laid and counted at once, dried first",
                 PoolRules.Owed(true, false, true) && PoolRules.Owed(false, true, false) && !PoolRules.Owed(false, true, true)
                 && !PoolRules.Owed(false, false, false) && ledger.Laid == 0.2 && ledger.Left == 0.2

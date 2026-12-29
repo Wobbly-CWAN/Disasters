@@ -22,7 +22,7 @@ namespace DisastersTests
 
         private static void Plans(Action<string, bool, string> check)
         {
-            int[] counts = { 72, 126, 180 }, players = { 14, 24, 34 }, towns = { 6, 10, 14 };
+            int[] counts = { 120, 210, 240 }, players = { 16, 28, 40 }, towns = { 6, 10, 14 };
             int wrongCount = 0, wrongAims = 0, wrongTimes = 0, wrongFirst = 0;
             double closest = 99;
             var chimneys = new int[GooPlan.Chimneys.Length];
@@ -45,7 +45,7 @@ namespace DisastersTests
                         bursts++;
                     }
                 }
-            check("N1 goo plan: 72, 126, 180 blobs", wrongCount == 0, $"{wrongCount} wrong");
+            check("N1 goo plan: 120, 210, 240 blobs", wrongCount == 0, $"{wrongCount} wrong");
             check("N1 goo plan: aims as planned", wrongAims == 0, $"{wrongAims} wrong");
             check("N1 goo plan: launches in order and 40 to 121 s, followers 0.4 s more", wrongTimes == 0, $"{wrongTimes} wrong");
             check("N1 goo plan: no two bursts closer than 0.8 s", closest >= 0.8 - 1e-9, $"closest {closest:F4}");
