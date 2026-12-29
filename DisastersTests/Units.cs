@@ -72,6 +72,7 @@ internal static partial class Tests
         Add("float", 15, () => DisastersTests.FloatTests.Run(Check));
         Add("climbout", 1, () => DisastersTests.Weather.ClimbOutTests.Run(Check));
         Add("mess", 5, () => DisastersTests.MessTests.Run(Check));
+        Add("goo", 2, () => DisastersTests.GooTests.Run(Check));
         Add("shore", 5, () => DisastersTests.Weather.ShoreTests.Run(Check));
         Add("spout", 5, () => SpoutTests.Run(Check));
         Add("perf", 1, () => PerfTests.Run(Check));
