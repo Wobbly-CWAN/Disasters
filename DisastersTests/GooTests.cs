@@ -356,6 +356,18 @@ namespace DisastersTests
                 }
             check("N16 eruption: 2000 to 2500 bits by the end of the blow's hold, under 650 at a quarter",
                   bits * EruptRules.Amount(1, 1) >= 2000 && bits <= 2500 && bits * EruptRules.Amount(0.25, 1) < 650, $"{bits:F0}");
+
+            int towers = 0, faces = 0, wrong = 0;
+            for (int k = 0; k < EruptRules.SideRays; k++)
+            {
+                EruptRules.Side(k, out var from, out var way, out var reach, out var radius);
+                bool building = from.X > -770.8 && from.X < -715.1 && from.Z > -282.3 && from.Z < -167.8;
+                if (k % 3 == 0) towers++;
+                else if (way.X == -1) faces++;
+                if (building && k % 3 != 0 || way.Y != 0 || !Near(way.Length, 1) || from.Y < 72 || from.Y > 121 || radius < 2 || radius > 4.5 || reach > 45) wrong++;
+            }
+            check("N66 stains: the side rays are level, from outside, and a third of the building's go at its east face",
+                  wrong == 0 && towers == 60 && faces > 30 && faces < 55, $"{wrong} wrong, {towers} at towers, {faces} from the east");
         }
 
         // For the arc "with no wind".

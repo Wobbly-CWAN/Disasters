@@ -18,6 +18,37 @@ namespace Disasters.Goo
         private static GooPlan _for;
         private static double[] _delays;
 
+        /// <summary>Rays for the splashes on the plant's walls and the cooling towers' sides.</summary>
+        internal const int SideRays = 180;
+
+        /// <summary>The <paramref name="k"/>th side ray: from outside, level, inward. Every third is at a tower; the others
+        /// go round the building. The golden ratio spreads them out. The radius is the splash's.</summary>
+        internal static void Side(int k, out V3 from, out V3 way, out double reach, out double radius)
+        {
+            double a = Frac(k * 0.6180339887), h = Frac(k * 0.3819660113 + 0.25), r = Frac(k * 0.7548776662);
+            if (k % 3 == 0)
+            {
+                int tower = k / 3 % 2;
+                double round = k / 3 * 2.39996323;
+                var out_ = new V3(Math.Cos(round), 0, Math.Sin(round));
+                from = new V3((tower == 0 ? -727.0 : -802.0) + out_.X * 45, 74 + h * 46, -328.4 + out_.Z * 45);
+                way = new V3(-out_.X, 0, -out_.Z);
+                reach = 45;
+                radius = 2 + 1.5 * r;
+                return;
+            }
+            const double west = -770.8, east = -715.1, south = -282.3, north = -167.8, off = 8;
+            double wide = east - west, deep = north - south, y = 72.5 + h * 40, along = a * 2 * (wide + deep);
+            if (along < deep) { from = new V3(east + off, y, south + along); way = new V3(-1, 0, 0); }
+            else if (along < deep + wide) { from = new V3(east - (along - deep), y, north + off); way = new V3(0, 0, -1); }
+            else if (along < 2 * deep + wide) { from = new V3(west - off, y, north - (along - deep - wide)); way = new V3(1, 0, 0); }
+            else { from = new V3(west + (along - 2 * deep - wide), y, south - off); way = new V3(0, 0, 1); }
+            reach = 40;
+            radius = 2.5 + 2 * r;
+        }
+
+        private static double Frac(double x) => x - Math.Floor(x);
+
         internal static double Delay(uint seed, int burst, int chimney) =>
             new Rng(seed ^ 0xc109u ^ unchecked((uint)(burst * 31 + chimney))).Range(0.1, 0.5);
 

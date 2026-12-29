@@ -71,10 +71,13 @@ namespace Disasters.Goo
         private static readonly Slicked[] Slicks = new Slicked[MostSlicks];
         private static readonly Splatted[] Splats = new Splatted[MostSplats];
         private static readonly Queue<SplatPlace> Waiting = new Queue<SplatPlace>();
-        private static readonly Mesh[] StainShapes = new Mesh[8];
-        private const int MostStains = 90;
-        private const float StainFrom = 135f;
-        private static int _stains;
+        private static readonly Mesh[] StainShapes = new Mesh[8], WallShapes = new Mesh[4];
+        private const int MostStains = 120, MostSides = 100;
+        private const float StainFrom = 135f, SideGap = 0.2f;
+        // Down-ray stains, side-ray stains, side rays tried.
+        private static int _stains, _sides, _tried;
+        private static double _nextSide;
+        private static bool _stainsTold;
         /// <summary>The puddles' objects, under their own root: they outlive a new leak's start.</summary>
         private static readonly Splatted[] Stayed = new Splatted[MostStayed];
         private static readonly bool[] Taken = new bool[MostStayed];
@@ -422,24 +425,76 @@ namespace Disasters.Goo
             try
             {
                 if (!Physics.Raycast(new Vector3(over.x, StainFrom, over.z), Vector3.down, out var hit, 100f, Ground.Solid,
-                                     QueryTriggerInteraction.Ignore)) return false;
-                int shape = _stains % StainShapes.Length;
-                if (!StainShapes[shape])
-                {
-                    StainShapes[shape] = new Mesh { name = "Disasters stain", hideFlags = HideFlags.DontUnloadUnusedAsset };
-                    Fill(StainShapes[shape], SplatShape.Build(SplatShape.Seed(_plan.Seed, -1 - shape), false));
-                }
-                var o = Thing("stain", StainShapes[shape], _wet);
-                o.transform.position = hit.point + hit.normal * 0.02f;
-                // Turned its own way round: the golden angle.
-                o.transform.rotation = Quaternion.FromToRotation(Vector3.up, hit.normal) * Quaternion.Euler(0f, _stains * 137.5f, 0f);
-                o.transform.localScale = new Vector3(radius * 1.15f, (float)SplatShape.Height(radius), radius);
-                o.SetActive(true);
+                                     QueryTriggerInteraction.Ignore) || !Splash(hit, radius, false, _stains)) return false;
                 _stains++;
                 return true;
             }
             catch (Exception e) { _stainsBroken = Broke("stains", e); }
             return false;
+        }
+
+        // One side ray at a time from the blow to the tail: splashes on walls and tower sides, where falling gobs never land.
+        private static void Sides()
+        {
+            if (_stainsBroken || _plan.Bursts.Count == 0 || _age < _plan.Bursts[0].Time) return;
+            if (_age >= Math.Min(_plan.Begins(GooPhase.Tail), _stoppedAt))
+            {
+                if (_stainsTold) return;
+                _stainsTold = true;
+                Plugin.Write.LogInfo($"goo stains: {_stains} from above, {_sides} of {_tried} side rays on walls and towers");
+                return;
+            }
+            if (_tried >= EruptRules.SideRays || _sides >= MostSides || _age < _nextSide) return;
+            _nextSide = _age + SideGap;
+            try
+            {
+                EruptRules.Side(_tried++, out var from, out var way, out var reach, out var radius);
+                if (!Physics.Raycast(Point(from), Point(way), out var hit, (float)reach, Ground.Solid, QueryTriggerInteraction.Ignore)
+                    || Mathf.Abs(hit.normal.y) > 0.5f || !Splash(hit, (float)radius, true, _sides)) return;
+                _sides++;
+            }
+            catch (Exception e) { _stainsBroken = Broke("stains", e); }
+        }
+
+        private static Vector3 Point(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
+
+        // A splat of a shared shape, smaller where the surface can't carry it, none on thin or broken things.
+        private static bool Splash(RaycastHit hit, float radius, bool wall, int number)
+        {
+            var n = hit.normal;
+            // A wall's shape runs down it: x is down along the surface.
+            var x = Vector3.ProjectOnPlane(wall ? Vector3.down : Vector3.forward, n);
+            if (x.sqrMagnitude < 0.01f) x = Vector3.ProjectOnPlane(Vector3.right, n);
+            x.Normalize();
+            var z = Vector3.Cross(x, n);
+            if (!Lies(hit.point, n, x, z, radius) && !Lies(hit.point, n, x, z, radius *= 0.6f)) return false;
+            var shapes = wall ? WallShapes : StainShapes;
+            int shape = number % shapes.Length;
+            if (!shapes[shape])
+            {
+                shapes[shape] = new Mesh { name = "Disasters stain", hideFlags = HideFlags.DontUnloadUnusedAsset };
+                Fill(shapes[shape], SplatShape.Build(SplatShape.Seed(_plan.Seed, (wall ? -101 : -1) - shape), wall));
+            }
+            var o = Thing("stain", shapes[shape], _wet);
+            o.transform.position = hit.point + n * (wall ? 0.05f : 0.02f);
+            // Those from above are each turned their own way round: the golden angle.
+            o.transform.rotation = wall ? Quaternion.LookRotation(z, n)
+                : Quaternion.FromToRotation(Vector3.up, n) * Quaternion.Euler(0f, number * 137.5f, 0f);
+            o.transform.localScale = new Vector3(radius * 1.15f, (float)SplatShape.Height(radius), radius);
+            o.SetActive(true);
+            return true;
+        }
+
+        // The surface under four points of the rim stays close to the splat's plane.
+        private static bool Lies(Vector3 at, Vector3 n, Vector3 x, Vector3 z, float radius)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var rim = at + (i < 2 ? x : z) * ((i % 2 == 0 ? 0.8f : -0.8f) * radius);
+                if (!Physics.Raycast(rim + n * 0.8f, -n, out var there, 1.6f, Ground.Solid, QueryTriggerInteraction.Ignore)
+                    || Mathf.Abs(Vector3.Dot(there.point - at, n)) > 0.35f) return false;
+            }
+            return true;
         }
 
         /// <summary>A puddle's splat, which doesn't fade by itself. Its number for the calls below, -1 when none can be.</summary>
@@ -682,6 +737,7 @@ namespace Disasters.Goo
             DrawSlicks();
             DrawSplats();
             Build();
+            Sides();
             int shown = GooErupt.Flush();
             shown += Flushed(_tails);
             shown += Flushed(_drops);
@@ -1063,7 +1119,14 @@ namespace Disasters.Goo
                 if (StainShapes[i]) Object.Destroy(StainShapes[i]);
                 StainShapes[i] = null;
             }
-            _stains = 0;
+            for (int i = 0; i < WallShapes.Length; i++)
+            {
+                if (WallShapes[i]) Object.Destroy(WallShapes[i]);
+                WallShapes[i] = null;
+            }
+            _stains = _sides = _tried = 0;
+            _nextSide = 0;
+            _stainsTold = false;
             if (_holder) Object.Destroy(_holder);
             _holder = null;
             _tails = _drops = null;
@@ -1095,6 +1158,6 @@ namespace Disasters.Goo
         }
 
         internal static string Debug() =>
-            !_holder ? "" : $"; {SplatsLying} splats, {Waiting.Count} waiting, {SlicksLying} slicks, {BurstsPlayed} bursts, {MostShown} puffs at most, {_stains} stains";
+            !_holder ? "" : $"; {SplatsLying} splats, {Waiting.Count} waiting, {SlicksLying} slicks, {BurstsPlayed} bursts, {MostShown} puffs at most, {_stains} stains from above, {_sides} of {_tried} from the side";
     }
 }

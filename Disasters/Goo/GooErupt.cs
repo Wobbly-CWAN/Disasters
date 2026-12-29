@@ -14,7 +14,7 @@ namespace Disasters.Goo
     {
         private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3;
         private const int Capacity = 4096, Cameras = 8, Side = 64;
-        private const int MessEvery = 2;
+        private const int MessEvery = 1;
         private const float MessReach = 150f;
         private const float Gravity = 19.62f, Ground = 71f, Roof = 115.3f, BitLife = 12f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
@@ -347,7 +347,7 @@ namespace Disasters.Goo
         {
             float x = at.x - (float)GooPlan.PlantX, z = at.z - (float)GooPlan.PlantZ;
             if (floor != Roof && x * x + z * z > MessReach * MessReach) return;
-            if (++_fell % MessEvery == 0) GooView.Stain(at, Range(1.5, 3.5));
+            if (++_fell % MessEvery == 0) GooView.Stain(at, Range(2.5, 5));
         }
 
         // Each bit moved on and drawn; a dead one is overwritten by the last.
