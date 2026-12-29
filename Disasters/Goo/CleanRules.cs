@@ -31,6 +31,13 @@ namespace Disasters.Goo
                         : a * a + b * b <= wide * wide && off >= -GooPlan.MopUnder && off <= GooPlan.MopOver;
         }
 
+        /// <summary>How far past a puddle's rim a point is, flat in its plane; below 0 inside it.</summary>
+        internal static double Rim(double a, double b, double radius) => Math.Sqrt(a * a + b * b) - radius;
+
+        /// <summary>Is the mop's holder close enough to a puddle on the ground for the mop to count without its head being
+        /// on it? From a mop's length away: a child holding it at the goo's edge cleans it.</summary>
+        internal static bool Stands(double flat, double dy, double radius) => flat <= radius + GooPlan.MopStand && Math.Abs(dy) <= 1.5;
+
         /// <summary>A parked puddle first, else the one farthest from the players; ties by the lowest index. -1 for none.</summary>
         internal static int NextToDry(bool[] parked, double[] farness, int count)
         {

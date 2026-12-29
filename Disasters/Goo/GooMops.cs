@@ -30,6 +30,9 @@ namespace Disasters.Goo
             internal double Wiped;
         }
 
+        /// <summary>A mop with no part named "Head" still wipes, from its own place.</summary>
+        internal static Vector3 HeadAt(Made mop) => mop.Head ? mop.Head.bounds.center : mop.Object.transform.position;
+
         internal static readonly List<Made> Mops = new List<Made>();
         private static readonly Dictionary<uint, float> Given = new Dictionary<uint, float>();
         private static Material _head;
@@ -116,6 +119,7 @@ namespace Disasters.Goo
                 var head = mop.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name == "Head");
                 Mops.Add(new Made { Object = mop, Head = head });
                 if (head) head.sharedMaterial = Look(head.sharedMaterial);
+                else Plugin.Write.LogInfo($"goo mop: no 'Head' part on '{mop.name}', using its place");
             }
             catch (Exception e) { Plugin.Write.LogWarning("a goo mop keeps its own look: " + e); }
         }

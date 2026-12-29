@@ -73,7 +73,7 @@ namespace Disasters.Goo
             if (puff) _puffs = 1.5f;
             foreach (var mop in GooMops.Mops)
             {
-                if (!mop.Object || !mop.Head) continue;
+                if (!mop.Object) continue;
                 var holder = GooMops.Holder(mop.Object);
                 Hand(mop, holder);
                 if (holder == null)
@@ -81,21 +81,35 @@ namespace Disasters.Goo
                     mop.Was = null;
                     continue;
                 }
-                var head = mop.Head.bounds.center;
+                var head = GooMops.HeadAt(mop);
                 bool moving = mop.Was.HasValue && Vector3.Distance(mop.Was.Value, head) > GooSoundRules.MopSpeed * seconds;
                 mop.Was = head;
-                Puddle best = null;
-                double least = double.MaxValue;
+                // Reach is from the laid radius: a puddle that shrank as it was wiped left the holder out of reach. On the
+                // ground the nearest rim wins, since radii differ; among walls the nearest middle.
+                Puddle best = null, side = null;
+                double rim = double.MaxValue, sideAway = double.MaxValue, sideRim = 0;
                 foreach (var p in Puddles.List)
                 {
                     if (!Puddles.Loaded(p)) continue;
                     bool wall = p.Place.Normal.y < 0.5f;
                     var at = wall ? OnWall(p, head) : p.Local(head);
-                    double away = at.x * at.x + at.y * at.y;
-                    if (away >= least || !CleanRules.MopOn(at.x, at.y, at.z, p.Body, wall)) continue;
-                    least = away;
-                    best = p;
+                    if (!CleanRules.MopOn(at.x, at.y, at.z, p.Place.Radius, wall)) continue;
+                    double past = CleanRules.Rim(at.x, at.y, p.Place.Radius);
+                    if (wall)
+                    {
+                        double away = at.x * at.x + at.y * at.y;
+                        if (away >= sideAway) continue;
+                        sideAway = away;
+                        sideRim = past;
+                        side = p;
+                    }
+                    else if (past < rim)
+                    {
+                        rim = past;
+                        best = p;
+                    }
                 }
+                if (side != null && (best == null || rim >= sideRim)) best = side;
                 if (best == null) best = Under(holder, head);
                 if (best == null)
                 {
@@ -133,8 +147,9 @@ namespace Disasters.Goo
                 if (!Puddles.Loaded(p) || p.Place.Normal.y < 0.5f) continue;
                 var off = at.Value - p.Place.Point;
                 float flat = Mathf.Sqrt(off.x * off.x + off.z * off.z);
-                if (flat >= least || flat > p.Body + 0.6 || Mathf.Abs(off.y) > 1.5f) continue;
-                least = flat;
+                float past = flat - p.Place.Radius;
+                if (past >= least || !CleanRules.Stands(flat, off.y, p.Place.Radius)) continue;
+                least = past;
                 best = p;
             }
             return best;
@@ -152,7 +167,7 @@ namespace Disasters.Goo
             mop.NextQuiet = 0f;
             mop.Wiped = 0;
             if (holder == null) return;
-            var head = mop.Head.bounds.center;
+            var head = GooMops.HeadAt(mop);
             var at = holder.Position;
             string over = "?";
             if (at.HasValue)
@@ -175,10 +190,16 @@ namespace Disasters.Goo
             if (p != null)
             {
                 var off = head - p.Place.Point;
-                double beside = Math.Sqrt(off.x * off.x + off.z * off.z) - p.Body;
+                double beside = CleanRules.Rim(off.x, off.z, p.Place.Radius);
                 float far = holder.Position.HasValue ? Vector3.Distance(holder.Position.Value, p.Place.Point) : -1f;
+                string stands = "";
+                if (holder.Position.HasValue)
+                {
+                    var from = holder.Position.Value - p.Place.Point;
+                    stands = $"; holder {CleanRules.Rim(from.x, from.z, p.Place.Radius):F1} m from its rim";
+                }
                 goo = $"head {off.y:F1} m over the nearest goo, {Math.Max(0, beside):F1} m beside it (puddle {p.Id} at {far:F1} m; " +
-                      $"{GooView.LooksNear(head, 2f)} look-only marks within 2 m)";
+                      $"{GooView.LooksNear(head, 2f)} look-only marks within 2 m){stands}";
             }
             Plugin.Write.LogInfo($"goo mop: player {holder.NetworkId} held it {now - mop.HeldSince:F0} s and wiped nothing: {goo}");
         }

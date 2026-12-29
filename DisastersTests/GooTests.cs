@@ -760,6 +760,13 @@ namespace DisastersTests
                   CleanRules.MopOn(0, -1.2, 0.25, 0.9, true) && !CleanRules.MopOn(1.8, -1.2, 0.25, 0.9, true)
                   && !CleanRules.MopOn(0, 1.8, 0.25, 0.9, true) && !CleanRules.MopOn(0, -1.2, 1.6, 0.9, true)
                   && !CleanRules.MopOn(0, -2.8, 0.25, 0.9, true), "");
+            // A wiped puddle (radius 1.2, down to 0.3 of it) is mopped as far out as a fresh one: the rule reads the laid radius.
+            check("N95 a wiped puddle keeps its reach: head 1.9 m out, holder 2.9 m out, not 3.1",
+                  CleanRules.MopOn(1.9, 0, 0.45, 1.2f, false) && CleanRules.Stands(2.9, 1, 1.2f) && !CleanRules.Stands(3.1, 1, 1.2f)
+                  && !CleanRules.Stands(2.9, 1.6, 1.2f), "");
+            check("N96 of two puddles under the head, the one whose rim is nearest gets it",
+                  CleanRules.MopOn(3.5, 0, 0.45, 3, false) && CleanRules.MopOn(1.5, 0, 0.45, 0.9, false)
+                  && CleanRules.Rim(3.5, 0, 3) < CleanRules.Rim(1.5, 0, 0.9), "");
         }
 
         // Drying alone, puddle by puddle, with car splats coming in at 100 s: how far at 450 s, and when it is done.
