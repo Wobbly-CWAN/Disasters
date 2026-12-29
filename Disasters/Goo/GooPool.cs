@@ -39,6 +39,8 @@ namespace Disasters.Goo
             internal float Mid;
             internal double Far;
             internal BlobRules.Piece[] Pieces;
+            // How each cover site ended, for the log: the big, then the four quarters.
+            internal byte[] Ends;
             internal Mesh CoverMesh;
             internal GameObject CoverObject;
         }

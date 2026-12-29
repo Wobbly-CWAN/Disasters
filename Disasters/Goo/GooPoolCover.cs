@@ -168,6 +168,7 @@ namespace Disasters.Goo
                 t.Site = t.PieceCount = 0;
                 t.CoverDirty = false;
                 if (t.Pieces == null) t.Pieces = new BlobRules.Piece[BlobRules.MostPieces];
+                if (t.Ends == null) t.Ends = new byte[BlobRules.Sites * 5];
                 // A tile with no puddle has no pool to rebuild.
                 if (t.Count == 0 && !t.Object) t.Dirty = false;
                 t.Far = far;
@@ -220,9 +221,12 @@ namespace Disasters.Goo
         {
             var seed = GooCover.Seed;
             BlobRules.Place(seed, t.Tx, t.Tz, site, BlobRules.Big, 0, out var x, out var z, out var r, out var bits);
+            int end = site * 5;
+            Array.Clear(t.Ends, end, 5);
             if (!Wanted(rules, x, z, out var far, out var noise))
             {
                 GooCover.NotWanted++;
+                t.Ends[end] = (byte)Fail.NotWanted;
                 return;
             }
             Fail big = Fail.NoHit;
@@ -233,6 +237,7 @@ namespace Disasters.Goo
                 big = Look(t, rules, hit, BlobRules.Big, site * 4, (float)r, bits, far, noise);
             }
             else GooCover.NoHit++;
+            t.Ends[end] = (byte)big;
             if (big == Fail.None) return;
             int smalls = 0;
             for (int quarter = 0; quarter < 4; quarter++)
@@ -241,25 +246,73 @@ namespace Disasters.Goo
                 if (!Wanted(rules, x, z, out far, out noise))
                 {
                     GooCover.NotWanted++;
+                    t.Ends[end + 1 + quarter] = (byte)Fail.NotWanted;
                     continue;
                 }
                 if (!Cast(new Vector3((float)x, Sky, (float)z), Vector3.down, Down, out hit))
                 {
                     GooCover.NoHit++;
+                    t.Ends[end + 1 + quarter] = (byte)Fail.NoHit;
                     continue;
                 }
                 if (Look(t, rules, hit, BlobRules.Small, site * 4 + quarter, (float)r, bits, far, noise) == Fail.None)
                 {
                     smalls++;
+                    t.Ends[end + 1 + quarter] = SmallKept;
                     continue;
                 }
                 BlobRules.Place(seed, t.Tx, t.Tz, site, BlobRules.Dab, quarter, out _, out _, out r, out bits);
-                Look(t, rules, hit, BlobRules.Dab, site * 4 + quarter, (float)r, bits, far, noise);
+                var dab = Look(t, rules, hit, BlobRules.Dab, site * 4 + quarter, (float)r, bits, far, noise);
+                t.Ends[end + 1 + quarter] = dab == Fail.None ? DabKept : (byte)dab;
             }
             if (big == Fail.OffPlane && smalls >= 2) GooCover.Keep(GooCover.Kerb, bigHit.point);
         }
 
-        private enum Fail { None, NoHit, Steep, Moving, Wet, RimMiss, OffPlane }
+        private enum Fail { None, NoHit, Steep, Moving, Wet, RimMiss, OffPlane, NotWanted }
+
+        private const byte SmallKept = 20, DabKept = 21;
+
+        /// <summary>How the sites of the looked-at tiles within a radius of a place ended: for the self-test's log.</summary>
+        internal static string SiteEnds(Vector3 middle, float radius)
+        {
+            int reasons = (int)Fail.NotWanted + 1, sites = 0, bigs = 0, smalls = 0, dabs = 0, nothing = 0, unwanted = 0;
+            int quarterSmall = 0, quarterDab = 0;
+            int[] bigFailed = new int[reasons], quarterFailed = new int[reasons];
+            foreach (var t in Slots)
+            {
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed) continue;
+                for (int site = 0; site < BlobRules.Sites; site++)
+                {
+                    double dx = t.Tx * 16 + site % BlobRules.Side * 4 + 2 - middle.x, dz = t.Tz * 16 + site / BlobRules.Side * 4 + 2 - middle.z;
+                    if (dx * dx + dz * dz > radius * radius) continue;
+                    sites++;
+                    int end = site * 5, big = t.Ends[end];
+                    if (big == (int)Fail.None) { bigs++; continue; }
+                    if (big == (int)Fail.NotWanted) { unwanted++; continue; }
+                    bigFailed[big]++;
+                    bool small = false, dab = false;
+                    for (int q = 1; q <= 4; q++)
+                    {
+                        int how = t.Ends[end + q];
+                        if (how == SmallKept) { small = true; quarterSmall++; }
+                        else if (how == DabKept) { dab = true; quarterDab++; }
+                        else quarterFailed[how]++;
+                    }
+                    if (small) smalls++;
+                    else if (dab) dabs++;
+                    else nothing++;
+                }
+            }
+            string Why(int[] counts)
+            {
+                var said = "";
+                for (int i = 1; i < counts.Length; i++) said += $"{(i > 1 ? ", " : "")}{(Fail)i} {counts[i]}";
+                return said;
+            }
+            return $"{sites} sites within {radius:F0} m: big {bigs}, small {smalls}, dab only {dabs}, nothing {nothing}, not wanted {unwanted}; " +
+                   $"big failed on the {smalls + dabs + nothing} others: {Why(bigFailed)}; their quarters: small {quarterSmall}, dab {quarterDab}, " +
+                   $"nothing by the last try: {Why(quarterFailed)}";
+        }
 
         // One kind at the middle's hit: the piece is kept when what is under all of it is one plane. A second look from just
         // under what the first one found, for the ground under a tree's crown, a lamp's arm or a fence's top.

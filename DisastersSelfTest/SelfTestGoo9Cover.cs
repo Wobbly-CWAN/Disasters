@@ -1,6 +1,6 @@
 // Part "goo9cover": the cover by distance (scratch/disasters/nuclear/plan-goo-9-landing.md 1.11), one Normal leak, about
 // 7 minutes. Pictures goo9cover-1-plant, -2-out300, -3-city (the three that decide the amount), -4-street, and of objects
-// (plan-goo-10 9) -5-car, -6-post, -7-kerb, -8-roof.
+// (plan-goo-10 9) -5-car (a parked vehicle), -6-post (a lamp post), -7-kerb, -8-roof.
 // Each step ends with one "DATA goo9cover <step> yes|no <facts>" line.
 #if !NET6_0_OR_GREATER
 using System;
@@ -66,6 +66,7 @@ namespace DisastersSelfTest
                 yield return Goo9Picture("1-plant", GooGate, Goo9Plant + out_ * 104f + high, Goo9Plant);
                 Goo9Say("tiles", GooPool.CoverTiles > 300, $"{GooPool.CoverTiles} cover tiles over the plant");
                 Goo9Share("share-plant", Goo9Plant, 150f, 85);
+                Info($"DATA goo9cover plant sites: {GooPool.SiteEnds(Goo9Plant, 150f)}");
 
                 var away = Goo9Plant + out_ * 300f;
                 yield return Goo9Picture("2-out300", OnGround(away + out_ * 104f), away + high, away + out_ * 104f);
@@ -89,8 +90,8 @@ namespace DisastersSelfTest
                 Info($"DATA goo9cover street at {street}, open {widest:F0} m");
                 yield return Goo9Picture("4-street", street - open * 3f, street + Vector3.up * 1.9f, street + open * 14f + Vector3.up * 0.3f);
 
-                yield return Goo9Car();
-                yield return Goo9Place("6-post", GooCover.Thin, 6f, 2f);
+                yield return Goo9Car(street);
+                yield return Goo9Post(street);
                 yield return Goo9Place("7-kerb", GooCover.Kerb, 6f, 2f);
                 yield return Goo9Place("8-roof", GooCover.Roof, 8f, 3f);
                 Info($"DATA goo9cover rays hit back faces {Physics.queriesHitBackfaces}");
@@ -123,28 +124,69 @@ namespace DisastersSelfTest
             }
         }
 
-        // The nearest vehicle to the city, from 6 m away and 2 m up.
-        private IEnumerator Goo9Car()
+        // The nearest parked road vehicle to the city that stands on the street and is seen from the open.
+        private IEnumerator Goo9Car(Vector3 street)
         {
-            Collider best = null;
-            float least = float.MaxValue;
-            foreach (var c in Physics.OverlapSphere(City, 150f, LayerMask.GetMask("Vehicle"), QueryTriggerInteraction.Ignore))
+            var parked = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
+                .Where(v => v && v.gameObject.activeInHierarchy && !Aircraft.Is(v) && !Candidates.Occupied(v) && !Candidates.TrafficDriver(v))
+                .OrderBy(v => (v.transform.position - street).sqrMagnitude).Take(60);
+            foreach (var car in parked)
             {
-                float away = (c.bounds.center - City).sqrMagnitude;
-                if (away >= least) continue;
-                least = away;
-                best = c;
-            }
-            if (!best)
-            {
-                Info("DATA goo9cover picture 5-car skipped: no vehicle within 150 m of the city");
+                var at = car.transform.position;
+                if (Goo23Flat(at - street).magnitude > 150f || !Goo9OnStreet(at)) continue;
+                if (!Goo9Eye(car.transform, at + Vector3.up, 7f, out var eye)) continue;
+                Info($"DATA goo9cover car {car.name} at {at}");
+                yield return Goo9Picture("5-car", Goo9Behind(eye, at), eye, at + Vector3.up * 0.4f);
                 yield break;
             }
-            var at = best.transform.root.position;
-            Info($"DATA goo9cover car {best.transform.root.name} at {at}");
-            var eye = GooEye(at + new Vector3(4.2f, 2f, 4.2f), best.transform.root, at + Vector3.up * 0.4f);
-            yield return Goo9Picture("5-car", OnGround(at + new Vector3(9f, 0f, 9f)), eye, at);
+            Info("DATA goo9cover picture 5-car skipped: no parked vehicle in the open within 150 m of the city");
         }
+
+        // The nearest lamp post to the city that stands on the street and is seen from the open.
+        private IEnumerator Goo9Post(Vector3 street)
+        {
+            var posts = UnityEngine.Object.FindObjectsOfType<Transform>()
+                .Where(p => p.name.Replace(" ", "").StartsWith("LampPost", StringComparison.OrdinalIgnoreCase)
+                            && Goo23Flat(p.position - street).magnitude < 150f)
+                .OrderBy(p => (p.position - street).sqrMagnitude).Take(60);
+            foreach (var post in posts)
+            {
+                var parts = post.GetComponentsInChildren<Renderer>();
+                if (parts.Length == 0) continue;
+                var box = parts[0].bounds;
+                foreach (var part in parts) box.Encapsulate(part.bounds);
+                var foot = new Vector3(post.position.x, box.min.y, post.position.z);
+                if (box.size.y < 3f || !Goo9OnStreet(foot)) continue;
+                if (!Goo9Eye(post, foot + Vector3.up * 1.5f, 8f, out var eye)) continue;
+                Info($"DATA goo9cover post {post.name} at {foot}, {box.size.y:F1} m high");
+                yield return Goo9Picture("6-post", Goo9Behind(eye, foot), eye, foot + Vector3.up * 1.2f);
+                yield break;
+            }
+            Info("DATA goo9cover picture 6-post skipped: no lamp post in the open within 150 m of the city");
+        }
+
+        // On the ground, not on a roof or a floor above it.
+        private static bool Goo9OnStreet(Vector3 at) =>
+            Disasters.Ground.Terrain(at.x, at.z, out var ground) && Math.Abs(at.y - ground) < 1.5;
+
+        // A camera place so far from the thing and 2.5 m over its foot, under the open sky, over the street, with a clear line.
+        private static bool Goo9Eye(Transform shown, Vector3 look, float away, out Vector3 eye)
+        {
+            var targets = new[] { look };
+            for (int turn = 0; turn < 360; turn += 30)
+            {
+                eye = look + Quaternion.Euler(0f, turn, 0f) * Vector3.forward * away + Vector3.up * 1.5f;
+                if (!Physics.Raycast(eye, Vector3.up, 200f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                    && Physics.Raycast(eye, Vector3.down, out var under, 6f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                    && Goo9OnStreet(under.point) && GooSees(eye, shown, targets))
+                    return true;
+            }
+            eye = default;
+            return false;
+        }
+
+        // Where the player stands for a picture: behind the camera.
+        private static Vector3 Goo9Behind(Vector3 eye, Vector3 look) => OnGround(eye + Goo23Flat(eye - look).normalized * 3f);
 
         // A place the looking kept, so far from it flat and so high over it.
         private IEnumerator Goo9Place(string name, int kind, float away, float up)
