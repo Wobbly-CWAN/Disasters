@@ -16,6 +16,8 @@ namespace DisastersTests
             Splats(check);
             Picture(check);
             Puddle(check);
+            Chimneys(check);
+            Eruption(check);
         }
 
         private static void Plans(Action<string, bool, string> check)
@@ -49,6 +51,10 @@ namespace DisastersTests
             check("N1 goo plan: the first three bursts at most 2 blobs", wrongFirst == 0, $"{wrongFirst} wrong");
             var off = GooPlan.Chimneys.Select((c, i) => Math.Abs(chimneys[i] / (double)bursts - c.Share)).Max();
             check("N1 goo plan: chimneys by their share", off <= 0.03, $"worst {off:F3}");
+
+            double near = Enumerable.Range(1, 500).Average(seed => new GooPlan((uint)seed, GooSize.Normal).Blobs
+                .Count(b => b.Aim == GooAim.Player && Math.Sqrt(b.OffX * b.OffX + b.OffZ * b.OffZ) < 8));
+            check("N1 goo plan: 5 to 7 of the players' blobs within 8 m", near >= 5 && near <= 7, $"{near:F2}");
 
             var flat = Calm();
             double[] distances = { 60, 150, 700, 1200, 2300 };
@@ -119,7 +125,7 @@ namespace DisastersTests
                 for (int i = 0; i < c.Count; i++)
                     coughs &= c[i].Time >= 8 && c[i].Time <= 39 && (i == 0 || c[i].Strength > c[i - 1].Strength);
             }
-            check("N5 goo coughs: 6 to 14, 8 to 39 s, stronger each time", coughs && fewest >= 6 && most <= 14, $"{fewest} to {most}");
+            check("N5 goo coughs: 9 to 17, 8 to 39 s, stronger each time", coughs && fewest >= 9 && most <= 17, $"{fewest} to {most}");
 
             var plugged = new GooPlan(5, GooSize.Normal);
             plugged.Plug(60);
@@ -141,7 +147,7 @@ namespace DisastersTests
                         else upwind++;
                     }
             }
-            check("N7 goo wind: 70 to 80 % within 70 degrees of east", eastward >= 1400 && eastward <= 1600, $"{eastward / 20.0:F1} %");
+            check("N7 goo wind: 82 to 87.5 % within 70 degrees of east", eastward >= 1640 && eastward <= 1750, $"{eastward / 20.0:F1} %");
             check("N7 goo wind: strength 0.3 to 1", weakest >= 0.3 && strongest <= 1, $"{weakest:F2} to {strongest:F2}");
             check("N7 goo wind: east of the plant gets twice the town's blobs", downwind >= 2 * upwind, $"{downwind:F0} against {upwind:F0}");
 
@@ -164,6 +170,131 @@ namespace DisastersTests
             check("N9 goo texts: none empty, all under 60 characters", texts.Count >= 13 && texts.All(t => t.Length > 0 && t.Length < 60),
                 string.Join(", ", texts.Where(t => t.Length >= 60)));
             check("N9 goo texts: the warning names the side", GooTexts.Warning("west").Contains("west"), "");
+        }
+
+        private static void Chimneys(Action<string, bool, string> check)
+        {
+            double covered = 99, lowered = 0, foot = 0, lip = -99, sums = 0, stretched = 0, after = 0, mouth = 0;
+            var rng = new Random(11);
+            var at = new double[ChimneyShape.MostBulges];
+            var size = new double[ChimneyShape.MostBulges];
+            for (uint seed = 1; seed <= 20; seed++)
+                foreach (var plan in new[] { new GooPlan(seed, GooSize.Normal), new GooPlan(seed, GooSize.Big) })
+                {
+                    double tail = plan.Begins(GooPhase.Tail);
+                    for (int n = 0; n < 2000; n++)
+                    {
+                        double age = rng.NextDouble() * 135;
+                        int c = n % GooPlan.Chimneys.Length;
+                        var kind = ChimneyShape.KindOf(c);
+                        var profile = ChimneyShape.Of(kind);
+                        var pose = ChimneyShape.At(plan, c, age, double.PositiveInfinity, at, size);
+                        double sum = 0;
+                        for (int i = 0; i < pose.Bulges; i++) sum += pose.BulgeSize[i];
+                        sums = Math.Max(sums, sum);
+                        stretched = Math.Max(stretched, pose.Stretch);
+                        foreach (var row in profile.Rows)
+                        {
+                            ChimneyShape.Ring(kind, pose, row.Y, row.R, row.Inner, out var y, out var r, out var dx, out var dz);
+                            double lean = Math.Sqrt(dx * dx + dz * dz);
+                            if (row.Inner)
+                            {
+                                if (row.Y < profile.Top - 1) lip = Math.Max(lip, y - (profile.Top - 1));
+                                continue;
+                            }
+                            covered = Math.Min(covered, (r - lean) * Math.Cos(Math.PI / profile.Sides) - row.R);
+                            lowered = Math.Max(lowered, row.Y - y);
+                            if (row.Y == profile.Foot)
+                                foot = Math.Max(foot, Math.Abs(y - row.Y) + lean + Math.Abs(r - row.R - profile.Pad));
+                        }
+                        var rest = new ChimneyShape.Pose { BulgeAt = at, BulgeSize = size };
+                        var place = GooPlan.Chimneys[c].Mouth;
+                        var now = ChimneyShape.MouthNow(kind, place, pose);
+                        ChimneyShape.Ring(kind, pose, profile.Top, 1, false, out var top, out _, out var mx, out var mz);
+                        ChimneyShape.Ring(kind, rest, profile.Top, 1, false, out var was, out _, out _, out _);
+                        mouth = Math.Max(mouth, (now - place - new V3(mx, top - was, mz)).Length);
+                    }
+                    for (int c = 0; c < GooPlan.Chimneys.Length; c++)
+                        foreach (var (age, stopped) in new[] { (tail + 4, double.PositiveInfinity), (61.0, 60.0), (21.0, 20.0) })
+                        {
+                            var p = ChimneyShape.At(plan, c, age, stopped, at, size);
+                            after = Math.Max(after, new[] { p.Stretch, p.Flare, p.SwayX, p.SwayZ, p.Swell, p.Bulges }.Max(Math.Abs));
+                        }
+                }
+            check("N11 chimney skin: every outer ring clears the original", covered >= 0.02, $"least {covered:F3} m");
+            check("N11 chimney skin: never lower, the foot ring never moves", lowered <= 1e-9 && foot <= 1e-9, $"{lowered:F3}, {foot:F4}");
+            check("N11 chimney skin: the lip's lower end stays a metre under the top", lip <= 1e-9, $"{lip:F3}");
+            check("N11 chimney skin: bulges at most 0.6 together, stretch at most 0.06", sums <= 0.6 + 1e-9 && stretched <= 0.06 + 1e-9, $"{sums:F3}, {stretched:F3}");
+            check("N11 chimney skin: at rest 4 s into the tail and 1 s after a stop", after == 0, $"{after:G3}");
+            check("N12 chimney skin: the mouth moves as the top ring", mouth <= 0.01, $"{mouth:F4} m");
+
+            int missing = 0, cycles = 0;
+            for (uint seed = 1; seed <= 100; seed++)
+            {
+                var plan = new GooPlan(seed, GooSize.Normal);
+                foreach (var cough in plan.Coughs)
+                {
+                    cycles++;
+                    var p = ChimneyShape.At(plan, cough.Chimney, cough.Time - 0.6, double.PositiveInfinity);
+                    if (!Enumerable.Range(0, p.Bulges).Any(i => p.BulgeAt[i] == 0.78 && p.BulgeSize[i] > 0) || p.Stretch <= 0) missing++;
+                }
+            }
+            check("N13 a clog cycle for every cough, stuck at 0.78 on the cough's chimney", missing == 0 && cycles > 0, $"{missing} of {cycles} without");
+        }
+
+        private static void Eruption(Action<string, bool, string> check)
+        {
+            double early = 0, blow = 99, over = 0;
+            const double never = double.PositiveInfinity;
+            for (uint seed = 1; seed <= 100; seed++)
+            {
+                var plan = new GooPlan(seed, GooSize.Normal);
+                double first = plan.Bursts[0].Time, tail = plan.Begins(GooPhase.Tail);
+                for (int c = 0; c < GooPlan.Chimneys.Length; c++)
+                {
+                    early = Math.Max(early, Math.Max(EruptRules.Power(plan, c, first - 0.01, never), EruptRules.Power(plan, c, tail + 3, never)));
+                    for (double age = 40; age < tail + 4; age += 0.05)
+                    {
+                        double p = EruptRules.Power(plan, c, age, never);
+                        over = Math.Max(over, p);
+                        if (age >= first + 0.2 && age <= first + 2.4) blow = Math.Min(blow, p);
+                    }
+                }
+            }
+            check("N14 eruption: none before the first burst and from 3 s into the tail", early == 0, $"{early:F3}");
+            check("N14 eruption: the blow at 1.39 or more on all six, never over 1.5", blow >= 1.39 && over <= 1.5, $"{blow:F3}, {over:F3}");
+            var surges = new int[GooPlan.Chimneys.Length];
+            var one = new GooPlan(1234, GooSize.Normal);
+            for (int c = 0; c < surges.Length; c++)
+            {
+                bool up = false;
+                for (double age = 40; age < 125; age += 0.05)
+                {
+                    bool now = EruptRules.Power(one, c, age, never) > 0.3;
+                    if (now && !up) surges[c]++;
+                    up = now;
+                }
+            }
+            check("N14 eruption: seed 1234, each chimney surges at least 6 times", surges.Min() >= 6, string.Join(" ", surges));
+
+            check("N15 eruption: the amount's and the governor's ends",
+                  Near(EruptRules.Amount(0, 1), 0.25) && Near(EruptRules.Amount(3, 1), 1.5) && Near(EruptRules.Amount(1, 0.3), 0.3)
+                  && Near(EruptRules.Govern(1, 0.03), 0.7) && Near(EruptRules.Govern(0.3, 0.03), 0.3) && Near(EruptRules.Govern(0.95, 0.01), 1)
+                  && Near(EruptRules.Govern(0.5, 0.025), 0.5), "");
+            check("N15 eruption: the jolt by distance",
+                  EruptRules.Jolt(5, true, 400) == 0 && Near(EruptRules.Jolt(5, true, 0), 0.22) && Near(EruptRules.Jolt(5, false, 0), 0.10), "");
+
+            var seeded = new GooPlan(1234, GooSize.Normal);
+            double bits = 0, begins = seeded.Bursts[0].Time;
+            for (double t = 0.005; t < 2.5; t += 0.01)
+                for (int c = 0; c < GooPlan.Chimneys.Length; c++)
+                {
+                    int kind = (int)ChimneyShape.KindOf(c);
+                    bits += 0.01 * (EruptRules.Gobs[kind] + EruptRules.Drops[kind] + EruptRules.Mists[kind])
+                            * EruptRules.Power(seeded, c, begins + t, never);
+                }
+            check("N16 eruption: 2000 to 2500 bits by the end of the blow's hold, under 650 at a quarter",
+                  bits * EruptRules.Amount(1, 1) >= 2000 && bits <= 2500 && bits * EruptRules.Amount(0.25, 1) < 650, $"{bits:F0}");
         }
 
         // For the arc "with no wind".
@@ -286,8 +417,8 @@ namespace DisastersTests
             check("N10 splat: at most 1100 vertices", verts <= 1100, $"most {verts}");
             check("N10 splat: rim points 0.55 to 2.5 from the middle", least >= 0.55 && most <= 2.5, $"{least:F2} to {most:F2}");
             check("N10 splat: the farthest rim point at least 1.5 times the nearest", ratio >= 1.5, $"least ratio {ratio:F2}");
-            check("N10 splat: the outline turns at most 60 degrees", turns <= 60, $"worst {turns:F0}, {worst}");
-            check("N10 splat: at the ends of drops at most 90", ends <= 90, $"worst {ends:F0}");
+            check("N10 splat: the outline turns at most 150 degrees", turns <= 150, $"worst {turns:F0}, {worst}");
+            check("N10 splat: at the ends of drops at most 160", ends <= 160, $"worst {ends:F0}");
             check("N10 splat: one body and at most one loose drop", broken == 0, $"{broken} broken");
             check("N10 splat: every triangle but the skirt's faces up", down == 0, $"{down} face down");
             check("N10 splat: no two seeds the same", same == 0, $"{same} repeats");

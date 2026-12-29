@@ -6,6 +6,8 @@ using UnityEngine;
 
 namespace Disasters.Goo
 {
+    internal enum GooCue { ClogRise, ClogStrain, Cough, Blow, Burst }
+
     /// <summary>The goo's own sounds (plan-goo-sound), local to whoever sees their event: nothing is sent. Without the
     /// recordings the caller plays the game's sound instead.</summary>
     internal static class GooSounds
@@ -32,6 +34,8 @@ namespace Disasters.Goo
         // For the self-test.
         private static readonly int[] Played = new int[OwnSounds.Files.Length];
         private static int _most, _rumbles, _bubbles;
+        /// <summary>How often each cue came this leak, and after them how often the rumble started.</summary>
+        internal static readonly int[] Cued = new int[6];
         /// <summary>Game events played because there were no own sounds.</summary>
         internal static int Fallbacks;
 
@@ -43,9 +47,24 @@ namespace Disasters.Goo
             _broken = false;
             Waiting.Clear();
             _rumbling = false;
+            Array.Clear(Cued, 0, Cued.Length);
         }
 
         // ------------------------------------------------------------------ the eruption's
+
+        /// <summary>One of the eruption's cues at a place; strength 0 to 1, for a burst its blobs / 5.</summary>
+        internal static void Cue(GooCue cue, Vector3 at, float strength)
+        {
+            Cued[(int)cue]++;
+            switch (cue)
+            {
+                case GooCue.ClogRise: Gurgle(at, strength); break;
+                case GooCue.ClogStrain: Strain(at, strength); break;
+                case GooCue.Cough: Burp(at, strength); break;
+                case GooCue.Blow: Blow(); break;
+                case GooCue.Burst: Burst(at, Mathf.RoundToInt(strength * 5f), at.y < 120f); break;
+            }
+        }
 
         internal static void Gurgle(Vector3 at, float strength) => Try(() => Shot(GooSoundRules.Gurgle(strength), at));
         internal static void Strain(Vector3 at, float strength) => Try(() => Shot(GooSoundRules.Strain(strength), at));
@@ -61,7 +80,11 @@ namespace Disasters.Goo
         internal static void Burst(Vector3 at, int blobs, bool thin) => Try(() => Shot(GooSoundRules.Burst(blobs, thin), at));
 
         /// <summary>On while the level is over 0; it fades up and down by itself.</summary>
-        internal static void Rumble(float level) => _rumbling = level > 0f;
+        internal static void Rumble(float level)
+        {
+            if (level > 0f && !_rumbling) Cued[5]++;
+            _rumbling = level > 0f;
+        }
 
         // ------------------------------------------------------------------ on the ground
 

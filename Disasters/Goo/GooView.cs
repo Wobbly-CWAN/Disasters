@@ -16,8 +16,8 @@ namespace Disasters.Goo
     {
         private const string BurstGuid = "99526f99dc69b5c4b95bf92b67846ebe", BigGuid = "c85a0014fc68f86448dabebe5cafe7d7",
             SplashGuid = "250e723afd375f94db16b43ff2b13ee6";
-        private const string CoughSound = "event:/Objects/Objects_RasberryFart", SplatSound = "event:/Impacts/Impacts_PieSplat";
-        private const int MostBlobs = 12, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 48, TailPuffs = 30, SmokePuffs = 40;
+        private const string SplatSound = "event:/Impacts/Impacts_PieSplat";
+        private const int MostBlobs = 12, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 48, TailPuffs = 30;
         private const float Gravity = 19.62f, SlickLife = 40f, SplatLife = 60f, SplatGoes = 15f, PopTime = 1f, Flung = 1f;
         private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f);
 
@@ -52,7 +52,7 @@ namespace Disasters.Goo
             internal Vector3 At;
             internal float Born;
             internal uint Seed;
-            internal bool Up, Few;
+            internal bool Few;
         }
 
         private static GooPlan _plan;
@@ -76,18 +76,19 @@ namespace Disasters.Goo
         private static GameObject _stays;
         private static readonly List<Throw> Thrown = new List<Throw>();
         private static readonly List<float> BurstTimes = new List<float>();
-        private static int _coughed;
-        private static Puffs _smoke, _tails, _drops;
+        private static int _coughed, _bursting;
+        private static Puffs _tails, _drops;
         private static readonly List<(ParticleSystem System, ParticleSystem.MinMaxGradient Colour)> Stacks =
             new List<(ParticleSystem, ParticleSystem.MinMaxGradient)>();
         private static float _nextStacks;
+        private static readonly List<ParticleSystem> Smokers = new List<ParticleSystem>();
 
         private static LookAssets.Request[] _requests;
         private static readonly BaseParticle[] Prefabs = new BaseParticle[3];
         private static readonly bool[] Asked = new bool[3];
 
         private static readonly Dictionary<string, bool> Known = new Dictionary<string, bool>();
-        private static bool _smokeBroken, _blobsBroken, _ringsBroken, _slicksBroken, _splatsBroken, _soundBroken, _stacksBroken,
+        private static bool _blobsBroken, _ringsBroken, _slicksBroken, _splatsBroken, _soundBroken, _stacksBroken,
             _burstsBroken, _puffsBroken;
 
         // For the self-test.
@@ -124,9 +125,9 @@ namespace Disasters.Goo
 
         internal static string Fallbacks =>
             $"prefabs {(Prefabs[0] ? 1 : 0)}{(Prefabs[1] ? 1 : 0)}{(Prefabs[2] ? 1 : 0)}, lit {(_wet && _wet.shader.name == "Standard")}, " +
-            $"game smoke {Stacks.Count}, broken:{(_smokeBroken ? " smoke" : "")}{(_blobsBroken ? " blobs" : "")}{(_ringsBroken ? " rings" : "")}" +
+            $"game smoke {Stacks.Count}, broken:{(_blobsBroken ? " blobs" : "")}{(_ringsBroken ? " rings" : "")}" +
             $"{(_slicksBroken ? " slicks" : "")}{(_splatsBroken ? " splats" : "")}{(_soundBroken ? " sound" : "")}" +
-            $"{(_stacksBroken ? " stacks" : "")}{(_burstsBroken ? " bursts" : "")}{(_puffsBroken ? " puffs" : "")}";
+            $"{(_stacksBroken ? " stacks" : "")}{(_burstsBroken ? " bursts" : "")}{(_puffsBroken ? " puffs" : "")}; {GooClog.Debug()}; {GooErupt.Debug()}";
 
         // ------------------------------------------------------------------ loading
 
@@ -157,9 +158,12 @@ namespace Disasters.Goo
             _plan = plan;
             _age = 0;
             _stoppedAt = double.PositiveInfinity;
-            _smokeBroken = _blobsBroken = _ringsBroken = _slicksBroken = _splatsBroken = _soundBroken = _stacksBroken = _puffsBroken = false;
+            _blobsBroken = _ringsBroken = _slicksBroken = _splatsBroken = _soundBroken = _stacksBroken = _puffsBroken = false;
             MostShown = BurstsPlayed = SplatsBuilt = 0;
             _holder = new GameObject("Disasters goo");
+            GooSounds.Begin();
+            GooClog.Begin(_holder.transform);
+            GooErupt.Begin(_holder.transform);
             Materials();
             _ball = Ball();
             _ring = Flat(24, 0.85f);
@@ -206,7 +210,7 @@ namespace Disasters.Goo
                 if (!_wet)
                 {
                     _shade = Ramp();
-                    _wet = Wet(found, new Color(0.1f, 0.85f, 0.1f), new Color(0f, 1.1f, 0.06f));
+                    _wet = Wet(found, new Color(0.04f, 0.35f, 0.04f), new Color(0.12f, 1f, 0.05f));
                     _strong = Wet(found, new Color(0.05f, 0.55f, 0.05f), new Color(0.04f, 1.2f, 0.08f));
                 }
             }
@@ -240,7 +244,7 @@ namespace Disasters.Goo
         // Along u, from a splat's middle to its rim: a dark rich middle, a bright rim and drops, a thin dark edge at the ground.
         private static Texture2D Ramp()
         {
-            float[] at = { 0f, 0.55f, 0.8f, 0.93f, 0.97f, 1f }, share = { 0.3f, 0.45f, 1f, 1f, 0.15f, 0.15f };
+            float[] at = { 0f, 0.55f, 0.8f, 0.93f, 0.97f, 1f }, share = { 0.36f, 0.5f, 1f, 1f, 0.15f, 0.15f };
             const int wide = 64;
             var texture = new Texture2D(wide, 1, TextureFormat.RGBA32, false)
             {
@@ -338,9 +342,9 @@ namespace Disasters.Goo
         internal static void Burst(int chimney, int blobs)
         {
             if (!_holder) return;
-            var at = Mouth(chimney);
-            Sound(CoughSound, at, chimney < 2 ? 1.2f : 0.8f, 0.75f - 0.05f * blobs);
-            Thrown.Add(new Throw { At = at, Born = Time.time, Seed = _plan.Seed ^ unchecked((uint)(Thrown.Count + 1) * 7919u), Up = true });
+            // The leak's first is the blow.
+            if (_bursting++ == 0) GooSounds.Cue(GooCue.Blow, new Vector3((float)GooPlan.PlantX, 146f, (float)GooPlan.PlantZ), 1f);
+            else GooSounds.Cue(GooCue.Burst, Mouth(chimney), blobs / 5f);
         }
 
         /// <summary>The burst or splash where a blob comes down.</summary>
@@ -585,7 +589,11 @@ namespace Disasters.Goo
             _popped = Time.time;
             _released = true;
             Waiting.Clear();
+            Stop(_age);
         }
+
+        /// <summary>The leak is shut off: the view may outlive the event, so it is told.</summary>
+        internal static void Stop(double age) => _stoppedAt = Math.Min(_stoppedAt, age);
 
         private static readonly List<Flying> None = new List<Flying>();
 
@@ -606,10 +614,15 @@ namespace Disasters.Goo
                 float left = 1f - (Time.time - _popped) / PopTime;
                 if (left <= 0f || !Settings.ActiveHere) { End(); return; }
                 foreach (var blob in Blobs) if (blob.Object.activeSelf) blob.Object.transform.localScale *= left;
+                // What erupted shrinks away with them.
+                GooClog.Frame(_plan, _age, _stoppedAt);
+                GooErupt.Frame(_plan, _age, _stoppedAt);
+                GooErupt.Flush();
                 return;
             }
             Draw(None);
             if (Settings.ActiveHere && (Puddles.Count > 0 || SplatsLying > 0 || SlicksLying > 0 || Waiting.Count > 0 || Thrown.Count > 0
+                                        || GooErupt.Alive > 0
                                         || _plan.Smoke(_age, _stoppedAt) > 0)) return;
             End();
         }
@@ -617,7 +630,9 @@ namespace Disasters.Goo
         private static void Draw(List<Flying> flying)
         {
             MakePuffs();
+            GooClog.Frame(_plan, _age, _stoppedAt);
             Smoke();
+            GooErupt.Frame(_plan, _age, _stoppedAt);
             Coughs();
             Throws();
             DrawBlobs(flying);
@@ -625,8 +640,8 @@ namespace Disasters.Goo
             DrawSlicks();
             DrawSplats();
             Build();
-            int shown = 0;
-            foreach (var puffs in new[] { _smoke, _tails, _drops })
+            int shown = GooErupt.Flush();
+            foreach (var puffs in new[] { _tails, _drops })
             {
                 if (puffs == null || _puffsBroken) continue;
                 try
@@ -641,66 +656,56 @@ namespace Disasters.Goo
 
         private static void MakePuffs()
         {
-            if (_smoke != null || _puffsBroken || !LookAssets.Done) return;
+            if (_tails != null || _puffsBroken || !LookAssets.Done) return;
             try
             {
                 var look = LookAssets.Dust ?? LookAssets.Cloud;
                 if (look == null) return;
-                _smoke = new Puffs(_holder.transform, "goo smoke", look, GooPlan.Chimneys.Length * SmokePuffs);
                 _tails = new Puffs(_holder.transform, "goo tails", look, MostBlobs * TailPuffs);
                 _drops = new Puffs(_holder.transform, "goo drops", look, 300);
             }
             catch (Exception e) { _puffsBroken = Broke("puffs", e); }
         }
 
-        private static Vector3 Mouth(int chimney)
-        {
-            var c = GooPlan.Chimneys[chimney];
-            return new Vector3((float)c.X, (float)c.Y, (float)c.Z);
-        }
+        // Where it stands now, on a swelling chimney.
+        private static Vector3 Mouth(int chimney) => GooClog.Mouth(chimney);
 
-        private static Vector3 Wind => new Vector3((float)_plan.WindX, 0f, (float)_plan.WindZ);
+        internal static Vector3 Wind => new Vector3((float)_plan.WindX, 0f, (float)_plan.WindZ);
 
+        // The game's own smoke keeps its tint; the rest of the smoke is the eruption's.
         private static void Smoke()
         {
-            if (!_smokeBroken && _smoke != null)
-                try
-                {
-                    float share = (float)_plan.Smoke(_age, _stoppedAt);
-                    float fog = RenderSettings.fog ? RenderSettings.fogEndDistance : float.MaxValue;
-                    float lean = (float)(0.15 + 0.35 * _plan.WindStrength);
-                    for (int c = 0; share > 0f && c < GooPlan.Chimneys.Length; c++)
-                    {
-                        var mouth = Mouth(c);
-                        if (CameraDistance(mouth) > fog) continue;
-                        float radius = (float)GooPlan.Chimneys[c].Radius;
-                        for (int i = 0; i < SmokePuffs; i++)
-                        {
-                            float height = (float)((_age * 6 + i * 1.5) % 60);
-                            _smoke.Add(mouth + Vector3.up * height + Wind * (lean * height), radius * (1.2f + height / 20f),
-                                       0.8f * share * (1f - height / 60f), Green, i * 47);
-                        }
-                    }
-                }
-                catch (Exception e) { _smokeBroken = Broke("smoke", e); }
             if (_stacksBroken || Time.time < _nextStacks) return;
             _nextStacks = Time.time + 1f;
             try { TintStacks((float)_plan.Smoke(_age, _stoppedAt)); }
             catch (Exception e) { _stacksBroken = Broke("game smoke", e); }
         }
 
+        /// <summary>The smoke systems on the plant's chimneys, looked for until some are found.</summary>
+        internal static IReadOnlyList<ParticleSystem> GameSmoke()
+        {
+            if (Stacks.Count == 0) FindSmoke();
+            return Smokers;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void FindSmoke()
+        {
+            Smokers.Clear();
+            var plant = new Vector3((float)GooPlan.PlantX, 100f, (float)GooPlan.PlantZ);
+            foreach (var system in Object.FindObjectsOfType<ParticleSystem>())
+                if ((system.name == "Power Plant Smoke" || system.name == "Smoke02") && (system.transform.position - plant).magnitude < 200f)
+                {
+                    Stacks.Add((system, system.main.startColor));
+                    Smokers.Add(system);
+                }
+        }
+
         // The game's own smoke takes a little of the colour.
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void TintStacks(float share)
         {
-            if (Stacks.Count == 0)
-            {
-                if (share <= 0f) return;
-                var plant = new Vector3((float)GooPlan.PlantX, 100f, (float)GooPlan.PlantZ);
-                foreach (var system in Object.FindObjectsOfType<ParticleSystem>())
-                    if ((system.name == "Power Plant Smoke" || system.name == "Smoke02") && (system.transform.position - plant).magnitude < 200f)
-                        Stacks.Add((system, system.main.startColor));
-            }
+            if (Stacks.Count == 0 && share > 0f) FindSmoke();
             foreach (var (system, colour) in Stacks)
                 if (system) Colour(system, share > 0f ? new ParticleSystem.MinMaxGradient(Color.Lerp(colour.color, Green, share)) : colour);
         }
@@ -722,7 +727,7 @@ namespace Disasters.Goo
             while (_coughed < coughs.Count && coughs[_coughed].Time <= Math.Min(_age, _stoppedAt))
             {
                 var cough = coughs[_coughed++];
-                Sound(CoughSound, Mouth(cough.Chimney), (float)(0.25 + 0.35 * cough.Strength), (float)(1.8 - 0.5 * cough.Strength));
+                GooSounds.Cue(GooCue.Cough, Mouth(cough.Chimney), (float)cough.Strength);
             }
             if (_drops == null || _puffsBroken) return;
             float wind = (float)_plan.WindStrength;
@@ -749,57 +754,29 @@ namespace Disasters.Goo
                     _drops.Add(Arc(mouth, speed, t), 0.8f, 0.9f, Green, 0);
                 }
             }
-            Spray();
         }
 
-        // For a second and a half after each burst, 20 drops a second from its mouth, carried downwind.
-        private static void Spray()
-        {
-            var bursts = _plan.Bursts;
-            float wind = (float)_plan.WindStrength;
-            for (int n = 0; n < bursts.Count; n++)
-            {
-                var burst = bursts[n];
-                if (burst.Time > Math.Min(_age, _stoppedAt)) break;
-                if (_age - burst.Time > 8) continue;
-                var mouth = Mouth(burst.Chimney);
-                var rng = new Rng(_plan.Seed ^ 0x2f1du ^ unchecked((uint)(n + 1) * 2654435761u));
-                for (int k = 0; k < 30; k++)
-                {
-                    double fast = rng.Range(15, 30), tip = rng.Range(0, 25 * Math.PI / 180), round = rng.Range(0, 2 * Math.PI);
-                    float t = (float)(_age - burst.Time - k / 20.0);
-                    if (t < 0f) continue;
-                    var speed = new Vector3((float)(fast * Math.Sin(tip) * Math.Cos(round)), (float)(fast * Math.Cos(tip)),
-                                            (float)(fast * Math.Sin(tip) * Math.Sin(round))) + Wind * (12f * wind);
-                    var at = Arc(mouth, speed, t);
-                    if (at.y < mouth.y - 40f) continue;
-                    _drops.Add(at, 1.1f, 0.85f, Green, 0);
-                }
-            }
-        }
-
-        // 12 puffs up 15 m from a burst; 24 flung out 4 m from a splat.
+        // 24 puffs flung out 4 m from a splat; 6 where a puddle went.
         private static void Throws()
         {
             for (int n = Thrown.Count - 1; n >= 0; n--)
             {
                 var one = Thrown[n];
-                float t = Time.time - one.Born, lasts = one.Up ? 2f * Mathf.Sqrt(2f * Gravity * 15f) / Gravity : Flung;
-                if (t >= lasts)
+                float t = Time.time - one.Born;
+                if (t >= Flung)
                 {
                     Thrown.RemoveAt(n);
                     continue;
                 }
                 if (_drops == null || _puffsBroken) continue;
                 var rng = new Rng(one.Seed);
-                int count = one.Few ? 6 : one.Up ? 12 : 24;
+                int count = one.Few ? 6 : 24;
                 for (int i = 0; i < count; i++)
                 {
                     float a = (float)rng.Range(0, 2 * Math.PI), much = (float)rng.Range(0.5, 1);
-                    float up = one.Up ? Mathf.Sqrt(2f * Gravity * 15f * much) : Gravity * Flung / 2f * much;
-                    float out_ = (one.Up ? 3f : 4f) * much / lasts;
+                    float up = Gravity * Flung / 2f * much, out_ = 4f * much / Flung;
                     var at = Arc(one.At, new Vector3(Mathf.Cos(a) * out_, up, Mathf.Sin(a) * out_), t);
-                    _drops.Add(at, one.Up ? 2f : 0.6f, 0.9f * (1f - t / lasts), Green, i * 37);
+                    _drops.Add(at, 0.6f, 0.9f * (1f - t / Flung), Green, i * 37);
                 }
             }
         }
@@ -850,7 +827,10 @@ namespace Disasters.Goo
                         double then = t - 0.05 * k;
                         if (then < 0) break;
                         float share = k / (float)TailPuffs;
-                        _tails.Add(Where(one, then), width * (1f - share * 2f / 3f), 0.9f * (1f - share), Green, k * 53);
+                        // Never so small that the tail breaks into dots.
+                        var at = Where(one, then);
+                        float size = Mathf.Max(width * (1f - share * 2f / 3f), 0.8f * (at - Where(one, then + 0.05)).magnitude);
+                        _tails.Add(at, size, 0.9f * (1f - share), Green, k * 53);
                     }
                 }
             }
@@ -997,6 +977,9 @@ namespace Disasters.Goo
         // With puddles still sinking, their objects and materials stay.
         private static void End(bool keep)
         {
+            GooClog.End();
+            GooErupt.End();
+            GooSounds.Rumble(0f);
             _released = false;
             _popDry = false;
             _popped = -1f;
@@ -1004,7 +987,7 @@ namespace Disasters.Goo
             Waiting.Clear();
             Thrown.Clear();
             BurstTimes.Clear();
-            _coughed = 0;
+            _coughed = _bursting = 0;
             _nextStacks = 0f;
             try
             {
@@ -1013,6 +996,7 @@ namespace Disasters.Goo
             }
             catch (Exception e) { Plugin.Write.LogWarning("the plant's smoke keeps its green: " + e.Message); }
             Stacks.Clear();
+            Smokers.Clear();
             for (int i = 0; i < MostSplats; i++)
             {
                 var one = Splats[i];
@@ -1024,7 +1008,7 @@ namespace Disasters.Goo
             }
             if (_holder) Object.Destroy(_holder);
             _holder = null;
-            _smoke = _tails = _drops = null;
+            _tails = _drops = null;
             foreach (var made in new Object[] { _flare, _clear, _ball, _ring, _disc })
                 if (made) Object.Destroy(made);
             _flare = _clear = null;
