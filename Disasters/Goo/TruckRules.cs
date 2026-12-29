@@ -15,7 +15,7 @@ namespace Disasters.Goo
 
         /// <summary>A player with goo this near wants an engine; it parks at most this far from them; one farther off than
         /// <see cref="NearFar"/> isn't theirs any more, and after this many seconds of that it leaves (plan-goo-6-bugs 2).</summary>
-        internal static double NearGoo = 45, NearMost = 36, NearFar = 70, NearWait = 8;
+        internal static double NearGoo = 45, NearMost = 36, NearFar = 50, NearWait = 5;
 
         /// <summary>The k-th angle of a search from its first way: 0, 30, -30, 60, -60, ... 180 degrees.</summary>
         internal static float Offset(int k) => ((k + 1) / 2) * 30f * (k % 2 == 1 ? 1 : -1);
