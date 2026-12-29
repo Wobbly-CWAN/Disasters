@@ -10,7 +10,7 @@ namespace Disasters.Goo
     {
         internal static bool On = true;
         /// <summary>The share of green in the fog's colour and of its end lost, at the plant at full strength.</summary>
-        internal static double Tint = 0.45, Thicken = 0.35;
+        internal static double Tint = FogRules.Tint, Thicken = FogRules.Thicken;
 
         private const int Order = 35, Cameras = 8;
         private const string Name = "disasters goo fog", Overhaul = "cwan.graphicsoverhaul";

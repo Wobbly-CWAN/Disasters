@@ -5,7 +5,10 @@ namespace Disasters.Goo
     /// <summary>The green fog's numbers (plan-goo-17 2.1). Pure.</summary>
     internal static class FogRules
     {
-        private const double Hint = 0.12, Reach = 380, Floor = 600;
+        private const double Hint = 0.30, Reach = 500, Floor = 600;
+        /// <summary>The share of green in the fog's colour and of its end lost, at the plant at full strength. Run fog1 had
+        /// 0.45 and 0.35 with a tenth of it in the city: "off" and "strong" looked the same.</summary>
+        internal const double Tint = 0.8, Thicken = 0.45;
         // The goo's hue.
         private const float GreenR = 0.36f, GreenG = 0.95f, GreenB = 0.22f;
 
@@ -34,7 +37,7 @@ namespace Disasters.Goo
                 return;
             }
             double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            double l = Math.Max(lum, 0.05 * night) * (1 + 0.5 * night);
+            double l = Math.Max(lum, 0.08 * night) * (1 + 0.5 * night);
             double k = l / (0.2126 * GreenR + 0.7152 * GreenG + 0.0722 * GreenB);
             or = Mix(r, k * GreenR, t);
             og = Mix(g, k * GreenG, t);

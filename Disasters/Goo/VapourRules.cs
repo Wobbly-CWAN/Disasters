@@ -6,6 +6,11 @@ namespace Disasters.Goo
     internal static class VapourRules
     {
         internal const int Wisp = 0, Haze = 1;
+        /// <summary>A puff's alpha at its most, without the lift at the plant. Run fog1 had 0.16 and 0.07, in a dark green:
+        /// nothing of it showed in any picture (the chimneys' smoke, the same puffs, has 0.9 twice).</summary>
+        internal static double WispAlpha = 0.45, HazeAlpha = 0.16;
+        /// <summary>A wisp fades between these metres over where it was born.</summary>
+        internal const double FadeFrom = 5, FadeBy = 9;
 
         /// <summary>How many of a kind are wanted alive.</summary>
         internal static int Target(int most, double amount, double strength, double governor) =>
@@ -23,16 +28,16 @@ namespace Disasters.Goo
             if (age <= 0 || age >= life) return 0;
             double share = age / life;
             return kind == Wisp
-                ? 0.16 * Math.Min(1, age / 0.8) * (1 - LifeCurve.S(0.55, 1, share)) * (1 - LifeCurve.S(2.5, 5, rise))
-                : 0.07 * Math.Min(1, age / 2) * (1 - LifeCurve.S(0.6, 1, share));
+                ? WispAlpha * Math.Min(1, age / 0.8) * (1 - LifeCurve.S(0.55, 1, share)) * (1 - LifeCurve.S(FadeFrom, FadeBy, rise))
+                : HazeAlpha * Math.Min(1, age / 2) * (1 - LifeCurve.S(0.6, 1, share));
         }
 
         /// <summary>Metres across. A wisp's is from its piece's radius <paramref name="r"/>, the haze's from
-        /// <paramref name="unit"/> 0 to 1.</summary>
+        /// <paramref name="unit"/> 0 to 1, or down to -0.8 for the smaller ones near a camera.</summary>
         internal static double Size(int kind, double r, double age, double life, double unit)
         {
             double share = Math.Max(0, Math.Min(1, age / life));
-            return kind == Wisp ? (0.5 + 0.35 * r) * (1 + 1.6 * share) : (14 + 10 * unit) * (1 + 0.3 * share);
+            return kind == Wisp ? (0.8 + 0.4 * r) * (1 + 1.8 * share) : (14 + 10 * unit) * (1 + 0.3 * share);
         }
     }
 }
