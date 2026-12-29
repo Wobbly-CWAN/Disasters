@@ -46,6 +46,11 @@ namespace Disasters.Goo
             internal readonly List<(Puddle Puddle, float Until)> Barred = new List<(Puddle, float)>();
             /// <summary>The site it belongs to, null for a truck's crew.</summary>
             internal GooSites.Camp Site;
+            /// <summary>Where it stands by its site's nozzle, when that was last looked for, whether there is such a place,
+            /// and when it may walk there again after it couldn't.</summary>
+            internal Vector3 By;
+            internal float NextBy, NextTry;
+            internal bool HasBy;
             internal Patch Patch;
             internal float NextWipe, NextSound;
             internal int Stroke;
@@ -351,6 +356,11 @@ namespace Disasters.Goo
         private static void Act(Worker w, float now, float seconds)
         {
             var at = w.Object.transform.position;
+            if (Holds(w))
+            {
+                Hold(w, now, seconds);
+                return;
+            }
             if (w.Target != null && !Puddles.Loaded(w.Target) || w.Patch != null && (w.Patch.Clean || !SiteRules.On))
             {
                 w.Target = null;
@@ -415,6 +425,63 @@ namespace Disasters.Goo
                     if (face.sqrMagnitude > 0.01f) w.Object.transform.rotation = Quaternion.LookRotation(face);
                 }
             }
+        }
+
+        // The first of an engine's crew stands by the nozzle while its hose is laid out.
+        private static bool Holds(Worker w) => w.Index == 0 && w.Site != null && w.Site.Laid;
+
+        private static Vector3 Stream(GooSites.Camp site) => Quaternion.Euler(0f, site.Aim, 0f) * Vector3.forward;
+
+        private static void Hold(Worker w, float now, float seconds)
+        {
+            w.Target = null;
+            w.Patch = null;
+            if (w.State == State.Work) w.State = State.Rest;
+            var body = w.Object.transform;
+            var stream = Stream(w.Site);
+            if (now >= w.NextBy)
+            {
+                w.NextBy = now + 0.5f;
+                w.HasBy = By(w.Site.Nozzle, stream, out w.By);
+            }
+            if (w.HasBy && w.State == State.Rest && now >= w.NextTry && Flat(w.By - body.position).sqrMagnitude > 0.09f) Set(w, State.Walk);
+            if (w.State == State.Walk)
+            {
+                var way = w.HasBy ? Advance(w, w.By, now, seconds) : Way.Arrived;
+                if (way == Way.Going) return;
+                // No way round: put there if nobody sees it, else again in a while.
+                if (way == Way.Stuck)
+                {
+                    if (GooSites.Unseen(w.By))
+                    {
+                        body.position = w.By;
+                        w.GroundY = w.By.y;
+                    }
+                    else w.NextTry = now + 5f;
+                }
+                w.State = State.Rest;
+            }
+            body.rotation = Quaternion.LookRotation(stream);
+        }
+
+        // Behind the nozzle, else to either side of it: ground to stand on, and nothing solid there.
+        private static bool By(Vector3 nozzle, Vector3 stream, out Vector3 post)
+        {
+            post = default;
+            var side = Vector3.Cross(Vector3.up, stream);
+            for (int k = 0; k < 3; k++)
+            {
+                var over = nozzle - (k == 0 ? stream : k == 1 ? side : -side) * 0.7f;
+                if (!Physics.Raycast(over + Vector3.up * 1.5f, Vector3.down, out var hit, 3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                    || hit.normal.y < 0.8f) continue;
+                int n = Touch.Sphere(hit.point + Vector3.up, 0.35f, Found, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                bool free = true;
+                for (int i = 0; i < n && free; i++) free = !Found[i] || OfAWorker(Found[i].transform);
+                if (!free) continue;
+                post = hit.point;
+                return true;
+            }
+            return false;
         }
 
         // The middle of what it works on, and how far from that its feet stand.
@@ -694,6 +761,11 @@ namespace Disasters.Goo
             foreach (var w in Workers)
             {
                 if (w.Site != site || !w.Object) continue;
+                if (Holds(w))
+                {
+                    parts.Add($"{w.State} nozzle {Flat(site.Nozzle - w.Object.transform.position).magnitude:F1}");
+                    continue;
+                }
                 string on = w.Patch != null ? site.Patches.IndexOf(w.Patch).ToString() : w.Target != null ? "puddle" : "-";
                 string off = w.Patch == null && w.Target == null ? "" : " " + Flat(Centre(w) - w.Object.transform.position).magnitude.ToString("F1");
                 parts.Add($"{w.State}{(w.Blocked ? " blocked" : "")} {on}{off}");

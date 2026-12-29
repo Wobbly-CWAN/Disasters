@@ -53,7 +53,7 @@ namespace DisastersTests
                         if (!SiteRules.At(again, seed, cx, cz, out var same) || same.X != site.X || same.Z != site.Z || same.Kind != site.Kind
                             || same.Workers != site.Workers) differ++;
                         if (site.Kind == SiteRules.Mops && (site.Workers < 2 || site.Workers > 4)) odd++;
-                        if (site.Kind == SiteRules.Engine && site.Workers != 0 || site.Kind == SiteRules.Both && site.Workers != 2) engineWorkers++;
+                        if (site.Kind == SiteRules.Engine && site.Workers != 1 || site.Kind == SiteRules.Both && site.Workers != 2) engineWorkers++;
                         // The line runs east and west 460 m along z from the plant.
                         double along = Math.Max(0, Math.Abs(site.X - GooPlan.PlantX) - 150), aside = site.Z - (GooPlan.PlantZ + 460);
                         if (along * along + aside * aside <= 40 * 40) near++;

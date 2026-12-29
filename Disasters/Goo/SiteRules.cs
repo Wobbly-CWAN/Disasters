@@ -80,7 +80,8 @@ namespace Disasters.Goo
             site = new Site
             {
                 Cx = cx, Cz = cz, X = x, Z = z, Far = CoverRules.Distance(x, z), Kind = kind,
-                Workers = kind == Mops ? 2 + Math.Min(2, (int)(Unit(seed, cx, cz, 2) * 3)) : kind == Both ? 2 : 0,
+                // The first of an engine's holds its hose.
+                Workers = kind == Mops ? 2 + Math.Min(2, (int)(Unit(seed, cx, cz, 2) * 3)) : kind == Both ? 2 : 1,
             };
             return true;
         }

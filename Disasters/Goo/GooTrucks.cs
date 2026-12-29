@@ -429,7 +429,7 @@ namespace Disasters.Goo
         internal static bool SpawnSite(Vector3 at, Quaternion turn, Vector3 goo, GooSites.Camp site) =>
             Usable && Order(new Made
             {
-                Post = at, Turn = turn, Side = SideTo(turn, goo - at), Leak = _leak, Site = site, CrewWanted = site.Kind == SiteRules.Both ? 2 : 0,
+                Post = at, Turn = turn, Side = SideTo(turn, goo - at), Leak = _leak, Site = site, CrewWanted = site.Workers,
             });
 
         private static Vector3 SideTo(Quaternion turn, Vector3 toGoo)

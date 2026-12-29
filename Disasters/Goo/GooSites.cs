@@ -827,6 +827,8 @@ namespace Disasters.Goo
 
         private static bool AtWork(Camp camp)
         {
+            // A laid hose is at it.
+            if (camp.Laid) return true;
             var workers = GooCrew.Workers;
             for (int i = 0; i < workers.Count; i++)
             {
