@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Fixed: helicopters lost their rotor when they only touched the sea or a flood's shallows, and could not take off again. Now the water has to be above the middle of the helicopter.
+- Where Disasters is off for the world, its rule that water stops engines is off too.
+
 ## 0.3.1 (2026-12-29)
 
 - Fixed: the city tunnel looked flooded in a storm and after a flood, and cars lost their engine in it.
