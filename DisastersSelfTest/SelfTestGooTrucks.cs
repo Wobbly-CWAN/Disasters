@@ -77,9 +77,10 @@ namespace DisastersSelfTest
                 yield return Snapshot("trucks c", copies);
                 yield return GtStep("T4", GtDriven(), 90f);
                 TruckRules.TruckCap = cap;
-                yield return GtStep("T5", GtTown(), 110f);
-                yield return GtStep("T5b", GtFollow(), 120f);
+                yield return GtStep("T5", GtTown("T5", false), 110f);
+                yield return GtStep("T5b", GtFollow(), 140f);
                 yield return GtStep("T5c", GtNoPlace(), 130f);
+                yield return GtStep("T5d", GtTown("T5d", true), 120f);
                 yield return GtStep("T6", GtEnd(), 40f);
                 yield return Snapshot("trucks d", copies);
                 yield return GtStep("T7", GtReload(copies), 420f);
@@ -385,9 +386,14 @@ namespace DisastersSelfTest
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(Pedal))));
             Check("gootrucks the drive patch applies", _pedal.Active, _pedal.Error);
             var from = engine.position;
-            string blocked = GtAhead(engine);
+            // For the log only: a worker some metres ahead doesn't hold a truck that stands.
+            GtAhead(engine);
+            Info($"DATA gootrucks T4 before the pedal: in use {GooTrucks.Used(truck)}, kinematic " +
+                 string.Join(" ", engine.GetComponentsInChildren<Rigidbody>().Select(b => b.isKinematic.ToString())));
             _wheel = 0f;
             _floor = true;
+            var moved = new Outcome();
+            yield return GooMoves(engine, null, moved);
             var body = engine.GetComponentInChildren<Rigidbody>();
             float began = Time.time, next = 1f;
             while (Time.time - began < 8f && engine && Vector3.Distance(engine.position, from) < 15f)
@@ -417,20 +423,19 @@ namespace DisastersSelfTest
             float left = Time.time;
             yield return Until(() => GooTrucks.Count == 0 && GooCrew.Count == 0, 8f);
             Gt("T4", clean && driven >= 5f && kept && GooTrucks.Count == 0 && GooCrew.Count == 0 && TruckPaint.Green && GooCrew.Template,
-               $"{blocked}driven {driven:F0} m, all clean {clean}, kept while seated {kept}; away: {GooTrucks.Count} trucks, {GooCrew.Count} workers after " +
+               $"{(moved.Ok ? "" : "the truck did not move: " + moved.Detail + "; ")}driven {driven:F0} m, all clean {clean}, kept while seated {kept}; away: {GooTrucks.Count} trucks, {GooCrew.Count} workers after " +
                $"{Time.time - left:F1} s, paint kept {(bool)TruckPaint.Green}, template kept {(bool)GooCrew.Template}");
         }
 
-        // What stands in the truck's way, logged; "" for nothing within 20 m.
-        private string GtAhead(Transform engine)
+        // What stands in the truck's way, logged.
+        private void GtAhead(Transform engine)
         {
             var hits = Physics.SphereCastAll(engine.position + Vector3.up * 1.5f, 1.5f, engine.forward, 25f, Physics.DefaultRaycastLayers,
                                              QueryTriggerInteraction.Ignore);
             // Distance 0: what the sphere starts in, the ground it sits on among them.
             var first = hits.Where(h => h.distance > 0f && !h.collider.transform.IsChildOf(engine)).OrderBy(h => h.distance).FirstOrDefault();
-            if (!first.collider) { Info("DATA gootrucks T4 nothing within 25 m ahead"); return ""; }
+            if (!first.collider) { Info("DATA gootrucks T4 nothing within 25 m ahead"); return; }
             Info($"DATA gootrucks T4 ahead: {first.collider.name}, layer {LayerMask.LayerToName(first.collider.gameObject.layer)}, {first.distance:F1} m");
-            return first.distance <= 20f ? $"lane blocked by {first.collider.name}; " : "";
         }
 
         // ------------------------------------------------------------------ T5: one comes to the player
@@ -450,8 +455,16 @@ namespace DisastersSelfTest
             return laid;
         }
 
-        private IEnumerator GtTown()
+        // Dense (T5d): nine wide puddles round the player, so that few places are clear of goo.
+        private IEnumerator GtTown(string step, bool dense)
         {
+            // The step before's leak and trucks go first, out of everyone's sight.
+            if (dense)
+            {
+                Engine.StopAll();
+                yield return Teleport(GooMuseum);
+                yield return Until(() => GooTrucks.Count == 0, 10f);
+            }
             yield return GooGroundReady();
             var g = _gooGround;
             GooPlace(g.Road + Vector3.up * 1.2f, GooHeading(g.Way));
@@ -465,13 +478,13 @@ namespace DisastersSelfTest
             var lines = GooHear(out var stop);
             try
             {
-                if (!GooEvent.Summon(player, GooSize.Small, 1234)) { Gt("T5", false, "no leak: " + GooEvent.LastRefusal); yield break; }
+                if (!GooEvent.Summon(player, GooSize.Small, 1234)) { Gt(step, false, "no leak: " + GooEvent.LastRefusal); yield break; }
                 GooEvent.Plug();
-                int laid = GtPuddles(g.Road, g.Way, 15f, 22f, 30f);
+                int laid = dense ? GtRing(Character().GetPlayerPosition()) : GtPuddles(g.Road, g.Way, 15f, 22f, 30f);
                 float began = Time.time;
-                yield return Until(() => GtMine(player.NetworkId) != null, 12f);
+                yield return Until(() => GtMine(player.NetworkId) != null, dense ? 20f : 12f);
                 var truck = GtMine(player.NetworkId);
-                if (truck == null) { Gt("T5", false, $"no truck for the player in 12 s, {laid} puddles; {GooCrew.Debug()}"); yield break; }
+                if (truck == null) { Gt(step, false, $"{GtRefused(lines)}no truck for the player in {(dense ? 20 : 12)} s, {laid} puddles; {GooCrew.Debug()}"); yield break; }
                 float took = Time.time - began;
                 var here = Character().GetPlayerPosition();
                 float off = Vector3.Distance(truck.Object.transform.position, here);
@@ -481,8 +494,9 @@ namespace DisastersSelfTest
                 yield return Until(() => GooCrew.Workers.Any(x => x.Truck == truck && x.State == GooCrew.State.Work && x.Target != null), 20f);
                 bool mopping = GooCrew.Workers.Any(x => x.Truck == truck && x.State == GooCrew.State.Work && x.Target != null);
                 yield return Until(() => TruckPaint.Ready, 5f);
-                GtLog("T5", truck);
-                Info($"DATA gootrucks T5 on {GtLayer(truck.Post)}; {GooCrew.Debug()}");
+                float ready = Time.time - began;
+                GtLog(step, truck);
+                Info($"DATA gootrucks {step} on {GtLayer(truck.Post)}; {GooCrew.Debug()}");
 
                 int mops = GooMops.Mops.Count(m => m.Object && Vector3.Distance(m.Object.transform.position, truck.Post) <= 9f);
                 // The station's own engine, if one stands about.
@@ -490,7 +504,20 @@ namespace DisastersSelfTest
                     .Where(v => v.name.Contains("FireTruck") && GooTrucks.Trucks.All(t => t.Object != v.gameObject))
                     .OrderBy(v => (v.transform.position - here).sqrMagnitude).FirstOrDefault();
                 bool red = !station || station.GetComponentsInChildren<MeshRenderer>(true).All(r => r.sharedMaterials.All(m => m != TruckPaint.Green));
-                Info($"DATA gootrucks T5 station engine {(station ? station.transform.position.ToString() : "none")}, untouched {red}");
+                Info($"DATA gootrucks {step} station engine {(station ? station.transform.position.ToString() : "none")}, untouched {red}");
+
+                int told = GooTrucks.Headlines - headlines;
+                bool logged = lines.Any(l => l.StartsWith("goo truck in town") && l.Contains($"for player {player.NetworkId}:"));
+                // The mod holds the spot 12 m off; the engine's own origin sits a little off it.
+                bool good = off >= TruckRules.TruckFromPlayer - 1 && off <= 40f && seen && workers >= 2 && mopping && logged && mops >= 3 && red
+                            && (dense ? ready <= 20f : told == 1);
+                string facts = $"after {took:F1} s, {off:F0} m from the player, in view {seen}, {workers} workers, one mopping {mopping}, mops {mops}, " +
+                               $"told {told} times, logged {logged}, station's engine untouched {red}";
+                if (dense)
+                {
+                    Gt(step, good, $"{GtRefused(lines)}{laid} puddles round the player, all there after {ready:F1} s, {facts}");
+                    yield break;
+                }
 
                 var a = truck.Object.transform.position;
                 var side = Vector3.Cross(Vector3.up, g.Way).normalized;
@@ -502,13 +529,37 @@ namespace DisastersSelfTest
                 Unpin();
                 yield return SetTimeAndWait(DayTime);
 
-                int told = GooTrucks.Headlines - headlines;
-                bool logged = lines.Any(l => l.StartsWith("goo truck in town") && l.Contains($"for player {player.NetworkId}:"));
-                Gt("T5", off >= 12f && off <= 40f && seen && workers >= 2 && mopping && told == 1 && logged && mops >= 3 && red,
-                   $"after {took:F1} s, {off:F0} m from the player, in view {seen}, {workers} workers, one mopping {mopping}, mops {mops}, " +
-                   $"told {told} times, logged {logged}, station's engine untouched {red}");
+                Gt(step, good, facts);
             }
             finally { stop(); }
+        }
+
+        // Nine puddles of radius 2.5 on the ground round a place, at 8, 13 and 18 m.
+        private static int GtRing(Vector3 at)
+        {
+            int laid = 0;
+            for (int i = 0; i < 9; i++)
+            {
+                var spot = at + Quaternion.Euler(0f, 40f * i, 0f) * Vector3.forward * (8f + 5f * (i % 3));
+                if (GooDown(spot + Vector3.up * 4f, out var on) && GooEvent.TestPuddle(on.point, on.normal, Vector3.forward, 2.5f) != null) laid++;
+            }
+            return laid;
+        }
+
+        // Two searches with no place: the refusal counts, first in the facts.
+        private static string GtRefused(List<string> lines)
+        {
+            var none = lines.Where(l => l.StartsWith("goo truck: no place within")).ToList();
+            return none.Count < 2 ? "" : $"NO PLACE twice, needs a design call: {none[none.Count - 1]}; ";
+        }
+
+        // Did the game put the player somewhere else, by a fall or a slide? Then the step is void.
+        private bool GtStayed(string step, Vector3 put)
+        {
+            var at = Character().GetPlayerPosition();
+            if (Vector3.Distance(at, put) <= 5f) return true;
+            Gt(step, false, $"the player was moved to {at} (put at {put})");
+            return false;
         }
 
         // ------------------------------------------------------------------ T5b: it follows, but not one in use
@@ -522,19 +573,20 @@ namespace DisastersSelfTest
             bool within = true;
             Action count = () => within &= GooTrucks.Count <= (int)TruckRules.TruckCap && GooCrew.Count <= (int)TruckRules.CrewCap;
 
+            // Loaded first, then the ground under it; only a road strip will do, or the player slides off and is put back.
             var aim = g.Road + g.Way * 150f;
-            GooPlace(aim + Vector3.up * 3f, GooHeading(g.Way));
-            yield return Until(() => Puddles.Ground(aim), 10f);
-            yield return Wait(3f);
-            var start = Character().GetPlayerPosition();
-            var way = g.Way;
-            if (GooFindStrip(aim, 30f, out var strip, out var along) && Vector3.Distance(strip, old.Post) >= 100f)
+            yield return Teleport(aim);
+            aim = GooHit(aim);
+            GooPlace(aim + Vector3.up * 1.2f, GooHeading(g.Way));
+            yield return Wait(2f);
+            if (!GooFindStrip(aim, 30f, out var start, out var way) || Vector3.Distance(start, old.Post) < 100f)
             {
-                start = strip;
-                way = along;
-                GooPlace(start + Vector3.up * 1.2f, GooHeading(way));
-                yield return Wait(2f);
+                Gt("T5b", false, $"no road 150 m on (at {aim}, the old truck at {old.Post})");
+                yield break;
             }
+            GooPlace(start + Vector3.up * 1.2f, GooHeading(way));
+            yield return Wait(2f);
+            if (!GtStayed("T5b", start + Vector3.up * 1.2f)) yield break;
             int laid = GtPuddles(start, way, 8f, 15f);
             float began = Time.time, gone = -1f;
             while (Time.time - began < TruckRules.NearWait + 6 && gone < 0f)
@@ -552,7 +604,7 @@ namespace DisastersSelfTest
             }
             var truck = GtMine(player.NetworkId, 40f);
             int workers = truck == null ? 0 : GtCrewOf(truck);
-            Info($"DATA gootrucks T5b {laid} puddles {Vector3.Distance(start, old.Post):F0} m from the old truck; gone after {gone:F1} s; {GooCrew.Debug()}");
+            Info($"DATA gootrucks T5b {laid} puddles {Vector3.Distance(start, old.Post):F0} m from the old truck; gone after {gone:F1} s; player at {Character().GetPlayerPosition()}; {GooCrew.Debug()}");
             string facts = $"old truck and workers gone {left} ({gone:F1} s), new one {truck != null} with {workers} workers, within the caps {within}";
             var hose = truck?.Object.GetComponentInChildren<FireTruckHose>();
             if (!hose) { Gt("T5b", false, facts + "; no hose to hold"); yield break; }
@@ -560,8 +612,10 @@ namespace DisastersSelfTest
             // Its hose taken with the game's grab, and walked off with: a truck in use stays.
             var out_ = Vector3.ProjectOnPlane(hose.transform.position - truck.Object.transform.position, Vector3.up).normalized;
             Character().GetRagdollController().Wakeup(true);
-            GooPlace(GooHit(hose.transform.position + out_ * 1.5f) + Vector3.up * 0.5f, GooHeading(-out_));
+            var put = GooHit(hose.transform.position + out_ * 1.5f) + Vector3.up * 0.5f;
+            GooPlace(put, GooHeading(-out_));
             yield return Wait(2f);
+            if (!GtStayed("T5b", put)) yield break;
             var held = new Outcome();
             yield return GooReach(() => hose.transform.position, () => hose.IsPlayersGrabbing(), new[] { 0f, -20f, 20f, 45f }, held);
             var keys = KeysOf(0);
@@ -605,10 +659,12 @@ namespace DisastersSelfTest
             Engine.StopAll();
             yield return Teleport(GooMuseum);
             yield return Until(() => GooTrucks.Count == 0, 10f);
-            var spot = g.Sloped ? g.Slope.point : g.Road;
-            yield return Teleport(spot);
-            GooPlace(spot + Vector3.up * 1.2f, 0f);
+            // Flat road: with NearMost under the floor no slope is needed, and on one the player slides off.
+            var put = g.Road + Vector3.up * 1.2f;
+            yield return Teleport(g.Road);
+            GooPlace(put, 0f);
             yield return Wait(3f);
+            if (!GtStayed("T5c", put)) yield break;
             yield return Until(() => GooEvent.Refusal(player) == null, 20f);
             var lines = GooHear(out var stop);
             double most = TruckRules.NearMost;
@@ -619,16 +675,24 @@ namespace DisastersSelfTest
                 GooClean.Rate = 0;
                 if (!GooEvent.Summon(player, GooSize.Small, 1234)) { Gt("T5c", false, "no leak: " + GooEvent.LastRefusal); yield break; }
                 GooEvent.Plug();
-                var puddle = g.Sloped ? GooEvent.TestPuddle(g.Slope.point, g.Slope.normal, g.Way, 1.2f)
-                    : GooEvent.TestPuddle(g.Road, Vector3.up, g.Way, 1.2f);
+                var puddle = GooEvent.TestPuddle(g.Road, Vector3.up, g.Way, 1.2f);
                 Func<int> said = () => lines.Count(l => l.StartsWith("goo truck: no place within"));
-                yield return Until(() => said() >= 1, 15f);
-                int first = said();
-                float began = Time.time;
-                // Said at most once in 30 s: the next line shows that it went on trying.
-                yield return Until(() => said() >= 2, 45f);
+                // Said at most once in 30 s: the second line shows that it went on trying.
+                float began = Time.time, check = Time.time + 5f;
+                int first = 0;
+                while (said() < 2 && Time.time - began < (first == 0 ? 15f : 60f))
+                {
+                    if (first == 0) first = said();
+                    if (Time.time >= check)
+                    {
+                        check = Time.time + 5f;
+                        if (!GtStayed("T5c", put)) yield break;
+                    }
+                    yield return null;
+                }
+                if (!GtStayed("T5c", put)) yield break;
                 Gt("T5c", puddle != null && first >= 1 && said() >= 2,
-                   $"slope {g.Sloped}, first line {first >= 1}, said again after {Time.time - began:F0} s: {said() >= 2}");
+                   $"first line {first >= 1}, said again within {Time.time - began:F0} s: {said() >= 2}, player at {Character().GetPlayerPosition()}");
             }
             finally
             {

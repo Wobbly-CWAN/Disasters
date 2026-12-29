@@ -497,7 +497,8 @@ namespace Disasters.Goo
             foreach (var p in Puddles.List)
                 if (Puddles.Loaded(p) && Vector3.Distance(p.Place.Point, hit.point) <= p.Body + 0.5)
                 {
-                    Plugin.Write.LogInfo($"goo car splat {number} not laid: goo lies there already, at {hit.point}");
+                    Plugin.Write.LogInfo($"goo car splat {number} not laid: goo lies there already, at {hit.point} (puddle {p.Id}, {(p.FromCar ? "a car's" : "laid")}, " +
+                                         $"{Vector3.Distance(p.Place.Point, hit.point):F1} m from its middle, body {p.Body:F1})");
                     return;
                 }
             var rng = new Rng(_plan.Seed ^ 0x3ca5u ^ unchecked(number * 2654435761u));

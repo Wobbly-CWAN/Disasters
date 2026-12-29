@@ -224,8 +224,12 @@ namespace DisastersSelfTest
             yield return StandsUp("B152");
         }
 
+        // How often the drive patch has run, for a car that stands.
+        private static int _pedalRan;
+
         private static void Pedal(ref VehicleRoadInput input)
         {
+            _pedalRan++;
             if (!_floor) return;
             input.acceleration = 1f;
             input.steering = _wheel;

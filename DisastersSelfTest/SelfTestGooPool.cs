@@ -55,7 +55,7 @@ namespace DisastersSelfTest
                 var five = new List<Puddle>();
                 yield return Guard("goopool P1", GooPoolJoined(five), 90f);
                 yield return Guard("goopool P2", GooPoolMopped(five), 60f);
-                yield return Goo23Step("9r-mop-real", Goo23MopReal(new[] { 0.85f }), 70f);
+                yield return Goo23Step("9r-mop-real", Goo23MopReal(new[] { (0.85f, false) }), 70f);
                 yield return Goo23Step("11-hose", Goo23Hose(), 60f);
                 GooPoolSay("P3-hose", _goo23HosePooled && _goo23HoseWet && _goo23HoseGone,
                            $"the hose's puddle pooled {_goo23HosePooled}, had its water's cap {_goo23HoseWet}, went {_goo23HoseGone}");

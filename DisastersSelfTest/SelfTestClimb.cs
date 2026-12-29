@@ -23,6 +23,8 @@ namespace DisastersSelfTest
             internal bool Jump, Grab;
             // Grab with the left hand only.
             internal bool OneHand;
+            // Or with the right hand only.
+            internal bool RightOnly = false;
         }
 
         private static readonly Dictionary<int, Keys> ClimbKeys = new Dictionary<int, Keys>();
@@ -36,7 +38,7 @@ namespace DisastersSelfTest
             input.yRotationAngle = keys.Heading;
             input.xRotationAngle = keys.Pitch;
             input.bJump = keys.Jump;
-            input.bLeftArmGrab = keys.Grab;
+            input.bLeftArmGrab = keys.Grab && !keys.RightOnly;
             input.bRightArmGrab = keys.Grab && !keys.OneHand;
             input.bGameplayCameraExists = true;
             __instance.EnqueueInput(input);
