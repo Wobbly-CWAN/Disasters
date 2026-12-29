@@ -171,6 +171,7 @@ namespace Disasters.Goo
             MostShown = BurstsPlayed = SplatsBuilt = 0;
             _holder = new GameObject("Disasters goo");
             GooSounds.Begin();
+            if (!Sirens.Wanted) Plugin.Write.LogInfo("goo alarm: off (air raid sirens are switched off in this world or fine-tuned to 0)");
             GooClog.Begin(_holder.transform);
             GooErupt.Begin(_holder.transform);
             Materials();

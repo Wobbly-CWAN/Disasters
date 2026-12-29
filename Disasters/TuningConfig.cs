@@ -28,6 +28,7 @@ namespace Disasters
             Add(mod, "hearing", 0.2f, 5f, "How far the wind carries. 1: at 500 m a third of full level, for a super about two thirds." + Live, v => Tuning.Hearing = v);
             Add(mod, "rumble", 0f, 2f, "How loud the deep rumble under the wind is. 2 is 6 dB up; 0 is none." + Live, v => Tuning.Rumble = v);
             Add(mod, "sirens", 0f, 2f, "How loud the air raid sirens are. 2 is 6 dB up; 0 is none." + Live, v => Tuning.Sirens = v);
+            Add(mod, "goosound", 0f, 2f, "How loud the goo's own sounds are (not the plant's alarm, which goes by sirens). 2 is 6 dB up; 0 is none." + Live, v => Tuning.GooSound = v);
             Add(mod, "warning", 0f, 4f, "How long the warning lasts, with wind and weather rising, before a tornado starts to form. The sirens sound only during it. 1 is 40 s; 0 is no warning and so no sirens." + Next, v => Tuning.Warning = v);
             Add(mod, "sirenpause", 0f, 4f, "How long the sirens stay quiet after they've sounded; a tornado warned of in that time comes without them. 1 is 5 minutes; 0 is sirens for every tornado." + Live, v => Tuning.SirenPause = v);
             Add(mod, "bangs", 0f, 3f, "How often it bangs and crashes. 1 is about every 5 s close by; 0 is never." + Live, v => Tuning.Bangs = v);

@@ -6,7 +6,7 @@
 - New: the plant really erupts. Its chimneys swell and shiver while the alarm sounds, then all six throw up fountains of goo and thick green smoke, and the ground shakes near the plant.
 - New: clean it up faster. When the leak is over, green mops lie near you; wipe the goo or hose it off. A small bar shows how far the clean-up is.
 - New: the power plant has its own green fire engines, "as if it knew this would happen", with workers who mop up with you.
-- New: the goo has its own sounds: it splats, splashes, squelches under your feet and bubbles where it lies, and you hear what comes down near you before it lands.
+- New: the goo has its own sounds: it splats, splashes, squelches under your feet and bubbles where it lies, and you hear what comes down near you before it lands. New fine-tuning: `goosound`, how loud they are.
 
 ## 0.3.2
 
