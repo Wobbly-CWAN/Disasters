@@ -361,16 +361,30 @@ namespace Disasters.Goo
         /// <summary>One a green car leaves behind: on what is under this point, if nothing lies there yet.</summary>
         internal static void CarSplat(Vector3 over, Vector3 way, uint number, uint driver)
         {
-            if (_plan == null || !Physics.Raycast(over, Vector3.down, out var hit, 3f, Ground.Solid, QueryTriggerInteraction.Ignore)) return;
+            if (_plan == null) return;
+            // Why one is missing from a trail; a leak's budget keeps these few.
+            if (!Physics.Raycast(over, Vector3.down, out var hit, 3f, Ground.Solid, QueryTriggerInteraction.Ignore))
+            {
+                Plugin.Write.LogInfo($"goo car splat {number} not laid: nothing within 3 m under {over}");
+                return;
+            }
             foreach (var p in Puddles.List)
-                if (Puddles.Loaded(p) && Vector3.Distance(p.Place.Point, hit.point) <= p.Body + 0.5) return;
+                if (Puddles.Loaded(p) && Vector3.Distance(p.Place.Point, hit.point) <= p.Body + 0.5)
+                {
+                    Plugin.Write.LogInfo($"goo car splat {number} not laid: goo lies there already, at {hit.point}");
+                    return;
+                }
             var rng = new Rng(_plan.Seed ^ 0x3ca5u ^ unchecked(number * 2654435761u));
             var place = new SplatPlace
             {
                 Point = hit.point, Normal = hit.normal, Travel = way, Radius = (float)rng.Range(0.7, 1.0),
                 Seed = unchecked(_plan.Seed + number * 104729u), Layer = hit.collider.gameObject.layer,
             };
-            if (!Counts(place, false) || Puddles.Add(place, GooPlan.CarWeight, true, driver) == null) return;
+            if (!Counts(place, false) || Puddles.Add(place, GooPlan.CarWeight, true, driver) == null)
+            {
+                Plugin.Write.LogInfo($"goo car splat {number} not laid: it would not stay on {LayerMask.LayerToName(place.Layer)} at {hit.point}, normal {hit.normal}");
+                return;
+            }
             GooTouch.CarSplats++;
             GooSounds.Trail(hit.point);
         }
