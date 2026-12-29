@@ -19,6 +19,24 @@ namespace Disasters.Goo
         /// <summary>The first piece of each kind of place is kept within this of <see cref="Watch"/>.</summary>
         internal static double WatchWithin = 150;
 
+        private static bool _merge = true;
+
+        /// <summary>The pieces are drawn merged, as metaballs (plan-goo-13); false: each as its own dome. Setting it draws
+        /// every tile again.</summary>
+        internal static bool Merge
+        {
+            get => _merge;
+            set
+            {
+                if (_merge == value) return;
+                _merge = value;
+                GooPool.CoverAllDirty();
+            }
+        }
+
+        /// <summary>A frame starts no further tile's mesh once its meshes took this long.</summary>
+        internal static double EmitBudgetMs = 1.5;
+
         private const int MostEyes = 8;
 
         /// <summary>Null when no cover lies.</summary>
@@ -63,6 +81,7 @@ namespace Disasters.Goo
             Lying = 1;
             Made = Rays = NoSlot = Emits = 0;
             LookWorst = MsSum = MsWorst = 0;
+            MergeRules.Dropped = MergeRules.Overruns = 0;
             NotWanted = NoHit = Steep = Moving = Wet = RimMiss = OffPlane = Second = SecondKept = Fills = FillsKept = Nudges = NudgesKept = 0;
             Array.Clear(Pieces, 0, Pieces.Length);
             Array.Clear(Has, 0, Has.Length);
@@ -130,7 +149,7 @@ namespace Disasters.Goo
             FormattableString.Invariant($"goo cover: {Made} tiles made, pieces {Pieces[0]} big, {Pieces[1]} small, {Pieces[2]} dabs; {NotWanted} sites not wanted; ") +
             FormattableString.Invariant($"failed: rim miss {RimMiss}, off plane {OffPlane}, steep {Steep}, moving {Moving}, wet {Wet}, no hit {NoHit}; ") +
             FormattableString.Invariant($"second looks {Second} tried, {SecondKept} kept; fillers {Fills} tried, {FillsKept} kept; nudges {Nudges} tried, {NudgesKept} kept; {Rays} rays, worst looking {LookWorst:F2} ms in a frame ({RaysAFrame} rays a frame); ") +
-            FormattableString.Invariant($"{Emits} emits, mean {(Emits > 0 ? MsSum / Emits : 0):F2} ms, worst {MsWorst:F2} ms; no slot {NoSlot}; ") +
+            FormattableString.Invariant($"{Emits} emits, mean {(Emits > 0 ? MsSum / Emits : 0):F2} ms, worst {MsWorst:F2} ms; merge: layers dropped {MergeRules.Dropped}, overruns {MergeRules.Overruns}; no slot {NoSlot}; ") +
             FormattableString.Invariant($"far: {FarMade} tiles surveyed (nodes {FarBySky} by the sky, {FarByTerrain} by the terrain, {FarByMap} by the map), ") +
             FormattableString.Invariant($"worst survey {FarSurveyWorst:F2} ms, {FarBuilds} builds, worst {FarBuildWorst:F2} ms, no slot {FarNoSlot}");
 

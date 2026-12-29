@@ -1,6 +1,8 @@
 // Part "goo9cover": the cover by distance (scratch/disasters/nuclear/plan-goo-9-landing.md 1.11), one Normal leak, about
 // 7 minutes. Pictures goo9cover-1-plant, -2-out300, -3-city (the three that decide the amount), -4-street, and of objects
 // (plan-goo-10 9) -5-car (a parked vehicle), -6-post (a lamp post), -7-kerb, -8-roof.
+// The first four are taken twice from one camera (plan-goo-13): goo9cover-off-<name> with the pieces' own domes
+// (GooCover.Merge off), goo9cover-<name> merged; each way has a "DATA goo9cover way" line.
 // Each step ends with one "DATA goo9cover <step> yes|no <facts>" line.
 #if !NET6_0_OR_GREATER
 using System;
@@ -65,16 +67,16 @@ namespace DisastersSelfTest
                 Info($"DATA goo9cover city {City} is {cityAway:F0} m from the plant");
                 // 180 m up and 60 degrees down: the middle of the view is 104 m ahead.
                 var high = Vector3.up * 180f;
-                yield return Goo9Picture("1-plant", GooGate, Goo9Plant + out_ * 104f + high, Goo9Plant);
+                yield return Goo9Picture("1-plant", GooGate, Goo9Plant + out_ * 104f + high, Goo9Plant, Goo9Plant, 150f);
                 Goo9Say("tiles", GooPool.CoverTiles > 300, $"{GooPool.CoverTiles} cover tiles over the plant");
                 Goo9Share("share-plant", Goo9Plant, 150f, 85);
                 Info($"DATA goo9cover plant sites: {GooPool.SiteEnds(Goo9Plant, 150f)}");
 
                 var away = Goo9Plant + out_ * 300f;
-                yield return Goo9Picture("2-out300", OnGround(away + out_ * 104f), away + high, away + out_ * 104f);
+                yield return Goo9Picture("2-out300", OnGround(away + out_ * 104f), away + high, away + out_ * 104f, away + out_ * 40f, 70f);
                 Goo9Share("share-300", away + out_ * 40f, 70f, 65);
 
-                yield return Goo9Picture("3-city", City, City - out_ * 104f + high, City);
+                yield return Goo9Picture("3-city", City, City - out_ * 104f + high, City, City, 150f);
                 Goo9Share("share-city", City, 150f, 35);
 
                 var street = OnGround(City);
@@ -90,7 +92,7 @@ namespace DisastersSelfTest
                     widest = free;
                 }
                 Info($"DATA goo9cover street at {street}, open {widest:F0} m");
-                yield return Goo9Picture("4-street", street - open * 3f, street + Vector3.up * 1.9f, street + open * 14f + Vector3.up * 0.3f);
+                yield return Goo9Picture("4-street", street - open * 3f, street + Vector3.up * 1.9f, street + open * 14f + Vector3.up * 0.3f, street, 20f);
 
                 yield return Goo9Car(street);
                 yield return Goo9Post(street);
@@ -118,6 +120,7 @@ namespace DisastersSelfTest
             {
                 stop();
                 GooClean.Rate = rate;
+                GooCover.Merge = true;
                 GooEvent.Stop(false);
                 UnhookLog();
                 Unpin();
@@ -206,7 +209,8 @@ namespace DisastersSelfTest
         }
 
         // The player stands under what is looked at, so that its chunks are there; the picture once no tile is owed for 2 s.
-        private IEnumerator Goo9Picture(string name, Vector3 stand, Vector3 eye, Vector3 look)
+        // With a radius: twice, the domes and then merged, counted round the middle given.
+        private IEnumerator Goo9Picture(string name, Vector3 stand, Vector3 eye, Vector3 look, Vector3 middle = default, float radius = 0f)
         {
             Unpin();
             GooPlace(stand + Vector3.up * 1.5f, GooHeading(Goo23Flat(look - eye).normalized));
@@ -226,7 +230,82 @@ namespace DisastersSelfTest
                  $"{GooPool.CoverTiles} near tiles, {GooPool.FarTiles} far, {GooCover.Since:F0} s since the blow, eye {eye}, " +
                  $"goo worst so far {Disasters.Cost.WorstOf(Disasters.Cost.Slot.Goo):F2} ms, looking {GooCover.LookWorst:F2}, emit {GooCover.MsWorst:F2}");
             yield return Wait(1.5f);
-            yield return PinnedShot("goo9cover-" + name);
+            if (radius <= 0f)
+            {
+                yield return PinnedShot("goo9cover-" + name);
+                yield break;
+            }
+            yield return Goo9Way(name, false, middle, radius);
+            yield return Goo9Way(name, true, middle, radius);
+        }
+
+        // Every tile drawn again one way, what that took and what it made, and the picture.
+        private IEnumerator Goo9Way(string name, bool merge, Vector3 middle, float radius)
+        {
+            GooCover.Merge = !merge;
+            GooCover.Merge = merge;
+            int emits = GooCover.Emits;
+            double sum = GooCover.MsSum, worst = GooCover.MsWorst;
+            GooCover.MsWorst = 0;
+            float from = Time.realtimeSinceStartup;
+            var drawn = new Outcome();
+            yield return Until(() => GooPool.CoverPending() == 0, 60f, drawn);
+            int n = GooCover.Emits - emits;
+            double mean = n > 0 ? (GooCover.MsSum - sum) / n : 0, most = GooCover.MsWorst;
+            GooCover.MsWorst = Math.Max(worst, most);
+            float took = Time.realtimeSinceStartup - from;
+            yield return Wait(1f);
+            Goo9Drawn(middle, radius, out int meshes, out long vertices, out long triangles, out int green, out int known);
+            Info($"DATA goo9cover way {name} {(merge ? "merged" : "domes")}: {n} emits in {took:F1} s, mean {mean:F3} ms, worst {most:F2} ms; " +
+                 $"{meshes} near meshes, {vertices} vertices, {triangles} triangles; drawn green {green} of {known} points " +
+                 $"({(known > 0 ? 100.0 * green / known : 0):F0} %); layers dropped {MergeRules.Dropped}, overruns {MergeRules.Overruns}; " +
+                 $"{GooPool.CoverPending()} still owed");
+            yield return PinnedShot((merge ? "goo9cover-" : "goo9cover-off-") + name);
+        }
+
+        // What the near meshes hold, and of 200 seeded points as Goo9Share's how many lie under one of their triangles.
+        private static void Goo9Drawn(Vector3 middle, float radius, out int meshes, out long vertices, out long triangles,
+                                      out int green, out int known)
+        {
+            meshes = green = known = 0;
+            vertices = triangles = 0;
+            var all = UnityEngine.Object.FindObjectsOfType<MeshFilter>()
+                .Where(f => f.sharedMesh && f.sharedMesh.name == "Disasters cover" && f.gameObject.activeInHierarchy)
+                .Select(f => (at: f.transform.position, box: f.sharedMesh.bounds, points: f.sharedMesh.vertices, corners: f.sharedMesh.triangles))
+                .ToArray();
+            foreach (var m in all)
+            {
+                meshes++;
+                vertices += m.points.Length;
+                triangles += m.corners.Length / 3;
+            }
+            var random = new System.Random(20261229);
+            for (int tried = 0; known < 200 && tried < 1200; tried++)
+            {
+                double a = random.NextDouble() * 2 * Math.PI, r = radius * Math.Sqrt(random.NextDouble());
+                var from = new Vector3((float)(middle.x + r * Math.Cos(a)), 600f, (float)(middle.z + r * Math.Sin(a)));
+                if (!Physics.Raycast(from, Vector3.down, out var hit, 700f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
+                if (!GooPool.CoverKnows(hit.point)) continue;
+                known++;
+                if (all.Any(m => Goo9Covers(m.points, m.corners, hit.point - m.at, m.box))) green++;
+            }
+        }
+
+        // A triangle of the mesh lies over or just under the point, seen from above.
+        private static bool Goo9Covers(Vector3[] points, int[] corners, Vector3 p, Bounds box)
+        {
+            if (p.x < box.min.x || p.x > box.max.x || p.z < box.min.z || p.z > box.max.z) return false;
+            for (int t = 0; t < corners.Length; t += 3)
+            {
+                Vector3 a = points[corners[t]], b = points[corners[t + 1]], c = points[corners[t + 2]];
+                float d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+                if (Mathf.Abs(d) < 1e-6f) continue;
+                float l = ((b.z - c.z) * (p.x - c.x) + (c.x - b.x) * (p.z - c.z)) / d,
+                    m = ((c.z - a.z) * (p.x - c.x) + (a.x - c.x) * (p.z - c.z)) / d;
+                if (l < 0f || m < 0f || l + m > 1f) continue;
+                if (Mathf.Abs(l * a.y + m * b.y + (1f - l - m) * c.y - p.y) < 0.8f) return true;
+            }
+            return false;
         }
 
         // Of 200 seeded points on solid ground or roofs where a near tile has looked, how many are under the cover.

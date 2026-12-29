@@ -31,9 +31,11 @@ namespace Disasters.Goo
         private static bool _forCover;
 
         // A tile's mesh, and a site's hits: nothing is made per frame.
-        private static readonly float[] CoverPoints = new float[3 * BlobRules.MostVertices], CoverNormals = new float[3 * BlobRules.MostVertices],
-            CoverUv = new float[BlobRules.MostVertices];
-        private static readonly int[] CoverTriangles = new int[BlobRules.MostIndices];
+        private const int MeshVertices = MergeRules.MostVertices > BlobRules.MostVertices ? MergeRules.MostVertices : BlobRules.MostVertices,
+            MeshIndices = MergeRules.MostIndices > BlobRules.MostIndices ? MergeRules.MostIndices : BlobRules.MostIndices;
+        private static readonly float[] CoverPoints = new float[3 * MeshVertices], CoverNormals = new float[3 * MeshVertices],
+            CoverUv = new float[MeshVertices];
+        private static readonly int[] CoverTriangles = new int[MeshIndices];
         private static readonly double[] Hits = new double[3 * (1 + BlobRules.MostRim)];
 
         /// <summary>Tiles under the cover.</summary>
@@ -202,6 +204,13 @@ namespace Disasters.Goo
             if (t.PieceCount > 0) t.Mid = sum / t.PieceCount;
             t.Surveyed = t.CoverDirty = true;
             Redraw(t);
+        }
+
+        /// <summary>Every looked-at tile is to be drawn again.</summary>
+        internal static void CoverAllDirty()
+        {
+            foreach (var t in Slots)
+                if (t != null && t.Used && t.Cover && t.Surveyed) t.CoverDirty = true;
         }
 
         // The tiles round one whose pieces came, went or changed size: their light outline may run through it.
@@ -457,10 +466,11 @@ namespace Disasters.Goo
 
         // ------------------------------------------------------------------ drawing
 
-        // Up to a few tiles whose pieces changed, next in the slots' order. No rays.
+        // Up to a few tiles whose pieces changed, next in the slots' order, within the frame's time for it. No rays.
         private static void Draw()
         {
             int done = 0;
+            long began = Stopwatch.GetTimestamp();
             for (int n = 0; n < MostSlots && done < EmitsAFrame; n++)
             {
                 _emitAt = (_emitAt + 1) % MostSlots;
@@ -468,6 +478,7 @@ namespace Disasters.Goo
                 if (t == null || !t.Used || !t.Cover || !t.Surveyed || !t.CoverDirty) continue;
                 Emit(t);
                 done++;
+                if ((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency >= GooCover.EmitBudgetMs) break;
             }
         }
 
@@ -485,8 +496,13 @@ namespace Disasters.Goo
                     if (beside != null && beside.Cover && beside.Surveyed)
                         BlobRules.Beside(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), ox, oz);
                 }
-            BlobRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Coarsely, ox, oz, CoverPoints, CoverNormals,
-                           CoverUv, CoverTriangles, out int vertices, out int indices);
+            int vertices, indices;
+            if (GooCover.Merge)
+                MergeRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Coarsely, ox, oz, CoverPoints, CoverNormals,
+                                CoverUv, CoverTriangles, out vertices, out indices);
+            else
+                BlobRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Coarsely, ox, oz, CoverPoints, CoverNormals,
+                               CoverUv, CoverTriangles, out vertices, out indices);
             if (vertices == 0)
             {
                 if (t.CoverMesh) t.CoverMesh.Clear();
