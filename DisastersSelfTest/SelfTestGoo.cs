@@ -127,7 +127,7 @@ namespace DisastersSelfTest
             Check("goo plant: warning, sputter, tail, and the clean-up by 140 s",
                   _gooPhases == "Warning Sputter Tail CleanUp " && GooEvent.Cleaning && _gooCleanAt > 0 && _gooCleanAt <= 140,
                   $"{_gooPhases}clean-up from age {_gooCleanAt:F0}");
-            Check("goo plant: 42 blobs left", GooEvent.Launched == 42, $"{GooEvent.Launched}");
+            Check("goo plant: 126 blobs left", GooEvent.Launched == 126, $"{GooEvent.Launched}");
             Check("goo plant: green at least 3 times", GooHits.Tinted >= 3, $"{GooHits.Tinted}");
             Check("goo plant: the town sirens stayed silent", !_gooSirens);
             GooWatchStop();

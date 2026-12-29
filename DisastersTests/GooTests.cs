@@ -22,7 +22,7 @@ namespace DisastersTests
 
         private static void Plans(Action<string, bool, string> check)
         {
-            int[] counts = { 24, 42, 60 }, players = { 14, 24, 34 }, towns = { 6, 10, 14 };
+            int[] counts = { 72, 126, 180 }, players = { 14, 24, 34 }, towns = { 6, 10, 14 };
             int wrongCount = 0, wrongAims = 0, wrongTimes = 0, wrongFirst = 0;
             double closest = 99;
             var chimneys = new int[GooPlan.Chimneys.Length];
@@ -33,9 +33,10 @@ namespace DisastersTests
                     var plan = new GooPlan(seed, size);
                     var b = plan.Blobs;
                     if (b.Count != counts[(int)size]) wrongCount++;
-                    if (b.Count(x => x.Aim == GooAim.Player) != players[(int)size] || b.Count(x => x.Aim == GooAim.Town) != towns[(int)size]) wrongAims++;
+                    if (b.Count(x => x.Kind == PoolRules.Leader && x.Aim == GooAim.Player) != players[(int)size]
+                        || b.Count(x => x.Kind == PoolRules.Leader && x.Aim == GooAim.Town) != towns[(int)size]) wrongAims++;
                     for (int i = 0; i < b.Count; i++)
-                        if (b[i].Launch < 40 || b[i].Launch > 121 || i > 0 && b[i].Launch < b[i - 1].Launch) wrongTimes++;
+                        if (b[i].Launch < 40 || b[i].Launch > (b[i].Kind == PoolRules.Leader ? 121 : 121.4) || i > 0 && b[i].Launch < b[i - 1].Launch) wrongTimes++;
                     for (int i = 0; i < plan.Bursts.Count; i++)
                     {
                         if (i > 0) closest = Math.Min(closest, plan.Bursts[i].Time - plan.Bursts[i - 1].Time);
@@ -44,16 +45,16 @@ namespace DisastersTests
                         bursts++;
                     }
                 }
-            check("N1 goo plan: 24, 42, 60 blobs", wrongCount == 0, $"{wrongCount} wrong");
+            check("N1 goo plan: 72, 126, 180 blobs", wrongCount == 0, $"{wrongCount} wrong");
             check("N1 goo plan: aims as planned", wrongAims == 0, $"{wrongAims} wrong");
-            check("N1 goo plan: launches in order and 40 to 121 s", wrongTimes == 0, $"{wrongTimes} wrong");
+            check("N1 goo plan: launches in order and 40 to 121 s, followers 0.4 s more", wrongTimes == 0, $"{wrongTimes} wrong");
             check("N1 goo plan: no two bursts closer than 0.8 s", closest >= 0.8 - 1e-9, $"closest {closest:F4}");
             check("N1 goo plan: the first three bursts at most 2 blobs", wrongFirst == 0, $"{wrongFirst} wrong");
             var off = GooPlan.Chimneys.Select((c, i) => Math.Abs(chimneys[i] / (double)bursts - c.Share)).Max();
             check("N1 goo plan: chimneys by their share", off <= 0.03, $"worst {off:F3}");
 
             double near = Enumerable.Range(1, 500).Average(seed => new GooPlan((uint)seed, GooSize.Normal).Blobs
-                .Count(b => b.Aim == GooAim.Player && Math.Sqrt(b.OffX * b.OffX + b.OffZ * b.OffZ) < 8));
+                .Count(b => b.Kind == PoolRules.Leader && b.Aim == GooAim.Player && Math.Sqrt(b.OffX * b.OffX + b.OffZ * b.OffZ) < 8));
             check("N1 goo plan: 5 to 7 of the players' blobs within 8 m", near >= 5 && near <= 7, $"{near:F2}");
 
             var flat = Calm();

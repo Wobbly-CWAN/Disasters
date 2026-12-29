@@ -20,6 +20,10 @@ namespace Disasters.Goo
         internal double OffX, OffZ;
         internal double Size;
         internal bool Deep;
+        /// <summary>The <see cref="Index"/> of the leader it flies with, its own for a leader.</summary>
+        internal int Leader;
+        /// <summary><see cref="PoolRules.Leader"/>, <see cref="PoolRules.Near"/> or <see cref="PoolRules.Stray"/>.</summary>
+        internal byte Kind;
     }
 
     internal struct GooCough
@@ -39,11 +43,13 @@ namespace Disasters.Goo
     /// <summary>Everything a goo leak does, from its seed. No Unity types.</summary>
     internal sealed class GooPlan
     {
+        /// <summary>A near follower and a stray fly with every blob (plan-goo-7a 3). Off only in tests.</summary>
+        internal static bool Followers = true;
         internal static bool Deadly = false, Money = false, GreenSea = true;
         /// <summary>Cars slide on goo.</summary>
         internal static bool Slick = true;
         /// <summary>The puddles' numbers (plan-goo-23 1.1): not const, so the self-test can set them.</summary>
-        internal static double PuddleCap = 48, LooksCap = 16, HighMost = 2.2, OffPlane = 1.2, SlipSpeed = 3, SlipGap = 5, SlipPush = 7,
+        internal static double PuddleCap = 256, LooksCap = 16, HighMost = 2.2, OffPlane = 1.2, SlipSpeed = 3, SlipGap = 5, SlipPush = 7,
             SlipUp = 1.5, TintGap = 1, CarGreen = 90, CarSlick = 6, CarGap = 20, CarStep = 8, CarTrail = 40, CarSplats = 16,
             CarWeight = 0.25, CarCap = 8, SlickCarry = 0.8, SlickWobble = 1.4, SlickHz = 0.9, SlickLeast = 3, DryTakes = 900;
         /// <summary>The clean-up's numbers (plan-goo-23 2.1 and 2.3).</summary>
@@ -200,6 +206,7 @@ namespace Disasters.Goo
             _blobs.Sort((a, b) => a.Launch.CompareTo(b.Launch));
 
             Aim(new Rng(seed ^ 0x5f33u), (int)size);
+            if (Followers) Follow(new Rng(seed ^ 0x7d55u));
 
             var cough = new Rng(seed ^ 0x6a41u);
             double choke = _bursts[0].Time - GooSoundRules.Hush;
@@ -237,7 +244,7 @@ namespace Disasters.Goo
             for (int i = 0; i < _blobs.Count; i++)
             {
                 var blob = _blobs[i];
-                blob.Index = i;
+                blob.Index = blob.Leader = i;
                 blob.Aim = aims[i];
                 double pick = rng.Next01() * all;
                 int site = 0;
@@ -250,6 +257,33 @@ namespace Disasters.Goo
                 blob.OffZ = r * Math.Sin(a);
                 _blobs[i] = blob;
             }
+        }
+
+        // Two more with every leader, from their own stream so that the leaders stay as they were: one that lands so close
+        // that the two melt into one sheet, and one far from where the leader was aimed.
+        private void Follow(Rng rng)
+        {
+            int leaders = _blobs.Count;
+            for (int i = 0; i < leaders; i++)
+            {
+                var leader = _blobs[i];
+                for (byte kind = PoolRules.Near; kind <= PoolRules.Stray; kind++)
+                {
+                    var blob = leader;
+                    blob.Index = _blobs.Count;
+                    blob.Kind = kind;
+                    blob.Deep = false;
+                    blob.Launch = leader.Launch + rng.Range(0.15, 0.4);
+                    blob.Size = rng.Range(2.0, 2.6);
+                    bool near = kind == PoolRules.Near;
+                    double d = near ? rng.Range(0.7, 1.1) * (PoolRules.Wide(leader.Size) + PoolRules.Wide(blob.Size)) : rng.Range(60, 140);
+                    double a = rng.Range(0, 2 * Math.PI);
+                    blob.OffX = (near ? leader.OffX : 0) + d * Math.Cos(a);
+                    blob.OffZ = (near ? leader.OffZ : 0) + d * Math.Sin(a);
+                    _blobs.Add(blob);
+                }
+            }
+            _blobs.Sort((a, b) => a.Launch != b.Launch ? a.Launch.CompareTo(b.Launch) : a.Index.CompareTo(b.Index));
         }
 
         // How far off a player's blob is aimed: a quarter within 8 m, one in nine within 4 m or so.

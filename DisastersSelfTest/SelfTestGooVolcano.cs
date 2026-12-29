@@ -286,7 +286,7 @@ namespace DisastersSelfTest
         {
             for (uint seed = 1234; seed < 1334; seed++)
             {
-                int near = new GooPlan(seed, GooSize.Normal).Blobs.Count(b => b.Aim == GooAim.Player && b.OffX * b.OffX + b.OffZ * b.OffZ < 64);
+                int near = new GooPlan(seed, GooSize.Normal).Blobs.Count(b => b.Kind == PoolRules.Leader && b.Aim == GooAim.Player && b.OffX * b.OffX + b.OffZ * b.OffZ < 64);
                 if (near < 4) continue;
                 Info($"DATA goo seed {seed}: {near} player blobs within 8 m");
                 return seed;

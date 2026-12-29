@@ -17,10 +17,10 @@ namespace Disasters.Goo
         private static float _pick, _puffs;
         private static bool _waterBroken;
         private static readonly HashSet<uint> Gone = new HashSet<uint>();
-        private static readonly bool[] Parked = new bool[128];
-        private static readonly double[] Far = new double[128];
-        private static readonly Puddle[] Open = new Puddle[128];
-        private static readonly double[] Crewed = new double[128];
+        private static readonly bool[] Parked = new bool[256];
+        private static readonly double[] Far = new double[256];
+        private static readonly Puddle[] Open = new Puddle[256];
+        private static readonly double[] Crewed = new double[256];
 
         internal static void Begin()
         {
