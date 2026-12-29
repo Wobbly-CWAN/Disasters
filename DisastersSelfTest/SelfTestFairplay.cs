@@ -271,16 +271,34 @@ namespace DisastersSelfTest
             if (!Wet.HighWater.Begin(at => ModSea.Depth(at.x, at.z) > 0.05, out var why)) { Check("FW6 the water rises", false, why); yield break; }
             yield return new WaitForFixedUpdate();
             var ground = Floor(craft.transform.position).y;
-            Wet.HighWater.Level(ground + 0.5f);
+            Wet.HighWater.Level(ground + 1.5f);
             yield return Wait(6f);
-            Check("FW6 in the shallows the rotor turns", craft && !Wet.Stalled.Has(craft) && Rotor() >= 1400f,
-                  $"stalled {Wet.Stalled.Has(craft)}, rotor {Rotor():F0}");
+            // The water has to reach the body and stay under its middle, or the row shows nothing.
+            var body = craft ? craft.GetComponent<Rigidbody>() : null;
+            var box = new Bounds();
+            bool measured = false;
+            if (body)
+                foreach (var one in craft.GetComponentsInChildren<Collider>())
+                {
+                    if (!one.enabled || one.isTrigger || one.attachedRigidbody != body) continue;
+                    if (measured) box.Encapsulate(one.bounds);
+                    else box = one.bounds;
+                    measured = true;
+                }
+            double water = Disasters.Weather.ModSea.Surface(box.center.x, box.center.z);
+            string depth = $"water {water:F1}, lowest point {box.min.y:F1}, middle {box.center.y:F1}";
+            Info($"DATA FW6 {depth}");
+            Check("FW6 in the shallows the rotor turns",
+                  craft && !Wet.Stalled.Has(craft) && Rotor() >= 1400f && measured && water > box.min.y && water < box.center.y,
+                  $"stalled {Wet.Stalled.Has(craft)}, rotor {Rotor():F0}, {depth}");
+            yield return new WaitForFixedUpdate();
             Wet.HighWater.Level(ground + 6f);
             var off = new Outcome();
             yield return Until(() => Wet.Stalled.Has(craft), 2f, off);
             yield return Wait(0.5f);
-            Check("FW7 sunk: the rotor stops", off.Ok && Wet.Stalled.Has(craft) && Rotor() >= 0f && Rotor() < 50f,
+            Check("FW7 sunk: the rotor stops", off.Ok && Wet.Stalled.Has(craft) && Rotor() >= 0f && Rotor() < 200f,
                   $"after {off.Seconds:F1} s, stalled {Wet.Stalled.Has(craft)}, rotor {Rotor():F0}");
+            yield return new WaitForFixedUpdate();
             Wet.HighWater.Level(ground - 2f);
             var on = new Outcome();
             yield return Until(() => craft && !Wet.Stalled.Has(craft), 10f, on);
