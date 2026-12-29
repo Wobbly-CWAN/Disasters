@@ -12,16 +12,17 @@ namespace Disasters.Goo
     /// <see cref="Puffs"/>. Drawn only, every PC by itself; broken once, it stops and the leak goes on.</summary>
     internal static class GooErupt
     {
-        private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3;
-        private const int Capacity = 4096, Cameras = 8, Side = 64;
+        private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3, Core = 4, Kinds = 5;
+        private const int Capacity = 5120, Cameras = 8, Side = 64;
         private const int MessEvery = 1;
         private const float MessReach = 150f;
         private const float Gravity = 19.62f, Ground = 71f, Roof = 115.3f, BitLife = 12f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
-        private static readonly int[] Caps = { 2000, 1000, 700, 640 };
+        private static readonly int[] Caps = { 2000, 1000, 700, 640, 120 };
         private static readonly Color GobGreen = new Color(0.50f, 1f, 0.32f), MistGreen = new Color(0.45f, 0.95f, 0.30f),
             SmokeDark = new Color(0.04f, 0.20f, 0.05f), SmokeMid = new Color(0.10f, 0.40f, 0.08f),
-            SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f);
+            SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f),
+            CoreHot = new Color(0.85f, 0.98f, 0.25f), CoreCool = new Color(0.40f, 0.85f, 0.14f);
 
         private struct Bit
         {
@@ -31,9 +32,9 @@ namespace Disasters.Goo
         }
 
         private static readonly Bit[] Bits = new Bit[Capacity];
-        private static readonly int[] Live = new int[4];
+        private static readonly int[] Live = new int[Kinds];
         /// <summary>What is left over of each chimney's and kind's count from frame to frame.</summary>
-        private static readonly double[] Owed = new double[6 * 4];
+        private static readonly double[] Owed = new double[6 * Kinds];
         private static readonly double[] Powers = new double[6];
         private static readonly Vector3[] Eyes = new Vector3[Cameras];
         private static readonly Dictionary<int, float> LastJolt = new Dictionary<int, float>();
@@ -47,7 +48,7 @@ namespace Disasters.Goo
         private static Rng _rng;
         private static double _governor = 1, _frameSum, _frameSeconds, _msSum;
         private static Transform _holder;
-        private static Puffs _gobs, _strings, _mists, _billows;
+        private static Puffs _gobs, _strings, _mists, _billows, _cores;
         private static Texture2D _picture;
         private static Material _gobLook;
         private static bool _broken, _joltBroken;
@@ -124,7 +125,8 @@ namespace Disasters.Goo
                 _strings?.Flush();
                 _mists?.Flush();
                 _billows.Flush();
-                int shown = (_gobs?.Shown ?? 0) + (_strings?.Shown ?? 0) + (_mists?.Shown ?? 0) + _billows.Shown;
+                _cores?.Flush();
+                int shown = (_gobs?.Shown ?? 0) + (_strings?.Shown ?? 0) + (_mists?.Shown ?? 0) + _billows.Shown + (_cores?.Shown ?? 0);
                 MostDrawn = Math.Max(MostDrawn, shown);
                 return shown;
             }
@@ -148,6 +150,7 @@ namespace Disasters.Goo
                 _strings?.Hide();
                 _mists?.Hide();
                 _billows?.Hide();
+                _cores?.Hide();
             }
             catch (Exception again) { Plugin.Write.LogWarning("its puffs stay: " + again.Message); }
         }
@@ -168,6 +171,10 @@ namespace Disasters.Goo
             }
             _mists = new Puffs(_holder, "goo mist", soft, Caps[Mist]);
             _billows = new Puffs(_holder, "goo billows", soft, Caps[Smoke] * 2);
+            _cores = new Puffs(_holder, "goo core", soft, Caps[Core]);
+            // Drawn over the billows, so it reads as a glow through the smoke. Without it, in whatever order Unity picks.
+            try { Puffs.Set(_cores.System.GetComponent<ParticleSystemRenderer>(), "sortingFudge", -60f); }
+            catch (Exception e) { Plugin.Write.LogWarning("the goo's core may hide behind its smoke: " + e.Message); }
         }
 
         // As the soft dust is made: the cloud material with our picture on it.
@@ -364,12 +371,22 @@ namespace Disasters.Goo
                     bit.Size = (float)((calm < 1 ? 0.6 : 1) * (1 + 0.25 * (1 - Math.Min(1, amount))));
                     Keep(bit);
                 }
+                if (_lean) continue;
+                for (int n = Due(c, Core, EruptRules.CoreRate(plan, kind, age, stoppedAt, power) * amount * dt); n > 0 && Live[Core] < Caps[Core]; n--)
+                {
+                    var bit = New(c, Core, kind, mouth);
+                    bit.Speed = new Vector3(0f, (float)(20 + 8 * power), 0f);
+                    bit.Turn = Range(0, 360);
+                    bit.Life = 6f;
+                    bit.Size = 1f;
+                    Keep(bit);
+                }
             }
         }
 
         private static int Due(int chimney, int kind, double count)
         {
-            int slot = chimney * 4 + kind;
+            int slot = chimney * Kinds + kind;
             double owed = Owed[slot] + count;
             int n = (int)owed;
             Owed[slot] = owed - n;
@@ -464,7 +481,10 @@ namespace Disasters.Goo
                     else
                     {
                         int kind = (int)ChimneyShape.KindOf(bit.Chimney);
-                        float last = (float)EruptRules.RiseLast[kind], rise = last + (bit.Speed.y - last) * Mathf.Exp(-bit.Age / 4f);
+                        // The core shoots up faster and slows sooner.
+                        bool core = bit.Kind == Core;
+                        float last = core ? 8f : (float)EruptRules.RiseLast[kind];
+                        float rise = last + (bit.Speed.y - last) * Mathf.Exp(-bit.Age / (core ? 3f : 4f));
                         bit.Speed.x += (smokeWind.x - bit.Speed.x) * ease;
                         bit.Speed.z += (smokeWind.z - bit.Speed.z) * ease;
                         bit.At.x += bit.Speed.x * dt;
@@ -490,6 +510,11 @@ namespace Disasters.Goo
                 Billow(bit, left, night);
                 return;
             }
+            if (bit.Kind == Core)
+            {
+                Glow(bit, left);
+                return;
+            }
             float d = Near(bit.At), close = (float)LifeCurve.S(8, 25, d);
             if (bit.Kind == Mist)
             {
@@ -512,6 +537,7 @@ namespace Disasters.Goo
             int kind = (int)ChimneyShape.KindOf(bit.Chimney);
             float share = bit.Age / bit.Life;
             float first = (float)EruptRules.SmokeFirst[kind], last = (float)EruptRules.SmokeLast[kind];
+            if (_lean) last *= 0.75f;
             float size = bit.Size * (first + (last - first) * Mathf.Pow(share, 0.7f));
             var at = bit.At + new Vector3(Mathf.Sin(bit.Age * 0.9f + bit.Turn), 0f, Mathf.Cos(bit.Age * 0.7f + bit.Turn * 2f)) * (size * 0.25f);
             float alpha = 0.9f * Mathf.Min(1f, bit.Age / 0.5f) * (1f - (float)LifeCurve.S(0.65, 1, share));
@@ -527,6 +553,18 @@ namespace Disasters.Goo
             float turn = bit.Turn + bit.Age * 6f;
             _billows.Add(at, size, alpha, colour * 0.72f, turn);
             _billows.Add(at + Vector3.up * (0.16f * size), size * 0.78f, alpha, colour, turn);
+        }
+
+        // The column's yellow-green heart, one puff: never dimmed, so it glows at night.
+        private static void Glow(in Bit bit, float left)
+        {
+            int kind = (int)ChimneyShape.KindOf(bit.Chimney);
+            float share = bit.Age / bit.Life;
+            float first = (float)EruptRules.CoreFirst[kind], last = (float)EruptRules.CoreLast[kind];
+            float size = bit.Size * (first + (last - first) * share);
+            float alpha = 0.75f * Mathf.Min(1f, bit.Age / 0.3f) * (1f - (float)LifeCurve.S(0.5, 1, share));
+            alpha *= (float)LifeCurve.S(0.3, 0.9, Near(bit.At) / size) * left;
+            _cores.Add(bit.At, size * left, alpha, Color.Lerp(CoreHot, CoreCool, share), bit.Turn + bit.Age * 6f);
         }
 
         // ------------------------------------------------------------------ the shake
@@ -565,7 +603,7 @@ namespace Disasters.Goo
             LastJolt.Clear();
             ForgetJets();
             // The puffs' systems go with the holder.
-            _gobs = _strings = _mists = _billows = null;
+            _gobs = _strings = _mists = _billows = _cores = null;
             if (_gobLook) Object.Destroy(_gobLook);
             if (_picture) Object.Destroy(_picture);
             _gobLook = null;

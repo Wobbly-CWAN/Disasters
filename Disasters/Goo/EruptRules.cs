@@ -10,7 +10,7 @@ namespace Disasters.Goo
             SmokeBase = { 2.8, 1.8, 1.2 }, SmokeExtra = { 6, 3, 2 }, Disc = { 13, 2.2, 1.1 }, GobSlow = { 38, 40, 30 },
             GobFast = { 62, 62, 48 }, GobCone = { 24, 10, 12 }, GobSmall = { 2.5, 1.4, 1.0 }, GobLarge = { 7, 3.5, 2.5 },
             SmokeFirst = { 34, 10, 6 }, SmokeLast = { 125, 40, 24 }, Rise = { 14, 12, 9 }, RiseMore = { 10, 8, 6 }, RiseLast = { 6, 5, 4 },
-            SmokeLife = { 34, 26, 20 };
+            SmokeLife = { 34, 26, 20 }, CoreBase = { 3, 1, 0 }, CoreExtra = { 5, 2, 0 }, CoreFirst = { 14, 5, 0 }, CoreLast = { 44, 14, 0 };
 
         private const double BlowPower = 1.4, BlowHold = 2.5, Dribble = 0.06, Sympathy = 0.35;
 
@@ -133,6 +133,10 @@ namespace Disasters.Goo
         /// <summary>Smoke a second from a chimney, before the amount: only wisps get out while it is clogged.</summary>
         internal static double SmokeRate(GooPlan plan, int kind, double age, double stoppedAt, double power) =>
             plan.Smoke(age, stoppedAt) * Calm(plan, age) * (SmokeBase[kind] + SmokeExtra[kind] * power);
+
+        /// <summary>Puffs of the glowing core a second, before the amount: none while the chimney is clogged.</summary>
+        internal static double CoreRate(GooPlan plan, int kind, double age, double stoppedAt, double power) =>
+            Calm(plan, age) < 1 ? 0 : plan.Smoke(age, stoppedAt) * (CoreBase[kind] + CoreExtra[kind] * power);
 
         /// <summary>0.35 before the leak's first burst, 1 after.</summary>
         internal static double Calm(GooPlan plan, double age) => plan.Bursts.Count == 0 || age < plan.Bursts[0].Time ? 0.35 : 1;
