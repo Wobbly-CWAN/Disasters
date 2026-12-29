@@ -97,6 +97,8 @@ namespace DisastersSelfTest
             all.Add("goo", (GooSection, 900f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
             all.Add("goo23", (Goo23Section, 900f));
+            // The plant's fire engines and workers (plan-goo-trucks), about 3 minutes.
+            all.Add("gootrucks", (GooTrucksSection, 400f));
 #endif
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();
@@ -116,6 +118,10 @@ namespace DisastersSelfTest
             {
                 var part = all[name];
                 float began = Time.realtimeSinceStartup;
+#if !NET6_0_OR_GREATER
+                // The other goo parts run without the trucks: they would stand on their road and add mops.
+                Disasters.Goo.GooTrucks.Off = name != "gootrucks" && name.StartsWith("goo");
+#endif
                 Info($"DATA round {name} start at {DateTime.Now:HH:mm:ss}, {began:F0} s");
                 yield return Guard(name, part.Run(), part.Limit);
                 Info($"DATA round {name} end at {DateTime.Now:HH:mm:ss}, {Time.realtimeSinceStartup - began:F0} s long");
