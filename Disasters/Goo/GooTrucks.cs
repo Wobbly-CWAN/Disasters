@@ -32,7 +32,7 @@ namespace Disasters.Goo
         private static int _wantPlant, _wantTown, _townPlaced, _tries, _leak, _world;
         private static float _nextPlant, _nextTown, _nextTidy;
         private static RoadSpot.Search _search;
-        private static bool _searchPlant, _broken, _headline;
+        private static bool _searchPlant, _broken, _headline, _toldNoRoom;
         private static Vector3 _anchor, _firstAnchor;
 
         // For the self-test.
@@ -69,7 +69,7 @@ namespace Disasters.Goo
                 _search = null;
                 _wantTown = 0;
                 _nextPlant = 0f;
-                _headline = false;
+                _headline = _toldNoRoom = false;
                 int have = Coming.Count;
                 for (int i = 0; i < Count; i++)
                     if (Trucks[i].Plant) have++;
@@ -133,7 +133,18 @@ namespace Disasters.Goo
             var search = _search;
             _search = null;
             if (found == true) Spawn(at, turn, _searchPlant);
-            else if (_searchPlant) _nextPlant = Time.time + 10f;
+            else if (_searchPlant)
+            {
+                if (!_toldNoRoom)
+                    Plugin.Write.LogInfo($"goo truck: no place at the plant with {search.CrewRoom:F1} m for the crew beside it; refused by {RoadSpot.Why(search)}");
+                // Two come: the second does without the room if need be.
+                if (search.CrewRoom > 0f) _search = Plant(0f);
+                else
+                {
+                    _toldNoRoom = true;
+                    _nextPlant = Time.time + 10f;
+                }
+            }
             else if (search.Road) _search = Town(false);
             else
             {
@@ -150,11 +161,7 @@ namespace Disasters.Goo
                 _nextPlant = now + 2f;
                 if (!Puddles.Ground(Forecourt)) return;
                 _searchPlant = true;
-                _search = new RoadSpot.Search
-                {
-                    Near = Forecourt, Least = 0f, Most = 50f, Road = false, Headings = new[] { 0f, 45f, 315f, 90f },
-                    Allowed = AtPlant, CrewRoom = 3.6f,
-                };
+                _search = Plant(3.6f);
             }
             else if (_wantTown > 0 && now >= _nextTown && GooEvent.Cleaning)
             {
@@ -164,6 +171,12 @@ namespace Disasters.Goo
                 _search = Town(true);
             }
         }
+
+        private static RoadSpot.Search Plant(float crewRoom) => new RoadSpot.Search
+        {
+            Near = Forecourt, Least = 0f, Most = 50f, Road = false, Headings = new[] { 0f, 45f, 315f, 90f },
+            Allowed = AtPlant, CrewRoom = crewRoom,
+        };
 
         private static RoadSpot.Search Town(bool road) => new RoadSpot.Search
         {
@@ -359,7 +372,7 @@ namespace Disasters.Goo
             _search = null;
             _wantPlant = _wantTown = _townPlaced = _tries = 0;
             _nextPlant = _nextTown = _nextTidy = 0f;
-            _broken = _headline = false;
+            _broken = _headline = _toldNoRoom = false;
             TruckPaint.Forget();
             GooCrew.Forget();
         }

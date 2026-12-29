@@ -15,6 +15,8 @@ namespace Disasters.Goo
             internal float CrewRoom;
             internal Func<Vector3, bool> Allowed;
             internal float[] Headings;
+            /// <summary>How many candidates each test refused, in the order of <see cref="Tests"/>.</summary>
+            internal readonly int[] Refused = new int[7];
             private int _ring, _angle, _heading;
 
             /// <summary>The next candidate, or false when all have been tried.</summary>
@@ -42,6 +44,16 @@ namespace Disasters.Goo
             }
         }
 
+        private static readonly string[] Tests = { "ground", "road", "place", "corners", "overhead", "room", "water" };
+
+        /// <summary>For the log: how many candidates each test refused.</summary>
+        internal static string Why(Search s)
+        {
+            var said = new string[Tests.Length];
+            for (int i = 0; i < said.Length; i++) said[i] = Tests[i] + " " + s.Refused[i];
+            return string.Join(", ", said);
+        }
+
         /// <summary>True: found. False: there is none. Null: call again.</summary>
         internal static bool? Step(Search s, int checks, out Vector3 at, out Quaternion turn)
         {
@@ -53,14 +65,19 @@ namespace Disasters.Goo
                     turn = default;
                     return false;
                 }
-                if (!Fits(c, heading, s.Road, s.CrewRoom, s.Allowed, out var ground)) continue;
+                int no = Fits(c, heading, s.Road, s.CrewRoom, s.Allowed, out var ground);
+                if (no >= 0)
+                {
+                    s.Refused[no]++;
+                    continue;
+                }
                 turn = Quaternion.Euler(0f, heading, 0f);
                 if (s.Road)
                 {
                     var right = turn * Vector3.right;
                     var from = ground;
-                    int slide = TruckRules.Kerb(k => Fits(from + right * k, heading, true, s.CrewRoom, s.Allowed, out _), 5);
-                    if (slide != 0 && Fits(from + right * slide, heading, true, s.CrewRoom, s.Allowed, out var kerb)) ground = kerb;
+                    int slide = TruckRules.Kerb(k => Fits(from + right * k, heading, true, s.CrewRoom, s.Allowed, out _) < 0, 5);
+                    if (slide != 0 && Fits(from + right * slide, heading, true, s.CrewRoom, s.Allowed, out var kerb) < 0) ground = kerb;
                 }
                 at = ground;
                 return true;
@@ -70,27 +87,27 @@ namespace Disasters.Goo
             return null;
         }
 
-        // Cheapest first.
-        private static bool Fits(Vector3 c, float heading, bool road, float crewRoom, Func<Vector3, bool> allowed, out Vector3 ground)
+        // Cheapest first. -1: it fits; else the test that refused it.
+        private static int Fits(Vector3 c, float heading, bool road, float crewRoom, Func<Vector3, bool> allowed, out Vector3 ground)
         {
             ground = default;
-            if (!Puddles.Ground(c) || !Down(c, out var hit) || hit.normal.y <= 0.98f) return false;
+            if (!Puddles.Ground(c) || !Down(c, out var hit) || hit.normal.y <= 0.98f) return 0;
             ground = hit.point;
             int roads = road ? LayerMask.NameToLayer("Road") : -1;
-            if (road && hit.collider.gameObject.layer != roads) return false;
-            if (!allowed(ground)) return false;
+            if (road && hit.collider.gameObject.layer != roads) return 1;
+            if (!allowed(ground)) return 2;
             var turn = Quaternion.Euler(0f, heading, 0f);
             Vector3 forward = turn * Vector3.forward, right = turn * Vector3.right;
             for (int i = 0; i < 4; i++)
             {
                 var corner = ground + (i < 2 ? forward * (i == 0 ? 4.2f : -4.2f) : right * (i == 2 ? 1.3f : -1.3f));
                 if (!Down(corner, out var there) || there.normal.y <= 0.98f || Mathf.Abs(there.point.y - ground.y) > 0.25f
-                    || road && there.collider.gameObject.layer != roads) return false;
+                    || road && there.collider.gameObject.layer != roads) return 3;
             }
-            if (Physics.Raycast(ground + Vector3.up * 3.5f, Vector3.up, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
+            if (Physics.Raycast(ground + Vector3.up * 3.5f, Vector3.up, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) return 4;
             var half = new Vector3((float)TruckRules.TruckWide / 2f + crewRoom, 1.5f, (float)TruckRules.TruckLong / 2f);
-            if (Physics.CheckBox(ground + Vector3.up * 1.9f, half, turn, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
-            return Weather.ModSea.Water(ground.x, ground.z) <= 0.05;
+            if (Physics.CheckBox(ground + Vector3.up * 1.9f, half, turn, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return 5;
+            return Weather.ModSea.Water(ground.x, ground.z) <= 0.05 ? -1 : 6;
         }
 
         private static bool Down(Vector3 at, out RaycastHit hit) =>
