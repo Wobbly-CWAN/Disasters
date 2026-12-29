@@ -1,5 +1,6 @@
-// Part "goosplats": real splats on a road, a kerb, a wall, a roof edge and a parked car by the fire station, for pictures
-// (scratch/disasters/nuclear/brief-splats-early.md). Test only, never in the mod.
+// Part "goosplats": real splats on a road, a wall and a slope by the fire station, for pictures: wide by day and night,
+// the two looks, the wall and the slope (scratch/disasters/nuclear/brief-splats-early.md; kerbs and puddles are goo23's).
+// Also the places and camera helpers that "goo" and "goo23" share. Test only, never in the mod.
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -98,6 +99,116 @@ namespace DisastersSelfTest
             yield return PinnedShot(name);
         }
 
+        private static bool GooSlope(Vector3 near, out RaycastHit slope)
+        {
+            for (int a = 0; a < 360; a += 15)
+                for (float r = 6f; r <= 200f; r += 3f)
+                    if (GooDown(near + Quaternion.Euler(0f, a, 0f) * Vector3.forward * r + Vector3.up * 8f, out slope)
+                        && slope.normal.y > 0.8f && slope.normal.y < 0.95f) return true;
+            slope = default;
+            return false;
+        }
+
+        // The places by the fire station, found once and used by each part that goes there.
+        private sealed class GooGround
+        {
+            internal Vector3 Road, Way, Side, Foot, Out, Face, Kerb;
+            internal float Length;
+            internal bool Kerbed, Walled, Sloped;
+            internal RaycastHit Slope;
+        }
+
+        private GooGround _gooGround;
+
+        private IEnumerator GooGroundReady()
+        {
+            yield return Teleport(GooFire);
+            if (_gooGround != null) yield break;
+            var g = new GooGround();
+            foreach (float length in new[] { 70f, 45f, 30f })
+                if (GooFindStrip(GooFire, length, out g.Road, out g.Way)) { g.Length = length; break; }
+            if (g.Length == 0f)
+            {
+                g.Road = OnGround(GooFire);
+                g.Way = Vector3.forward;
+            }
+            g.Side = Vector3.Cross(Vector3.up, g.Way).normalized;
+            g.Kerbed = GooKerb(g.Road, g.Way, out g.Kerb);
+            g.Walled = GooHouse(g.Road + g.Way * 10f, out g.Foot, out g.Out);
+            g.Face = g.Walled ? Vector3.Cross(Vector3.up, g.Out).normalized : Vector3.right;
+            g.Sloped = GooSlope(g.Road, out g.Slope);
+            _gooGround = g;
+            Info($"DATA goo places: road of {g.Length:F0} m at {g.Road} heading {GooHeading(g.Way):F0}, kerb {(g.Kerbed ? g.Kerb.ToString() : "none")}, " +
+                 $"wall {(g.Walled ? g.Foot.ToString() : "none")}, slope {(g.Sloped ? g.Slope.point.ToString() : "none")}");
+        }
+
+        // GooFindRoad with the strip's 30 m replaced by a length.
+        private static bool GooFindStrip(Vector3 near, float length, out Vector3 start, out Vector3 way)
+        {
+            for (float r = 0f; r <= 220f; r += 10f)
+                for (int a = 0; a < 360; a += 30)
+                {
+                    var centre = near + Quaternion.Euler(0f, a, 0f) * Vector3.forward * r;
+                    for (int h = 0; h < 360; h += 45)
+                    {
+                        way = Quaternion.Euler(0f, h, 0f) * Vector3.forward;
+                        float last = float.NaN;
+                        bool good = true;
+                        for (float d = 0f; d <= length && good; d += 3f)
+                        {
+                            var at = centre + way * d;
+                            if (!Disasters.Ground.Terrain(at.x, at.z, out var ground) ||
+                                !Physics.Raycast(new Vector3(at.x, (float)ground + 40f, at.z), Vector3.down, out var hit, 45f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                            { good = false; break; }
+                            good = hit.normal.y > 0.99f && hit.point.y - ground < 2.0 && (float.IsNaN(last) || Mathf.Abs(hit.point.y - last) < 0.3f)
+                                   && !Physics.CheckBox(hit.point + Vector3.up * 1.6f, new Vector3(1.8f, 1.2f, 1.8f), Quaternion.identity,
+                                                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                            last = hit.point.y;
+                            if (d == 0f) centre.y = hit.point.y;
+                        }
+                        if (good) { start = centre; return true; }
+                    }
+                    if (r == 0f) break;
+                }
+            start = default;
+            way = default;
+            return false;
+        }
+
+        // Out in the open and with nothing between it and each target; the player and the thing shown don't count.
+        private static bool GooSees(Vector3 eye, Transform shown, Vector3[] targets)
+        {
+            if (Disasters.Ground.Terrain(eye.x, eye.z, out var ground) && eye.y < ground + 0.3) return false;
+            bool In(Collider c) => c.GetComponentInParent<PlayerCharacter>() || shown && c.transform.IsChildOf(shown);
+            foreach (var c in Physics.OverlapSphere(eye, 0.6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (!In(c)) return false;
+            foreach (var target in targets)
+            {
+                var to = target - eye;
+                foreach (var hit in Physics.RaycastAll(eye, to.normalized, Mathf.Max(0f, to.magnitude - 0.3f), Physics.DefaultRaycastLayers,
+                                                       QueryTriggerInteraction.Ignore))
+                    if (!In(hit.collider)) return false;
+            }
+            return true;
+        }
+
+        // A camera place with a clear line to the targets: where asked, else turned round them, else higher.
+        private Vector3 GooEye(Vector3 wanted, Transform shown, params Vector3[] targets)
+        {
+            var middle = Vector3.zero;
+            foreach (var target in targets) middle += target / targets.Length;
+            foreach (float lift in new[] { 0f, 2f, 5f })
+                foreach (float turn in new[] { 0f, 30f, -30f, 60f, -60f, 90f, -90f, 135f, -135f, 180f })
+                {
+                    var eye = middle + Quaternion.Euler(0f, turn, 0f) * (wanted - middle) + Vector3.up * lift;
+                    if (!GooSees(eye, shown, targets)) continue;
+                    if (turn != 0f || lift != 0f) Info($"DATA goo eye for {middle} turned {turn:F0} deg, {lift:F0} m up");
+                    return eye;
+                }
+            Info($"DATA goo eye for {middle}: NO clear place, {wanted} used");
+            return wanted;
+        }
+
         private IEnumerator GooSplatsSection()
         {
             var ready = new Outcome();
@@ -112,100 +223,68 @@ namespace DisastersSelfTest
             {
                 w.Set(w.Calm, 3000f);
                 yield return SetTimeAndWait(DayTime);
-                yield return Teleport(GooFire);
-                if (!GooFindRoad(GooFire, out var road, out var way))
-                {
-                    road = OnGround(GooFire);
-                    way = Vector3.forward;
-                    Info("DATA goosplats road not found");
-                }
-                var side = Vector3.Cross(Vector3.up, way).normalized;
+                yield return GooGroundReady();
+                var g = _gooGround;
+                Vector3 road = g.Road, way = g.Way, side = g.Side, foot = g.Foot, normal = g.Out, face = g.Face;
+                bool walled = g.Walled;
                 GooPlace(road + way * 9f + side * 3f + Vector3.up * 1.2f, GooHeading(way));
                 yield return Wait(8f);
 
                 GooView.Begin(new GooPlan(1234, GooSize.Small));
                 drawing = StartCoroutine(GooDrawing());
 
-                // Four on the road and one on a kerb, different sizes and seeds.
+                // Four on the road, different sizes and seeds.
                 float[] along = { 3f, 6.5f, 12f, 17f }, across = { -0.5f, 0.8f, -0.8f, 1.2f }, radius = { 0.8f, 1.2f, 1.6f, 2.2f };
+                var laid = new List<Vector3>();
                 for (int i = 0; i < along.Length; i++)
                     if (GooDown(road + way * along[i] + side * across[i] + Vector3.up * 4f, out var on))
+                    {
+                        laid.Add(on.point + Vector3.up * 0.3f);
                         yield return GooLay($"road {i + 1}", on.point, on.normal, Quaternion.Euler(0f, i * 25f - 30f, 0f) * way, radius[i], null,
                                             (uint)(i + 2));
-                bool kerbed = GooKerb(road, way, out var kerb);
-                Check("goosplats a kerb is found", kerbed);
-                if (kerbed) yield return GooLay("kerb", kerb, Vector3.up, way, 1.3f, null, 8u);
+                    }
 
-                bool walled = GooHouse(road + way * 10f, out var foot, out var normal);
                 Check("goosplats a house wall is found", walled);
-                var face = walled ? Vector3.Cross(Vector3.up, normal).normalized : Vector3.right;
                 if (walled)
                 {
                     yield return GooLay("wall low", foot + face * -1.4f + Vector3.up * 1.2f, normal, -normal, 0.9f, null, 11u);
                     yield return GooLay("wall high", foot + face * 1.4f + Vector3.up * 2.4f, normal, -normal, 1.1f, null, 5u);
-                    if (GooDown(foot - normal * 0.6f + Vector3.up * 20f, out var roof) && roof.point.y > foot.y + 2.5f)
-                        yield return GooLay("roof edge", roof.point, roof.normal, -normal, 1.0f, null, 14u);
-                    else Info("DATA goosplats no roof edge there");
                 }
-
-                var car = ModInterop.Items<PlayerVehicle>(UnitySingleton<VehicleManager>.Instance.GetVehicles())
-                    .Where(v => v && v.gameObject.activeInHierarchy && PlainCar(v))
-                    .OrderBy(v => (v.transform.position - road).sqrMagnitude).FirstOrDefault();
-                Check("goosplats a parked car is found", car);
-                if (car && Physics.Raycast(car.transform.position + Vector3.up * 8f, Vector3.down, out var top, 12f,
-                                           LayerMask.GetMask("Vehicle", "DynamicObject"), QueryTriggerInteraction.Ignore))
-                    yield return GooLay("car", top.point, top.normal, car.transform.forward, 1.0f, top.rigidbody, 6u);
+                Check("goosplats a slope is found", g.Sloped);
+                if (g.Sloped) yield return GooLay("slope", g.Slope.point, g.Slope.normal, way, 1.3f, null, 8u);
 
                 // Game height, the player in view.
-                yield return GooShot("goosplats-road", road - way * 3f + side * 3.5f + Vector3.up * 2.6f, road + way * 9f);
-                yield return GooShot("goosplats-wide", road - way * 6f + Vector3.up * 10f, road + way * 11f);
+                Vector3 wideAt = road + way * 11f, wideEye = GooEye(road - way * 6f + Vector3.up * 10f, null, laid.ToArray());
+                yield return GooShot("goosplats-wide", wideEye, wideAt);
                 Unpin();
-                if (kerbed)
-                {
-                    GooPlace(kerb + way * 2.2f + Vector3.up * 1.2f, GooHeading(way));
-                    yield return Wait(3f);
-                    yield return GooShot("goosplats-kerb", kerb - way * 3f + side * 1.5f + Vector3.up * 2.2f, kerb);
-                    Unpin();
-                }
                 Vector3 wallEye = default, wallLook = default;
                 if (walled)
                 {
                     GooPlace(foot + normal * 2f + face * 3f + Vector3.up * 1.2f, GooHeading(-normal));
                     yield return Wait(3f);
-                    wallEye = foot + normal * 7f + face * 1.5f + Vector3.up * 2.4f;
                     wallLook = foot + Vector3.up * 1.8f;
+                    wallEye = GooEye(foot + normal * 7f + face * 1.5f + Vector3.up * 2.4f, null,
+                                     foot + face * -1.4f + Vector3.up * 1.2f + normal * 0.3f, foot + face * 1.4f + Vector3.up * 2.4f + normal * 0.3f);
                     yield return GooShot("goosplats-wall", wallEye, wallLook);
                     Unpin();
                 }
-                if (car)
+                if (g.Sloped)
                 {
-                    var at = car.transform.position;
-                    var from = Quaternion.Euler(0f, GooHeading(car.transform.forward) + 45f, 0f) * Vector3.forward;
-                    GooPlace(at + Quaternion.Euler(0f, -80f, 0f) * from * 3.5f + Vector3.up * 1.2f, GooHeading(-from));
-                    yield return Wait(3f);
-                    yield return GooShot("goosplats-car", at + from * 6f + Vector3.up * 3.2f, at + Vector3.up);
+                    var at = g.Slope.point;
+                    yield return GooShot("goosplats-slope", GooEye(at - way * 5f + side * 1.5f + Vector3.up * 3f, null, at + g.Slope.normal * 0.4f), at);
                     Unpin();
                 }
 
-                // One shape at three amounts, side by side; then the same shapes in both looks, side by side.
-                float[] amounts = { 1f, 0.6f, 0.3f };
-                for (int i = 0; i < 3; i++)
-                    if (GooDown(road + way * (21f + i * 4f) + Vector3.up * 4f, out var on))
-                        yield return GooLay($"amount {amounts[i]}", on.point, on.normal, way, 1.6f, null, 3u, amounts[i]);
-                GooPlace(road + way * 27f - side * 3f + Vector3.up * 1.2f, GooHeading(way));
-                yield return Wait(3f);
-                yield return GooShot("goosplats-amounts", road + way * 25f + side * 8f + Vector3.up * 4.5f, road + way * 25f);
-                Unpin();
-
-                // A new view, so none of the first sixteen is taken away.
+                // The same shape in both looks, side by side. A new view, so none of the first is taken away.
                 GooView.Begin(new GooPlan(1234, GooSize.Small));
                 var pair = new[] { road + way * 22f, road + way * 27f };
                 for (int look = 0; look < 2; look++)
                     if (GooDown(pair[look] + Vector3.up * 4f, out var on))
                         yield return GooLay($"look {(look == 0 ? "A" : "B")}", on.point, on.normal, way, 1.8f, null, 7u, 1f, look);
-                Vector3 looksEye = road + way * 24.5f + side * 8f + Vector3.up * 4.5f, looksAt = road + way * 24.5f;
+                Vector3 looksAt = road + way * 24.5f, looksEye;
                 GooPlace(road + way * 27f - side * 3f + Vector3.up * 1.2f, GooHeading(way));
                 yield return Wait(3f);
+                looksEye = GooEye(looksAt + side * 8f + Vector3.up * 4.5f, null, pair[0] + Vector3.up * 0.4f, pair[1] + Vector3.up * 0.4f);
                 yield return GooShot("goosplats-looks", looksEye, looksAt);
 
                 yield return SetTimeAndWait(NightTime);
@@ -220,7 +299,7 @@ namespace DisastersSelfTest
                     yield return GooLay("night wall low", foot + face * -1.4f + Vector3.up * 1.2f, normal, -normal, 0.9f, null, 11u);
                     yield return GooLay("night wall high", foot + face * 1.4f + Vector3.up * 2.4f, normal, -normal, 1.1f, null, 5u);
                 }
-                yield return GooShot("goosplats-night-wide", road - way * 6f + Vector3.up * 10f, road + way * 11f, 2f);
+                yield return GooShot("goosplats-night-wide", wideEye, wideAt, 2f);
                 if (walled) yield return GooShot("goosplats-night-wall", wallEye, wallLook, 2f);
                 Info($"DATA goosplats {GooView.Fallbacks}");
                 Check("goosplats no exception from the mod or the test", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");

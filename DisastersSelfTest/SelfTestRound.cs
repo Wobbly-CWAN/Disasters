@@ -95,6 +95,8 @@ namespace DisastersSelfTest
             all.Add("goospike", (GooSpikeSection, 850f));
             all.Add("goosplats", (GooSplatsSection, 300f));
             all.Add("goo", (GooSection, 660f));
+            // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
+            all.Add("goo23", (Goo23Section, 660f));
 #endif
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();

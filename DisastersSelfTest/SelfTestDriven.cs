@@ -16,6 +16,8 @@ namespace DisastersSelfTest
         private PatchGroup _pedal;
         private PlayerVehicle _driven;
         private static bool _floor;
+        // How far the wheel is turned while the pedal is down; only goo23 sets it.
+        private static float _wheel = 0f;
 
         private IEnumerator Driven()
         {
@@ -226,7 +228,7 @@ namespace DisastersSelfTest
         {
             if (!_floor) return;
             input.acceleration = 1f;
-            input.steering = 0f;
+            input.steering = _wheel;
             input.bHandbrake = false;
         }
 
