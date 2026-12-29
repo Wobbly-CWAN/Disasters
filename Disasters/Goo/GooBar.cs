@@ -22,6 +22,9 @@ namespace Disasters.Goo
             internal RectTransform Fill;
             internal Image Paint;
             internal Component Text;
+            /// <summary>Its view's canvas, and the size it was last laid out for: split screen changes it.</summary>
+            internal RectTransform On;
+            internal Vector2 Size;
             internal float Width, Shown, PopFrom = float.NegativeInfinity, Told;
             internal int Popped;
             // What the text shows, so it is only set when that changes.
@@ -75,33 +78,63 @@ namespace Disasters.Goo
             var canvas = gameplay ? gameplay.GetExternalCanvas() : null;
             var on = canvas ? canvas.GetComponent<RectTransform>() : null;
             if (!on) return;
-            float wide = on.rect.width, high = on.rect.height;
+            bar.On = on;
             var back = Part("bar", on, new Vector2(0.5f, 1f));
             bar.Root = back.gameObject;
-            back.anchoredPosition = new Vector2(0f, -0.045f * high);
-            back.sizeDelta = new Vector2(0.15f * wide, Mathf.Max(6f, 0.008f * wide));
             var dark = bar.Root.AddComponent<Image>();
             dark.color = new Color(0.08f, 0.08f, 0.08f, 0.85f);
             dark.raycastTarget = false;
             var fill = Part("fill", back, new Vector2(0f, 0.5f));
-            fill.anchoredPosition = new Vector2(2f, 0f);
-            bar.Width = back.sizeDelta.x - 4f;
-            fill.sizeDelta = new Vector2(0f, back.sizeDelta.y - 4f);
             bar.Fill = fill;
             bar.Paint = fill.gameObject.AddComponent<Image>();
             bar.Paint.color = Green;
             bar.Paint.raycastTarget = false;
-            if (_textBroken) return;
-            try { Words(bar, on, back, wide); }
-            catch (Exception e)
-            {
-                _textBroken = true;
-                Plugin.Write.LogWarning("no text on the goo clean-up bar, notices instead: " + e);
-            }
+            if (!_textBroken)
+                try { Words(bar, on, back); }
+                catch (Exception e)
+                {
+                    _textBroken = true;
+                    Plugin.Write.LogWarning("no text on the goo clean-up bar, notices instead: " + e);
+                }
+            Layout(bar);
+        }
+
+        // Every size from the canvas as it is now. The height counts too: half a screen is narrow, not small.
+        private static void Layout(Bar bar)
+        {
+            float wide = bar.On.rect.width, high = bar.On.rect.height;
+            bar.Size = new Vector2(wide, high);
+            var back = bar.Root.GetComponent<RectTransform>();
+            float thick = Mathf.Max(6f, Mathf.Max(0.008f * wide, 0.0107f * high));
+            back.anchoredPosition = new Vector2(0f, -0.045f * high);
+            back.sizeDelta = new Vector2(0.15f * wide, thick);
+            float edge = 0.2f * thick;
+            bar.Width = back.sizeDelta.x - 2f * edge;
+            bar.Fill.anchoredPosition = new Vector2(edge, 0f);
+            bar.Fill.sizeDelta = new Vector2(bar.Width * bar.Shown, thick - 2f * edge);
+            if (bar.Text)
+                try { Letters(bar, wide, high); }
+                catch (Exception e)
+                {
+                    _textBroken = true;
+                    bar.Text = null;
+                    Plugin.Write.LogWarning("no text on the goo clean-up bar, notices instead: " + e);
+                }
+            Plugin.Write.LogInfo($"goo bar for player {bar.Player.NetworkId}: its view is {wide:F0} by {high:F0} units");
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Words(Bar bar, RectTransform canvas, RectTransform back, float wide)
+        private static void Letters(Bar bar, float wide, float high)
+        {
+            var text = (TextMeshProUGUI)bar.Text;
+            float size = Mathf.Max(0.011f * wide, 0.022f * high);
+            text.fontSize = size;
+            // Room for the words on a narrow view too.
+            text.rectTransform.sizeDelta = new Vector2(Mathf.Max(wide * 0.4f, size * 16f), size * 1.4f);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Words(Bar bar, RectTransform canvas, RectTransform back)
         {
             // Not GetComponentInParent: that skips a canvas the game has hidden.
             var own = canvas.GetComponent<Canvas>();
@@ -111,15 +144,12 @@ namespace Disasters.Goo
             var rect = Part("text", back, new Vector2(0.5f, 0f));
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
             rect.anchoredPosition = new Vector2(0f, 2f);
-            float size = Mathf.Max(0.011f * wide, 0.022f * canvas.rect.height);
-            rect.sizeDelta = new Vector2(wide * 0.4f, size * 1.4f);
             var text = rect.gameObject.AddComponent<TextMeshProUGUI>();
             if (found)
             {
                 text.font = found.font;
                 text.fontSharedMaterial = found.fontSharedMaterial;
             }
-            text.fontSize = size;
             text.alignment = TextAlignmentOptions.Bottom;
             text.enableWordWrapping = false;
             text.raycastTarget = false;
@@ -145,6 +175,7 @@ namespace Disasters.Goo
                 float since = Time.time - bar.PopFrom;
                 if (bar.Root)
                 {
+                    if (bar.On && bar.On.rect.size != bar.Size) Layout(bar);
                     bar.Shown = Mathf.MoveTowards(bar.Shown, (float)GooClean.Ledger.Progress, seconds / 0.3f);
                     bar.Fill.sizeDelta = new Vector2(bar.Width * bar.Shown, bar.Fill.sizeDelta.y);
                     bar.Paint.color = since < 0.3f ? Color.Lerp(Color.white, Green, since / 0.3f) : Green;
