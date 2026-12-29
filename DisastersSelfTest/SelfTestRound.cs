@@ -90,6 +90,10 @@ namespace DisastersSelfTest
                 // The car in the tunnel alone: about 2 minutes.
                 { "tunneldrive", (TunnelDriveSection, 400f) },
             };
+#if !NET6_0_OR_GREATER
+            // The goo leak's spike (plan-goo.md 2.2), about 12 minutes.
+            all.Add("goospike", (GooSpikeSection, 850f));
+#endif
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();
             Check("round every part is known", parts.Count > 0 && unknown.Count == 0, $"Parts = '{_parts.Value}', unknown: {string.Join(", ", unknown)}");
