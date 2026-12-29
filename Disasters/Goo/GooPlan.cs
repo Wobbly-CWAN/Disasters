@@ -157,9 +157,12 @@ namespace Disasters.Goo
                 t[i] *= SputterTime;
                 if (i > 0) t[i] = Math.Max(t[i], t[i - 1] + 0.8);
             }
-            double last = t[t.Length - 1];
-            if (last > SputterTime - 1)
-                for (int i = 0; i < t.Length; i++) t[i] *= (SputterTime - 1) / last;
+            // Back from the end, keeping the gaps: scaling them all down would shrink them.
+            if (t[t.Length - 1] > SputterTime - 1)
+            {
+                t[t.Length - 1] = SputterTime - 1;
+                for (int i = t.Length - 2; i >= 0; i--) t[i] = Math.Min(t[i], t[i + 1] - 0.8);
+            }
             for (int i = 0; i < t.Length; i++)
             {
                 var burst = _bursts[i];
@@ -226,13 +229,20 @@ namespace Disasters.Goo
                 int site = 0;
                 while (site < weights.Length - 1 && pick >= weights[site]) pick -= weights[site++];
                 blob.Site = site;
-                double r = blob.Aim == GooAim.Player ? (rng.Next01() < 0.08 ? rng.Range(0, 3) : rng.Range(10, 55))
+                double r = blob.Aim == GooAim.Player ? Close(rng)
                          : blob.Aim == GooAim.Town ? rng.Range(10, 90) : rng.Range(60, 220);
                 double a = rng.Range(0, 2 * Math.PI);
                 blob.OffX = r * Math.Cos(a);
                 blob.OffZ = r * Math.Sin(a);
                 _blobs[i] = blob;
             }
+        }
+
+        // How far off a player's blob is aimed: a quarter within 8 m, one in nine within 4 m or so.
+        private static double Close(Rng rng)
+        {
+            double u = rng.Next01();
+            return u < 0.08 ? rng.Range(0, 3) : u < 0.25 ? rng.Range(3, 8) : rng.Range(12, 55);
         }
 
         private static int ByShare(double u)
