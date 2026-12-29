@@ -6,13 +6,13 @@ namespace Disasters.Goo
     internal static class EruptRules
     {
         // By ChimneyShape.Kind: tower, tall stack, thin stack. Rates are a second at power 1.
-        internal static readonly double[] Gobs = { 160, 45, 22 }, Drops = { 90, 36, 16 }, Mists = { 70, 30, 14 },
+        internal static readonly double[] Gobs = { 110, 45, 22 }, Drops = { 90, 36, 16 }, Mists = { 70, 30, 14 },
             SmokeBase = { 4, 2, 1.2 }, SmokeExtra = { 6, 3, 2 }, Disc = { 13, 2.2, 1.1 }, GobSlow = { 38, 40, 30 },
-            GobFast = { 46, 62, 48 }, GobCone = { 24, 10, 12 }, GobSmall = { 2.5, 1.4, 1.0 }, GobLarge = { 7, 3.5, 2.5 },
+            GobFast = { 52, 62, 48 }, GobCone = { 24, 10, 12 }, GobSmall = { 2.5, 1.4, 1.0 }, GobLarge = { 7, 3.5, 2.5 },
             SmokeFirst = { 66, 14, 8 }, SmokeLast = { 240, 56, 32 }, Rise = { 18, 13, 9 }, RiseMore = { 10, 8, 6 }, RiseLast = { 11, 7, 5 },
             SmokeLife = { 34, 26, 20 }, CoreBase = { 3, 1, 0 }, CoreExtra = { 5, 2, 0 }, CoreFirst = { 16, 5, 0 }, CoreLast = { 55, 16, 0 },
             // A jet's gobs are this wide, so they join into one rope; the comets a second, the big drops with a beaded tail.
-            JetGob = { 10, 4, 2.8 }, Comets = { 6, 2, 1 };
+            JetGob = { 12, 4, 2.8 }, Comets = { 6, 2, 1 };
 
         /// <summary>How long a puff of the core glows.</summary>
         internal const double CoreLife = 13;
@@ -23,7 +23,7 @@ namespace Disasters.Goo
         /// <summary>How long ago a comet was where the <paramref name="k"/>th bead of its tail hangs, 3.5 s for the last.</summary>
         internal static double CometBack(int k) => 0.13 * k + 0.0135 * k * k;
 
-        private const double BlowPower = 1.4, BlowHold = 2.5, Dribble = 0.06, Sympathy = 0.35;
+        private const double BlowPower = 1.4, BlowHold = 4, Dribble = 0.06, Sympathy = 0.35;
 
         // The plan's delays, made once: Power is asked every frame.
         private static GooPlan _for;
@@ -32,45 +32,71 @@ namespace Disasters.Goo
         internal const int MostJets = 6;
 
         /// <summary>One stream of gobs out of a mouth: its axis (length 1), the gobs' speed, its share of them against the
-        /// others, and where its foot is from the mouth's middle.</summary>
+        /// others, where its foot is from the mouth's middle, how wide its gobs are against the kind's and how bright.</summary>
         internal struct Jet
         {
-            internal double X, Y, Z, Speed, Weight, FootX, FootZ;
+            internal double X, Y, Z, Speed, Weight, FootX, FootZ, Wide, Shade;
         }
 
-        // By kind: how many jets at the blow and after it, and the share of a chimney's gobs that leave in one.
-        internal static readonly int[] JetsAtBlow = { 5, 2, 1 }, JetsLater = { 3, 1, 1 };
+        /// <summary>No two of a chimney's side jets leave within this of each other's direction round the mouth.</summary>
+        internal const double JetApart = 0.9;
+        private const int JetTries = 16;
+
+        // By kind: how many jets at the blow and after it, and the share of a chimney's gobs that leave in one. Three a
+        // tower: the two towers stand in line from most of the island, and ten ropes there ran into one mass.
+        internal static readonly int[] JetsAtBlow = { 3, 2, 1 }, JetsLater = { 3, 1, 1 };
         internal static readonly double[] JetShare = { 0.90, 0.80, 0.80 };
-        /// <summary>The blow's jets last this long: its hold and the fall after it.</summary>
+        /// <summary>The blow's jets last this long: its hold and the fall after it. The hold is long enough for the first
+        /// gobs to top out (3 s) and start down, so each rope is a whole arc while its foot still pours.</summary>
         internal const double BlowJets = BlowHold + 2;
-        /// <summary>How far to either side a jet's turn strays. Five jets' side ones stay 0.9 rad apart.</summary>
-        private const double JetStray = 0.33;
 
         /// <summary>A frame so slow that the eruption gives up more than its amounts.</summary>
         internal static bool Lean(double governor) => governor < 0.6;
 
-        /// <summary>The jets of one chimney for one stretch of the eruption: the first nearly straight up and the tallest,
-        /// the others round it. Returns how many.</summary>
+        /// <summary>The jets of one chimney for one stretch of the eruption, each at its own angle, strength, width and
+        /// brightness: no even fan, nothing mirrored. The first is the steepest. Returns how many.</summary>
         internal static int Jets(uint seed, int chimney, int kind, int epoch, bool blow, Jet[] into, bool lean = false)
         {
             var rng = new Rng(seed ^ 0x51e7u ^ unchecked((uint)(epoch * 131 + chimney)));
             int n = Math.Min(into.Length, (blow ? JetsAtBlow : JetsLater)[kind]);
             if (lean && blow && kind == 0) n = Math.Min(n, JetsLater[kind]);
-            double first = rng.Range(0, 2 * Math.PI);
             for (int k = 0; k < n; k++)
             {
-                double tilt = (k == 0 ? rng.Range(0, 5) : rng.Range(12, 32)) * Math.PI / 180;
-                double turn = k == 0 ? rng.Range(0, 2 * Math.PI) : first + (k - 1) * 2 * Math.PI / (n - 1) + rng.Range(-JetStray, JetStray);
-                double foot = k == 0 ? 0 : Disc[kind] * 0.45;
+                double tilt = (k == 0 ? rng.Range(0, 12) : rng.Range(12, 36)) * Math.PI / 180;
+                double turn = rng.Range(0, 2 * Math.PI);
+                // A side jet anywhere round the mouth, but not on top of another: a few tries, then as it falls.
+                for (int tries = 0; k > 0 && tries < JetTries && !Clear(into, k, turn); tries++) turn = rng.Range(0, 2 * Math.PI);
+                double foot = Disc[kind] * (k == 0 ? rng.Range(0, 0.2) : rng.Range(0.25, 0.5));
                 into[k] = new Jet
                 {
                     X = Math.Sin(tilt) * Math.Cos(turn), Y = Math.Cos(tilt), Z = Math.Sin(tilt) * Math.Sin(turn),
-                    Speed = GobFast[kind] * (k == 0 ? rng.Range(0.97, 1.05) : rng.Range(0.80, 0.95)),
-                    Weight = k == 0 ? 1.4 : 1, FootX = Math.Cos(turn) * foot, FootZ = Math.Sin(turn) * foot,
+                    Speed = GobFast[kind] * (k == 0 ? rng.Range(0.90, 1.05) : rng.Range(0.62, 0.95)),
+                    Weight = k == 0 ? rng.Range(1.0, 1.6) : rng.Range(0.6, 1.3),
+                    FootX = Math.Cos(turn) * foot, FootZ = Math.Sin(turn) * foot,
+                    Wide = rng.Range(0.75, 1.1), Shade = rng.Range(0.72, 1),
                 };
             }
             return n;
         }
+
+        // Whether a turn is far enough from the side jets laid out so far.
+        private static bool Clear(Jet[] jets, int count, double turn)
+        {
+            for (int k = 1; k < count; k++)
+                if (Math.Abs(Math.IEEERemainder(turn - Math.Atan2(jets[k].Z, jets[k].X), 2 * Math.PI)) < JetApart) return false;
+            return true;
+        }
+
+        /// <summary>How hard a burst of so many blobs pushes its chimney at its peak.</summary>
+        internal static double BurstPeak(int blobs) => Math.Min(1.5, 0.7 + 0.25 * blobs);
+
+        /// <summary>What a burst throws out at once as it starts, on top of its surge, as a share of a second's rate at
+        /// power 1: gobs and drops, mist, comets. The blow counts as 3 blobs on every chimney.</summary>
+        internal static double Clump(int blobs) => 0.25 + 0.2 * Math.Min(blobs, 5);
+
+        internal static double ClumpMist(int blobs) => 0.2 + 0.1 * Math.Min(blobs, 5);
+
+        internal static double ClumpComets(int blobs) => 0.3 + 0.25 * Math.Min(blobs, 5);
 
         /// <summary>How long ago a flying drop was where the <paramref name="k"/>th puff of its tail hangs: close together
         /// behind the head, then ever further apart, 3.5 s for the 30th and 6.2 s for the 40th.</summary>
@@ -141,7 +167,7 @@ namespace Disasters.Goo
                 var burst = bursts[i];
                 if (burst.Time > age) break;
                 int n = burst.Blobs;
-                double peak = Math.Min(1.5, 0.5 + 0.25 * n), hold = 0.6 + 0.25 * n;
+                double peak = BurstPeak(n), hold = 0.6 + 0.25 * n;
                 most = Math.Max(most, burst.Chimney == chimney ? Surge(age - burst.Time, peak, hold)
                     : Sympathy * Surge(age - burst.Time - _delays[i * GooPlan.Chimneys.Length + chimney], peak, hold));
             }
