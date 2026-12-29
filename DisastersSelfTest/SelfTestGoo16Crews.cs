@@ -155,6 +155,7 @@ namespace DisastersSelfTest
         }
 
         private GooSites.Camp _goo16Camp;
+        private List<(Vector3 At, float R)> _goo16Clean = new List<(Vector3, float)>();
 
         private static float Goo16Flat(Vector3 a, Vector3 b) => Goo23Flat(a - b).magnitude;
 
@@ -186,7 +187,7 @@ namespace DisastersSelfTest
             yield return Pin(eye, first.At);
             yield return Wait(0.5f);
             float left0 = GooPool.CoverLeft(first.At, first.R);
-            double ledger = GooClean.Ledger.Left;
+            double ledger = GooClean.Ledger.Left, sea = GooClean.Ledger.Sea;
             var on = new Dictionary<GooCrew.Worker, GooCrew.Patch>();
             int changed = 0, wipes = GooSites.Wipes;
             yield return PinnedShot("crew-shrink-0");
@@ -215,9 +216,15 @@ namespace DisastersSelfTest
             float left60 = GooPool.CoverLeft(first.At, first.R);
             yield return PinnedShot("crew-shrink-60");
             Unpin();
-            Check("goo16crews C2 a patch shrinks under the mops", left60 < 0.3f && changed > 0 && Math.Abs(GooClean.Ledger.Left - ledger) < 1e-6,
+            // What the sea took as its places loaded is not the crews'.
+            double moved = ledger - GooClean.Ledger.Left - (GooClean.Ledger.Sea - sea);
+            // C7 wants a patch that is all clean.
+            var one = new Outcome();
+            yield return Until(() => camp.Patches.Any(p => p.Clean), 40f, one);
+            _goo16Clean = camp.Patches.Where(p => p.Clean).Select(p => (p.At, p.R)).ToList();
+            Check("goo16crews C2 a patch shrinks under the mops", left60 < 0.3f && changed > 0 && Math.Abs(moved) < 1e-6,
                   $"first patch (R {first.R:F1}) {left0:F2}, {left30:F2} after 30 s, {left60:F2} after 60 s; {changed} changes of patch; {GooSites.Wipes - wipes} wipes; " +
-                  $"the bar {ledger:F2} to {GooClean.Ledger.Left:F2}; kind {camp.Kind}, puddle by it {Puddles.Nearest(first.At, GooCrew.SiteReach) != null}");
+                  $"the bar {ledger:F2} less {moved:F2} taken and {GooClean.Ledger.Sea - sea:F2} by the sea by 60 s; {_goo16Clean.Count} patches clean after {one.Seconds:F0} s more; kind {camp.Kind}, puddle by it {Puddles.Nearest(first.At, GooCrew.SiteReach) != null}");
         }
 
         // 160 m over a place, looking down at 55 degrees.
@@ -310,7 +317,7 @@ namespace DisastersSelfTest
         {
             var point = camp.Point;
             long key = SiteRules.Key(camp.Def.Cx, camp.Def.Cz);
-            var clean = camp.Patches.Where(p => p.Clean).Select(p => (p.At, p.R)).ToList();
+            var clean = _goo16Clean;
             bool finished = camp.Finished;
             var way = Goo23Flat(City - point).normalized;
             yield return Teleport(point + way * 600f + Vector3.up * 10f);
@@ -345,10 +352,12 @@ namespace DisastersSelfTest
             if (stand.y > hose.transform.position.y + 1f) stand = hose.transform.position + side * 1.5f;
             GooPlace(stand + Vector3.up * 0.5f, GooHeading(-side));
             yield return Wait(3f);
+            Info($"DATA goo16crews grab: hose {hose.transform.position}, stand {stand}, player {Character().GetPlayerPosition()}");
             Character().GetPlayerBody().GetLeftHand().ForceGrab(hose.gameObject, null, true);
             var keys = KeysOf(0);
             keys.OneHand = keys.Grab = true;
             yield return Wait(1.5f);
+            Info($"DATA goo16crews grab: 1.5 s on, player {Character().GetPlayerPosition()}, hose {(hose ? hose.transform.position.ToString() : "gone")}");
             bool held = hose && hose.IsPlayersGrabbing(), ours = held && GooSites.Ours(hose.gameObject), laidHeld = camp.Laid;
             yield return Wait(1.5f);
             keys.Grab = keys.OneHand = false;

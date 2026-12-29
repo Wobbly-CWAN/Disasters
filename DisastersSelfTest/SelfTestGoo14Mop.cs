@@ -75,7 +75,10 @@ namespace DisastersSelfTest
 
         private IEnumerator Goo14Hose()
         {
-            var hose = GooNearest(Object.FindObjectsOfType<FireTruckHose>().Where(h => !h.GetComponentInParent<PortableHosePipe>()));
+            // Of the hoses loaded, one with cover where its water can reach: far from the plant there is not much.
+            var hoses = Object.FindObjectsOfType<FireTruckHose>().Where(h => !h.GetComponentInParent<PortableHosePipe>()).ToList();
+            var hose = GooNearest(hoses.Where(h => GooPool.CoverSpots(h.transform.position, 12f).Count > 0)) ?? GooNearest(hoses);
+            if (hose) Info($"DATA goo14walls hose at {hose.transform.position}: {GooPool.CoverSpots(hose.transform.position, 12f).Count} flat cover spots within 12 m, {hoses.Count} hoses loaded");
             if (!hose) { Check("goo14walls a hose near the fire station", false, "none loaded"); yield break; }
             var owner = hose.GetComponentInParent<PlayerVehicle>();
             var out_ = Goo23Flat(hose.transform.position - (owner ? owner.transform : hose.transform.root).position).normalized;
@@ -103,7 +106,12 @@ namespace DisastersSelfTest
                     && GooPool.CoverSpots(hit.point, 5f).Count > 0) point = hit.point;
                 else
                 {
-                    keys.Heading = GooHeading(Quaternion.Euler(0f, 45f, 0f) * Goo23Flat(way));
+                    Info($"DATA goo14walls hose turn {turn}: forward {way}, water at {hit.point}, nearest cover spot " +
+                         $"{GooPool.CoverSpots(hit.point, 30f).Select(s => Vector3.Distance(s, hit.point)).DefaultIfEmpty(-1f).First():F1} m off");
+                    var spots = GooPool.CoverSpots(held.transform.position, 12f);
+                    // Toward cover if there is any, else on round.
+                    keys.Heading = spots.Count > 0 && turn % 2 == 0 ? GooHeading(Goo23Flat(spots[spots.Count - 1] - held.transform.position))
+                        : GooHeading(Quaternion.Euler(0f, 45f, 0f) * Goo23Flat(way));
                     keys.Stick = 0.15f;
                     yield return Wait(1f);
                     keys.Stick = 0f;
