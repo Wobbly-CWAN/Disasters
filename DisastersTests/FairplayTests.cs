@@ -92,5 +92,9 @@ internal static class FairplayTests
         double bobbing = Turns(waves, t => (int)(t / 0.4) % 2 == 0);
         check("B895 waves in and out: no flicker either way", double.IsPositiveInfinity(splash) && double.IsPositiveInfinity(bobbing),
               $"{splash:F2} s, {bobbing:F2} s");
+        check("B896 a helicopter with the water below the middle of its body keeps its rotor", !StallRules.WetRotor(1, 1.5, false, false), "");
+        check("B897 a helicopter with the water over the middle of its body loses it", StallRules.WetRotor(2, 1.5, false, false), "");
+        check("B898 inside a water mask and not carried it keeps it", !StallRules.WetRotor(2, 1.5, false, true), "");
+        check("B899 masked but carried by our floating, the water over its middle: it loses it", StallRules.WetRotor(2, 1.5, true, true), "");
     }
 }

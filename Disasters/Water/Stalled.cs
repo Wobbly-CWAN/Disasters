@@ -28,6 +28,8 @@ namespace Disasters.Water
             /// <summary>The rotor's speed when it stopped, to start again from.</summary>
             internal float Rotor;
             internal bool Driven;
+            /// <summary>Where the water and its body were when last asked, for the log.</summary>
+            internal double LastSurface, LastMiddle, LastBottom;
         }
 
         // Also those we leave alone, as null, so each is looked at once.
@@ -103,12 +105,12 @@ namespace Disasters.Water
                 if (was)
                 {
                     if (ride.Helicopter) Spin(ride, ride.Rotor);
-                    Plugin.Write.LogInfo($"{vehicle.name} is out of the water: it drives again");
+                    Plugin.Write.LogInfo($"{vehicle.name} is out of the water: it drives again {Where(ride)}");
                 }
                 else
                 {
                     if (ride.Helicopter) ride.Rotor = Rotor(ride);
-                    Plugin.Write.LogInfo($"{vehicle.name} is in the water: no drive");
+                    Plugin.Write.LogInfo($"{vehicle.name} is in the water: no drive {Where(ride)}");
                 }
             }
             // Left behind: it starts anew when someone gets in again.
@@ -116,6 +118,12 @@ namespace Disasters.Water
             foreach (var one in All)
                 if (one.Value != null && !one.Value.Driven) Gone.Add(one.Key);
             foreach (int id in Gone) All.Remove(id);
+        }
+
+        private static string Where(Ride ride)
+        {
+            var at = ride.Body.position;
+            return $"(at {at.x:0}, {at.z:0}; water {ride.LastSurface:0.0}, its middle {ride.LastMiddle:0.0}, lowest point {ride.LastBottom:0.0})";
         }
 
         private static bool Wet(Ride ride, int id)
@@ -126,10 +134,15 @@ namespace Disasters.Water
             var middle = at + turn * ride.Middle;
             double reach = StallRules.Reach((turn * Vector3.right).y * ride.Half.x, (turn * Vector3.up).y * ride.Half.y,
                                             (turn * Vector3.forward).y * ride.Half.z);
+            double surface = Weather.ModSea.Surface(middle.x, middle.z);
+            ride.LastSurface = surface;
+            ride.LastMiddle = middle.y;
+            ride.LastBottom = middle.y - reach;
+            if (ride.Helicopter) return StallRules.WetRotor(surface, middle.y, Floaters.Carries(id), Masked(ride));
             bool grounded = false;
             foreach (var wheel in ride.Wheels)
                 if (wheel && wheel.isGrounded) { grounded = true; break; }
-            return StallRules.Wet(Weather.ModSea.Surface(middle.x, middle.z), middle.y, middle.y - reach, grounded, Floaters.Carries(id), Masked(ride));
+            return StallRules.Wet(surface, middle.y, middle.y - reach, grounded, Floaters.Carries(id), Masked(ride));
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
