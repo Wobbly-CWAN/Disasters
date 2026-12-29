@@ -80,7 +80,7 @@ namespace Disasters.Goo
             double px = x - cell * 22 - 3.5, py = y - 2;
             foreach (var stroke in line[cell])
                 for (int i = 0; i + 3 < stroke.Length; i += 2)
-                    if (Away(px, py, stroke[i] * 3.75, stroke[i + 1] * 40 / 6, stroke[i + 2] * 3.75, stroke[i + 3] * 40 / 6) <= 2.6) return true;
+                    if (Away(px, py, stroke[i] * 3.75, stroke[i + 1] * 40 / 6, stroke[i + 2] * 3.75, stroke[i + 3] * 40 / 6) <= 2.4) return true;
             return false;
         }
 
