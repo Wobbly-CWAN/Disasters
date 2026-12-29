@@ -13,6 +13,8 @@ namespace Disasters.Goo
             internal bool Road;
             /// <summary>Room to each side for those who get out.</summary>
             internal float CrewRoom;
+            /// <summary>The way, in degrees, tried first: the others fan out from it, left and right.</summary>
+            internal float Start;
             internal Func<Vector3, bool> Allowed;
             internal float[] Headings;
             /// <summary>How many candidates each test refused, in the order of <see cref="Tests"/>.</summary>
@@ -29,7 +31,7 @@ namespace Disasters.Goo
                     heading = 0f;
                     return false;
                 }
-                at = Near + Quaternion.Euler(0f, 30f * _angle, 0f) * Vector3.forward * r;
+                at = Near + Quaternion.Euler(0f, Start + TruckRules.Offset(_angle), 0f) * Vector3.forward * r;
                 heading = Headings[_heading];
                 if (++_heading == Headings.Length)
                 {

@@ -23,10 +23,13 @@ namespace Disasters.Goo
 
         /// <summary>The mop head's middle against a puddle: is it on the goo? On the ground, <paramref name="a"/> and
         /// <paramref name="b"/> are along and across the splat. On a wall they are along the wall and up: the head stays
-        /// near the floor, so anywhere under the splat counts.</summary>
-        internal static bool MopOn(double a, double b, double off, double body, bool wall) =>
-            wall ? Math.Abs(a) <= body + 0.3 && b <= body + 0.3 && b >= -(GooPlan.HighMost + 0.5) && Math.Abs(off) <= 1.05
-                 : a * a + b * b <= (body + 0.3) * (body + 0.3) && Math.Abs(off) - 0.45 <= 0.15;
+        /// near the floor, so anywhere under the splat counts. Roomy: a child swinging the mop roughly at the goo cleans it.</summary>
+        internal static bool MopOn(double a, double b, double off, double body, bool wall)
+        {
+            double wide = body + GooPlan.MopWide;
+            return wall ? Math.Abs(a) <= wide && b <= wide && b >= -(GooPlan.HighMost + 0.5) && Math.Abs(off) <= GooPlan.MopWallOff
+                        : a * a + b * b <= wide * wide && off >= -GooPlan.MopUnder && off <= GooPlan.MopOver;
+        }
 
         /// <summary>A parked puddle first, else the one farthest from the players; ties by the lowest index. -1 for none.</summary>
         internal static int NextToDry(bool[] parked, double[] farness, int count)

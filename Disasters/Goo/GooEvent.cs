@@ -49,7 +49,7 @@ namespace Disasters.Goo
         private static bool _failed, _shaking;
         private static double _stoppedAt = double.PositiveInfinity;
         private static int _next, _nextBurst, _turn;
-        private static float _nextTell;
+        private static float _nextTell, _nextStatus;
         private static readonly List<Flying> InAir = new List<Flying>();
         private static readonly HashSet<uint> Known = new HashSet<uint>();
 
@@ -153,8 +153,16 @@ namespace Disasters.Goo
             foreach (var player in Net.LocalPlayers) Known.Add(player.NetworkId);
             All(GooTexts.Warning(_plan.WindFrom));
             Plugin.Write.LogInfo($"goo leak: {size}, seed {seed}, wind from the {_plan.WindFrom} {_plan.WindStrength:F2}, " +
-                                 $"{_plan.Bursts.Count} bursts, {_plan.Blobs.Count} blobs");
+                                 $"{_plan.Bursts.Count} bursts, {_plan.Blobs.Count} blobs{Players()}");
             ModMenu.Refresh();
+        }
+
+        private static string Players()
+        {
+            var said = "";
+            foreach (var player in Net.LocalPlayers)
+                said += $"; player {player.NetworkId} at {(player.Position.HasValue ? player.Position.Value.ToString() : "nowhere")}";
+            return said;
         }
 
         // ------------------------------------------------------------------ running
@@ -189,6 +197,7 @@ namespace Disasters.Goo
                 if (Puddles.Count > 0) Puddles.Step();
                 if (Phase == GooPhase.CleanUp)
                 {
+                    if (Time.time >= _nextStatus) Status();
                     GooClean.Step(Time.fixedDeltaTime);
                     if (GooClean.Ledger.Left <= 1e-6 && Puddles.Count == 0)
                     {
@@ -196,20 +205,58 @@ namespace Disasters.Goo
                         Finish();
                     }
                 }
-                else if (done && nothingLeft && InAir.Count == 0)
+                else
                 {
-                    if (Puddles.Count == 0) Finish();
-                    else
+                    // Mops outlive a leak: they wipe while this one still spits.
+                    if (Puddles.Count > 0 && GooMops.Mops.Count > 0) GooClean.WipeEarly(Time.fixedDeltaTime);
+                    if (done && nothingLeft && InAir.Count == 0)
                     {
-                        _cleanFrom = _age;
-                        Plugin.Write.LogInfo($"goo leak: clean-up at age {_age:F0}, {Puddles.Count} puddles");
-                        GooClean.Begin();
+                        if (Puddles.Count == 0) Finish();
+                        else
+                        {
+                            _cleanFrom = _age;
+                            GooClean.Begin();
+                            Status();
+                        }
                     }
                 }
             }
             catch (Exception e) { Fail(e); }
             Cost.Add(Cost.Slot.Goo, began);
         }
+
+        // Every half minute of the clean-up: what each player has round them.
+        private static void Status()
+        {
+            _nextStatus = Time.time + 30f;
+            foreach (var player in Net.LocalPlayers)
+            {
+                var at = player.Position;
+                string where = at.HasValue ? at.Value.ToString() : "nowhere";
+                int loaded = 0, parked = 0;
+                float nearest = float.MaxValue;
+                foreach (var p in Puddles.List)
+                {
+                    if (p.Parked) parked++;
+                    if (!Puddles.Loaded(p)) continue;
+                    loaded++;
+                    if (at.HasValue) nearest = Mathf.Min(nearest, Vector3.Distance(at.Value, p.Place.Point));
+                }
+                int mops = GooMops.Count, held = 0;
+                float free = float.MaxValue;
+                foreach (var mop in GooMops.Mops)
+                {
+                    if (GooMops.Holder(mop.Object) != null) held++;
+                    else if (at.HasValue) free = Mathf.Min(free, Vector3.Distance(at.Value, mop.Object.transform.position));
+                }
+                Plugin.Write.LogInfo($"goo clean-up at age {_age:F0}: player {player.NetworkId} at {where}; puddles {loaded} loaded, {parked} parked, " +
+                                     $"nearest {Metres(nearest)}; mops {mops}, {held} held, nearest free {Metres(free)}; " +
+                                     $"trucks: town {Metres(GooTrucks.NearestTo(at, false))}, plant {Metres(GooTrucks.NearestTo(at, true))}; " +
+                                     $"workers {GooCrew.Counts()}; {GooClean.Ledger.Percent}% gone");
+            }
+        }
+
+        private static string Metres(float d) => d == float.MaxValue ? "none" : $"{d:F0} m";
 
         private static void Launch()
         {

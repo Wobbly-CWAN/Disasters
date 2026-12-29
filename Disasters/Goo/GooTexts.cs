@@ -18,6 +18,7 @@ namespace Disasters.Goo
         internal const string NoMops = "The goo will dry up by itself. Don't step in it";
         internal const string Bar = "Cleanup progress";
         internal const string Trucks = "The power plant's clean-up trucks are here! Grab a hose";
+        internal static string TruckAt(int metres, string side) => $"The power plant's clean-up truck is {metres} m to the {side}! Grab a hose";
         internal const string AllClean = "All clean!";
         internal static string Cleaned(int percent) => $"All clean! You cleaned {percent}%";
         internal static string Pop(int percent) => $"+{percent}% cleaned up!";
