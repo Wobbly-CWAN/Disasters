@@ -458,6 +458,7 @@ namespace Disasters.Goo
             if (_plan == null) return;
             _plan.Plug(_age);
             _stoppedAt = Math.Min(_stoppedAt, _age);
+            GooView.Stop(_age);
             Shake(false);
         }
 

@@ -108,7 +108,7 @@ A tsunami also comes by itself now and then, about one disaster in fifteen, and 
 
 ## Goo leak
 
-Summon "Goo leak" in the mods menu (or `goo` in the console). The power plant's own alarm sounds, its chimneys cough green, and then it spits goo downwind over the island. A green ring shows where a big drop will land. Stand too close and you turn green, or get knocked over. The goo splats on whatever it hits and soaks away after a minute. Nobody drowns in it and nothing breaks. It never comes by itself yet.
+Summon "Goo leak" in the mods menu (or `goo` in the console). The power plant's own alarm sounds, its chimneys swell and cough green, and then the plant erupts like a volcano and spits goo downwind over the island. A green ring shows where a big drop will land. Stand too close and you turn green, or get knocked over. The goo splats on whatever it hits and soaks away after a minute. Nobody drowns in it and nothing breaks. It never comes by itself yet.
 
 ## How often they come
 
