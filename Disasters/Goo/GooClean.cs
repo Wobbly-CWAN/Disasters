@@ -65,8 +65,14 @@ namespace Disasters.Goo
             {
                 if (!mop.Object || !mop.Head) continue;
                 var holder = GooMops.Holder(mop.Object);
-                if (holder == null) continue;
+                if (holder == null)
+                {
+                    mop.Was = null;
+                    continue;
+                }
                 var head = mop.Head.bounds.center;
+                bool moving = mop.Was.HasValue && Vector3.Distance(mop.Was.Value, head) > GooSoundRules.MopSpeed * seconds;
+                mop.Was = head;
                 Puddle best = null;
                 double least = double.MaxValue;
                 foreach (var p in Puddles.List)
@@ -79,6 +85,11 @@ namespace Disasters.Goo
                     best = p;
                 }
                 if (best == null) continue;
+                if (moving && Time.time >= mop.NextStroke)
+                {
+                    mop.NextStroke = Time.time + GooSoundRules.MopGap;
+                    GooSounds.Mop(head);
+                }
                 if (Puddles.Clean(best, CleanRules.Take(CleanKind.Mop, seconds, best.Weight), holder.NetworkId)) Gone.Add(holder.NetworkId);
                 // Six puffs every 1.5 s: four a second.
                 if (puff) GooView.Few(head);

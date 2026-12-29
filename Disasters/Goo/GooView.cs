@@ -347,6 +347,7 @@ namespace Disasters.Goo
         internal static void Landed(Flying one)
         {
             if (!_holder || one.Kind == Landing.Picture) return;
+            bool own = GooSounds.Landed(one);
             float away = CameraDistance(one.To);
             BurstTimes.RemoveAll(t => Time.time - t > 5f);
             bool water = one.Kind == Landing.Water;
@@ -364,6 +365,8 @@ namespace Disasters.Goo
             }
             if (away > 300f) return;
             Thrown.Add(new Throw { At = one.To, Born = Time.time, Seed = _plan.Seed ^ unchecked((uint)(one.Blob.Index + 1) * 31u) });
+            if (own) return;
+            GooSounds.Fallbacks++;
             Sound(SplatSound, one.To, 0.8f, 1f);
         }
 

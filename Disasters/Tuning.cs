@@ -18,6 +18,8 @@ namespace Disasters
         internal static double Sound = 1, Hearing = 1;
         /// <summary>How loud the mod's own low rumble and its air raid sirens are.</summary>
         internal static double Rumble = 1, Sirens = 1;
+        /// <summary>How loud the goo's own sounds are; its alarm goes by <see cref="Sirens"/>.</summary>
+        internal static double GooSound = 1;
         /// <summary>How long the warning before a tornado forms is.</summary>
         internal static double Warning = 1;
         /// <summary>How long the sirens stay quiet after they've sounded.</summary>

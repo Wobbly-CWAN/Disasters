@@ -17,6 +17,8 @@ namespace Disasters.Goo
         internal Vector3 From, To, Normal = Vector3.up;
         internal double Flight, Launched;
         internal Landing Kind;
+        /// <summary>Its fall has been heard, or won't be.</summary>
+        internal bool Whistled;
     }
 
     /// <summary>Where a splat lies.</summary>
@@ -137,6 +139,7 @@ namespace Disasters.Goo
             InAir.Clear();
             GooHits.Clear();
             Begun++;
+            GooSounds.Begin();
             GooView.Begin(_plan);
             Shake(true);
             Known.Clear();
@@ -359,7 +362,9 @@ namespace Disasters.Goo
                 Point = hit.point, Normal = hit.normal, Travel = way, Radius = (float)rng.Range(0.7, 1.0),
                 Seed = unchecked(_plan.Seed + number * 104729u), Layer = hit.collider.gameObject.layer,
             };
-            if (Counts(place, false) && Puddles.Add(place, GooPlan.CarWeight, true, driver) != null) GooTouch.CarSplats++;
+            if (!Counts(place, false) || Puddles.Add(place, GooPlan.CarWeight, true, driver) == null) return;
+            GooTouch.CarSplats++;
+            GooSounds.Trail(hit.point);
         }
 
         /// <summary>For the self-test: a puddle where it says, by the way a landed blob's splat goes. Null when none was laid.</summary>
@@ -442,6 +447,8 @@ namespace Disasters.Goo
                     }
                 }
                 else GooView.Linger();
+                GooSounds.Frame(_plan != null ? InAir : null, _plan != null ? _age + Mathf.Max(0f, Time.time - Time.fixedTime) : 0,
+                                _plan?.Seed ?? 0, Time.deltaTime);
                 GooBar.Frame(Time.deltaTime);
                 if (!Cleaning && Net.IsAuthority) GooMops.Tidy();
                 GooAlarm.Tick(Time.deltaTime);
@@ -470,6 +477,7 @@ namespace Disasters.Goo
                 {
                     Step(Puddles.Clear);
                     Step(GooTouch.Clear);
+                    Step(GooSounds.Clear);
                     GooView.End();
                 }
                 else GooView.PopAll();
@@ -520,6 +528,7 @@ namespace Disasters.Goo
             Step(Puddles.Clear);
             Step(GooTouch.Clear);
             Step(GooView.End);
+            Step(GooSounds.Clear);
             Step(GooHits.Clear);
             bool was = _plan != null;
             _plan = null;

@@ -214,6 +214,7 @@ namespace DisastersSelfTest
             var home = Character().GetPlayerPosition();
             PatchGroup patch = null;
             _gooSirens = false;
+            GooSounds.ResetCounts();
             HookLog(null);
             try
             {
@@ -234,6 +235,7 @@ namespace DisastersSelfTest
             {
                 foreach (var keys in ClimbKeys.Values) { keys.Stick = 0; keys.Jump = keys.Grab = keys.OneHand = false; }
                 patch?.Harmony.UnpatchSelf();
+                Info($"DATA goo sounds {GooSounds.Report()}");
                 GooEvent.Stop(false);
                 UnhookLog();
                 Unpin();

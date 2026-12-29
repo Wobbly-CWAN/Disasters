@@ -12,7 +12,7 @@ namespace Disasters.Goo
     {
         private sealed class Feet
         {
-            internal double Tinted = double.NegativeInfinity, Slipped = double.NegativeInfinity;
+            internal double Tinted = double.NegativeInfinity, Slipped = double.NegativeInfinity, Stepped = double.NegativeInfinity;
         }
 
         private sealed class Ride
@@ -88,10 +88,17 @@ namespace Disasters.Goo
                 }
                 var flat = new Vector3(hip.velocity.x, 0f, hip.velocity.z);
                 var ragdoll = character.GetRagdollController();
+                if (player.IsSeated != true && ragdoll && !ragdoll.IsKnockedout() && flat.magnitude > GooSoundRules.StepSpeed
+                    && now - feet.Stepped >= (flat.magnitude > GooPlan.SlipSpeed ? GooSoundRules.SlipStepGap : GooSoundRules.StepGap))
+                {
+                    feet.Stepped = now;
+                    GooSounds.Step(at + Vector3.down * 0.8f);
+                }
                 if (!ragdoll || !PuddleRules.Slips(flat.magnitude, now - feet.Slipped, player.IsSeated == true, ragdoll.IsKnockedout())) continue;
                 if (!GooHits.Throw(character, flat.normalized * (float)GooPlan.SlipPush + Vector3.up * (float)GooPlan.SlipUp)) continue;
                 feet.Slipped = now;
                 Slipped++;
+                GooSounds.Slip(at);
             }
         }
 
@@ -173,6 +180,7 @@ namespace Disasters.Goo
             {
                 Paint(ride);
                 Greened++;
+                GooSounds.Car(body.position);
             }
             float slick = (float)ride.Dose.Slick(now);
             if (GooPlan.Slick && slick > 0f && ride.Road && flat.magnitude >= GooPlan.SlickLeast && grounded >= 2)

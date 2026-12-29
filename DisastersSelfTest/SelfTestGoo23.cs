@@ -55,6 +55,7 @@ namespace DisastersSelfTest
             double rate = GooClean.Rate, carry = GooPlan.SlickCarry, wobble = GooPlan.SlickWobble;
             bool slick = GooPlan.Slick;
             _goo23Said.Clear();
+            GooSounds.ResetCounts();
             HookLog(null);
             try
             {
@@ -85,6 +86,7 @@ namespace DisastersSelfTest
             }
             finally
             {
+                Info($"DATA goo23 sounds {GooSounds.Report()}");
                 GooClean.Rate = rate;
                 GooPlan.SlickCarry = carry;
                 GooPlan.SlickWobble = wobble;
