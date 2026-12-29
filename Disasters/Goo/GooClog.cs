@@ -177,7 +177,8 @@ namespace Disasters.Goo
             skin.Mesh.triangles = triangles.ToArray();
             var box = new Bounds(skin.Vertices[0], Vector3.zero);
             foreach (var v in skin.Vertices) box.Encapsulate(v);
-            box.Expand(40f);
+            // Bulged, a tower is some 35 m wider on a side.
+            box.Expand(80f);
             skin.Mesh.bounds = box;
 
             var o = new GameObject("Disasters goo chimney");

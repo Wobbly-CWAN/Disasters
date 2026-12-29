@@ -19,7 +19,7 @@ namespace Disasters.Goo
         private const string SplatSound = "event:/Impacts/Impacts_PieSplat";
         private const int MostBlobs = 12, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 48, TailPuffs = 30;
         private const float Gravity = 19.62f, SlickLife = 40f, SplatLife = 60f, SplatGoes = 15f, PopTime = 1f, Flung = 1f;
-        private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f);
+        private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f), TailGreen = new Color(0.10f, 0.80f, 0.05f);
 
         private sealed class Blob
         {
@@ -71,6 +71,10 @@ namespace Disasters.Goo
         private static readonly Slicked[] Slicks = new Slicked[MostSlicks];
         private static readonly Splatted[] Splats = new Splatted[MostSplats];
         private static readonly Queue<SplatPlace> Waiting = new Queue<SplatPlace>();
+        private static readonly Mesh[] StainShapes = new Mesh[8];
+        private const int MostStains = 60;
+        private const float StainFrom = 135f;
+        private static int _stains;
         /// <summary>The puddles' objects, under their own root: they outlive a new leak's start.</summary>
         private static readonly Splatted[] Stayed = new Splatted[MostStayed];
         private static readonly bool[] Taken = new bool[MostStayed];
@@ -410,6 +414,34 @@ namespace Disasters.Goo
             Waiting.Enqueue(place);
         }
 
+        /// <summary>A look-only mark of the eruption on the plant, under this point: no puddle, not in the ledger, gone with the
+        /// view. They share a few shapes. False when none was made.</summary>
+        internal static bool Stain(Vector3 over, float radius)
+        {
+            if (!_holder || _splatsBroken || _stains >= MostStains) return false;
+            try
+            {
+                if (!Physics.Raycast(new Vector3(over.x, StainFrom, over.z), Vector3.down, out var hit, 100f, Ground.Solid,
+                                     QueryTriggerInteraction.Ignore)) return false;
+                int shape = _stains % StainShapes.Length;
+                if (!StainShapes[shape])
+                {
+                    StainShapes[shape] = new Mesh { name = "Disasters stain", hideFlags = HideFlags.DontUnloadUnusedAsset };
+                    Fill(StainShapes[shape], SplatShape.Build(SplatShape.Seed(_plan.Seed, -1 - shape), false));
+                }
+                var o = Thing("stain", StainShapes[shape], _wet);
+                o.transform.position = hit.point + hit.normal * 0.02f;
+                // Turned its own way round: the golden angle.
+                o.transform.rotation = Quaternion.FromToRotation(Vector3.up, hit.normal) * Quaternion.Euler(0f, _stains * 137.5f, 0f);
+                o.transform.localScale = new Vector3(radius * 1.15f, (float)SplatShape.Height(radius), radius);
+                o.SetActive(true);
+                _stains++;
+                return true;
+            }
+            catch (Exception e) { _splatsBroken = Broke("splats", e); }
+            return false;
+        }
+
         /// <summary>A puddle's splat, which doesn't fade by itself. Its number for the calls below, -1 when none can be.</summary>
         internal static int Puddle(SplatPlace place)
         {
@@ -491,20 +523,7 @@ namespace Disasters.Goo
                 }
                 bool wall = place.Normal.y < 0.5f;
                 var shape = SplatShape.Build(place.Seed, wall);
-                var points = new Vector3[shape.Vertices.Count];
-                var uv = new Vector2[points.Length];
-                for (int i = 0; i < points.Length; i++)
-                {
-                    var v = shape.Vertices[i];
-                    points[i] = new Vector3((float)v.X, (float)v.Y, (float)v.Z);
-                    uv[i] = new Vector2((float)shape.Uv[i].X, 0f);
-                }
-                free.Mesh.Clear();
-                free.Mesh.vertices = points;
-                free.Mesh.uv = uv;
-                free.Mesh.triangles = shape.Triangles.ToArray();
-                free.Mesh.RecalculateNormals();
-                free.Mesh.RecalculateBounds();
+                int vertices = Fill(free.Mesh, shape);
                 if (free.Object) Object.Destroy(free.Object);
                 free.Object = Thing("splat", free.Mesh, Look == 1 ? _strong : _wet);
                 if (stays) free.Object.transform.SetParent(_stays.transform, false);
@@ -543,10 +562,30 @@ namespace Disasters.Goo
                 Place(free);
                 if (free.Object) free.Object.SetActive(true);
                 SplatsBuilt++;
-                LastVertices = points.Length;
+                LastVertices = vertices;
                 LastBuildMs = clock.Elapsed.TotalMilliseconds;
             }
             catch (Exception e) { _splatsBroken = Broke("splats", e); }
+        }
+
+        // The shape into the mesh; how many vertices it has.
+        private static int Fill(Mesh mesh, SplatShape shape)
+        {
+            var points = new Vector3[shape.Vertices.Count];
+            var uv = new Vector2[points.Length];
+            for (int i = 0; i < points.Length; i++)
+            {
+                var v = shape.Vertices[i];
+                points[i] = new Vector3((float)v.X, (float)v.Y, (float)v.Z);
+                uv[i] = new Vector2((float)shape.Uv[i].X, 0f);
+            }
+            mesh.Clear();
+            mesh.vertices = points;
+            mesh.uv = uv;
+            mesh.triangles = shape.Triangles.ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return points.Length;
         }
 
         // Its size, depth and, on a wall, how far it has run, at its age.
@@ -735,6 +774,8 @@ namespace Disasters.Goo
             while (_coughed < coughs.Count && coughs[_coughed].Time <= Math.Min(_age, _stoppedAt))
             {
                 var cough = coughs[_coughed++];
+                // The choke before the blow gets no burp.
+                if (cough.Last) continue;
                 GooSounds.Cue(GooCue.Cough, Mouth(cough.Chimney), (float)cough.Strength);
             }
             if (_drops == null || _puffsBroken) return;
@@ -743,7 +784,7 @@ namespace Disasters.Goo
             {
                 var cough = coughs[n];
                 float t = (float)(_age - cough.Time);
-                if (t < 0f || t >= 3f) continue;
+                if (cough.Last || t < 0f || t >= 3f) continue;
                 var mouth = Mouth(cough.Chimney);
                 float strength = (float)cough.Strength, size = (2f + 6f * strength) * Mathf.Clamp01(t), alpha = 0.8f * (1f - t / 3f);
                 var rng = new Rng(_plan.Seed ^ unchecked((uint)(n + 1) * 2654435761u));
@@ -837,8 +878,9 @@ namespace Disasters.Goo
                         float share = k / (float)TailPuffs;
                         // Never so small that the tail breaks into dots.
                         var at = Where(one, then);
-                        float size = Mathf.Max(width * (1f - share * 2f / 3f), 0.8f * (at - Where(one, then + 0.05)).magnitude);
-                        _tails.Add(at, size, 0.9f * (1f - share), Green, k * 53);
+                        // They fade by shrinking: at low alpha green over the sky turns pale.
+                        float size = Mathf.Max(width * (1f - share * 2f / 3f) * (1f - 0.6f * share), 0.8f * (at - Where(one, then + 0.05)).magnitude);
+                        _tails.Add(at, size, 0.95f, TailGreen, k * 53);
                     }
                 }
             }
@@ -1015,6 +1057,13 @@ namespace Disasters.Goo
                 if (one.Mesh) Object.Destroy(one.Mesh);
                 Splats[i] = null;
             }
+            // Their objects go with the holder.
+            for (int i = 0; i < StainShapes.Length; i++)
+            {
+                if (StainShapes[i]) Object.Destroy(StainShapes[i]);
+                StainShapes[i] = null;
+            }
+            _stains = 0;
             if (_holder) Object.Destroy(_holder);
             _holder = null;
             _tails = _drops = null;
@@ -1046,6 +1095,6 @@ namespace Disasters.Goo
         }
 
         internal static string Debug() =>
-            !_holder ? "" : $"; {SplatsLying} splats, {Waiting.Count} waiting, {SlicksLying} slicks, {BurstsPlayed} bursts, {MostShown} puffs at most";
+            !_holder ? "" : $"; {SplatsLying} splats, {Waiting.Count} waiting, {SlicksLying} slicks, {BurstsPlayed} bursts, {MostShown} puffs at most, {_stains} stains";
     }
 }

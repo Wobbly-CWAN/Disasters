@@ -26,6 +26,8 @@ namespace Disasters.Goo
     {
         internal double Time, Strength;
         internal int Chimney;
+        /// <summary>The choke right before the blow, on the blow's chimney: all six strain, no burp.</summary>
+        internal bool Last;
     }
 
     internal struct GooBurst
@@ -48,7 +50,7 @@ namespace Disasters.Goo
         internal static double MopTakes = 3, WashTakes = 1.5, WetFor = 0.3, CreditReach = 14, PopupGap = 2.5, CarCredit = 4,
             MopsEach = 2, MopCap = 10, MopFar = 60, MopAgain = 30, MopNeed = 40;
 
-        internal const double WarningTime = 40, AlarmTime = 30, SputterTime = 80, SmokeIn = 15, SmokeOut = 30, RingTime = 3,
+        internal const double WarningTime = 40, SputterTime = 80, SmokeIn = 15, SmokeOut = 30, RingTime = 3,
             TintRadius = 8, KnockRadius = 4, TintSeconds = 5, PlantX = -760, PlantZ = -290, Bow = 0.08;
 
         internal readonly struct Chimney
@@ -191,13 +193,15 @@ namespace Disasters.Goo
             Aim(new Rng(seed ^ 0x5f33u), (int)size);
 
             var cough = new Rng(seed ^ 0x6a41u);
+            double choke = _bursts[0].Time - GooSoundRules.Hush;
             double at = 8;
             while (true)
             {
                 at += cough.Range(1.5, 6) * (1 - 0.6 * at / WarningTime);
-                if (at >= WarningTime - 1) break;
-                _coughs.Add(new GooCough { Time = at, Chimney = ByShare(cough.Next01()), Strength = 0.2 + 0.8 * at / WarningTime });
+                if (at >= choke - 3.4) break;
+                _coughs.Add(new GooCough { Time = at, Chimney = ByShare(cough.Next01()), Strength = Math.Min(1, 0.2 + 0.8 * at / WarningTime) });
             }
+            _coughs.Add(new GooCough { Time = choke, Chimney = _bursts[0].Chimney, Strength = 1, Last = true });
         }
 
         private void Aim(Rng rng, int size)
@@ -260,7 +264,8 @@ namespace Disasters.Goo
             phase == GooPhase.Warning ? 0 : phase == GooPhase.Sputter ? WarningTime
             : phase == GooPhase.Tail ? WarningTime + SputterTime : double.PositiveInfinity;
 
-        internal bool AlarmAt(double age) => age < AlarmTime;
+        /// <summary>The alarm sounds until the blow, the leak's first burst.</summary>
+        internal bool AlarmAt(double age) => age < _bursts[0].Time;
 
         /// <summary>The green in the chimneys' smoke, 0 to 1.</summary>
         internal double Smoke(double age, double stoppedAt)
@@ -289,7 +294,7 @@ namespace Disasters.Goo
                           from.Z + z * u + WindZ * bow);
         }
 
-        internal static double DrawnSize(double size, double away, double least = 0.015) => Math.Max(size, least * away);
+        internal static double DrawnSize(double size, double away, double least = 0.03) => Math.Max(size, least * away);
 
         private static readonly double[] Distances = { 60, 150, 300, 600, 900 }, Decibels = { 0, -6, -12, -24, -60 };
 

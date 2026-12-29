@@ -22,6 +22,21 @@ namespace Disasters.Goo
             internal double Pad, Step, Foot, Top;
             internal Band[] Bands;
             internal Row[] Rows;
+
+            /// <summary>The original's outside radius at this height: the smaller one right at a step, the foot's below and
+            /// the top's above. The flat bands and the lip are no part of it.</summary>
+            internal double RadiusAt(double y)
+            {
+                double least = double.PositiveInfinity, top = Bands[0].R0;
+                for (int i = 0; i < Bands.Length - 1; i++)
+                {
+                    var b = Bands[i];
+                    if (b.Y0 == b.Y1) continue;
+                    top = b.R1;
+                    if (y >= b.Y0 && y <= b.Y1) least = Math.Min(least, b.R0 + (b.R1 - b.R0) * (y - b.Y0) / (b.Y1 - b.Y0));
+                }
+                return !double.IsPositiveInfinity(least) ? least : y < Foot ? Bands[0].R0 : top;
+            }
         }
 
         /// <summary>One ring of the skin at rest.</summary>
@@ -41,7 +56,7 @@ namespace Disasters.Goo
         }
 
         internal const int MostBulges = 8;
-        private const double MostSum = 0.6, MostStretch = 0.06, RimLift = 0.15, RimBand = 0.1;
+        private const double MostSum = 1.6, MostStretch = 0.20, RimLift = 0.15, RimBand = 0.1;
 
         private static readonly Profile Tower = Made(32, 0.35, 2.5, new[]
         {
@@ -151,7 +166,8 @@ namespace Disasters.Goo
 
         private static double Pressure(GooPlan plan, int chimney, double age, double stoppedAt)
         {
-            if (age < plan.Begins(GooPhase.Sputter)) return LifeCurve.S(0, GooPlan.WarningTime, age);
+            // The clog lasts until the blow.
+            if (plan.Bursts.Count > 0 && age < plan.Bursts[0].Time) return LifeCurve.S(0, plan.Bursts[0].Time, age);
             double tail = plan.Begins(GooPhase.Tail);
             if (age >= tail) return 0.25 * Clamp01(1 - (age - tail) / 3);
             double p = 0.25;
@@ -188,7 +204,8 @@ namespace Disasters.Goo
             var pose = new Pose { BulgeAt = at ?? new double[MostBulges], BulgeSize = size ?? new double[MostBulges] };
             var kind = KindOf(chimney);
             double pressure = Pressure(plan, chimney, age, stoppedAt);
-            pose.Swell = 0.03 + 0.07 * pressure;
+            pose.Swell = kind == Kind.Tower ? 0.10 + 0.45 * pressure : kind == Kind.Tall ? 0.20 + 0.70 * pressure : 0.30 + 1.20 * pressure;
+            pose.Swell *= 1 + 0.2 * Math.Sin(2 * Math.PI * 0.8 * age + chimney * 1.7);
             double shiver = (0.10 + 0.35 * pressure) * (kind == Kind.Tower ? 1 : kind == Kind.Tall ? 0.45 : 0.3);
             double stretch = 0, flare = 0, shaking = 1;
 
@@ -198,9 +215,10 @@ namespace Disasters.Goo
             {
                 var cough = coughs[i];
                 double t = age - cough.Time, s = cough.Strength;
-                if (cough.Chimney != chimney || t < -2.6 || t >= 0.7) continue;
-                double a = kind == Kind.Tower ? 0.14 + 0.26 * s : kind == Kind.Tall ? 0.10 + 0.22 * s : 0.18 + 0.30 * s;
-                double most = 0.02 + 0.04 * s;
+                if (cough.Chimney != chimney && !cough.Last || t < -2.6 || t >= 0.7) continue;
+                double a = kind == Kind.Tower ? 0.30 + 0.35 * s : kind == Kind.Tall ? 0.50 + 0.80 * s : 0.60 + 1.00 * s;
+                if (cough.Last) a *= cough.Chimney == chimney ? 1.3 : 0.7;
+                double most = 0.06 + 0.12 * s;
                 if (t < -1.2)
                 {
                     double u = 0.78 * EaseOut((t + 2.6) / 1.4);
@@ -211,6 +229,13 @@ namespace Disasters.Goo
                     Add(ref pose, 0.78, a * (1 + 0.25 * Math.Sin(2 * Math.PI * 5 * t)));
                     stretch = Math.Max(stretch, most * LifeCurve.S(-1.2, 0, t));
                     shaking = 2;
+                }
+                else if (cough.Last)
+                {
+                    // Choked: it stays blown up and still until the blow.
+                    Add(ref pose, 0.78, a);
+                    stretch = Math.Max(stretch, most);
+                    shaking = 0;
                 }
                 else
                 {
@@ -231,10 +256,10 @@ namespace Disasters.Goo
                 int n = i == 0 ? 5 : burst.Blobs;
                 if (t < 0.25)
                 {
-                    Add(ref pose, 0.3 + (1.05 - 0.3) * t / 0.25, 0.12 + 0.05 * n);
+                    Add(ref pose, 0.3 + (1.05 - 0.3) * t / 0.25, 0.25 + 0.08 * n);
                     flare = Math.Max(flare, (0.15 + 0.04 * n) * (1 - t / 0.25));
                 }
-                stretch = Math.Max(stretch, (0.03 + 0.01 * n) * Bounce(t, 5));
+                stretch = Math.Max(stretch, (0.06 + 0.02 * n) * Bounce(t, 5));
             }
 
             double sum = 0;
@@ -258,6 +283,15 @@ namespace Disasters.Goo
         /// <summary>Where a point of the profile is in this pose: its height, radius and sideways move.</summary>
         internal static void Ring(Kind kind, in Pose pose, double y, double r, bool inner, out double y2, out double r2, out double dx, out double dz)
         {
+            Grown(kind, pose, y, r, inner, out y2, out r2, out dx, out dz);
+            if (inner) return;
+            // Stretched, a ring can come where the original is wider than it was where it came from: never inside that.
+            var profile = Of(kind);
+            r2 = Math.Max(r2, profile.RadiusAt(Math.Min(y2, profile.Top)) + profile.Pad + Math.Sqrt(dx * dx + dz * dz));
+        }
+
+        private static void Grown(Kind kind, in Pose pose, double y, double r, bool inner, out double y2, out double r2, out double dx, out double dz)
+        {
             var profile = Of(kind);
             double h = (y - profile.Foot) / (profile.Top - profile.Foot);
             // The rim lies clear over the original's.
@@ -269,19 +303,20 @@ namespace Disasters.Goo
             double lean = Math.Sqrt(dx * dx + dz * dz);
             if (inner)
             {
-                r2 = r - lean;
+                // Clear inside the original's bore.
+                r2 = r - profile.Pad - lean;
                 return;
             }
-            double more = pose.Swell * Bump((h - 0.70) / 0.22) + pose.Flare * LifeCurve.S(0.93, 1, h);
-            for (int i = 0; i < pose.Bulges; i++) more += pose.BulgeSize[i] * Bump((h - pose.BulgeAt[i]) / 0.12);
+            double more = pose.Swell * Bump((h - 0.62) / 0.34) + pose.Flare * LifeCurve.S(0.93, 1, h);
+            for (int i = 0; i < pose.Bulges; i++) more += pose.BulgeSize[i] * Bump((h - pose.BulgeAt[i]) / 0.16);
             r2 = r + profile.Pad + lean + r * LifeCurve.S(0, 0.08, h) * more;
         }
 
         /// <summary>How fast the radius's growth changes with height there, for the normal.</summary>
         internal static double Slope(Kind kind, in Pose pose, double y, double r, bool inner)
         {
-            Ring(kind, pose, y - 0.05, r, inner, out _, out double under, out _, out _);
-            Ring(kind, pose, y + 0.05, r, inner, out _, out double over, out _, out _);
+            Grown(kind, pose, y - 0.05, r, inner, out _, out double under, out _, out _);
+            Grown(kind, pose, y + 0.05, r, inner, out _, out double over, out _, out _);
             return (over - under) / 0.1;
         }
 

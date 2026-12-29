@@ -14,6 +14,8 @@ namespace Disasters.Goo
     {
         private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3;
         private const int Capacity = 4096, Cameras = 8, Side = 64;
+        private const int MessEvery = 5;
+        private const float MessReach = 150f;
         private const float Gravity = 19.62f, Ground = 71f, Roof = 115.3f, BitLife = 12f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
         private static readonly int[] Caps = { 1600, 1000, 500, 480 };
@@ -34,7 +36,7 @@ namespace Disasters.Goo
         private static readonly double[] Powers = new double[6];
         private static readonly Vector3[] Eyes = new Vector3[Cameras];
         private static readonly Dictionary<int, float> LastJolt = new Dictionary<int, float>();
-        private static int _count, _eyes, _burst, _frames, _timed;
+        private static int _count, _eyes, _burst, _frames, _timed, _fell;
         private static Rng _rng;
         private static double _governor = 1, _frameSum, _frameSeconds, _msSum;
         private static Transform _holder;
@@ -58,7 +60,7 @@ namespace Disasters.Goo
             _holder = holder;
             _broken = _joltBroken = false;
             _governor = Governor = 1;
-            Most = MostDrawn = Jolted = _timed = 0;
+            Most = MostDrawn = Jolted = _timed = _fell = 0;
             MsWorst = _msSum = 0;
         }
 
@@ -274,7 +276,7 @@ namespace Disasters.Goo
                     var bit = New(c, Drop, kind, mouth);
                     float speed = Range(25, 80) * push * (kind == (int)ChimneyShape.Kind.Thin ? 0.7f : 1f);
                     bit.Speed = Cone(22f) * speed + wind * Range(0.6, 1.2);
-                    bit.Size = Range(0.35, 0.8);
+                    bit.Size = Range(0.6, 1.4);
                     bit.Life = BitLife;
                     Keep(bit);
                 }
@@ -340,6 +342,14 @@ namespace Disasters.Goo
         private static float Floor(Vector3 at) =>
             at.x > -770.8f && at.x < -715.1f && at.z > -282.3f && at.z < -167.8f ? Roof : Ground;
 
+        // One gob in so many that comes down on the plant's roofs or near it leaves a mark.
+        private static void Mess(Vector3 at, float floor)
+        {
+            float x = at.x - (float)GooPlan.PlantX, z = at.z - (float)GooPlan.PlantZ;
+            if (floor != Roof && x * x + z * z > MessReach * MessReach) return;
+            if (++_fell % MessEvery == 0) GooView.Stain(at, Range(0.8, 2.2));
+        }
+
         // Each bit moved on and drawn; a dead one is overwritten by the last.
         private static void Step(Vector3 wind, float dt, float left)
         {
@@ -362,6 +372,7 @@ namespace Disasters.Goo
                         {
                             floor = Floor(bit.At);
                             dead = bit.At.y < floor;
+                            if (dead && bit.Kind == Gob) Mess(bit.At, floor);
                         }
                     }
                     else if (bit.Kind == Mist)
@@ -411,7 +422,7 @@ namespace Disasters.Goo
             var puffs = bit.Kind == Gob ? _gobs : _strings;
             if (puffs == null) return;
             // Far off it is drawn bigger, so the fountain reads from the city.
-            float size = Mathf.Max(bit.Size, (bit.Kind == Gob ? 0.004f : 0.0025f) * d) * close * left;
+            float size = Mathf.Max(bit.Size, (bit.Kind == Gob ? 0.012f : 0.005f) * d) * close * left;
             // It shrinks away over the last 3 m of its fall.
             if (bit.Speed.y < 0f) size *= Mathf.Clamp01((bit.At.y - floor) / 3f);
             puffs.Add(bit.At, size, left, GobGreen, 0, velocity: bit.Kind == Drop ? bit.Speed : default);
