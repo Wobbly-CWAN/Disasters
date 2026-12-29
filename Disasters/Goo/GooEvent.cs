@@ -54,7 +54,7 @@ namespace Disasters.Goo
         private static readonly HashSet<uint> Known = new HashSet<uint>();
 
         internal static bool Live => _plan != null;
-        internal static bool Alarming => _plan != null && _plan.AlarmAt(_age) && Sirens.Wanted;
+        internal static bool Alarming => _plan != null && _plan.AlarmAt(_age) && _age < _stoppedAt && Sirens.Wanted;
         /// <summary>In the near silence before the blow.</summary>
         internal static bool Hushed => _plan != null && GooSoundRules.Hushed(_age, _plan.Bursts[0].Time, _stoppedAt);
         /// <summary>The share of its level the alarm keeps now; a clog's first gurgle comes 2.6 s before its cough.</summary>
@@ -340,7 +340,8 @@ namespace Disasters.Goo
                                    double weight = 1)
         {
             var place = new SplatPlace { Point = at, Normal = normal, Travel = travel, Radius = radius, Seed = seed, Layer = layer };
-            if (!Fit(ref place, radius) && !Fit(ref place, radius * Smaller)) place.Radius = Small;
+            if (normal.y >= Wall) Settle(ref place, radius);
+            else if (!Fit(ref place, radius) && !Fit(ref place, radius * Smaller)) place.Radius = Small;
             bool moving = body && !body.isKinematic;
             if (moving) place.On = body.transform;
             // Without a leak (the self-test's pictures) a splat only looks.
@@ -380,6 +381,57 @@ namespace Disasters.Goo
             Splat(at, normal, travel, radius, null, unchecked(1234u + (uint)before * 7919u), ray ? hit.collider.gameObject.layer : -1);
             return Puddles.Count > before ? Puddles.List[Puddles.Count - 1] : null;
         }
+
+        private static readonly Vector3[] Cross = new Vector3[4];
+
+        /// <summary>A splat is a stiff disc: on curved ground it gets smaller until the ground stays this close to its plane,
+        /// which its skirt still covers.</summary>
+        private const float Curved = 0.12f, Shrunk = 0.75f, Above = 1.5f, Missed = 0.5f;
+        private const int Shrinks = 3;
+
+        private static void Settle(ref SplatPlace place, float radius)
+        {
+            Vector3 hit = place.Point, normal = place.Normal;
+            var side = Vector3.Cross(normal, Mathf.Abs(normal.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            var other = Vector3.Cross(side, normal);
+            for (int shrink = 0; ; shrink++, radius *= Shrunk)
+            {
+                Vector3 centre = hit, sum = Vector3.zero, up = normal, at = hit;
+                int found = 0, layer = place.Layer;
+                if (Ground1(hit + normal * Above, normal, out var middle))
+                {
+                    centre = middle.point;
+                    layer = middle.collider.gameObject.layer;
+                }
+                for (int i = 0; i < 4; i++)
+                {
+                    var off = (i < 2 ? side : other) * ((i & 1) == 0 ? -0.7f : 0.7f) * radius;
+                    if (!Ground1(hit + off + normal * Above, normal, out var under)) continue;
+                    Cross[i] = under.point;
+                    sum += under.point;
+                    found++;
+                }
+                float worst = Missed;
+                if (found == 4)
+                {
+                    up = Vector3.Cross(Cross[1] - Cross[0], Cross[3] - Cross[2]).normalized;
+                    if (Vector3.Dot(up, normal) < 0f) up = -up;
+                    // The four's mean, on the line through the hit.
+                    at = hit + normal * Vector3.Dot(sum / 4f - hit, normal);
+                    worst = Mathf.Abs(Vector3.Dot(centre - at, up));
+                    for (int i = 0; i < 4; i++) worst = Mathf.Max(worst, Mathf.Abs(Vector3.Dot(Cross[i] - at, up)));
+                }
+                if (worst > Curved && shrink < Shrinks) continue;
+                place.Point = at;
+                place.Normal = up;
+                place.Radius = radius;
+                place.Layer = layer;
+                return;
+            }
+        }
+
+        private static bool Ground1(Vector3 from, Vector3 normal, out RaycastHit hit) =>
+            Physics.Raycast(from, -normal, out hit, 2f * Above, Sticky, QueryTriggerInteraction.Ignore);
 
         private static readonly Vector3[] Ring = new Vector3[8];
 

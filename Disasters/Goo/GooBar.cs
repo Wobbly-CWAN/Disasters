@@ -103,8 +103,11 @@ namespace Disasters.Goo
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Words(Bar bar, RectTransform canvas, RectTransform back, float wide)
         {
-            var root = canvas.GetComponentInParent<Canvas>().rootCanvas;
-            var found = root.GetComponentInChildren<TextMeshProUGUI>(true);
+            // Not GetComponentInParent: that skips a canvas the game has hidden.
+            var own = canvas.GetComponent<Canvas>();
+            var root = own ? own.rootCanvas : null;
+            var from = root ? root.transform : canvas.root;
+            var found = from.GetComponentInChildren<TextMeshProUGUI>(true);
             var rect = Part("text", back, new Vector2(0.5f, 0f));
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
             rect.anchoredPosition = new Vector2(0f, 2f);
@@ -168,6 +171,8 @@ namespace Disasters.Goo
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Write(Bar bar, float since)
         {
+            // Hidden with the game's UI: nothing is marked, so it is written once the UI is back.
+            if (!bar.Text.gameObject.activeInHierarchy) return;
             bool popped = since < GooPlan.PopupGap, growing = since < 0.3f;
             int percent = GooClean.Ledger.Percent;
             // One more write after the pop's 0.3 s leaves it at its own size.
