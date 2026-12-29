@@ -3,7 +3,7 @@
 ## 0.4.0 (unreleased)
 
 - New: the power plant meltdown. Summoned from the menu: the power plant sounds its alarm and spits green goo over the island. It splats on roads, walls, roofs and cars, turns you green, and stays lying. Run into it and you slip, drive into it and your car turns green, slides and leaves more behind. It dries up in 15 minutes.
-- New: the plant really erupts. Its chimneys swell and shiver while the alarm sounds, then all six throw up fountains of goo and thick green smoke, and the ground shakes near the plant.
+- New: the plant really erupts. Its chimneys swell and shiver while the alarm sounds, then all six throw up fountains of goo and thick green smoke, goo wells over the cooling towers' rims and runs down their sides, and the ground shakes near the plant.
 - New: clean it up faster. When the leak is over, green mops lie near you; wipe the goo or hose it off. A small bar shows how far the clean-up is.
 - New: the power plant has its own green fire engines, "as if it knew this would happen", with workers who mop up with you. When the clean-up starts, one drives up wherever you are among the goo, and comes along when you move on.
 - New: the goo has its own sounds: it splats, splashes, squelches under your feet and bubbles where it lies, and you hear what comes down near you before it lands. New fine-tuning: `goosound`, how loud they are.

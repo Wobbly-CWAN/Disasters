@@ -64,7 +64,7 @@ namespace Disasters
             _system.Play();
         }
 
-        private static void Set(object module, string property, object value)
+        internal static void Set(object module, string property, object value)
         {
             var found = module.GetType().GetProperty(property);
             if (found != null && found.CanWrite) found.SetValue(module, value, null);

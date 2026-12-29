@@ -55,6 +55,15 @@ namespace Disasters.Goo
             return new Vector3((float)c.X, (float)c.Y, (float)c.Z);
         }
 
+        /// <summary>Where a chimney's skin stands, while it has one.</summary>
+        internal static bool SkinAt(int chimney, out Vector3 at)
+        {
+            var skin = Skins[chimney];
+            bool there = skin != null && skin.Object;
+            at = there ? skin.Object.transform.position : default;
+            return there;
+        }
+
         internal static void Frame(GooPlan plan, double age, double stoppedAt)
         {
             Cues(plan, age, stoppedAt);

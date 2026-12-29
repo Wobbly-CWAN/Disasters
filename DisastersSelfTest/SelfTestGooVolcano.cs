@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Disasters.Goo;
 using HarmonyLib;
+using ModdingToolkit;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -367,16 +368,29 @@ namespace DisastersSelfTest
             // The wanted ones, first.
             Shot(4.5, "ground", groundEye, groundLook, "goo-clog-rest");
             Shot(cough.Time - 0.5, "ground", groundEye, groundLook, "goo-clog-swollen");
-            Shot(blow - 0.3, "wide", wideEye, wideLook, "goo-clog-choke");
-            Shot(blow + 0.7, "wide", wideEye, wideLook, "goo-blow-1");
-            Shot(blow + 4.5, "wide", wideEye, wideLook, "goo-blow-2");
+            // A picture is taken 3 s after its age here: the camera is put first (PinnedShot). This one is of the blow's
+            // first second, with the swollen one's camera just free; the choke itself has no picture on this seed.
+            Shot(blow - 2.2, "wide", wideEye, wideLook, "goo-clog-choke");
+            // Plan goo 8 section 7: the jets by day and night, and the column with its core at night. The clock is turned
+            // early enough for the game's light to follow.
+            void Clock(double age, float time) => At(age, () => { if (ModTime.HasCycle) DayNightCycle.Instance.SetTimeOfDay(time); });
+            // Taken as the blow's hold ends (4 s): the ropes are whole arcs then.
+            Shot(blow + 1.3, "wide", wideEye, wideLook, "goo8-blow-1");
+            Clock(blow + 1.6, 270f);
+            Shot(blow + 3, "night", wideEye, wideLook, "goo8-blow-night");
+            Clock(blow + 3.2, DayTime);
+            // Plan goo 8 section 7: the collar and the streaks on a tower that is still swollen.
+            Shot(blow + 25, "plant", plantEye, plantLook, "goo8-rim");
+            Clock(blow + 33.5, 270f);
+            Shot(blow + 35, "night", wideEye, wideLook, "goo8-column-night");
+            Clock(blow + 35.2, DayTime);
             Shot(big + 1.2, "gate", gateEye, gateLook, "goo-gate-peak");
             Shot(70, "under", underEye, underLook, "goo-under-1");
             Shot(90, "under", underEye, underLook, "goo-under-2");
             Shot(80, "plant", plantEye, plantLook, "goo-plant-1");
             Shot(110, "plant", plantEye, plantLook, "goo-plant-2");
             Shot(100, "column", wideEye, new Vector3(-765f, 215f, -300f), "goo-column");
-            Shot(124, "after", wideEye, wideLook, "goo-after-1");
+            Shot(plan.Begins(GooPhase.Tail) + 5, "after", wideEye, wideLook, "goo8-after-1");
             Shot(135, "after", wideEye, wideLook, "goo-after-2");
             Shot(150, "plant", plantEye, plantLook, "goo-plant-mess");
             Shot(156, "after", groundEye, groundLook, "goo-after-ground");
@@ -408,13 +422,21 @@ namespace DisastersSelfTest
                 {
                     if (GooEvent.Age - step.Age > 0.5) Info($"DATA goo late {step.Name} {GooEvent.Age - step.Age:F1}");
                     yield return GooPicture(step.Camera, step.Eye, step.Look, step.Name);
+                    if (GooEvent.Live && (step.Name.StartsWith("goo8-blow") || step.Name == "goo-clog-choke"))
+                        Info($"DATA goo ropes at {step.Name}: blow + {GooEvent.Age - GooEvent.Plan.Bursts[0].Time:F1} s, {GooErupt.Ropes()}");
                 }
             }
             _gooSpan = null;
+            Info($"DATA goo {GooErupt.Debug()}");
+            Check("goo plant: the jets were laid out for the blow and again as bursts passed", GooErupt.JetFills >= 3, $"{GooErupt.JetFills} times");
+
+            Info($"DATA goo {GooRuns.Debug()}");
+            Check("goo plant: both towers have their collar and streaks, and they dripped", GooRuns.Made == 2 && GooRuns.Drips > 0,
+                  GooRuns.Debug());
 
             double tail = GooEvent.Live ? GooEvent.Plan.Begins(GooPhase.Tail) : 0;
-            yield return GooUntil(() => !GooEvent.Live || GooErupt.Alive == 0 || GooEvent.Age >= tail + 60, 70f);
-            Check("goo plant: nothing of the eruption alive within 60 s of the tail", GooEvent.Live && GooErupt.Alive == 0,
+            yield return GooUntil(() => !GooEvent.Live || GooErupt.Alive == 0 || GooEvent.Age >= tail + 70, 80f);
+            Check("goo plant: nothing of the eruption alive within 70 s of the tail", GooEvent.Live && GooErupt.Alive == 0,
                   $"{GooErupt.Alive} bits at age {GooEvent.Age:F0}");
             yield return GooUntil(() => !GooEvent.Live || !GooEvent.Sputtering, 30f);
 
@@ -435,7 +457,8 @@ namespace DisastersSelfTest
             var worst = away.FirstOrDefault();
             Check("goo plant: the eruption under 1.5 ms mean over the sputter, 4 ms worst away from pictures",
                   sputter > 0 && sputter < 1.5 && away.Count > 0 && worst.Ms < 4,
-                  $"{sputter:F2} mean; {worst.Ms:F2} worst at age {worst.Age:F1} of {away.Count} frames ({GooErupt.MsWorst:F2} with the pictures')");
+                  $"{sputter:F2} mean; {worst.Ms:F2} worst at age {worst.Age:F1} of {away.Count} frames ({GooErupt.MsWorst:F2} with the pictures'; " +
+                  $"{away.Where(f => f.Age > 1).Select(f => f.Ms).DefaultIfEmpty().Max():F2} after the first second, when the puffs are made)");
             Check("goo plant: the skins under 0.4 ms", _gooSkinMs.Count > 0 && skinMean < 0.4f, $"{skinMean:F3} ms mean");
             bool measured = _gooFrames.TryGetValue("under", out var under) & _gooFrames.TryGetValue("calm-under", out var calm);
             Check("goo plant: under the towers at most 3 ms a frame over calm", measured && under.Average() - calm.Average() <= 3f,

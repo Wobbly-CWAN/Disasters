@@ -12,15 +12,19 @@ namespace Disasters.Goo
     /// <see cref="Puffs"/>. Drawn only, every PC by itself; broken once, it stops and the leak goes on.</summary>
     internal static class GooErupt
     {
-        private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3;
-        private const int Capacity = 4096, Cameras = 8, Side = 64;
+        private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3, Core = 4, Comet = 5, Kinds = 6;
+        private const int Capacity = 6144, Cameras = 8, Side = 64;
         private const int MessEvery = 1;
         private const float MessReach = 150f;
-        private const float Gravity = 19.62f, Ground = 71f, Roof = 115.3f, BitLife = 12f, JoltGap = 0.7f;
+        private const float Gravity = 19.62f, Ground = 71f, Roof = 115.3f, BitLife = 12f, CometLife = 16f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
-        private static readonly int[] Caps = { 1600, 1000, 500, 480 };
-        private static readonly Color GobGreen = new Color(0.50f, 1f, 0.32f), MistGreen = new Color(0.45f, 0.95f, 0.30f),
-            SmokeDark = new Color(0.07f, 0.36f, 0.06f), SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f);
+        private static readonly int[] Caps = { 2600, 1300, 700, 720, 160, 110 };
+        private static readonly Color GobGreen = new Color(0.32f, 1f, 0.18f), MistGreen = new Color(0.45f, 0.95f, 0.30f),
+            SmokeDark = new Color(0.04f, 0.20f, 0.05f), SmokeMid = new Color(0.10f, 0.40f, 0.08f),
+            SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f),
+            CoreHot = new Color(0.95f, 1f, 0.28f), CoreCool = new Color(0.40f, 0.85f, 0.14f),
+            BeadGreen = new Color(0.18f, 0.95f, 0.10f), HaloGreen = new Color(0.55f, 1f, 0.35f),
+            RopeEdge = new Color(0.03f, 0.30f, 0.03f);
 
         private struct Bit
         {
@@ -30,20 +34,35 @@ namespace Disasters.Goo
         }
 
         private static readonly Bit[] Bits = new Bit[Capacity];
-        private static readonly int[] Live = new int[4];
+        private static readonly int[] Live = new int[Kinds];
         /// <summary>What is left over of each chimney's and kind's count from frame to frame.</summary>
-        private static readonly double[] Owed = new double[6 * 4];
+        private static readonly double[] Owed = new double[6 * Kinds];
         private static readonly double[] Powers = new double[6];
         private static readonly Vector3[] Eyes = new Vector3[Cameras];
         private static readonly Dictionary<int, float> LastJolt = new Dictionary<int, float>();
-        private static int _count, _eyes, _burst, _frames, _timed, _fell;
+        /// <summary>Each chimney's jets for the stretch that runs.</summary>
+        private static readonly EruptRules.Jet[][] JetsOf = MakeJets();
+        private static readonly int[] JetCount = new int[6];
+        private static readonly double[] JetWeights = new double[6];
+        private static int _jetsFor = -1;
+        private static bool _lean;
+        private static int _count, _eyes, _burst, _surge, _frames, _timed, _fell;
+        /// <summary>The blobs of the burst that starts on each chimney this frame; 0 for most frames.</summary>
+        private static readonly int[] Kick = new int[6];
         private static Rng _rng;
         private static double _governor = 1, _frameSum, _frameSeconds, _msSum;
         private static Transform _holder;
-        private static Puffs _gobs, _strings, _mists, _billows;
+        private static Puffs _gobs, _strings, _mists, _billows, _cores, _comets, _edges;
         private static Texture2D _picture;
         private static Material _gobLook;
         private static bool _broken, _joltBroken;
+        // The looks are made a piece a frame as the alarm starts, and then each kind of bit is run once, unseen, a frame
+        // apart: all at once was one frame of 7 to 9 ms, half of it the first run of this code.
+        private const int Looks = 9, Tries = Looks + 6, Pieces = Tries + Kinds;
+        private static readonly double[] PieceMs = new double[Pieces];
+        private static int _made;
+        private static PuffLook _soft;
+        private static double _makeWorst;
 
         // For the self-test: this leak's, kept until the next begins.
         internal static int Alive => _count;
@@ -54,13 +73,34 @@ namespace Disasters.Goo
         /// <summary>The lowest the governor came.</summary>
         internal static double Governor { get; private set; } = 1;
         internal static int Jolted { get; private set; }
+        /// <summary>How often the jets were laid out anew.</summary>
+        internal static int JetFills { get; private set; }
+        /// <summary>For the self-test's pictures on a busy PC: full amounts whatever the frames take.</summary>
+        internal static bool Ungoverned;
+        internal static double GovernorNow => _governor;
+
+        private static EruptRules.Jet[][] MakeJets()
+        {
+            var jets = new EruptRules.Jet[6][];
+            for (int c = 0; c < jets.Length; c++) jets[c] = new EruptRules.Jet[EruptRules.MostJets];
+            return jets;
+        }
+
+        private static void ForgetJets()
+        {
+            _jetsFor = -1;
+            _lean = false;
+            Array.Clear(JetCount, 0, JetCount.Length);
+        }
 
         internal static void Begin(Transform holder)
         {
             _holder = holder;
             _broken = _joltBroken = false;
             _governor = Governor = 1;
-            Most = MostDrawn = Jolted = _timed = _fell = 0;
+            Most = MostDrawn = Jolted = JetFills = _timed = _fell = _made = 0;
+            _makeWorst = 0;
+            ForgetJets();
             MsWorst = _msSum = 0;
         }
 
@@ -80,8 +120,15 @@ namespace Disasters.Goo
                 for (int c = 0; c < Powers.Length; c++) most = Math.Max(most, Powers[c] = EruptRules.Power(plan, c, age, stoppedAt));
                 GooSounds.Rumble((float)(most / 1.5));
                 long began = Stopwatch.GetTimestamp();
-                if (_billows == null) Make(plan);
-                Run(plan, age, stoppedAt, most);
+                if (_made < Pieces)
+                {
+                    int piece = _made;
+                    Make(plan);
+                    double took = (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
+                    if (_made > piece) PieceMs[piece] = took;
+                    _makeWorst = Math.Max(_makeWorst, took);
+                }
+                else Run(plan, age, stoppedAt, most);
                 double ms = (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
                 _msSum += ms;
                 _timed++;
@@ -99,8 +146,12 @@ namespace Disasters.Goo
                 _gobs?.Flush();
                 _strings?.Flush();
                 _mists?.Flush();
+                _edges?.Flush();
                 _billows.Flush();
-                int shown = (_gobs?.Shown ?? 0) + (_strings?.Shown ?? 0) + (_mists?.Shown ?? 0) + _billows.Shown;
+                _cores?.Flush();
+                _comets?.Flush();
+                int shown = (_gobs?.Shown ?? 0) + (_strings?.Shown ?? 0) + (_mists?.Shown ?? 0) + _billows.Shown + (_cores?.Shown ?? 0)
+                    + (_comets?.Shown ?? 0) + (_edges?.Shown ?? 0);
                 MostDrawn = Math.Max(MostDrawn, shown);
                 return shown;
             }
@@ -124,32 +175,137 @@ namespace Disasters.Goo
                 _strings?.Hide();
                 _mists?.Hide();
                 _billows?.Hide();
+                _edges?.Hide();
+                _cores?.Hide();
+                _comets?.Hide();
             }
             catch (Exception again) { Plugin.Write.LogWarning("its puffs stay: " + again.Message); }
         }
 
+        /// <summary>One gob that falls from a streak's end, with the gobs' own flight and landing. False when there is no
+        /// room for it.</summary>
+        internal static bool Drip(Vector3 at, float size, Vector3 sideways = default)
+        {
+            if (_broken || _made < Pieces || Live[Gob] >= Caps[Gob] || _count >= Bits.Length) return false;
+            Keep(new Bit { At = at, Speed = new Vector3(sideways.x, -2f, sideways.z), Size = size, Life = BitLife, Kind = Gob });
+            return true;
+        }
+
         // ------------------------------------------------------------------ looks
 
+        // One piece a call: the gob's picture, its material, the seven puff systems, then the first run of each kind of bit.
+        // Run waits for the last.
         private static void Make(GooPlan plan)
         {
-            if (!LookAssets.Done) return;
-            var soft = LookAssets.Dust ?? LookAssets.Cloud;
-            if (soft == null) return;
-            _rng = new Rng(plan.Seed ^ 0xe2a7u);
-            var material = GobMaterial();
-            if (material != null)
+            switch (_made)
             {
-                _gobs = new Puffs(_holder, "goo gobs", new PuffLook { Material = material, Mode = ParticleSystemRenderMode.Billboard }, Caps[Gob]);
-                _strings = new Puffs(_holder, "goo strings", new PuffLook { Material = material, Mode = ParticleSystemRenderMode.Stretch }, Caps[Drop]);
+                case 0:
+                    if (!LookAssets.Done) return;
+                    _soft = LookAssets.Dust ?? LookAssets.Cloud;
+                    if (_soft == null) return;
+                    _rng = new Rng(plan.Seed ^ 0xe2a7u);
+                    _picture = Picture();
+                    break;
+                case 1:
+                    GobMaterial();
+                    break;
+                case 2:
+                    if (_gobLook != null)
+                        _gobs = new Puffs(_holder, "goo gobs", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard }, Caps[Gob]);
+                    break;
+                case 3:
+                    if (_gobLook != null)
+                        _strings = new Puffs(_holder, "goo strings", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Stretch }, Caps[Drop]);
+                    break;
+                case 4:
+                    // A comet's head and the beads of its tail.
+                    if (_gobLook != null)
+                        _comets = new Puffs(_holder, "goo comets", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard },
+                                            Caps[Comet] * (EruptRules.CometBeads + 1));
+                    break;
+                case 5:
+                    // The comets' halos are in with the mist.
+                    _mists = new Puffs(_holder, "goo mist", _soft, Caps[Mist] + Caps[Comet]);
+                    break;
+                case 6:
+                    _cores = new Puffs(_holder, "goo core", _soft, Caps[Core]);
+                    // Drawn over the billows, so it reads as a glow through the smoke. Without it, in whatever order Unity picks.
+                    try { Puffs.Set(_cores.System.GetComponent<ParticleSystemRenderer>(), "sortingFudge", -60f); }
+                    catch (Exception e) { Plugin.Write.LogWarning("the goo's core may hide behind its smoke: " + e.Message); }
+                    // The goo itself over both: the jets stand in the middle of the column and would be lost in it.
+                    try
+                    {
+                        if (_gobs != null) Puffs.Set(_gobs.System.GetComponent<ParticleSystemRenderer>(), "sortingFudge", -120f);
+                        if (_comets != null) Puffs.Set(_comets.System.GetComponent<ParticleSystemRenderer>(), "sortingFudge", -120f);
+                    }
+                    catch (Exception e) { Plugin.Write.LogWarning("the goo's jets may hide behind its smoke: " + e.Message); }
+                    break;
+                case 7:
+                    // A dark disc behind each of a rope's gobs: all of them are drawn before any gob, so a rope gets one
+                    // dark outline and stands apart from the rope behind it.
+                    if (_gobLook == null) break;
+                    _edges = new Puffs(_holder, "goo rope edges", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard }, Caps[Gob]);
+                    try { Puffs.Set(_edges.System.GetComponent<ParticleSystemRenderer>(), "sortingFudge", -110f); }
+                    catch (Exception e) { Plugin.Write.LogWarning("the goo's ropes have their edges in front: " + e.Message); }
+                    break;
+                case 8:
+                    _billows = new Puffs(_holder, "goo billows", _soft, Caps[Smoke] * 2);
+                    break;
+                // The first run of the code, a piece a frame: none of these makes or shows a thing.
+                case Looks:
+                    Look();
+                    AimJets(plan, 0);
+                    Surges(plan, 0);
+                    Step(default, 0.001f, 0.01f);
+                    Cone(10f);
+                    PickJet(0);
+                    Chance(0);
+                    break;
+                case Looks + 1:
+                    Gobs(0, 0, default, 0, 0, 1f, default);
+                    break;
+                case Looks + 2:
+                    Drops(0, 0, default, 0, 1f, default);
+                    break;
+                case Looks + 3:
+                    Comets(0, 0, default, 0, 1f, default);
+                    break;
+                case Looks + 4:
+                    Soft(0, 0, default, 0, 0, 0, 0, true, 1);
+                    break;
+                case Looks + 5:
+                    Array.Clear(Kick, 0, Kick.Length);
+                    Spawn(plan, 0, double.PositiveInfinity, default, 0f);
+                    break;
+                default:
+                    Try((byte)(_made - Tries));
+                    break;
             }
-            _mists = new Puffs(_holder, "goo mist", soft, Caps[Mist]);
-            _billows = new Puffs(_holder, "goo billows", soft, Caps[Smoke] * 2);
+            _made++;
+        }
+
+        // One bit of a kind, moved and drawn once at a hundredth of its look, then gone: the first run of that code and of
+        // its puffs, in a frame of its own.
+        private static void Try(byte kind)
+        {
+            Look();
+            var mouth = GooClog.Mouth(0);
+            var bit = New(0, kind, 0, mouth);
+            bit.Life = 1f;
+            bit.Size = 1f;
+            bit.Shade = 1f;
+            Keep(bit);
+            Step(default, 0.001f, 0.01f);
+            var puffs = kind == Gob ? _gobs : kind == Drop ? _strings : kind == Mist ? _mists : kind == Smoke ? _billows : kind == Core ? _cores : _comets;
+            puffs?.Add(mouth, 0.01, 0.01, GobGreen, 0);
+            if (kind == Gob) _edges?.Add(mouth, 0.01, 0.01, RopeEdge, 0);
+            _count = 0;
+            Array.Clear(Live, 0, Live.Length);
         }
 
         // As the soft dust is made: the cloud material with our picture on it.
-        private static Material GobMaterial()
+        private static void GobMaterial()
         {
-            _picture = Picture();
             var cloud = LookAssets.Cloud;
             if (cloud != null && cloud.Material.HasProperty(PuffTexture))
             {
@@ -163,12 +319,11 @@ namespace Disasters.Goo
                 if (!shader)
                 {
                     Plugin.Write.LogWarning("no goo gobs: neither shader is there");
-                    return null;
+                    return;
                 }
                 _gobLook = new Material(shader) { mainTexture = _picture };
             }
             _gobLook.hideFlags = HideFlags.DontUnloadUnusedAsset;
-            return _gobLook;
         }
 
         // A round gob: lighter in the middle, dark to the rim, a highlight up and to the left.
@@ -181,7 +336,7 @@ namespace Disasters.Goo
                 {
                     float x = (i + 0.5f) * 2f / Side - 1f, y = (j + 0.5f) * 2f / Side - 1f, r = Mathf.Sqrt(x * x + y * y);
                     float alpha = Mathf.Clamp01((0.86f - r) / 0.06f);
-                    float grey = r < 0.45f ? Mathf.Lerp(0.80f, 0.62f, r / 0.45f) : Mathf.Lerp(0.62f, 0.28f, (r - 0.45f) / 0.25f);
+                    float grey = r < 0.45f ? Mathf.Lerp(0.96f, 0.80f, r / 0.45f) : Mathf.Lerp(0.80f, 0.36f, (r - 0.45f) / 0.25f);
                     float light = Mathf.Sqrt((x + 0.30f) * (x + 0.30f) + (y - 0.35f) * (y - 0.35f));
                     grey = Mathf.Lerp(grey, 1f, (0.18f - light) / 0.06f);
                     byte g = (byte)Mathf.RoundToInt(255f * grey);
@@ -196,7 +351,6 @@ namespace Disasters.Goo
 
         private static void Run(GooPlan plan, double age, double stoppedAt, double most)
         {
-            if (_billows == null) return;
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             Govern(most);
 
@@ -209,14 +363,62 @@ namespace Disasters.Goo
             }
             Look();
             var wind = GooView.Wind * (float)(6 + 10 * plan.WindStrength);
-            if (age <= stoppedAt) Spawn(plan, age, stoppedAt, wind, dt);
+            if (age <= stoppedAt)
+            {
+                AimJets(plan, age);
+                Surges(plan, age);
+                Spawn(plan, age, stoppedAt, wind, dt);
+            }
             Most = Math.Max(Most, _count);
             Step(wind, dt, left);
+        }
+
+        // The bursts that start this frame, for what each throws out at once. Many at once (a leak joined late) are one each.
+        private static void Surges(GooPlan plan, double age)
+        {
+            Array.Clear(Kick, 0, Kick.Length);
+            var bursts = plan.Bursts;
+            for (; _surge < bursts.Count && bursts[_surge].Time <= age; _surge++)
+            {
+                if (age - bursts[_surge].Time > 0.5) continue;
+                if (_surge == 0)
+                    for (int c = 0; c < Kick.Length; c++) Kick[c] = 3;
+                else Kick[bursts[_surge].Chimney] = Math.Max(Kick[bursts[_surge].Chimney], bursts[_surge].Blobs);
+            }
+        }
+
+        // New jets as the blow's end and as each burst passes: an epoch is the blow's stretch, or the bursts gone by.
+        private static void AimJets(GooPlan plan, double age)
+        {
+            var bursts = plan.Bursts;
+            int passed = 0;
+            while (passed < bursts.Count && bursts[passed].Time <= age) passed++;
+            if (passed == 0) return;
+            bool blow = age - bursts[0].Time < EruptRules.BlowJets;
+            int epoch = blow ? 1 : passed;
+            _lean = EruptRules.Lean(_governor);
+            // With no burst since, the blow's end alone changes the jets.
+            int now = epoch * 4 + (blow ? 2 : 0) + (_lean ? 1 : 0);
+            if (now == _jetsFor) return;
+            _jetsFor = now;
+            JetFills++;
+            for (int c = 0; c < JetCount.Length; c++)
+            {
+                JetCount[c] = EruptRules.Jets(plan.Seed, c, (int)ChimneyShape.KindOf(c), epoch, blow, JetsOf[c], _lean);
+                double weight = 0;
+                for (int k = 0; k < JetCount[c]; k++) weight += JetsOf[c][k].Weight;
+                JetWeights[c] = weight;
+            }
         }
 
         // Once a second, with that second's mean frame time, while anything erupts.
         private static void Govern(double power)
         {
+            if (Ungoverned)
+            {
+                _governor = 1;
+                return;
+            }
             if (power <= 0)
             {
                 _frames = 0;
@@ -260,27 +462,93 @@ namespace Disasters.Goo
                 if (Near(mouth) > far) continue;
                 int kind = (int)ChimneyShape.KindOf(c);
                 double power = Powers[c];
-                float push = Mathf.Sqrt(Mathf.Clamp((float)power, 0.5f, 1.5f));
+                // A burst's first frame: a lot at once, thrown as hard as its peak will be, as loose spray and not down a jet.
+                int kick = Kick[c];
+                double clump = kick > 0 ? EruptRules.Clump(kick) * amount : 0;
+                float push = Mathf.Sqrt(Mathf.Clamp((float)(kick > 0 ? Math.Max(power, EruptRules.BurstPeak(kick)) : power), 0.5f, 1.5f));
+                int loose = (int)(EruptRules.Gobs[kind] * clump);
 
-                for (int n = Due(c, Gob, EruptRules.Gobs[kind] * power * amount * dt); n > 0 && Live[Gob] < Caps[Gob]; n--)
+                Gobs(c, kind, mouth, Due(c, Gob, EruptRules.Gobs[kind] * power * amount * dt) + loose, loose, push, wind);
+                Drops(c, kind, mouth, Due(c, Drop, EruptRules.Drops[kind] * (power * amount * dt + clump)), push, wind);
+                // The comets: big drops thrown high, slowly outward, each with a beaded tail. They fill the sky from the city.
+                // By chance and not by turns: no two chimneys send one in the same frame, none at even gaps.
+                double comets = EruptRules.Comets[kind] * Math.Max(power, calm < 1 || power <= 0 ? 0 : EruptRules.CometLeast);
+                Comets(c, kind, mouth, Chance((comets * dt + (kick > 0 ? EruptRules.Comets[kind] * EruptRules.ClumpComets(kick) : 0)) * amount), push, wind);
+                int mists = Due(c, Mist, EruptRules.Mists[kind] * (power * dt + (kick > 0 ? EruptRules.ClumpMist(kick) : 0)) * amount);
+                int smokes = share > 0 ? Due(c, Smoke, EruptRules.SmokeRate(plan, kind, age, stoppedAt, power) * amount * dt) : 0;
+                int cores = _lean ? 0 : Due(c, Core, EruptRules.CoreRate(plan, kind, age, stoppedAt, power) * amount * dt);
+                Soft(c, kind, mouth, mists, smokes, cores, power, calm < 1, amount);
+            }
+        }
+
+        // The pieces of Spawn, each small enough for its first run to fit a frame (Make tries them one a frame).
+        private static void Gobs(int c, int kind, Vector3 mouth, int n, int loose, float push, Vector3 wind)
+        {
+            {
+                for (; n > 0 && Live[Gob] < Caps[Gob]; n--)
                 {
-                    var bit = New(c, Gob, kind, mouth);
-                    bit.Speed = Cone((float)EruptRules.GobCone[kind]) * (Range(EruptRules.GobSlow[kind], EruptRules.GobFast[kind]) * push)
-                                + wind * Range(0.6, 1.2);
-                    bit.Size = Range(EruptRules.GobSmall[kind], EruptRules.GobLarge[kind]);
+                    Bit bit;
+                    if (n > loose && JetCount[c] > 0 && _rng.Next01() < EruptRules.JetShare[kind])
+                    {
+                        var jet = PickJet(c);
+                        bit = NewAt(c, Gob, mouth + new Vector3((float)jet.FootX, 0f, (float)jet.FootZ), 0.2f * (float)EruptRules.Disc[kind]);
+                        // Tight, wide gobs and the same wind for all of them: one rope, not a spray.
+                        var way = new Vector3((float)jet.X + Range(-0.02, 0.02), (float)jet.Y + Range(-0.02, 0.02), (float)jet.Z + Range(-0.02, 0.02));
+                        bit.Speed = way.normalized * ((float)jet.Speed * Range(0.94, 1.0) * push) + wind * 0.9f;
+                        bit.Size = Range(0.7, 1) * (float)(EruptRules.JetGob[kind] * jet.Wide);
+                        bit.Shade = (float)jet.Shade;
+                    }
+                    else
+                    {
+                        bit = New(c, Gob, kind, mouth);
+                        bit.Speed = Cone((float)EruptRules.GobCone[kind]) * (Range(EruptRules.GobSlow[kind], EruptRules.GobFast[kind]) * push);
+                        bit.Size = Range(EruptRules.GobSmall[kind], 0.6 * EruptRules.GobLarge[kind]);
+                        bit.Speed += wind * Range(0.6, 1.2);
+                    }
                     bit.Life = BitLife;
                     Keep(bit);
                 }
-                for (int n = Due(c, Drop, EruptRules.Drops[kind] * power * amount * dt); n > 0 && Live[Drop] < Caps[Drop]; n--)
+            }
+        }
+
+        private static void Drops(int c, int kind, Vector3 mouth, int n, float push, Vector3 wind)
+        {
+            {
+                for (; n > 0 && Live[Drop] < Caps[Drop]; n--)
                 {
                     var bit = New(c, Drop, kind, mouth);
-                    float speed = Range(25, 80) * push * (kind == (int)ChimneyShape.Kind.Thin ? 0.7f : 1f);
-                    bit.Speed = Cone(22f) * speed + wind * Range(0.6, 1.2);
-                    bit.Size = Range(0.6, 1.4);
+                    // Some go wide, so there are arcs to all sides.
+                    var way = _rng.Next01() < 0.65
+                        ? Cone(22f) * (Range(25, 80) * push * (kind == (int)ChimneyShape.Kind.Thin ? 0.7f : 1f))
+                        : Band(22f, 42f) * (Range(25, 58) * push);
+                    bit.Speed = way + wind * Range(0.6, 1.2);
+                    bit.Size = Range(1.0, 2.2);
                     bit.Life = BitLife;
                     Keep(bit);
                 }
-                for (int n = Due(c, Mist, EruptRules.Mists[kind] * power * amount * dt); n > 0 && Live[Mist] < Caps[Mist]; n--)
+            }
+        }
+
+        private static void Comets(int c, int kind, Vector3 mouth, int n, float push, Vector3 wind)
+        {
+            {
+                for (; n > 0 && Live[Comet] < Caps[Comet]; n--)
+                {
+                    var bit = New(c, Comet, kind, mouth);
+                    float small = kind == (int)ChimneyShape.Kind.Tower ? 1f : 0.7f, round = Range(0, 2 * Math.PI), out_ = Range(3, 36);
+                    bit.Speed = new Vector3(Mathf.Cos(round) * out_, Range(45, 100) * push * small, Mathf.Sin(round) * out_) + wind * Range(0.6, 1.2);
+                    bit.Size = Range(3.5, 5.5) * small;
+                    bit.Life = CometLife;
+                    Keep(bit);
+                }
+            }
+        }
+
+        // Mist, smoke and the core's puffs.
+        private static void Soft(int c, int kind, Vector3 mouth, int mists, int smokes, int cores, double power, bool calm, double amount)
+        {
+            {
+                for (int n = mists; n > 0 && Live[Mist] < Caps[Mist]; n--)
                 {
                     var bit = New(c, Mist, kind, mouth);
                     bit.Speed = Cone(30f) * Range(10, 25);
@@ -288,8 +556,7 @@ namespace Disasters.Goo
                     bit.Size = kind == (int)ChimneyShape.Kind.Tower ? 3f : 1.5f;
                     Keep(bit);
                 }
-                double rate = EruptRules.SmokeRate(plan, kind, age, stoppedAt, power);
-                for (int n = Due(c, Smoke, rate * amount * dt); n > 0 && Live[Smoke] < Caps[Smoke] && share > 0; n--)
+                for (int n = smokes; n > 0 && Live[Smoke] < Caps[Smoke]; n--)
                 {
                     var bit = New(c, Smoke, kind, mouth);
                     // Its first rise; its way sideways starts at nothing.
@@ -297,7 +564,16 @@ namespace Disasters.Goo
                     bit.Shade = (float)_rng.Next01();
                     bit.Turn = Range(0, 360);
                     bit.Life = (float)EruptRules.SmokeLife[kind];
-                    bit.Size = (float)((calm < 1 ? 0.6 : 1) * (1 + 0.25 * (1 - Math.Min(1, amount))));
+                    bit.Size = (float)((calm ? 0.6 : 1) * (1 + 0.25 * (1 - Math.Min(1, amount))));
+                    Keep(bit);
+                }
+                for (int n = cores; n > 0 && Live[Core] < Caps[Core]; n--)
+                {
+                    var bit = New(c, Core, kind, mouth);
+                    bit.Speed = new Vector3(0f, (float)(20 + 8 * power), 0f);
+                    bit.Turn = Range(0, 360);
+                    bit.Life = (float)EruptRules.CoreLife;
+                    bit.Size = 1f;
                     Keep(bit);
                 }
             }
@@ -305,29 +581,52 @@ namespace Disasters.Goo
 
         private static int Due(int chimney, int kind, double count)
         {
-            int slot = chimney * 4 + kind;
+            int slot = chimney * Kinds + kind;
             double owed = Owed[slot] + count;
             int n = (int)owed;
             Owed[slot] = owed - n;
             return n;
         }
 
+        // A count that isn't whole: its whole part, and one more as often as the rest says.
+        private static int Chance(double count)
+        {
+            int n = (int)count;
+            return _rng.Next01() < count - n ? n + 1 : n;
+        }
+
         private static float Range(double a, double b) => (float)_rng.Range(a, b);
 
         // Within so many degrees of straight up, evenly over the cone's cap.
-        private static Vector3 Cone(float half)
+        private static Vector3 Cone(float half) => Band(0f, half);
+
+        // Between so many degrees from straight up.
+        private static Vector3 Band(float least, float most)
         {
-            float cos = Range(Math.Cos(half * Mathf.Deg2Rad), 1), sin = Mathf.Sqrt(Mathf.Max(0f, 1f - cos * cos));
+            float cos = Range(Math.Cos(most * Mathf.Deg2Rad), Math.Cos(least * Mathf.Deg2Rad)), sin = Mathf.Sqrt(Mathf.Max(0f, 1f - cos * cos));
             float a = Range(0, 2 * Math.PI);
             return new Vector3(sin * Mathf.Cos(a), cos, sin * Mathf.Sin(a));
         }
 
-        private static Bit New(int chimney, byte what, int kind, Vector3 mouth)
+        // By weight.
+        private static EruptRules.Jet PickJet(int chimney)
         {
-            float round = Range(0, 2 * Math.PI), out_ = (float)EruptRules.Disc[kind] * Mathf.Sqrt((float)_rng.Next01());
+            var jets = JetsOf[chimney];
+            double left = _rng.Next01() * JetWeights[chimney];
+            int k = 0;
+            while (k < JetCount[chimney] - 1 && left >= jets[k].Weight) left -= jets[k++].Weight;
+            return jets[k];
+        }
+
+        private static Bit New(int chimney, byte what, int kind, Vector3 mouth) => NewAt(chimney, what, mouth, (float)EruptRules.Disc[kind]);
+
+        // Somewhere in a level disc.
+        private static Bit NewAt(int chimney, byte what, Vector3 centre, float radius)
+        {
+            float round = Range(0, 2 * Math.PI), out_ = radius * Mathf.Sqrt((float)_rng.Next01());
             return new Bit
             {
-                At = mouth + new Vector3(Mathf.Cos(round) * out_, 0f, Mathf.Sin(round) * out_), Kind = what, Chimney = (byte)chimney,
+                At = centre + new Vector3(Mathf.Cos(round) * out_, 0f, Mathf.Sin(round) * out_), Kind = what, Chimney = (byte)chimney,
             };
         }
 
@@ -353,9 +652,10 @@ namespace Disasters.Goo
         // Each bit moved on and drawn; a dead one is overwritten by the last.
         private static void Step(Vector3 wind, float dt, float left)
         {
-            float night = 1f - 0.45f * SkyColours.NightShare();
-            float ease = dt / 6f;
-            var smokeWind = wind * 0.6f;
+            float night = 1f - 0.3f * SkyColours.NightShare();
+            // The column leans with the wind but stands up for its lower half.
+            float ease = dt / 14f;
+            var smokeWind = wind * 0.35f;
             for (int i = 0; i < _count;)
             {
                 ref var bit = ref Bits[i];
@@ -364,7 +664,7 @@ namespace Disasters.Goo
                 float floor = 0f;
                 if (!dead)
                 {
-                    if (bit.Kind <= Drop)
+                    if (bit.Kind <= Drop || bit.Kind == Comet)
                     {
                         bit.Speed.y -= Gravity * dt;
                         bit.At += bit.Speed * dt;
@@ -386,7 +686,12 @@ namespace Disasters.Goo
                     else
                     {
                         int kind = (int)ChimneyShape.KindOf(bit.Chimney);
-                        float last = (float)EruptRules.RiseLast[kind], rise = last + (bit.Speed.y - last) * Mathf.Exp(-bit.Age / 4f);
+                        // The core shoots up faster and slows sooner.
+                        bool core = bit.Kind == Core;
+                        float last = (float)EruptRules.RiseLast[kind] + (core ? 1f : 0f);
+                        float rise = last + (bit.Speed.y - last) * Mathf.Exp(-bit.Age / (core ? 3f : 4f));
+                        // Old smoke slows and gathers into a head.
+                        if (!core) rise *= 1f - 0.55f * (float)LifeCurve.S(0.55, 1, bit.Age / bit.Life);
                         bit.Speed.x += (smokeWind.x - bit.Speed.x) * ease;
                         bit.Speed.z += (smokeWind.z - bit.Speed.z) * ease;
                         bit.At.x += bit.Speed.x * dt;
@@ -412,7 +717,17 @@ namespace Disasters.Goo
                 Billow(bit, left, night);
                 return;
             }
+            if (bit.Kind == Core)
+            {
+                Glow(bit, left);
+                return;
+            }
             float d = Near(bit.At), close = (float)LifeCurve.S(8, 25, d);
+            if (bit.Kind == Comet)
+            {
+                Tailed(bit, floor, d, close * left);
+                return;
+            }
             if (bit.Kind == Mist)
             {
                 float share = bit.Age / bit.Life;
@@ -422,10 +737,39 @@ namespace Disasters.Goo
             var puffs = bit.Kind == Gob ? _gobs : _strings;
             if (puffs == null) return;
             // Far off it is drawn bigger, so the fountain reads from the city.
-            float size = Mathf.Max(bit.Size, (bit.Kind == Gob ? 0.012f : 0.005f) * d) * close * left;
+            float size = Mathf.Max(bit.Size, (bit.Kind == Drop ? 0.007f : bit.Shade > 0f ? 0.022f : 0.012f) * d) * close * left;
             // It shrinks away over the last 3 m of its fall.
             if (bit.Speed.y < 0f) size *= Mathf.Clamp01((bit.At.y - floor) / 3f);
+            // A jet's rope breaks into smaller drops as it falls, so the rising ropes stand out.
+            if (bit.Shade > 0f && bit.Speed.y < 0f) size *= 1f - 0.35f * (float)LifeCurve.S(10, 40, -bit.Speed.y);
+            if (bit.Shade > 0f && bit.Kind == Gob)
+            {
+                // Each rope its own green, over its dark edge.
+                _edges?.Add(bit.At, size * 1.22f, left, RopeEdge, 0);
+                puffs.Add(bit.At, size, left, new Color(GobGreen.r * bit.Shade, GobGreen.g * bit.Shade, GobGreen.b * bit.Shade), 0);
+                return;
+            }
             puffs.Add(bit.At, size, left, GobGreen, 0, velocity: bit.Kind == Drop ? bit.Speed : default);
+        }
+
+        // A comet: a round head in a soft glow, and behind it beads along the way it came, ever smaller. It flies freely, so
+        // where it was is worked out from where it is.
+        private static void Tailed(in Bit bit, float floor, float d, float shown)
+        {
+            if (_comets == null) return;
+            // Its own size near the plant, so the jets stay the main thing there; ever bigger from 250 m, to read from the city.
+            float size = Mathf.Max(bit.Size, 0.028f * (d - 250f)) * shown;
+            if (bit.Speed.y < 0f) size *= Mathf.Clamp01((bit.At.y - floor) / 3f);
+            _mists.Add(bit.At, size * 2.4f, 0.30f, HaloGreen, 0);
+            _comets.Add(bit.At, size, 1f, GobGreen, 0);
+            for (int k = 1; k <= EruptRules.CometBeads; k++)
+            {
+                float back = (float)EruptRules.CometBack(k);
+                if (back > bit.Age) break;
+                var at = bit.At - bit.Speed * back;
+                at.y -= 0.5f * Gravity * back * back;
+                _comets.Add(at, size * (0.80f - 0.50f * k / EruptRules.CometBeads), 1f, BeadGreen, 0);
+            }
         }
 
         // A body and a lighter cap, so the column billows.
@@ -434,16 +778,34 @@ namespace Disasters.Goo
             int kind = (int)ChimneyShape.KindOf(bit.Chimney);
             float share = bit.Age / bit.Life;
             float first = (float)EruptRules.SmokeFirst[kind], last = (float)EruptRules.SmokeLast[kind];
+            if (_lean) last *= 0.75f;
             float size = bit.Size * (first + (last - first) * Mathf.Pow(share, 0.7f));
             var at = bit.At + new Vector3(Mathf.Sin(bit.Age * 0.9f + bit.Turn), 0f, Mathf.Cos(bit.Age * 0.7f + bit.Turn * 2f)) * (size * 0.25f);
-            float alpha = 0.85f * Mathf.Min(1f, bit.Age / 0.5f) * (1f - (float)LifeCurve.S(0.55, 1, share));
+            float alpha = 0.9f * Mathf.Min(1f, bit.Age / 0.5f) * (1f - (float)LifeCurve.S(0.65, 1, share));
             // A camera inside the column isn't under forty full-screen layers.
             alpha *= (float)LifeCurve.S(0.3, 0.9, Near(at) / size) * left;
             size *= left;
-            var colour = Color.Lerp(Color.Lerp(SmokeDark, SmokeLight, bit.Shade), Haze, 0.35f * share) * night;
+            // Dark outside and high up, bright where it leaves the mouths: lit from below, so the foot keeps its light at night.
+            float young = 1f - (float)LifeCurve.S(0.04, 0.30, share);
+            var colour = Color.Lerp(SmokeDark, SmokeMid, bit.Shade);
+            colour = Color.Lerp(colour, SmokeLight, 0.55f * young);
+            colour = Color.Lerp(colour, Haze, 0.35f * share);
+            colour *= Mathf.Lerp(night, 1f, 0.8f * young);
             float turn = bit.Turn + bit.Age * 6f;
             _billows.Add(at, size, alpha, colour * 0.72f, turn);
             _billows.Add(at + Vector3.up * (0.16f * size), size * 0.78f, alpha, colour, turn);
+        }
+
+        // The column's yellow-green heart, one puff: never dimmed, so it glows at night.
+        private static void Glow(in Bit bit, float left)
+        {
+            int kind = (int)ChimneyShape.KindOf(bit.Chimney);
+            float share = bit.Age / bit.Life;
+            float first = (float)EruptRules.CoreFirst[kind], last = (float)EruptRules.CoreLast[kind];
+            float size = bit.Size * (first + (last - first) * share);
+            float alpha = 0.75f * Mathf.Min(1f, bit.Age / 0.3f) * (1f - (float)LifeCurve.S(0.55, 1, share));
+            alpha *= (float)LifeCurve.S(0.3, 0.9, Near(bit.At) / size) * left;
+            _cores.Add(bit.At, size * left, alpha, Color.Lerp(CoreHot, CoreCool, share), bit.Turn + bit.Age * 6f);
         }
 
         // ------------------------------------------------------------------ the shake
@@ -474,14 +836,16 @@ namespace Disasters.Goo
 
         internal static void End()
         {
-            _count = _burst = _frames = 0;
+            _count = _burst = _surge = _frames = _made = 0;
+            _soft = default;
             _frameSum = _frameSeconds = 0;
             _governor = 1;
             Array.Clear(Live, 0, Live.Length);
             Array.Clear(Owed, 0, Owed.Length);
             LastJolt.Clear();
+            ForgetJets();
             // The puffs' systems go with the holder.
-            _gobs = _strings = _mists = _billows = null;
+            _gobs = _strings = _mists = _billows = _cores = _comets = _edges = null;
             if (_gobLook) Object.Destroy(_gobLook);
             if (_picture) Object.Destroy(_picture);
             _gobLook = null;
@@ -491,6 +855,33 @@ namespace Disasters.Goo
 
         internal static string Debug() =>
             $"eruption {_count} bits, {Most} most, {MostDrawn} drawn most, {MsMean:F2} ms mean, {MsWorst:F2} worst, governor {Governor:F2}, " +
-            $"{Jolted} jolts{(_broken ? ", broken" : "")}";
+            $"{Jolted} jolts, jets laid out {JetFills} times, looks made in {_made} frames ({_makeWorst:F2} ms the worst; {Took()}){(_broken ? ", broken" : "")}";
+
+        // What each piece of the making took, for the log.
+        private static string Took()
+        {
+            var text = new System.Text.StringBuilder();
+            for (int i = 0; i < PieceMs.Length; i++) text.Append(i == 0 ? "" : " ").Append(PieceMs[i].ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+            return text.ToString();
+        }
+
+        /// <summary>For the self-test, at a picture: the towers' rope gobs, how high over the mouths the highest is and how far
+        /// from its mouth the farthest. Walks the bits once: not for every frame.</summary>
+        internal static string Ropes()
+        {
+            int ropes = 0;
+            float top = 0f, far = 0f;
+            for (int i = 0; i < _count; i++)
+            {
+                ref var bit = ref Bits[i];
+                if (bit.Kind != Gob || bit.Shade <= 0f || bit.Chimney > 1) continue;
+                ropes++;
+                var mouth = GooClog.Mouth(bit.Chimney);
+                top = Mathf.Max(top, bit.At.y - mouth.y);
+                float x = bit.At.x - mouth.x, z = bit.At.z - mouth.z;
+                far = Mathf.Max(far, Mathf.Sqrt(x * x + z * z));
+            }
+            return $"{ropes} rope gobs on the towers, the highest {top:F0} m over its mouth, the farthest {far:F0} m out; {Live[Gob]} gobs of {Caps[Gob]}";
+        }
     }
 }

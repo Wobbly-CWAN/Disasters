@@ -17,9 +17,10 @@ namespace Disasters.Goo
         private const string BurstGuid = "99526f99dc69b5c4b95bf92b67846ebe", BigGuid = "c85a0014fc68f86448dabebe5cafe7d7",
             SplashGuid = "250e723afd375f94db16b43ff2b13ee6";
         private const string SplatSound = "event:/Impacts/Impacts_PieSplat";
-        private const int MostBlobs = 40, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 96, TailPuffs = 30;
+        private const int MostBlobs = 40, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 96, TailPuffs = 40;
         private const float Gravity = 19.62f, SlickLife = 40f, SplatLife = 60f, SplatGoes = 15f, PopTime = 1f, Flung = 1f;
-        private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f), TailGreen = new Color(0.10f, 0.80f, 0.05f);
+        private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f), TailGreen = new Color(0.10f, 0.80f, 0.05f),
+            HaloGreen = new Color(0.55f, 1f, 0.35f);
 
         private sealed class Blob
         {
@@ -173,6 +174,7 @@ namespace Disasters.Goo
             GooSounds.Begin();
             if (!Sirens.Wanted) Plugin.Write.LogInfo("goo alarm: off (air raid sirens are switched off in this world or fine-tuned to 0)");
             GooClog.Begin(_holder.transform);
+            GooRuns.Begin(_holder.transform);
             GooErupt.Begin(_holder.transform);
             Materials();
             _ball = Ball();
@@ -739,6 +741,8 @@ namespace Disasters.Goo
                 foreach (var blob in Blobs) if (blob.Object.activeSelf) blob.Object.transform.localScale *= left;
                 // What erupted shrinks away with them.
                 GooClog.Frame(_plan, _age, _stoppedAt);
+                GooRuns.Shrink(left);
+                GooRuns.Frame(_plan, _age, _stoppedAt);
                 GooErupt.Frame(_plan, _age, _stoppedAt);
                 GooErupt.Flush();
                 return;
@@ -756,6 +760,8 @@ namespace Disasters.Goo
             GooSlow.Mark(GooSlow.Part.ViewPuffs);
             GooClog.Frame(_plan, _age, _stoppedAt);
             GooSlow.Mark(GooSlow.Part.ViewClog);
+            GooRuns.Frame(_plan, _age, _stoppedAt);
+            GooSlow.Mark(GooSlow.Part.ViewRuns);
             Smoke();
             GooSlow.Mark(GooSlow.Part.ViewSmoke);
             GooErupt.Frame(_plan, _age, _stoppedAt);
@@ -797,7 +803,7 @@ namespace Disasters.Goo
             {
                 var look = LookAssets.Dust ?? LookAssets.Cloud;
                 if (look == null) return;
-                _tails = new Puffs(_holder.transform, "goo tails", look, MostBlobs * TailPuffs);
+                _tails = new Puffs(_holder.transform, "goo tails", look, MostBlobs * (TailPuffs + 1));
                 _drops = new Puffs(_holder.transform, "goo drops", look, 300);
             }
             catch (Exception e) { _puffsBroken = Broke("puffs", e); }
@@ -960,15 +966,19 @@ namespace Disasters.Goo
                 foreach (var (_, one, _, width) in Near)
                 {
                     double t = _age - one.Launched;
+                    // A soft glow round the head.
+                    _tails.Add(Where(one, t), width * 2.4f, 0.30f, HaloGreen, 0);
                     for (int k = 1; k <= TailPuffs; k++)
                     {
-                        double then = t - 0.05 * k;
+                        double then = t - EruptRules.TailBack(k);
                         if (then < 0) break;
                         float share = k / (float)TailPuffs;
-                        // Never so small that the tail breaks into dots.
                         var at = Where(one, then);
+                        // Near the head never so small that the tail breaks into dots; further back it does, into beads.
                         // They fade by shrinking: at low alpha green over the sky turns pale.
-                        float size = Mathf.Max(width * (1f - share * 2f / 3f) * (1f - 0.6f * share), 0.8f * (at - Where(one, then + 0.05)).magnitude);
+                        float size = k <= 10
+                            ? Mathf.Max(width * (1f - share * 2f / 3f) * (1f - 0.6f * share), 0.8f * (at - Where(one, then + 0.05)).magnitude)
+                            : width * (float)EruptRules.TailWidth(k);
                         _tails.Add(at, size, 0.95f, TailGreen, k * 53);
                     }
                 }
@@ -1118,6 +1128,7 @@ namespace Disasters.Goo
         private static void End(bool keep)
         {
             GooClog.End();
+            GooRuns.End();
             GooErupt.End();
             GooSounds.Rumble(0f);
             _released = false;

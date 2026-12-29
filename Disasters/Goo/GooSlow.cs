@@ -7,7 +7,7 @@ namespace Disasters.Goo
     /// made per frame.</summary>
     internal static class GooSlow
     {
-        internal enum Part { Step, Preload, Puddles, CoverNear, CoverFar, Pool, View, Sounds, Bar, Mops, Trucks, Alarm, ViewPuffs, ViewClog, ViewSmoke, ViewErupt, ViewBlobs, ViewSplats, ViewFlush }
+        internal enum Part { Step, Preload, Puddles, CoverNear, CoverFar, Pool, View, Sounds, Bar, Mops, Trucks, Alarm, ViewPuffs, ViewClog, ViewRuns, ViewSmoke, ViewErupt, ViewBlobs, ViewSplats, ViewFlush }
 
         private static readonly string[] Names = Enum.GetNames(typeof(Part));
         private static readonly long[] Now = new long[Names.Length], Worst = new long[Names.Length];
