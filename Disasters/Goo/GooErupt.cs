@@ -18,9 +18,10 @@ namespace Disasters.Goo
         private const float MessReach = 150f;
         private const float Gravity = 19.62f, Ground = 71f, Roof = 115.3f, BitLife = 12f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
-        private static readonly int[] Caps = { 1600, 1000, 500, 480 };
+        private static readonly int[] Caps = { 1600, 1000, 500, 640 };
         private static readonly Color GobGreen = new Color(0.50f, 1f, 0.32f), MistGreen = new Color(0.45f, 0.95f, 0.30f),
-            SmokeDark = new Color(0.07f, 0.36f, 0.06f), SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f);
+            SmokeDark = new Color(0.04f, 0.20f, 0.05f), SmokeMid = new Color(0.10f, 0.40f, 0.08f),
+            SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f);
 
         private struct Bit
         {
@@ -354,8 +355,9 @@ namespace Disasters.Goo
         private static void Step(Vector3 wind, float dt, float left)
         {
             float night = 1f - 0.45f * SkyColours.NightShare();
-            float ease = dt / 6f;
-            var smokeWind = wind * 0.6f;
+            // The column leans with the wind but stands up for its first hundred metres.
+            float ease = dt / 9f;
+            var smokeWind = wind * 0.45f;
             for (int i = 0; i < _count;)
             {
                 ref var bit = ref Bits[i];
@@ -436,11 +438,16 @@ namespace Disasters.Goo
             float first = (float)EruptRules.SmokeFirst[kind], last = (float)EruptRules.SmokeLast[kind];
             float size = bit.Size * (first + (last - first) * Mathf.Pow(share, 0.7f));
             var at = bit.At + new Vector3(Mathf.Sin(bit.Age * 0.9f + bit.Turn), 0f, Mathf.Cos(bit.Age * 0.7f + bit.Turn * 2f)) * (size * 0.25f);
-            float alpha = 0.85f * Mathf.Min(1f, bit.Age / 0.5f) * (1f - (float)LifeCurve.S(0.55, 1, share));
+            float alpha = 0.9f * Mathf.Min(1f, bit.Age / 0.5f) * (1f - (float)LifeCurve.S(0.65, 1, share));
             // A camera inside the column isn't under forty full-screen layers.
             alpha *= (float)LifeCurve.S(0.3, 0.9, Near(at) / size) * left;
             size *= left;
-            var colour = Color.Lerp(Color.Lerp(SmokeDark, SmokeLight, bit.Shade), Haze, 0.35f * share) * night;
+            // Dark outside and high up, bright where it leaves the mouths: lit from below, so the foot keeps its light at night.
+            float young = 1f - (float)LifeCurve.S(0.04, 0.30, share);
+            var colour = Color.Lerp(SmokeDark, SmokeMid, bit.Shade);
+            colour = Color.Lerp(colour, SmokeLight, 0.55f * young);
+            colour = Color.Lerp(colour, Haze, 0.35f * share);
+            colour *= Mathf.Lerp(night, 1f, 0.8f * young);
             float turn = bit.Turn + bit.Age * 6f;
             _billows.Add(at, size, alpha, colour * 0.72f, turn);
             _billows.Add(at + Vector3.up * (0.16f * size), size * 0.78f, alpha, colour, turn);

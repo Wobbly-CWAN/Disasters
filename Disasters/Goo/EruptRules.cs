@@ -7,10 +7,10 @@ namespace Disasters.Goo
     {
         // By ChimneyShape.Kind: tower, tall stack, thin stack. Rates are a second at power 1.
         internal static readonly double[] Gobs = { 110, 45, 22 }, Drops = { 60, 25, 12 }, Mists = { 40, 18, 9 },
-            SmokeBase = { 2.2, 1.6, 1.1 }, SmokeExtra = { 5, 3, 2 }, Disc = { 13, 2.2, 1.1 }, GobSlow = { 38, 40, 30 },
+            SmokeBase = { 2.8, 1.8, 1.2 }, SmokeExtra = { 6, 3, 2 }, Disc = { 13, 2.2, 1.1 }, GobSlow = { 38, 40, 30 },
             GobFast = { 62, 62, 48 }, GobCone = { 16, 7, 9 }, GobSmall = { 2.5, 1.4, 1.0 }, GobLarge = { 7, 3.5, 2.5 },
-            SmokeFirst = { 22, 7, 4.5 }, SmokeLast = { 70, 26, 16 }, Rise = { 14, 12, 9 }, RiseMore = { 10, 8, 6 }, RiseLast = { 5, 5, 4 },
-            SmokeLife = { 26, 22, 18 };
+            SmokeFirst = { 34, 10, 6 }, SmokeLast = { 125, 40, 24 }, Rise = { 14, 12, 9 }, RiseMore = { 10, 8, 6 }, RiseLast = { 6, 5, 4 },
+            SmokeLife = { 34, 26, 20 };
 
         private const double BlowPower = 1.4, BlowHold = 2.5, Dribble = 0.06, Sympathy = 0.35;
 
