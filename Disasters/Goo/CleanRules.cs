@@ -1,12 +1,26 @@
 using System;
+using System.Collections.Generic;
 
 namespace Disasters.Goo
 {
+    internal enum CleanKind { Mop, Water }
+
     /// <summary>The clean-up's sums, in puddle weights (plan-goo-23 1.2). No Unity types.</summary>
     internal static class CleanRules
     {
         /// <summary>The weight drying takes in so many seconds; the goo laid by blobs takes <see cref="GooPlan.DryTakes"/>.</summary>
         internal static double Dry(double seconds, double laid) => seconds * laid / GooPlan.DryTakes;
+
+        /// <summary>The amount of a puddle of this weight that a mop or a hose takes in so long.</summary>
+        internal static double Take(CleanKind kind, double seconds, double weight) =>
+            seconds / (kind == CleanKind.Mop ? GooPlan.MopTakes : GooPlan.WashTakes) / weight;
+
+        /// <summary>A mop that was laid goes only when nobody holds it, is near it or sees it.</summary>
+        internal static bool MayRemove(bool held, bool playerNear, bool seen) => !held && !playerNear && !seen;
+
+        /// <summary>The mop head's middle in a puddle's frame: is it on the goo?</summary>
+        internal static bool MopOn(double along, double across, double off, double body, bool wall) =>
+            along * along + across * across <= (body + 0.3) * (body + 0.3) && Math.Abs(off) - 0.45 <= (wall ? 0.6 : 0.15);
 
         /// <summary>A parked puddle first, else the one farthest from the players; ties by the lowest index. -1 for none.</summary>
         internal static int NextToDry(bool[] parked, double[] farness, int count)
@@ -25,6 +39,65 @@ namespace Disasters.Goo
     {
         internal double Laid, Spread, Left, Dried, Sea;
 
+        /// <summary>One player's part in the clean-up.</summary>
+        private sealed class Cleaner
+        {
+            internal double Share, LastStep = double.NegativeInfinity, LastPopup = double.NegativeInfinity;
+            internal int Announced;
+        }
+
+        private readonly Dictionary<uint, Cleaner> _cleaners = new Dictionary<uint, Cleaner>();
+        internal double Nobody, CarCreditUsed;
+
+        internal double Share(uint player) => _cleaners.TryGetValue(player, out var one) ? one.Share : 0;
+
+        private Cleaner Of(uint player)
+        {
+            if (!_cleaners.TryGetValue(player, out var one)) _cleaners[player] = one = new Cleaner();
+            return one;
+        }
+
+        /// <summary>Goo a player (0: nobody) took off. A car splat counts for no one who drove that car, and all of
+        /// them together for no more than <see cref="GooPlan.CarCredit"/>.</summary>
+        internal void Took(uint player, double weight, bool fromCar, uint driver, double now)
+        {
+            Left = Math.Max(0, Left - weight);
+            if (player == 0) { Nobody += weight; return; }
+            var one = Of(player);
+            one.LastStep = now;
+            double share = weight;
+            if (fromCar)
+            {
+                share = player == driver ? 0 : Math.Min(weight, GooPlan.CarCredit - CarCreditUsed);
+                CarCreditUsed += share;
+                Nobody += weight - share;
+            }
+            one.Share += share;
+        }
+
+        private int Percentage(double share) => (int)Math.Round(100 * share / (Laid + GooPlan.CarCredit));
+
+        /// <summary>The percent to flash for a player now, 0 for none: when they pause, or a puddle is gone.</summary>
+        internal int Popup(uint player, double now, bool puddleGone)
+        {
+            if (!_cleaners.TryGetValue(player, out var one)) return 0;
+            if (!puddleGone && now - one.LastStep < GooPlan.PopupGap || now - one.LastPopup < GooPlan.PopupGap) return 0;
+            int n = Percentage(one.Share) - one.Announced;
+            if (n < 1) return 0;
+            one.Announced += n;
+            one.LastPopup = now;
+            return n;
+        }
+
+        internal string EndText(uint player)
+        {
+            int n = Percentage(Share(player));
+            if (n >= 1) return GooTexts.Cleaned(n);
+            foreach (var one in _cleaners.Values)
+                if (Percentage(one.Share) >= 1) return GooTexts.AllClean;
+            return GooTexts.Dried;
+        }
+
         internal void Add(double weight, bool fromCar)
         {
             if (fromCar) Spread += weight;
@@ -42,6 +115,10 @@ namespace Disasters.Goo
         internal double Progress => Laid + Spread <= 0 ? 1 : 1 - Left / (Laid + Spread);
         internal int Percent => Left <= 1e-6 ? 100 : Math.Min(99, (int)Math.Floor(100 * Progress));
 
-        internal void Clear() => Laid = Spread = Left = Dried = Sea = 0;
+        internal void Clear()
+        {
+            Laid = Spread = Left = Dried = Sea = Nobody = CarCreditUsed = 0;
+            _cleaners.Clear();
+        }
     }
 }

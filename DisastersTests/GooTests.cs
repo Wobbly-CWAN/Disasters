@@ -160,7 +160,7 @@ namespace DisastersTests
                 && x.Coughs.SequenceEqual(y.Coughs) && x.Bursts.SequenceEqual(y.Bursts), "");
             var texts = typeof(GooTexts).GetFields(BindingFlags.Static | BindingFlags.NonPublic)
                 .SelectMany(f => f.GetValue(null) is string[] many ? many : new[] { (string)f.GetValue(null) })
-                .Append(GooTexts.Warning("south")).ToList();
+                .Append(GooTexts.Warning("south")).Append(GooTexts.Cleaned(100)).Append(GooTexts.Pop(100)).ToList();
             check("N9 goo texts: none empty, all under 60 characters", texts.Count >= 13 && texts.All(t => t.Length > 0 && t.Length < 60),
                 string.Join(", ", texts.Where(t => t.Length >= 60)));
             check("N9 goo texts: the warning names the side", GooTexts.Warning("west").Contains("west"), "");
@@ -418,6 +418,103 @@ namespace DisastersTests
                   CleanRules.NextToDry(new[] { false, false, true }, new[] { 9.0, 20, 1 }, 3) == 2
                   && CleanRules.NextToDry(new[] { false, false, false }, new[] { 9.0, 20, 20 }, 3) == 1
                   && CleanRules.NextToDry(new bool[0], new double[0], 0) == -1, "");
+            Cleaning(check);
+        }
+
+        private static void Cleaning(Action<string, bool, string> check)
+        {
+            foreach (var (kind, weight, wants) in new[] { (CleanKind.Mop, 1.0, 3.0), (CleanKind.Mop, 0.25, 0.75), (CleanKind.Water, 1.0, 1.5), (CleanKind.Water, 0.25, 0.375) })
+            {
+                double amount = 1, time = 0;
+                while (amount > 1e-9) { amount -= CleanRules.Take(kind, 0.02, weight); time += 0.02; }
+                check($"N30 {kind} clears weight {weight} in {wants} s", Math.Abs(time - wants) <= 0.021, $"{time:F2}");
+            }
+
+            var helped = new Ledger();
+            for (int i = 0; i < 24; i++) helped.Add(1, false);
+            double done = 0, next = 19;
+            int left = 24;
+            double dry = 0;
+            while (helped.Left > 1e-6 && done < 1000)
+            {
+                done += 0.02;
+                double take = CleanRules.Dry(0.02, helped.Laid);
+                helped.Take(take, false);
+                dry += take;
+                if (done >= next && left > 0)
+                {
+                    next += 19;
+                    left--;
+                    helped.Took(1, Math.Min(1, helped.Left), false, 0, done);
+                }
+            }
+            check("N31 24 puddles, a helper every 19 s: all clear at 303 s", Math.Abs(done - 303) <= 303 * 0.02, $"{done:F1}");
+
+            var random = new Random(7);
+            var ledger = new Ledger();
+            double added = 0;
+            var popped = new int[4];
+            bool fair = true, never = true;
+            for (int i = 0; i < 40; i++) { ledger.Add(1, false); added++; }
+            double now = 0;
+            for (int i = 0; i < 10000; i++)
+            {
+                now += 0.1;
+                uint player = (uint)random.Next(0, 4);
+                double weight = Math.Min(ledger.Left, random.NextDouble() * 0.01);
+                switch (random.Next(5))
+                {
+                    case 0:
+                        bool car = random.Next(3) == 0;
+                        double mine = ledger.Share(1);
+                        ledger.Took(player, weight, car, 1, now);
+                        if (car && player == 1) fair &= ledger.Share(1) == mine;
+                        break;
+                    case 1: ledger.Take(weight, true); break;
+                    case 2: ledger.Take(weight, false); break;
+                    case 3:
+                        if (random.Next(50) == 0) { ledger.Add(GooPlan.CarWeight, true); added += GooPlan.CarWeight; }
+                        break;
+                }
+                for (uint p = 1; p < 4; p++)
+                {
+                    int n = ledger.Popup(p, now, random.Next(100) == 0);
+                    never &= n >= 0;
+                    popped[p] += n;
+                }
+            }
+            double sum = ledger.Share(1) + ledger.Share(2) + ledger.Share(3) + ledger.Dried + ledger.Sea + ledger.Nobody;
+            check("N32 shares, dried, sea and nobody's add up to what was taken",
+                  Math.Abs(sum - (added - ledger.Left)) <= 1e-9 && ledger.Left >= 0 && fair && ledger.CarCreditUsed <= 4 + 1e-9,
+                  $"{sum:F6} {added - ledger.Left:F6} {fair} {ledger.CarCreditUsed:F2}");
+
+            bool add = never;
+            for (uint p = 1; p < 4; p++)
+            {
+                popped[p] += ledger.Popup(p, now + 10, true);
+                add &= ledger.EndText(p) == GooTexts.Cleaned(popped[p]);
+            }
+            var quick = new Ledger();
+            for (int i = 0; i < 10; i++) quick.Add(1, false);
+            quick.Took(1, 1, false, 0, 0);
+            bool first = quick.Popup(1, 3, false) > 0;
+            quick.Took(1, 1, false, 0, 3.1);
+            bool soon = quick.Popup(1, 4, true) == 0;
+            quick.Took(2, 0.001, false, 0, 3);
+            check("N33 popups: 2.5 s apart, none under 1 %, adding up to the end text", add && first && soon && quick.Popup(2, 9, true) == 0, "");
+
+            var none = new Ledger();
+            none.Add(1, false);
+            check("N34 end text: nobody helped, someone else did, you did",
+                  none.EndText(1) == GooTexts.Dried && quick.EndText(2) == GooTexts.AllClean && quick.EndText(1).StartsWith("All clean! You cleaned"), "");
+
+            int removed = 0;
+            for (int i = 0; i < 8; i++) if (CleanRules.MayRemove((i & 1) != 0, (i & 2) != 0, (i & 4) != 0)) removed += 1 + i;
+            check("N35 a mop goes only unheld, far and unseen", removed == 1, $"{removed}");
+
+            check("N36 mop on: ground, wall and the body's edge",
+                  CleanRules.MopOn(0, 0, 0.45, 1, false) && !CleanRules.MopOn(0, 0, 0.7, 1, false) && CleanRules.MopOn(0, 0, 1.0, 1, true)
+                  && !CleanRules.MopOn(0, 0, 1.1, 1, true) && CleanRules.MopOn(1.29, 0, 0.45, 1, false) && !CleanRules.MopOn(1.31, 0, 0.45, 1, false), "");
         }
 
         // Drying alone, puddle by puddle, with car splats coming in at 100 s: how far at 450 s, and when it is done.

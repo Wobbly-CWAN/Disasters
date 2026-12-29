@@ -3,6 +3,7 @@
 ## Unreleased
 
 - New: the goo leak. Summoned from the menu: the power plant sounds its alarm and spits green goo over the island. It splats on roads, walls, roofs and cars, turns you green, and stays lying. Run into it and you slip, drive into it and your car turns green, slides and leaves more behind. It dries up in 15 minutes.
+- New: clean it up faster. When the leak is over, green mops lie near you; wipe the goo or hose it off. A small bar shows how far the clean-up is.
 
 ## 0.3.2
 

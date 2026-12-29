@@ -78,6 +78,8 @@ namespace Disasters.Goo
         {
             Over();
             _failed = false;
+            Step(GooMops.Forget);
+            Step(GooBar.Forget);
         };
 
         /// <summary>The mod is going.</summary>
@@ -440,6 +442,8 @@ namespace Disasters.Goo
                     }
                 }
                 else GooView.Linger();
+                GooBar.Frame(Time.deltaTime);
+                if (!Cleaning && Net.IsAuthority) GooMops.Tidy();
                 GooAlarm.Tick(Time.deltaTime);
             }
             catch (Exception e) { Fail(e); }
@@ -561,7 +565,7 @@ namespace Disasters.Goo
             foreach (var player in Net.LocalPlayers) Tell(player, text);
         }
 
-        private static void Tell(ModPlayer player, string text) =>
+        internal static void Tell(ModPlayer player, string text) =>
             ModNotify.Show(Plugin.Instance, player, ModNotifyPlace.UpperCenter, text, new ModNotifyOptions { Seconds = Shown });
 
         internal static string Debug() =>

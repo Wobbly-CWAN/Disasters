@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ModdingToolkit;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace Disasters.Goo
 {
@@ -15,6 +16,10 @@ namespace Disasters.Goo
         /// <summary>Amount a second while it is being cleared away, else 0.</summary>
         internal double Fading;
         internal uint Driver;
+        /// <summary>What a hose's water hits, made in the clean-up.</summary>
+        internal GameObject Wet;
+        internal PuddleHit Hit;
+        internal double WetBody;
 
         internal double Body => Place.Radius * SplatShape.Scale(Amount);
 
@@ -77,6 +82,17 @@ namespace Disasters.Goo
             GooClean.Ledger.Take(took * p.Weight, sea);
         }
 
+        /// <summary>Taken off by a player (0: nobody). True when that was the last of it.</summary>
+        internal static bool Clean(Puddle p, double amount, uint player)
+        {
+            double took = Math.Min(p.Amount, amount);
+            if (took <= 0 || p.Fading > 0) return false;
+            p.Amount -= took;
+            if (p.Amount < 1e-9) p.Amount = 0;
+            GooClean.Ledger.Took(player, took * p.Weight, p.FromCar, p.Driver, Time.time);
+            return p.Amount <= 0;
+        }
+
         internal static Puddle Nearest(Vector3 at, float within)
         {
             Puddle best = null;
@@ -136,6 +152,7 @@ namespace Disasters.Goo
                     p.Gone = true;
                     GooView.Few(p.Place.Point);
                     GooView.Free(p.View);
+                    if (p.Wet) Object.Destroy(p.Wet);
                     All.RemoveAt(i);
                 }
                 else GooView.Amount(p.View, (float)p.Drawn);
@@ -158,6 +175,7 @@ namespace Disasters.Goo
             {
                 p.Gone = true;
                 GooView.Free(p.View);
+                if (p.Wet) Object.Destroy(p.Wet);
             }
             All.Clear();
             GooClean.Ledger.Clear();

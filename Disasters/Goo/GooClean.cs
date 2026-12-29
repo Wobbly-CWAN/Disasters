@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using ModdingToolkit;
 using UnityEngine;
 
@@ -12,7 +14,9 @@ namespace Disasters.Goo
         internal static readonly Ledger Ledger = new Ledger();
 
         private static Puddle _drying;
-        private static float _pick;
+        private static float _pick, _puffs;
+        private static bool _waterBroken;
+        private static readonly HashSet<uint> Gone = new HashSet<uint>();
         private static readonly bool[] Parked = new bool[128];
         private static readonly double[] Far = new double[128];
 
@@ -20,10 +24,25 @@ namespace Disasters.Goo
         {
             _drying = null;
             _pick = 0f;
+            _puffs = 0f;
+            Gone.Clear();
+            GooMops.Lay();
+            GooBar.Show();
+            GooEvent.All(Spawned.Usable ? GooTexts.Grab : GooTexts.NoMops);
         }
 
         internal static void Step(float seconds)
         {
+            GooBar.Show();
+            GooMops.Step();
+            Wipe(seconds);
+            Wash(seconds);
+            foreach (var player in Net.LocalPlayers)
+            {
+                int n = Ledger.Popup(player.NetworkId, Time.time, Gone.Contains(player.NetworkId));
+                if (n > 0) GooBar.Pop(player, n);
+            }
+            Gone.Clear();
             _pick -= seconds;
             if (_pick <= 0f || _drying == null || _drying.Gone || _drying.Amount <= 0)
             {
@@ -34,6 +53,113 @@ namespace Disasters.Goo
             // Only car splats left: they dry as one of them would.
             double laid = Math.Max(Ledger.Laid, GooPlan.CarWeight);
             Puddles.Take(_drying, CleanRules.Dry(seconds * Rate, laid) / _drying.Weight, false);
+        }
+
+        // A mop's head wipes the nearest puddle it is on.
+        private static void Wipe(float seconds)
+        {
+            _puffs -= seconds;
+            bool puff = _puffs <= 0f;
+            if (puff) _puffs = 1.5f;
+            foreach (var mop in GooMops.Mops)
+            {
+                if (!mop.Object || !mop.Head) continue;
+                var holder = GooMops.Holder(mop.Object);
+                if (holder == null) continue;
+                var head = mop.Head.bounds.center;
+                Puddle best = null;
+                double least = double.MaxValue;
+                foreach (var p in Puddles.List)
+                {
+                    if (!Puddles.Loaded(p)) continue;
+                    var at = p.Local(head);
+                    double away = at.x * at.x + at.y * at.y;
+                    if (away >= least || !CleanRules.MopOn(at.x, at.y, at.z, p.Body, p.Place.Normal.y < 0.5f)) continue;
+                    least = away;
+                    best = p;
+                }
+                if (best == null) continue;
+                if (Puddles.Clean(best, CleanRules.Take(CleanKind.Mop, seconds, best.Weight), holder.NetworkId)) Gone.Add(holder.NetworkId);
+                // Six puffs every 1.5 s: four a second.
+                if (puff) GooView.Few(head);
+            }
+        }
+
+        private static void Wash(float seconds)
+        {
+            foreach (var p in Puddles.List)
+            {
+                if (!Puddles.Loaded(p))
+                {
+                    if (p.Wet) p.Wet.SetActive(false);
+                    continue;
+                }
+                if (!_waterBroken)
+                    try { Target(p); }
+                    catch (Exception e)
+                    {
+                        _waterBroken = true;
+                        Plugin.Write.LogWarning("hoses wash no goo: " + e);
+                    }
+                if (!p.Hit || Time.time - p.Hit.WetAt >= GooPlan.WetFor) continue;
+                uint player = Sprayer(p);
+                if (Puddles.Clean(p, CleanRules.Take(CleanKind.Water, seconds, p.Weight), player)) Gone.Add(player);
+            }
+        }
+
+        // A cap 0.4 m high and as wide as the body stands out of the puddle, on a layer only water and rays look at.
+        private static void Target(Puddle p)
+        {
+            double body = p.Body;
+            if (p.Wet)
+            {
+                p.Wet.SetActive(true);
+                if (Math.Abs(body - p.WetBody) <= 0.05) return;
+            }
+            else
+            {
+                p.Wet = new GameObject("Disasters goo wet") { layer = 1 };
+                ModInterop.AddComponent<SphereCollider>(p.Wet);
+                p.Hit = ModInterop.AddComponent<PuddleHit>(p.Wet);
+            }
+            float radius = (float)((body * body + 0.16) / 0.8);
+            p.Wet.GetComponent<SphereCollider>().radius = radius;
+            p.Wet.transform.position = p.Place.Point - p.Place.Normal * (radius - 0.4f);
+            p.WetBody = body;
+        }
+
+        // Whoever holds that hose, else the nearest player within reach, else nobody.
+        private static uint Sprayer(Puddle p)
+        {
+            try
+            {
+                var who = Grabber(p.Hit.From);
+                if (who != 0) return who;
+            }
+            catch (Exception) { }
+            uint best = 0;
+            float least = (float)GooPlan.CreditReach;
+            foreach (var player in Net.LocalPlayers)
+            {
+                if (!player.Position.HasValue) continue;
+                float d = Vector3.Distance(player.Position.Value, p.Place.Point);
+                if (d <= least) { least = d; best = player.NetworkId; }
+            }
+            return best;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static uint Grabber(GameObject water)
+        {
+            var hose = water ? water.GetComponentInParent<FireTruckHose>() : null;
+            var character = hose ? hose.GetLastGrabber() : null;
+            if (!character) return 0;
+            foreach (var player in Net.LocalPlayers)
+            {
+                var controller = ModInterop.As<PlayerController>(player.GameController);
+                if (controller != null && controller.GetPlayerCharacter() == character) return player.NetworkId;
+            }
+            return 0;
         }
 
         private static Puddle Next()
@@ -58,11 +184,15 @@ namespace Disasters.Goo
 
         internal static void End()
         {
+            foreach (var player in Net.LocalPlayers) GooEvent.Tell(player, Ledger.EndText(player.NetworkId));
             Drop();
-            GooEvent.All(GooTexts.Dried);
         }
 
-        /// <summary>Over without a word.</summary>
-        internal static void Drop() => _drying = null;
+        /// <summary>Over without a word. The mops stay.</summary>
+        internal static void Drop()
+        {
+            _drying = null;
+            GooBar.Drop();
+        }
     }
 }

@@ -14,6 +14,12 @@ namespace Disasters.Goo
         internal const string Running = "One goo leak is enough";
         internal const string Dried = "The goo has dried up";
         internal const string Avoid = "Goo on the ground! Don't step or drive in it";
+        internal const string Grab = "Grab a green mop and wipe up the goo! Don't step in it";
+        internal const string NoMops = "The goo will dry up by itself. Don't step in it";
+        internal const string Bar = "Cleanup progress";
+        internal const string AllClean = "All clean!";
+        internal static string Cleaned(int percent) => $"All clean! You cleaned {percent}%";
+        internal static string Pop(int percent) => $"+{percent}% cleaned up!";
         internal const string Other = "Not while another disaster is here";
         internal static readonly string[] SizeNames = { "A splutter", "A leak", "A big leak" };
     }

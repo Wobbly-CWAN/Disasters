@@ -23,6 +23,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity;Unity.Postprocessing.Runtime;NWH.DWP2" />
+    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity;Unity.Postprocessing.Runtime;NWH.DWP2;UnityEngine.UI;Unity.TextMeshPro" />
   </ItemGroup>
 </Project>

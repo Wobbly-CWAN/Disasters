@@ -444,6 +444,8 @@ namespace Disasters.Goo
         }
 
         internal static bool Standing => _holder;
+        /// <summary>The wet goo's material, or null.</summary>
+        internal static Material WetLook => _wet;
 
         // One a frame, the puddles first.
         private static void Build()

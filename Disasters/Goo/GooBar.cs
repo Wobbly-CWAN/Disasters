@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using ModdingToolkit;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace Disasters.Goo
+{
+    /// <summary>The small clean-up bar at the top of each player's view, with its popup (plan-goo-23 2.5). Without it,
+    /// the same in the toolkit's notices.</summary>
+    internal static class GooBar
+    {
+        private static readonly Color Green = new Color(0.2f, 0.95f, 0.15f), PopGreen = new Color(0.35f, 1f, 0.25f);
+
+        private sealed class Bar
+        {
+            internal ModPlayer Player;
+            internal GameObject Root;
+            internal RectTransform Fill;
+            internal Image Paint;
+            internal Component Text;
+            internal float Width, Shown, PopFrom = float.NegativeInfinity, Told;
+            internal int Popped;
+        }
+
+        private static readonly Dictionary<uint, Bar> Bars = new Dictionary<uint, Bar>();
+        private static bool _barBroken, _textBroken;
+
+        // For the self-test.
+        internal static int Count => Bars.Count;
+        internal static RectTransform Rect(uint player) =>
+            Bars.TryGetValue(player, out var bar) && bar.Root ? bar.Root.GetComponent<RectTransform>() : null;
+
+        /// <summary>A bar for every local player who has none.</summary>
+        internal static void Show()
+        {
+            foreach (var player in Net.LocalPlayers)
+            {
+                if (Bars.TryGetValue(player.NetworkId, out var old) && (old.Root || _barBroken)) continue;
+                var bar = new Bar { Player = player };
+                if (!_barBroken)
+                    try { Build(bar); }
+                    catch (Exception e)
+                    {
+                        _barBroken = true;
+                        if (bar.Root) Object.Destroy(bar.Root);
+                        Plugin.Write.LogWarning("no goo clean-up bar, notices instead: " + e);
+                    }
+                // Its canvas may not be there yet: the next step tries again.
+                if (_barBroken || bar.Root) Bars[player.NetworkId] = bar;
+            }
+        }
+
+        private static RectTransform Part(string name, Transform parent, Vector2 anchor)
+        {
+            var o = new GameObject("Disasters goo " + name);
+            var rect = o.AddComponent<RectTransform>();
+            rect.SetParent(parent, false);
+            rect.anchorMin = rect.anchorMax = rect.pivot = anchor;
+            return rect;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Build(Bar bar)
+        {
+            var controller = ModInterop.As<PlayerController>(bar.Player.GameController);
+            var ui = controller != null ? controller.GetPlayerBasedUI() : null;
+            var gameplay = ui ? ui.GetUIGameplayCanvas() : null;
+            var canvas = gameplay ? gameplay.GetExternalCanvas() : null;
+            var on = canvas ? canvas.GetComponent<RectTransform>() : null;
+            if (!on) return;
+            float wide = on.rect.width, high = on.rect.height;
+            var back = Part("bar", on, new Vector2(0.5f, 1f));
+            bar.Root = back.gameObject;
+            back.anchoredPosition = new Vector2(0f, -0.045f * high);
+            back.sizeDelta = new Vector2(0.15f * wide, Mathf.Max(6f, 0.008f * wide));
+            var dark = bar.Root.AddComponent<Image>();
+            dark.color = new Color(0.08f, 0.08f, 0.08f, 0.85f);
+            dark.raycastTarget = false;
+            var fill = Part("fill", back, new Vector2(0f, 0.5f));
+            fill.anchoredPosition = new Vector2(2f, 0f);
+            bar.Width = back.sizeDelta.x - 4f;
+            fill.sizeDelta = new Vector2(0f, back.sizeDelta.y - 4f);
+            bar.Fill = fill;
+            bar.Paint = fill.gameObject.AddComponent<Image>();
+            bar.Paint.color = Green;
+            bar.Paint.raycastTarget = false;
+            if (_textBroken) return;
+            try { Words(bar, on, back, wide); }
+            catch (Exception e)
+            {
+                _textBroken = true;
+                Plugin.Write.LogWarning("no text on the goo clean-up bar, notices instead: " + e);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Words(Bar bar, RectTransform canvas, RectTransform back, float wide)
+        {
+            var root = canvas.GetComponentInParent<Canvas>().rootCanvas;
+            var found = root.GetComponentInChildren<TextMeshProUGUI>(true);
+            var rect = Part("text", back, new Vector2(0.5f, 0f));
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
+            rect.anchoredPosition = new Vector2(0f, 2f);
+            float size = Mathf.Max(10f, 0.011f * wide);
+            rect.sizeDelta = new Vector2(wide * 0.4f, size * 1.4f);
+            var text = rect.gameObject.AddComponent<TextMeshProUGUI>();
+            if (found)
+            {
+                text.font = found.font;
+                text.fontSharedMaterial = found.fontSharedMaterial;
+            }
+            text.fontSize = size;
+            text.alignment = TextAlignmentOptions.Bottom;
+            text.enableWordWrapping = false;
+            text.raycastTarget = false;
+            text.color = Color.white;
+            bar.Text = text;
+        }
+
+        internal static void Pop(ModPlayer player, int percent)
+        {
+            if (!Bars.TryGetValue(player.NetworkId, out var bar)) return;
+            bar.Popped = percent;
+            bar.PopFrom = Time.time;
+            if (_barBroken || _textBroken)
+                ModNotify.Show(Plugin.Instance, player, ModNotifyPlace.UpperCenter, GooTexts.Pop(percent),
+                               new ModNotifyOptions { Seconds = (float)GooPlan.PopupGap, Color = PopGreen });
+        }
+
+        internal static void Frame(float seconds)
+        {
+            if (Bars.Count == 0) return;
+            foreach (var bar in Bars.Values)
+            {
+                float since = Time.time - bar.PopFrom;
+                if (bar.Root)
+                {
+                    bar.Shown = Mathf.MoveTowards(bar.Shown, (float)GooClean.Ledger.Progress, seconds / 0.3f);
+                    bar.Fill.sizeDelta = new Vector2(bar.Width * bar.Shown, bar.Fill.sizeDelta.y);
+                    bar.Paint.color = since < 0.3f ? Color.Lerp(Color.white, Green, since / 0.3f) : Green;
+                }
+                if (bar.Text) Write(bar, since);
+                if ((_barBroken || _textBroken) && since >= GooPlan.PopupGap && Time.time >= bar.Told)
+                {
+                    bar.Told = Time.time + 2f;
+                    int percent = GooClean.Ledger.Percent, full = percent / 10;
+                    ModNotify.Show(Plugin.Instance, bar.Player, ModNotifyPlace.UpperCenter,
+                                   $"{GooTexts.Bar} [{new string('#', full)}{new string('-', 10 - full)}] {percent}%",
+                                   new ModNotifyOptions { Seconds = 2.5f });
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Write(Bar bar, float since)
+        {
+            var text = (TextMeshProUGUI)bar.Text;
+            bool popped = since < GooPlan.PopupGap;
+            text.text = popped ? GooTexts.Pop(bar.Popped) : $"{GooTexts.Bar} {GooClean.Ledger.Percent}%";
+            text.color = popped ? PopGreen : Color.white;
+            text.outlineColor = new Color32(0, 0, 0, 255);
+            text.outlineWidth = popped ? 0.2f : 0f;
+            float scale = popped ? Mathf.Lerp(1.4f, 1f, since / 0.3f) : 1f;
+            text.rectTransform.localScale = new Vector3(scale, scale, 1f);
+        }
+
+        /// <summary>The bars go, without a word.</summary>
+        internal static void Drop()
+        {
+            foreach (var bar in Bars.Values)
+                if (bar.Root) Object.Destroy(bar.Root);
+            Bars.Clear();
+        }
+
+        /// <summary>The world is going, and its canvases with it.</summary>
+        internal static void Forget() => Bars.Clear();
+    }
+}
