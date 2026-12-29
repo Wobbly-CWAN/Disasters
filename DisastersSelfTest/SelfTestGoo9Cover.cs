@@ -1,5 +1,6 @@
 // Part "goo9cover": the cover by distance (scratch/disasters/nuclear/plan-goo-9-landing.md 1.11), one Normal leak, about
-// 7 minutes. Pictures goo9cover-1-plant, -2-out300, -3-city (the three that decide the amount), -4-street and -5-gate.
+// 7 minutes. Pictures goo9cover-1-plant, -2-out300, -3-city (the three that decide the amount), -4-street, and of objects
+// (plan-goo-10 9) -5-car, -6-post, -7-kerb, -8-roof.
 // Each step ends with one "DATA goo9cover <step> yes|no <facts>" line.
 #if !NET6_0_OR_GREATER
 using System;
@@ -42,6 +43,8 @@ namespace DisastersSelfTest
                 yield return SetTimeAndWait(DayTime);
                 GooClean.Rate = 0;
                 GooEvent.Stop(false);
+                // The places for the pictures of objects are kept near the city.
+                GooCover.Watch = City;
                 yield return Teleport(GooFire);
                 Puddles.Clear();
                 var player = Net.LocalPlayers[0];
@@ -51,6 +54,8 @@ namespace DisastersSelfTest
                 var tail = new Outcome();
                 yield return Until(() => GooEvent.Live && GooEvent.Phase >= GooPhase.Tail, 300f, tail);
                 yield return Wait(15f);
+                Info($"DATA goo9cover before the tail: goo worst {Disasters.Cost.WorstOf(Disasters.Cost.Slot.Goo):F2} ms, looking {GooCover.LookWorst:F2}, " +
+                     $"emit {GooCover.MsWorst:F2}, far survey {GooCover.FarSurveyWorst:F2} ms");
                 Goo9Say("leak", tail.Ok && GooCover.Rules != null, $"tail {tail.Ok}, {GooCover.Since:F0} s since the blow; {GooEvent.Debug()}");
 
                 var out_ = Goo23Flat(City - Goo9Plant).normalized;
@@ -84,15 +89,16 @@ namespace DisastersSelfTest
                 Info($"DATA goo9cover street at {street}, open {widest:F0} m");
                 yield return Goo9Picture("4-street", street - open * 3f, street + Vector3.up * 1.9f, street + open * 14f + Vector3.up * 0.3f);
 
-                var gate = OnGround(GooGate);
-                var inwards = Goo23Flat(Goo9Plant - gate).normalized;
-                var eye = GooEye(gate - inwards * 5f + Vector3.up * 2.2f, null, gate + inwards * 12f + Vector3.up * 0.5f);
-                yield return Goo9Picture("5-gate", gate, eye, gate + inwards * 30f + Vector3.up * 6f);
+                yield return Goo9Car();
+                yield return Goo9Place("6-post", GooCover.Thin, 6f, 2f);
+                yield return Goo9Place("7-kerb", GooCover.Kerb, 6f, 2f);
+                yield return Goo9Place("8-roof", GooCover.Roof, 8f, 3f);
+                Info($"DATA goo9cover rays hit back faces {Physics.queriesHitBackfaces}");
                 Unpin();
 
                 var goo = Disasters.Cost.Of(Disasters.Cost.Slot.Goo);
                 Info($"DATA goo9cover cost: goo mean {goo.Ms / Math.Max(1, goo.Calls):F3} ms, worst {Disasters.Cost.WorstOf(Disasters.Cost.Slot.Goo):F2} ms " +
-                     $"(limit 4 ms), worst survey {GooCover.SurveyWorst:F2} ms, worst far survey {GooCover.FarSurveyWorst:F2} ms");
+                     $"(limit 4 ms), worst looking {GooCover.LookWorst:F2} ms, worst emit {GooCover.MsWorst:F2} ms, worst far survey {GooCover.FarSurveyWorst:F2} ms");
                 Info($"DATA goo9cover {GooCover.Report()}");
                 Info($"DATA goo9cover {GooPool.Report()}");
 
@@ -117,6 +123,43 @@ namespace DisastersSelfTest
             }
         }
 
+        // The nearest vehicle to the city, from 6 m away and 2 m up.
+        private IEnumerator Goo9Car()
+        {
+            Collider best = null;
+            float least = float.MaxValue;
+            foreach (var c in Physics.OverlapSphere(City, 150f, LayerMask.GetMask("Vehicle"), QueryTriggerInteraction.Ignore))
+            {
+                float away = (c.bounds.center - City).sqrMagnitude;
+                if (away >= least) continue;
+                least = away;
+                best = c;
+            }
+            if (!best)
+            {
+                Info("DATA goo9cover picture 5-car skipped: no vehicle within 150 m of the city");
+                yield break;
+            }
+            var at = best.transform.root.position;
+            Info($"DATA goo9cover car {best.transform.root.name} at {at}");
+            var eye = GooEye(at + new Vector3(4.2f, 2f, 4.2f), best.transform.root, at + Vector3.up * 0.4f);
+            yield return Goo9Picture("5-car", OnGround(at + new Vector3(9f, 0f, 9f)), eye, at);
+        }
+
+        // A place the looking kept, so far from it flat and so high over it.
+        private IEnumerator Goo9Place(string name, int kind, float away, float up)
+        {
+            if (!GooCover.Has[kind])
+            {
+                Info($"DATA goo9cover picture {name} skipped: no such place was met near the city");
+                yield break;
+            }
+            var at = GooCover.Kept[kind];
+            var eye = GooEye(at + new Vector3(0.71f * away, up, 0.71f * away), null, at + Vector3.up * 0.4f);
+            Info($"DATA goo9cover place {name} at {at}");
+            yield return Goo9Picture(name, at, eye, at);
+        }
+
         // The player stands under what is looked at, so that its chunks are there; the picture once no tile is owed for 2 s.
         private IEnumerator Goo9Picture(string name, Vector3 stand, Vector3 eye, Vector3 look)
         {
@@ -135,7 +178,8 @@ namespace DisastersSelfTest
                 quiet = Time.realtimeSinceStartup;
             }
             Info($"DATA goo9cover picture {name}: waited {Time.realtimeSinceStartup - from:F0} s, {GooPool.CoverPending()} still owed, " +
-                 $"{GooPool.CoverTiles} near tiles, {GooPool.FarTiles} far, {GooCover.Since:F0} s since the blow, eye {eye}");
+                 $"{GooPool.CoverTiles} near tiles, {GooPool.FarTiles} far, {GooCover.Since:F0} s since the blow, eye {eye}, " +
+                 $"goo worst so far {Disasters.Cost.WorstOf(Disasters.Cost.Slot.Goo):F2} ms, looking {GooCover.LookWorst:F2}, emit {GooCover.MsWorst:F2}");
             yield return Wait(1.5f);
             yield return PinnedShot("goo9cover-" + name);
         }

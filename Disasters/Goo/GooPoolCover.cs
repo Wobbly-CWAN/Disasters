@@ -4,25 +4,37 @@ using UnityEngine;
 
 namespace Disasters.Goo
 {
-    /// <summary>The pool's tiles under the cover (plan-goo-9 1.4): which there are round the cameras, the ground they see from
-    /// the sky, and the cover's term in their field. One new tile a frame.</summary>
+    /// <summary>The pool's tiles under the cover (plan-goo-10): which there are round the cameras, what rays find under each
+    /// of their sites, and the pieces that lie there, a mesh a tile. One tile is looked at at a time.</summary>
     internal static partial class GooPool
     {
         /// <summary>Slots the cover leaves for puddles elsewhere.</summary>
         private const int Spare = 40;
         private const int MostCover = MostSlots - Spare;
         private const int Span = 14, Tries = 24, Checks = 8;
-        private const float Sky = 600f, Down = 700f, SteepOver = 1.2f, EdgeOff = 0.15f;
+        private const float Sky = 600f, Down = 700f;
+        /// <summary>A rim's ray starts this far over the middle's plane and is this long; a second look starts this far under
+        /// the first hit and is this long.</summary>
+        private const float RimUp = 0.8f, RimLong = 1.6f, Under = 0.3f, UnderLong = 60f;
+        /// <summary>Metres a big reaches at most from its middle, and more: who may hold a point.</summary>
+        private const float Reaches = 3.6f;
+        private const int EmitsAFrame = 4;
         /// <summary>From a tile's middle to its corner.</summary>
         private const double Corner = 11.4;
 
         // Tile offsets round a camera, nearest first, two numbers each.
         private static readonly int[] Offsets = Round();
         private static readonly int[] Cursor = new int[8];
-        private static int _turn, _check, _hold;
+        private static int _turn, _check, _hold, _emitAt, _raysNow, _building;
         private static Tile _surveying;
-        private static double _surveyMs, _reach;
+        private static double _reach;
         private static bool _forCover;
+
+        // A tile's mesh, and a site's hits: nothing is made per frame.
+        private static readonly float[] CoverPoints = new float[3 * BlobRules.MostVertices], CoverNormals = new float[3 * BlobRules.MostVertices],
+            CoverUv = new float[BlobRules.MostVertices];
+        private static readonly int[] CoverTriangles = new int[BlobRules.MostIndices];
+        private static readonly double[] Hits = new double[3 * (1 + BlobRules.MostRim)];
 
         /// <summary>Tiles under the cover.</summary>
         internal static int CoverTiles { get; private set; }
@@ -68,7 +80,8 @@ namespace Disasters.Goo
             return least;
         }
 
-        /// <summary>Levels, cell sizes and places of the cover's tiles; then one new tile, or the rest of the last one.</summary>
+        /// <summary>Levels, detail and places of the cover's tiles; then one new tile's sites, or the rest of the last one's;
+        /// then a few tiles drawn.</summary>
         internal static void CoverFrame()
         {
             int eyes = GooCover.EyeCount;
@@ -87,7 +100,7 @@ namespace Disasters.Goo
                 if (step == t.Step && coarse == t.Coarsely) continue;
                 t.Step = step;
                 t.Coarsely = coarse;
-                t.Dirty = true;
+                t.CoverDirty = true;
             }
             CoverTiles = covers;
             for (int n = 0; n < Checks; n++)
@@ -99,11 +112,23 @@ namespace Disasters.Goo
                 if (Flat(x, z) <= _reach + 32 && Puddles.Ground(new Vector3((float)x, 0f, (float)z))) continue;
                 Uncover(_check);
             }
-            if (_surveying != null)
+            long began = Stopwatch.GetTimestamp();
+            _raysNow = 0;
+            if (_surveying != null) Survey(_surveying);
+            else Next(eyes);
+            if (_raysNow > 0)
             {
-                Survey(_surveying);
-                return;
+                double ms = (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
+                GooCover.LookWorst = Math.Max(GooCover.LookWorst, ms);
+                // Not for the first tile: that frame also compiles the code.
+                if (ms > GooCover.SlowLookMs && GooCover.Made > 1) GooCover.RaysAFrame = Math.Min(GooCover.RaysAFrame, GooCover.SlowRays);
             }
+            Draw();
+        }
+
+        // The nearest tile to a camera that the cover doesn't have, and the start of its sites.
+        private static void Next(int eyes)
+        {
             _turn = (_turn + 1) % eyes;
             var eye = GooCover.Eyes[_turn];
             int ex = Mathf.FloorToInt(eye.x / 16f), ez = Mathf.FloorToInt(eye.z / 16f), count = Offsets.Length / 2;
@@ -140,118 +165,236 @@ namespace Disasters.Goo
                 var t = Slots[slot];
                 t.Cover = true;
                 t.Surveyed = false;
-                t.Rows = 0;
+                t.Site = t.PieceCount = 0;
+                t.CoverDirty = false;
+                if (t.Pieces == null) t.Pieces = new BlobRules.Piece[BlobRules.MostPieces];
+                // A tile with no puddle has no pool to rebuild.
+                if (t.Count == 0 && !t.Object) t.Dirty = false;
                 t.Far = far;
                 t.Mid = eye.y;
                 t.Step = GooCover.StepAt(far + Corner);
                 t.Coarsely = Away(t) > GooCover.FineWithin;
                 CoverTiles++;
                 _surveying = t;
-                _surveyMs = 0;
                 Survey(t);
                 return;
             }
         }
 
-        // The ground at its nodes as the sky sees it, a metre apart, and where no goo can lie.
+        // Its sites one after another, until the frame's rays are used up.
         private static void Survey(Tile t)
         {
-            long began = Stopwatch.GetTimestamp();
-            if (t.Steep == null)
+            var rules = GooCover.Rules;
+            for (; t.Site < BlobRules.Sites; t.Site++)
             {
-                t.Steep = new bool[256];
-                t.Wet = new bool[256];
+                if (_raysNow >= GooCover.RaysAFrame) return;
+                LookAt(t, rules, t.Site);
             }
-            int last = Math.Min(16, t.Rows + GooCover.Rows), solid = Ground.Solid;
-            for (int j = t.Rows; j < last; j++)
-                for (int i = 0; i < 16; i++)
-                {
-                    int node = j * 16 + i;
-                    float x = t.Tx * 16 + i, z = t.Tz * 16 + j, y = t.High[node];
-                    if (float.IsNaN(y))
-                    {
-                        GooCover.Rays++;
-                        if (Physics.Raycast(new Vector3(x, Sky, z), Vector3.down, out var hit, Down, solid, QueryTriggerInteraction.Ignore))
-                            t.High[node] = y = hit.point.y;
-                    }
-                    t.Wet[node] = Ground.Lake(x, z)
-                                  || Weather.ModSea.Depth(x, z) > 0.5 && (float.IsNaN(y) || y < Weather.ModSea.Surface(x, z) - 0.3);
-                }
-            t.Rows = last;
-            _surveyMs += (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
-            if (last < 16) return;
             _surveying = null;
             GooCover.Made++;
-            GooCover.SurveyWorst = Math.Max(GooCover.SurveyWorst, _surveyMs);
-            if (_surveyMs > GooCover.SlowSurveyMs) GooCover.Rows = Math.Min(GooCover.Rows, 8);
             float sum = 0;
-            int known = 0;
-            for (int j = 0; j < 16; j++)
-                for (int i = 0; i < 16; i++)
-                {
-                    int node = j * 16 + i;
-                    float y = t.High[node];
-                    bool none = float.IsNaN(y);
-                    // A neighbour with no height is NaN: no difference is over anything then.
-                    t.Steep[node] = none || i > 0 && Math.Abs(t.High[node - 1] - y) > SteepOver || i < 15 && Math.Abs(t.High[node + 1] - y) > SteepOver
-                                    || j > 0 && Math.Abs(t.High[node - 16] - y) > SteepOver || j < 15 && Math.Abs(t.High[node + 16] - y) > SteepOver;
-                    if (none) continue;
-                    sum += y;
-                    known++;
-                }
-            if (known > 0) t.Mid = sum / known;
-            t.Surveyed = t.Dirty = true;
-            // Their far edges are this tile's first nodes.
-            Redraw(t, t.Tx - 1, t.Tz, 15, 16, 0, 16);
-            Redraw(t, t.Tx, t.Tz - 1, 240, 1, 0, 1);
-            Redraw(t, t.Tx - 1, t.Tz - 1, 255, 0, 0, 0);
+            for (int i = 0; i < t.PieceCount; i++) sum += t.Pieces[i].Y;
+            if (t.PieceCount > 0) t.Mid = sum / t.PieceCount;
+            t.Surveyed = t.CoverDirty = true;
         }
 
-        // The neighbour drew its far edge from its own last nodes: again only when this tile's first ones say otherwise. Its
-        // node theirs + k * theirStep lies beside this one's ours + k * ourStep; no steps for the single corner node.
-        private static void Redraw(Tile t, int tx, int tz, int theirs, int theirStep, int ours, int ourStep)
+        private static bool Wanted(CoverRules rules, double x, double z, out double far, out double noise)
         {
-            var other = Find(tx, tz);
-            if (other == null || !other.Cover || !other.Surveyed) return;
-            int count = theirStep == 0 ? 1 : 16;
-            for (int k = 0; k < count; k++)
+            far = CoverRules.Distance(x, z);
+            noise = rules.Noise(x, z);
+            return noise < rules.Share(far);
+        }
+
+        private static bool Cast(Vector3 from, Vector3 way, float length, out RaycastHit hit)
+        {
+            _raysNow++;
+            GooCover.Rays++;
+            return Physics.Raycast(from, way, out hit, length, Ground.Solid, QueryTriggerInteraction.Ignore);
+        }
+
+        private static bool Wet(float x, float y, float z) =>
+            Ground.Lake(x, z) || Weather.ModSea.Depth(x, z) > 0.5 && y < Weather.ModSea.Surface(x, z) - 0.3;
+
+        // A big in the cell's middle; where it can't lie, four smalls; where a small can't, a dab.
+        private static void LookAt(Tile t, CoverRules rules, int site)
+        {
+            var seed = GooCover.Seed;
+            BlobRules.Place(seed, t.Tx, t.Tz, site, BlobRules.Big, 0, out var x, out var z, out var r, out var bits);
+            if (!Wanted(rules, x, z, out var far, out var noise))
             {
-                int a = theirs + k * theirStep, b = ours + k * ourStep;
-                if (other.Steep[a] == t.Steep[b] && other.Wet[a] == t.Wet[b] && !(Math.Abs(other.High[a] - t.High[b]) > EdgeOff)) continue;
-                other.Dirty = true;
+                GooCover.NotWanted++;
                 return;
+            }
+            Fail big = Fail.NoHit;
+            var bigHit = default(RaycastHit);
+            if (Cast(new Vector3((float)x, Sky, (float)z), Vector3.down, Down, out var hit))
+            {
+                bigHit = hit;
+                big = Look(t, rules, hit, BlobRules.Big, site * 4, (float)r, bits, far, noise);
+            }
+            else GooCover.NoHit++;
+            if (big == Fail.None) return;
+            int smalls = 0;
+            for (int quarter = 0; quarter < 4; quarter++)
+            {
+                BlobRules.Place(seed, t.Tx, t.Tz, site, BlobRules.Small, quarter, out x, out z, out r, out bits);
+                if (!Wanted(rules, x, z, out far, out noise))
+                {
+                    GooCover.NotWanted++;
+                    continue;
+                }
+                if (!Cast(new Vector3((float)x, Sky, (float)z), Vector3.down, Down, out hit))
+                {
+                    GooCover.NoHit++;
+                    continue;
+                }
+                if (Look(t, rules, hit, BlobRules.Small, site * 4 + quarter, (float)r, bits, far, noise) == Fail.None)
+                {
+                    smalls++;
+                    continue;
+                }
+                BlobRules.Place(seed, t.Tx, t.Tz, site, BlobRules.Dab, quarter, out _, out _, out r, out bits);
+                Look(t, rules, hit, BlobRules.Dab, site * 4 + quarter, (float)r, bits, far, noise);
+            }
+            if (big == Fail.OffPlane && smalls >= 2) GooCover.Keep(GooCover.Kerb, bigHit.point);
+        }
+
+        private enum Fail { None, NoHit, Steep, Moving, Wet, RimMiss, OffPlane }
+
+        // One kind at the middle's hit: the piece is kept when what is under all of it is one plane. A second look from just
+        // under what the first one found, for the ground under a tree's crown, a lamp's arm or a fence's top.
+        private static Fail Look(Tile t, CoverRules rules, RaycastHit hit, int kind, int slot, float r, uint bits, double far,
+                                 double noise)
+        {
+            var failed = TryAt(t, rules, hit, kind, slot, r, bits, far, noise);
+            Count(failed);
+            if (failed != Fail.RimMiss && failed != Fail.OffPlane) return failed;
+            if (_building == 0) _building = 1 << LayerMask.NameToLayer("Building");
+            var point = hit.point;
+            if ((1 << hit.collider.gameObject.layer & _building) != 0)
+            {
+                if (kind == BlobRules.Big && failed == Fail.RimMiss) GooCover.Keep(GooCover.Roof, point);
+                return failed;
+            }
+            GooCover.Second++;
+            if (!Cast(point + Vector3.down * Under, Vector3.down, UnderLong, out var below)) return failed;
+            if (TryAt(t, rules, below, kind, slot, r, bits, far, noise) != Fail.None) return failed;
+            GooCover.SecondKept++;
+            GooCover.Keep(GooCover.Thin, below.point);
+            return Fail.None;
+        }
+
+        private static void Count(Fail failed)
+        {
+            if (failed == Fail.Steep) GooCover.Steep++;
+            else if (failed == Fail.Moving) GooCover.Moving++;
+            else if (failed == Fail.Wet) GooCover.Wet++;
+            else if (failed == Fail.RimMiss) GooCover.RimMiss++;
+            else if (failed == Fail.OffPlane) GooCover.OffPlane++;
+        }
+
+        private static Fail TryAt(Tile t, CoverRules rules, RaycastHit hit, int kind, int slot, float r, uint bits, double far,
+                                  double noise)
+        {
+            var point = hit.point;
+            var n = hit.normal;
+            if (n.y < BlobRules.LeastUp) return Fail.Steep;
+            // What can move carries no goo.
+            if (hit.collider.attachedRigidbody) return Fail.Moving;
+            if (Wet(point.x, point.y, point.z)) return Fail.Wet;
+            Hits[0] = point.x;
+            Hits[1] = point.y;
+            Hits[2] = point.z;
+            BlobRules.Basis(n.x, n.y, n.z, out var ux, out var uy, out var uz, out var vx, out var vy, out var vz);
+            int rim = BlobRules.Rim[kind];
+            double turn = BlobRules.Turn(bits);
+            for (int k = 0; k < rim; k++)
+            {
+                double a = turn + 2 * Math.PI * k / rim, c = Math.Cos(a) * r, s = Math.Sin(a) * r;
+                var from = point + n * RimUp + new Vector3((float)(ux * c + vx * s), (float)(uy * c + vy * s), (float)(uz * c + vz * s));
+                if (!Cast(from, -n, RimLong, out var under)) return Fail.RimMiss;
+                var at = under.point;
+                Hits[3 * k + 3] = at.x;
+                Hits[3 * k + 4] = at.y;
+                Hits[3 * k + 5] = at.z;
+            }
+            if (!BlobRules.Fit(Hits, rim + 1, BlobRules.Tolerance[kind], out var nx, out var ny, out var nz, out var px, out var py, out var pz))
+                return ny < BlobRules.LeastUp ? Fail.Steep : Fail.OffPlane;
+            if (t.PieceCount >= t.Pieces.Length) return Fail.None;
+            t.Pieces[t.PieceCount++] = new BlobRules.Piece
+            {
+                X = (float)px, Y = (float)py, Z = (float)pz, Nx = (float)nx, Ny = (float)ny, Nz = (float)nz, R = r,
+                Noise = (float)noise, Far = far, Bits = bits, Kind = (byte)kind, Slot = (byte)slot,
+                Deep = rules.Patch(px, pz) < CoverRules.PatchUnder,
+            };
+            GooCover.Pieces[kind]++;
+            return Fail.None;
+        }
+
+        // ------------------------------------------------------------------ drawing
+
+        // Up to a few tiles whose pieces changed, next in the slots' order. No rays.
+        private static void Draw()
+        {
+            int done = 0;
+            for (int n = 0; n < MostSlots && done < EmitsAFrame; n++)
+            {
+                _emitAt = (_emitAt + 1) % MostSlots;
+                var t = Slots[_emitAt];
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed || !t.CoverDirty) continue;
+                Emit(t);
+                done++;
             }
         }
 
-        // The cover's term at the field's nodes, after the discs'; Near holds the tile and its neighbours.
-        private static void AddCover(Tile t, bool coarse)
+        private static double Level(Tile t) => (double)t.Step / CoverRules.Steps;
+
+        private static void Emit(Tile t)
         {
-            int cells = PoolRules.Cells(coarse);
-            double cell = PoolRules.Cell(coarse), ox = t.Tx * 16.0, oz = t.Tz * 16.0;
-            for (int j = -1; j <= cells + 1; j++)
-                for (int i = -1; i <= cells + 1; i++)
+            long began = Stopwatch.GetTimestamp();
+            double ox = t.Tx * 16.0, oz = t.Tz * 16.0;
+            BlobRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Coarsely, ox, oz, CoverPoints, CoverNormals,
+                           CoverUv, CoverTriangles, out int vertices, out int indices);
+            if (vertices == 0)
+            {
+                if (t.CoverMesh) t.CoverMesh.Clear();
+                if (t.CoverObject) t.CoverObject.SetActive(false);
+            }
+            else
+            {
+                if (!t.CoverObject)
                 {
-                    double x = i * cell, z = j * cell;
-                    // The metre node nearest: the neighbour's where it has looked, else this tile's edge.
-                    int ni = (int)Math.Floor(x + 0.5), nj = (int)Math.Floor(z + 0.5);
-                    var tile = Near[((nj >> 4) + 1) * 3 + (ni >> 4) + 1];
-                    int node;
-                    if (tile != null && tile.Surveyed) node = (nj & 15) * 16 + (ni & 15);
-                    else
-                    {
-                        tile = t;
-                        node = Math.Max(0, Math.Min(15, nj)) * 16 + Math.Max(0, Math.Min(15, ni));
-                    }
-                    if (tile.Steep[node] || tile.Wet[node]) continue;
-                    Scratch.F[PoolRules.Node(i, j)] += GooCover.FieldAt(ox + x, oz + z);
+                    var stays = GooView.Stays;
+                    var look = GooView.WetLook;
+                    // Not there yet: it stays owed.
+                    if (!stays || !look) return;
+                    if (!t.CoverMesh) t.CoverMesh = new Mesh { name = "Disasters cover", hideFlags = HideFlags.DontUnloadUnusedAsset };
+                    t.CoverObject = GooView.Thing("cover", t.CoverMesh, look, stays.transform);
+                    t.CoverObject.transform.position = new Vector3(t.Tx * 16, 0f, t.Tz * 16);
                 }
+                for (int i = 0, k = 0; i < vertices; i++, k += 3)
+                {
+                    Points[i] = new Vector3(CoverPoints[k], CoverPoints[k + 1], CoverPoints[k + 2]);
+                    Normals[i] = new Vector3(CoverNormals[k], CoverNormals[k + 1], CoverNormals[k + 2]);
+                    Uv[i] = new Vector2(CoverUv[i], 0f);
+                }
+                Send(t.CoverMesh, vertices, CoverTriangles, indices);
+                t.CoverObject.SetActive(true);
+            }
+            t.CoverDirty = false;
+            // The far layer leaves out what a near tile draws.
+            if (!t.Shows) { t.Shows = true; FarTouch(t.Tx, t.Tz); }
+            GooCover.Timed((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency);
         }
 
         private static void Uncover(int slot)
         {
             var t = Slots[slot];
             if (_surveying == t) _surveying = null;
-            t.Cover = t.Surveyed = false;
+            t.Cover = t.Surveyed = t.CoverDirty = false;
+            t.PieceCount = 0;
+            if (t.CoverMesh) t.CoverMesh.Clear();
+            if (t.CoverObject) t.CoverObject.SetActive(false);
             Hide(t);
             if (t.Count == 0) Free(slot);
             else t.Dirty = true;
@@ -294,29 +437,34 @@ namespace Disasters.Goo
             FarTouch(t.Tx, t.Tz);
         }
 
-        /// <summary>The cover lies at this point of the ground or a roof (within a metre up or down); with
-        /// <paramref name="deep"/>, in one of its thick patches.</summary>
+        /// <summary>A shown piece of the cover lies on this point; with <paramref name="deep"/>, one of the thick ones.</summary>
         internal static bool CoverAt(Vector3 at, bool deep)
         {
             var rules = GooCover.Rules;
             if (rules == null) return false;
-            var t = Find(Mathf.FloorToInt(at.x / 16f), Mathf.FloorToInt(at.z / 16f));
-            if (t == null || !t.Cover || !t.Surveyed) return false;
-            int i = Math.Max(0, Math.Min(15, Mathf.RoundToInt(at.x - t.Tx * 16))), j = Math.Max(0, Math.Min(15, Mathf.RoundToInt(at.z - t.Tz * 16)));
-            int node = j * 16 + i;
-            if (t.Steep[node] || t.Wet[node] || !(Math.Abs(t.High[node] - at.y) <= 1f)) return false;
-            if (!deep) return GooCover.FieldAt(at.x, at.z) >= 0.5;
-            int step = GooCover.StepAt(CoverRules.Distance(at.x, at.z));
-            return step > 0 && rules.Deep(at.x, at.z, (double)step / CoverRules.Steps);
+            int x1 = Mathf.FloorToInt((at.x + Reaches) / 16f), z1 = Mathf.FloorToInt((at.z + Reaches) / 16f);
+            for (int tx = Mathf.FloorToInt((at.x - Reaches) / 16f); tx <= x1; tx++)
+                for (int tz = Mathf.FloorToInt((at.z - Reaches) / 16f); tz <= z1; tz++)
+                {
+                    var t = Find(tx, tz);
+                    if (t == null || !t.Cover || !t.Surveyed) continue;
+                    double level = Level(t);
+                    for (int i = 0; i < t.PieceCount; i++)
+                    {
+                        ref readonly var p = ref t.Pieces[i];
+                        if (deep && !p.Deep || !BlobRules.Shown(p, rules, level)) continue;
+                        double scale = BlobRules.Scale(p, level, null);
+                        if (scale > 0 && BlobRules.Holds(p, at.x, at.y, at.z, scale)) return true;
+                    }
+                }
+            return false;
         }
 
         /// <summary>A looked-at tile of the cover is there, on dry ground: for the self-test's shares.</summary>
         internal static bool CoverKnows(Vector3 at)
         {
             var t = Find(Mathf.FloorToInt(at.x / 16f), Mathf.FloorToInt(at.z / 16f));
-            if (t == null || !t.Cover || !t.Surveyed) return false;
-            int i = Math.Max(0, Math.Min(15, Mathf.RoundToInt(at.x - t.Tx * 16))), j = Math.Max(0, Math.Min(15, Mathf.RoundToInt(at.z - t.Tz * 16)));
-            return !t.Wet[j * 16 + i];
+            return t != null && t.Cover && t.Surveyed && !Wet(at.x, at.y, at.z);
         }
 
         /// <summary>Tiles of the cover still to be looked at or drawn, near and far. The self-test waits for none.</summary>
@@ -324,7 +472,7 @@ namespace Disasters.Goo
         {
             int n = _surveying != null ? 1 : 0;
             foreach (var t in Slots)
-                if (t != null && t.Used && t.Cover && t.Surveyed && t.Dirty) n++;
+                if (t != null && t.Used && t.Cover && t.Surveyed && t.CoverDirty) n++;
             return n + FarPending();
         }
     }

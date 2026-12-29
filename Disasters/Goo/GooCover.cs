@@ -4,18 +4,20 @@ using UnityEngine;
 
 namespace Disasters.Goo
 {
-    /// <summary>The cover (plan-goo-9 1.4): green ground and roofs round the plant, drawn by the goo pool's tiles round the
-    /// cameras. No puddles: it does not touch the bar, and it leaves as the bar empties. Its numbers are not const, so the
+    /// <summary>The cover (plan-goo-9 1.4, plan-goo-10): green ground and roofs round the plant, pieces in the goo pool's tiles
+    /// round the cameras. No puddles: it does not touch the bar, and it leaves as the bar empties. Its numbers are not const, so the
     /// self-test can set them.</summary>
     internal static class GooCover
     {
         internal static bool On = true;
         /// <summary>How far from a camera tiles are made (flat), and how near one a tile has half-metre cells.</summary>
         internal static double Reach = 220, FineWithin = 64;
-        /// <summary>A new tile's rows of 16 rays looked at in one frame; 8 once a whole tile took over
-        /// <see cref="SlowSurveyMs"/>.</summary>
-        internal static int SurveyRows = 16;
-        internal static double SlowSurveyMs = 0.6;
+        /// <summary>A frame starts no more sites once it has cast this many rays; <see cref="SlowRays"/> once a frame's looking
+        /// took over <see cref="SlowLookMs"/>.</summary>
+        internal static int MostRays = 120, SlowRays = 60;
+        internal static double SlowLookMs = 0.6;
+        /// <summary>The first piece of each kind of place is kept within this of <see cref="Watch"/>.</summary>
+        internal static double WatchWithin = 150;
 
         private const int MostEyes = 8;
 
@@ -31,24 +33,42 @@ namespace Disasters.Goo
 
         private static double _blow;
 
+        /// <summary>The leak's.</summary>
+        internal static uint Seed { get; private set; }
+
+        /// <summary>The rays a frame as they are now.</summary>
+        internal static int RaysAFrame;
+
         // For the log and the self-test.
-        internal static int Made, Rays, NoSlot, Rebuilds, Rows;
-        internal static double SurveyWorst, MsSum, MsWorst;
+        internal static int Made, Rays, NoSlot, Emits;
+        internal static double LookWorst, MsSum, MsWorst;
+        internal static readonly int[] Pieces = new int[BlobRules.Kinds];
+        internal static int NotWanted, NoHit, Steep, Moving, Wet, RimMiss, OffPlane, Second, SecondKept;
+        /// <summary>The self-test's places, the first met of each: ground found by a second look, a kerb (a big off the plane
+        /// with smalls kept), a roof's edge (a big on a building whose rim missed). <see cref="Watch"/> is set by it.</summary>
+        internal const int Thin = 0, Kerb = 1, Roof = 2;
+        internal static Vector3 Watch;
+        internal static readonly Vector3[] Kept = new Vector3[3];
+        internal static readonly bool[] Has = new bool[3];
         internal static int FarMade, FarBuilds, FarNoSlot, FarBySky, FarByTerrain, FarByMap;
         internal static double FarSurveyWorst, FarBuildWorst;
 
         internal static void Begin(GooPlan plan)
         {
             Clear();
+            Seed = plan.Seed;
             Rules = new CoverRules(plan.Seed, plan.Size);
             _blow = plan.Bursts[0].Time;
             Since = 0;
             Lying = 1;
-            Made = Rays = NoSlot = Rebuilds = 0;
-            SurveyWorst = MsSum = MsWorst = 0;
+            Made = Rays = NoSlot = Emits = 0;
+            LookWorst = MsSum = MsWorst = 0;
+            NotWanted = NoHit = Steep = Moving = Wet = RimMiss = OffPlane = Second = SecondKept = 0;
+            Array.Clear(Pieces, 0, Pieces.Length);
+            Array.Clear(Has, 0, Has.Length);
             FarMade = FarBuilds = FarNoSlot = FarBySky = FarByTerrain = FarByMap = 0;
             FarSurveyWorst = FarBuildWorst = 0;
-            Rows = Math.Max(1, Math.Min(16, SurveyRows));
+            RaysAFrame = MostRays;
         }
 
         internal static void Frame(double age, double stoppedAt)
@@ -80,7 +100,7 @@ namespace Disasters.Goo
         /// <summary>A level as it is drawn, in eighths, so that tiles drawn at different moments meet.</summary>
         internal static int StepAt(double d) => CoverRules.Step(CoverRules.Level(Since, Math.Max(0, d), Lying));
 
-        /// <summary>The cover's term of the pool's field at a place, on ground that can take it.</summary>
+        /// <summary>The far layer's field at a place, on ground that can take it.</summary>
         internal static double FieldAt(double x, double z)
         {
             if (Rules == null) return 0;
@@ -88,16 +108,27 @@ namespace Disasters.Goo
             return step <= 0 ? 0 : Rules.Field(x, z, (double)step / CoverRules.Steps);
         }
 
+        internal static void Keep(int kind, Vector3 at)
+        {
+            if (Has[kind]) return;
+            double dx = at.x - Watch.x, dz = at.z - Watch.z;
+            if (dx * dx + dz * dz > WatchWithin * WatchWithin) return;
+            Has[kind] = true;
+            Kept[kind] = at;
+        }
+
         internal static void Timed(double ms)
         {
-            Rebuilds++;
+            Emits++;
             MsSum += ms;
             MsWorst = Math.Max(MsWorst, ms);
         }
 
         internal static string Report() =>
-            FormattableString.Invariant($"goo cover: {Made} tiles made, {Rays} rays, worst survey {SurveyWorst:F2} ms ({Rows} rows a frame), ") +
-            FormattableString.Invariant($"{Rebuilds} rebuilds, mean {(Rebuilds > 0 ? MsSum / Rebuilds : 0):F2} ms, worst {MsWorst:F2} ms; no slot {NoSlot}; ") +
+            FormattableString.Invariant($"goo cover: {Made} tiles made, pieces {Pieces[0]} big, {Pieces[1]} small, {Pieces[2]} dabs; {NotWanted} sites not wanted; ") +
+            FormattableString.Invariant($"failed: rim miss {RimMiss}, off plane {OffPlane}, steep {Steep}, moving {Moving}, wet {Wet}, no hit {NoHit}; ") +
+            FormattableString.Invariant($"second looks {Second} tried, {SecondKept} kept; {Rays} rays, worst looking {LookWorst:F2} ms in a frame ({RaysAFrame} rays a frame); ") +
+            FormattableString.Invariant($"{Emits} emits, mean {(Emits > 0 ? MsSum / Emits : 0):F2} ms, worst {MsWorst:F2} ms; no slot {NoSlot}; ") +
             FormattableString.Invariant($"far: {FarMade} tiles surveyed (nodes {FarBySky} by the sky, {FarByTerrain} by the terrain, {FarByMap} by the map), ") +
             FormattableString.Invariant($"worst survey {FarSurveyWorst:F2} ms, {FarBuilds} builds, worst {FarBuildWorst:F2} ms, no slot {FarNoSlot}");
 

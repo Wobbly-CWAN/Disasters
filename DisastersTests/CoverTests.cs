@@ -19,7 +19,6 @@ namespace DisastersTests
             Seeded(check);
             Continuous(check);
             Far(check);
-            Mopped(check);
             Sites();
         }
 
@@ -214,31 +213,6 @@ namespace DisastersTests
 
         private static bool Near(float[] points, int vertex, double x, double z) =>
             Math.Abs(points[3 * vertex] - x) < 1e-4 && Math.Abs(points[3 * vertex + 2] - z) < 1e-4;
-
-        private static void Mopped(Action<string, bool, string> check)
-        {
-            var left = new byte[256];
-            var high = new float[256];
-            for (int i = 0; i < 256; i++) { left[i] = 255; high[i] = 5; }
-            high[8 * 16 + 9] = 8;
-            // The tile (1, 1): its node (8, 8) is at (24, 24). 0.02 s steps of a 0.8 s wipe.
-            int amount = (int)Math.Ceiling(255 * 0.02 / 0.8), redraws = 0;
-            for (int i = 0; i < 40; i++)
-            {
-                CoverRules.Take(left, high, 1, 1, 24, 5, 24, 1.6, amount, out bool redraw);
-                if (redraw) redraws++;
-            }
-            int wrong = 0;
-            for (int j = 0; j < 16; j++)
-                for (int i = 0; i < 16; i++)
-                {
-                    bool within = (i - 8) * (i - 8) + (j - 8) * (j - 8) <= 1.6 * 1.6 && !(i == 9 && j == 8);
-                    if (left[j * 16 + i] != (within ? 0 : 255)) wrong++;
-                }
-            bool again = CoverRules.Take(left, high, 1, 1, 24, 5, 24, 1.6, amount, out _);
-            check("C9 a wipe empties the nodes round it, four redraws", wrong == 0 && redraws == 4 && !again,
-                  $"{wrong} nodes wrong, {redraws} redraws, takes again {again}");
-        }
 
         // For the plan's assumption on the city centre.
         private static void Sites()

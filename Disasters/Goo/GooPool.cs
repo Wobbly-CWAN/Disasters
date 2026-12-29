@@ -31,13 +31,16 @@ namespace Disasters.Goo
             internal readonly Puddle[] In = new Puddle[PoolRules.MostInTile];
             internal Mesh Mesh;
             internal GameObject Object;
-            // The cover's (GooPoolCover.cs): wanted by it, looked at from the sky, the level and cell size it is drawn at,
-            // the rows looked at, the middle's height and distance from the plant, the last of a puddle's calls that needs it.
-            internal bool Cover, Surveyed, Coarsely, Shows;
-            internal int Step, Rows, Held;
+            // The cover's (GooPoolCover.cs): wanted by it, its sites all looked at, the level and detail it is drawn at, the
+            // next site to look at, the middle's height and distance from the plant, the last of a puddle's calls that needs
+            // it; its pieces (made on the slot's first use by the cover) and their mesh.
+            internal bool Cover, Surveyed, Coarsely, Shows, CoverDirty;
+            internal int Step, Site, Held, PieceCount;
             internal float Mid;
             internal double Far;
-            internal bool[] Steep, Wet;
+            internal BlobRules.Piece[] Pieces;
+            internal Mesh CoverMesh;
+            internal GameObject CoverObject;
         }
 
         private static readonly Tile[] Slots = new Tile[MostSlots];
@@ -277,8 +280,12 @@ namespace Disasters.Goo
             var t = Slots[slot];
             if (t.Object) Object.Destroy(t.Object);
             if (t.Mesh) Object.Destroy(t.Mesh);
-            t.Object = null;
-            t.Mesh = null;
+            if (t.CoverObject) Object.Destroy(t.CoverObject);
+            if (t.CoverMesh) Object.Destroy(t.CoverMesh);
+            t.Object = t.CoverObject = null;
+            t.Mesh = t.CoverMesh = null;
+            t.PieceCount = 0;
+            t.CoverDirty = false;
             Array.Clear(t.In, 0, t.In.Length);
             t.Count = t.Vertices = 0;
             t.Used = t.Dirty = t.Cover = t.Surveyed = false;
@@ -335,15 +342,14 @@ namespace Disasters.Goo
                     {
                         var t = Slots[i];
                         if (t == null || !t.Used || !t.Dirty) continue;
-                        if (t.Count == 0 && !t.Cover)
+                        if (t.Count == 0)
                         {
-                            Free(i);
+                            if (!t.Cover) Free(i);
+                            else ClearPool(t);
                             continue;
                         }
-                        if (_broken || t.Count == 0 && !t.Surveyed) continue;
-                        float away = t.Cover ? Away(t) : GooView.CameraDistance(new Vector3(t.Tx * 16 + 8, t.In[0].Place.Point.y, t.Tz * 16 + 8));
-                        // Level redraws near by must not keep a tile that shows nothing yet waiting.
-                        if (t.Cover && !t.Object) away *= 0.25f;
+                        if (_broken) continue;
+                        float away = GooView.CameraDistance(new Vector3(t.Tx * 16 + 8, t.In[0].Place.Point.y, t.Tz * 16 + 8));
                         if (best >= 0 && away >= least) continue;
                         best = i;
                         least = away;
@@ -359,28 +365,22 @@ namespace Disasters.Goo
             }
         }
 
+        private static void ClearPool(Tile t)
+        {
+            t.Dirty = false;
+            if (t.Mesh) t.Mesh.Clear();
+            if (t.Object) t.Object.SetActive(false);
+            t.Vertices = 0;
+        }
+
         private static double Rebuild(Tile t)
         {
             long began = Stopwatch.GetTimestamp();
             t.Dirty = false;
             int n = Shown(t);
-            bool cover = t.Cover && t.Surveyed, coarse = Coarse || cover && t.Coarsely;
-            double ox = t.Tx * 16.0, oz = t.Tz * 16.0;
-            Scratch.Vertices = 0;
-            if (n > 0 || cover)
+            if (n == 0)
             {
-                Heights(t, n, coarse);
-                PoolRules.Fill(Scratch, Parts, n, ox, oz, coarse);
-                if (cover) AddCover(t, coarse);
-                PoolRules.Cut(Scratch, Parts, n, ox, oz, coarse);
-            }
-            // The far layer leaves out what a near tile draws.
-            if (cover && !t.Shows) { t.Shows = true; FarTouch(t.Tx, t.Tz); }
-            if (Scratch.Vertices == 0)
-            {
-                if (t.Mesh) t.Mesh.Clear();
-                if (t.Object) t.Object.SetActive(false);
-                t.Vertices = 0;
+                ClearPool(t);
                 return (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
             }
             if (!t.Object)
@@ -392,6 +392,10 @@ namespace Disasters.Goo
                 t.Object = GooView.Thing("pool", t.Mesh, look, stays.transform);
                 t.Object.transform.position = new Vector3(t.Tx * 16, 0f, t.Tz * 16);
             }
+            double ox = t.Tx * 16.0, oz = t.Tz * 16.0;
+            Heights(t, n);
+            PoolRules.Fill(Scratch, Parts, n, ox, oz, Coarse);
+            PoolRules.Cut(Scratch, Parts, n, ox, oz, Coarse);
             if (Scratch.Overrun && !_overrunTold)
             {
                 _overrunTold = true;
@@ -401,9 +405,7 @@ namespace Disasters.Goo
             t.Vertices = LastVertices = Scratch.Vertices;
             t.Object.SetActive(true);
             double ms = (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
-            // The cover's tiles are counted by themselves: the pools' fall-back to coarse cells is for their own rebuilds.
-            if (cover) GooCover.Timed(ms);
-            else Timed(ms);
+            Timed(ms);
             return ms;
         }
 
@@ -424,7 +426,7 @@ namespace Disasters.Goo
         }
 
         // The ground at every field node, mixed from the 1 m nodes of this tile and its neighbours.
-        private static void Heights(Tile t, int shown, bool coarse)
+        private static void Heights(Tile t, int shown)
         {
             for (int dz = -1; dz <= 1; dz++)
                 for (int dx = -1; dx <= 1; dx++)
@@ -434,11 +436,8 @@ namespace Disasters.Goo
                 {
                     var tile = Near[((j >> 4) + 1) * 3 + (i >> 4) + 1];
                     float high = tile != null ? tile.High[(j & 15) * 16 + (i & 15)] : float.NaN;
-                    // Under the cover, past a neighbour that isn't there: this tile's own edge.
-                    if (float.IsNaN(high) && t.Cover) high = t.High[Math.Max(0, Math.Min(15, j)) * 16 + Math.Max(0, Math.Min(15, i))];
                     if (float.IsNaN(high))
                     {
-                        if (shown == 0) high = t.Mid;
                         // No ray there: the nearest puddle's plane.
                         float x = t.Tx * 16 + i, z = t.Tz * 16 + j, least = float.MaxValue;
                         for (int k = 0; k < shown; k++)
@@ -452,8 +451,8 @@ namespace Disasters.Goo
                     }
                     Around[(j + 1) * Wide + i + 1] = high;
                 }
-            int cells = PoolRules.Cells(coarse);
-            double cell = PoolRules.Cell(coarse);
+            int cells = PoolRules.Cells(Coarse);
+            double cell = PoolRules.Cell(Coarse);
             for (int j = -1; j <= cells + 1; j++)
                 for (int i = -1; i <= cells + 1; i++)
                 {

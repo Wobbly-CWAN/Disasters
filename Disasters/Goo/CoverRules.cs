@@ -3,7 +3,7 @@ using System;
 namespace Disasters.Goo
 {
     /// <summary>The cover (plan-goo-9 1): how much of the ground and the roofs is green by the distance from the plant, the
-    /// seeded blob pattern that draws it, when it arrives and how it is wiped. No puddles and no weight, and no Unity types.
+    /// seeded blob pattern that draws it, when it arrives. No puddles and no weight, and no Unity types.
     /// One per leak; nothing is made after the constructor. The look numbers are not const, so the self-test can set them.</summary>
     internal sealed class CoverRules
     {
@@ -24,8 +24,6 @@ namespace Disasters.Goo
         private const double SampleStep = 6.25;
         /// <summary>The steps a level is drawn in.</summary>
         internal const int Steps = 8;
-        /// <summary>The mopped store's redraws: one each time a node passes a multiple of this.</summary>
-        private const int Redrawn = 64;
 
         private readonly uint _seed;
         private readonly double _by, _most;
@@ -59,15 +57,18 @@ namespace Disasters.Goo
 
         private static double Smooth(double u) => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
 
-        private double Lattice(int ix, int iz, int octave)
+        /// <summary>The lattice hash; the pieces' places come from it too.</summary>
+        internal static uint Hash(uint seed, int ix, int iz)
         {
-            uint h = (_seed + (uint)octave * 0x6C62272Eu) ^ unchecked((uint)ix * 0x85EBCA6Bu) ^ unchecked((uint)iz * 0xC2B2AE35u);
+            uint h = seed ^ unchecked((uint)ix * 0x85EBCA6Bu) ^ unchecked((uint)iz * 0xC2B2AE35u);
             h = unchecked(h * 0x9E3779B1u);
             h ^= h >> 15;
             h = unchecked(h * 0x2C1B3C6Du);
             h ^= h >> 12;
-            return h / 4294967296.0;
+            return h;
         }
+
+        private double Lattice(int ix, int iz, int octave) => Hash(_seed + (uint)octave * 0x6C62272Eu, ix, iz) / 4294967296.0;
 
         private double Value(double x, double z, double step, int octave)
         {
@@ -149,36 +150,6 @@ namespace Disasters.Goo
         }
 
         internal static int Step(double level) => (int)(level * Steps + 0.5);
-
-        // ------------------------------------------------------------------ the mopped store
-
-        /// <summary>A wipe on one tile's 16 x 16 nodes, a metre apart from its corner: <paramref name="left"/> (255 all there)
-        /// loses <paramref name="amount"/> within <paramref name="radius"/> of the place, flat, and 2 m up or down where
-        /// <paramref name="high"/> (may be null) knows the node's height. True when something was taken;
-        /// <paramref name="redraw"/> when a node passed a multiple of 64.</summary>
-        internal static bool Take(byte[] left, float[] high, int tx, int tz, double x, double y, double z, double radius, int amount,
-                                  out bool redraw)
-        {
-            redraw = false;
-            bool took = false;
-            double ox = tx * PoolRules.Tile, oz = tz * PoolRules.Tile;
-            int i0 = Math.Max(0, (int)Math.Ceiling(x - radius - ox)), i1 = Math.Min(15, (int)Math.Floor(x + radius - ox));
-            int j0 = Math.Max(0, (int)Math.Ceiling(z - radius - oz)), j1 = Math.Min(15, (int)Math.Floor(z + radius - oz));
-            for (int j = j0; j <= j1; j++)
-                for (int i = i0; i <= i1; i++)
-                {
-                    int node = j * 16 + i, was = left[node];
-                    double dx = ox + i - x, dz = oz + j - z;
-                    if (was == 0 || dx * dx + dz * dz > radius * radius) continue;
-                    // A height not known (NaN) is not a reason to leave it.
-                    if (high != null && Math.Abs(high[node] - y) > 2) continue;
-                    int now = Math.Max(0, was - amount);
-                    left[node] = (byte)now;
-                    took = true;
-                    if ((was + Redrawn - 1) / Redrawn != (now + Redrawn - 1) / Redrawn) redraw = true;
-                }
-            return took;
-        }
 
         // ------------------------------------------------------------------ the far layer's cut
 
