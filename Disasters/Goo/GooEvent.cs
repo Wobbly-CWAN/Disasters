@@ -39,7 +39,7 @@ namespace Disasters.Goo
     {
         private const float Shown = 6f, Sky = 600f, Down = 700f, Off = 1f, FitReach = 2.5f;
         /// <summary>A splat's body radius as a share of its blob's width.</summary>
-        private const float SplatShare = 0.6f, Small = 0.8f, Smaller = 0.6f, Bent = 0.4f, Wall = 0.5f;
+        private const float SplatShare = (float)PoolRules.SplatShare, Small = 0.8f, Smaller = 0.6f, Bent = 0.4f, Wall = 0.5f;
         private const int Misses = 3;
 
         private static GooPlan _plan;
