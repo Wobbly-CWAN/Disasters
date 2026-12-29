@@ -110,10 +110,10 @@ namespace DisastersTests
                     double a = k * 2 * Math.PI / 64, rim = PoolRules.Rim(part, Math.Cos(a), Math.Sin(a));
                     least = Math.Min(least, rim);
                     most = Math.Max(most, rim);
-                    off = Math.Max(off, Math.Abs(rim - (1 + 0.10 * Math.Sin(2 * a + two) + 0.07 * Math.Sin(3 * a + three) + 0.05 * Math.Sin(5 * a + five))));
+                    off = Math.Max(off, Math.Abs(rim - (1 + 0.16 * Math.Sin(2 * a + two) + 0.11 * Math.Sin(3 * a + three) + 0.08 * Math.Sin(5 * a + five))));
                 }
             }
-            check("N72 pool rim: between 0.78 and 1.22, as the waves", least >= 0.78 && most <= 1.22 && off <= 1e-9, $"{least:F3} {most:F3} {off:G3}");
+            check("N72 pool rim: between 0.65 and 1.35, as the waves", least >= 0.65 && most <= 1.35 && off <= 1e-9, $"{least:F3} {most:F3} {off:G3}");
             bool falls = true;
             for (double d = -2; d < 2; d += 0.01) falls &= PoolRules.Soft(d + 0.01) <= PoolRules.Soft(d);
             check("N73 pool disc: a half at its rim, one 1.2 m inside, none 1.2 m outside, never rising",
