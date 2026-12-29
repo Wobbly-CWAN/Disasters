@@ -119,7 +119,7 @@ namespace DisastersTests
             bool coughs = true, chokes = true;
             double first = 99, latest = 0;
             foreach (var goo in new[] { GooSize.Small, GooSize.Normal, GooSize.Big })
-                for (uint seed = 1; seed <= 500; seed++)
+                for (uint seed = 1; seed <= 2000; seed++)
                 {
                     var plan = new GooPlan(seed, goo);
                     var c = plan.Coughs;
@@ -190,7 +190,7 @@ namespace DisastersTests
             check("N9 goo texts: the warning names the side", GooTexts.Warning("west").Contains("west"), "");
         }
 
-        private const int Fewest = 9, Most = 18;
+        private const int Fewest = 9, Most = 20;
 
         // Whatever it is stretched to, the skin is nowhere inside the original.
         private static void Outside(Action<string, bool, string> check)

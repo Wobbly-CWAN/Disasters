@@ -67,6 +67,10 @@ namespace Disasters.Goo
             internal V3 Mouth => new V3(X, Y, Z);
         }
 
+        /// <summary>The blow comes at most this long after the warning.</summary>
+        private const double LatestBlow = 6;
+        private const int MostCoughs = 40;
+
         /// <summary>Their mouths, from the scene's mesh bounds.</summary>
         internal static readonly Chimney[] Chimneys =
         {
@@ -158,6 +162,8 @@ namespace Disasters.Goo
             {
                 t[i] *= SputterTime;
                 if (i > 0) t[i] = Math.Max(t[i], t[i - 1] + 0.8);
+                // The first is the blow: the alarm and the clog run to it, so it doesn't keep them waiting.
+                else t[0] = Math.Min(t[0], LatestBlow);
             }
             // Back from the end, keeping the gaps: scaling them all down would shrink them.
             if (t[t.Length - 1] > SputterTime - 1)
@@ -195,7 +201,8 @@ namespace Disasters.Goo
             var cough = new Rng(seed ^ 0x6a41u);
             double choke = _bursts[0].Time - GooSoundRules.Hush;
             double at = 8;
-            while (true)
+            // Bounded: the steps shrink with the time, and would never pass a late enough end.
+            while (_coughs.Count < MostCoughs)
             {
                 at += cough.Range(1.5, 6) * (1 - 0.6 * at / WarningTime);
                 if (at >= choke - 3.4) break;
