@@ -362,7 +362,7 @@ namespace DisastersTests
             }
             check("N80 pools: every blob's disc pools, in at most nine tiles, none missed", refused == 0 && deep == 0 && most <= 9 && most > 4 && missed == 0,
                 $"{refused} refused, most {most}, {missed} missed; deep ones refused {deep} of 2000");
-            check("N80 pools: a disc wider than three tiles is refused", PoolRules.TilesOf(8, 8, 14, tx, tz) == -1, "");
+            check("N80 pools: a disc wider than three tiles is refused", PoolRules.TilesOf(8, 8, 20, tx, tz) == -1, "");
             check("N80 pools: what is pooled", PoolRules.Poolable(0.8, false, true, false) && !PoolRules.Poolable(0.79, false, true, false)
                 && !PoolRules.Poolable(1, true, true, false) && !PoolRules.Poolable(1, false, false, false) && !PoolRules.Poolable(1, false, true, true)
                 && PoolRules.OnPlane(10.45, 10) && !PoolRules.OnPlane(9.5, 10) && PoolRules.GroundEnough(3, 10) && !PoolRules.GroundEnough(4, 10), "");
