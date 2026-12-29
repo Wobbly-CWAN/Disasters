@@ -8,27 +8,31 @@ namespace Disasters.Goo
     internal static class BlobRules
     {
         internal const int Big = 0, Small = 1, Dab = 2, Kinds = 3;
-        /// <summary>A tile's sites along a side, the sites in it, the pieces at most (four a site).</summary>
-        internal const int Side = 4, Sites = Side * Side, MostPieces = Sites * 4;
+        /// <summary>A tile's sites along a side, the sites in it, the pieces at most (four a site and its filler).</summary>
+        internal const int Side = 4, Sites = Side * Side, MostPieces = Sites * 5;
         internal const int Spokes = 12, CoarseSpokes = 8, MostRim = 8;
         /// <summary>Vertices and indices a tile's mesh holds at most (the bubbles of session 2 included).</summary>
         internal const int MostVertices = MostPieces * 51, MostIndices = MostPieces * 84 * 3;
         private const double SiteStep = 4;
         /// <summary>Spoke lengths are this and up to 1 of the piece's radius; a rim lies this far under the plane.</summary>
         private const double SpokeLeast = 0.78, Sunk = 0.04;
-        /// <summary>Flatter than this, the surface's up part, or no piece.</summary>
-        internal const double LeastUp = 0.7;
+        /// <summary>Flatter than this, the surface's up part, or no piece: 60 degrees, goo lies on rock too.</summary>
+        internal const double LeastUp = 0.5;
 
         // By kind. Not const, for tuning.
-        internal static double[] RadiusLeast = { 2.4, 1.0, 0.5 }, RadiusMost = { 4.2, 2.0, 0.9 };
-        internal static double[] Tolerance = { 0.12, 0.09, 0.06 };
+        internal static double[] RadiusLeast = { 3.0, 1.5, 0.8 }, RadiusMost = { 4.8, 2.6, 1.4 };
+        /// <summary>How far off its plane the ground under a piece may lie. The piece is made so much thicker and its rim
+        /// so much deeper as the ground under it is off (<see cref="Piece.Lift"/>), so neither shows.</summary>
+        internal static double[] Tolerance = { 0.30, 0.20, 0.10 };
         internal static int[] Rim = { 8, 6, 4 };
         /// <summary>How far a big's middle lies from its cell's and a small's from its quarter's, each way, at most.</summary>
         internal static double BigJitter = 1.8, SmallJitter = 0.9;
+        /// <summary>The largest radius there is: who may hold a point.</summary>
+        internal const double Reaches = 5;
 
         internal struct Piece
         {
-            internal float X, Y, Z, Nx, Ny, Nz, R, Noise;
+            internal float X, Y, Z, Nx, Ny, Nz, R, Noise, Lift;
             internal double Far;
             internal uint Bits;
             internal byte Kind, Slot;
@@ -56,6 +60,17 @@ namespace Disasters.Goo
             z = cz + (2 * Unit(seed, sx, sz, 4 * place + 1) - 1) * jitter;
             r = RadiusLeast[kind] + (RadiusMost[kind] - RadiusLeast[kind]) * Unit(seed, sx, sz, 40 + look);
             bits = (uint)(Unit(seed, sx, sz, 60 + look) * 4294967296.0);
+        }
+
+        /// <summary>A filler's middle, radius and bits: a small at the far corner of the site's cell, where four bigs
+        /// leave a hole when they lie away from it.</summary>
+        internal static void PlaceFill(uint seed, int tx, int tz, int site, out double x, out double z, out double r, out uint bits)
+        {
+            int sx = tx * Side + site % Side, sz = tz * Side + site / Side;
+            x = (sx + 1) * SiteStep + (2 * Unit(seed, sx, sz, 20) - 1) * SmallJitter;
+            z = (sz + 1) * SiteStep + (2 * Unit(seed, sx, sz, 21) - 1) * SmallJitter;
+            r = RadiusLeast[Small] + (RadiusMost[Small] - RadiusLeast[Small]) * Unit(seed, sx, sz, 50);
+            bits = (uint)(Unit(seed, sx, sz, 70) * 4294967296.0);
         }
 
         private static double Bit(uint bits, int k) => CoverRules.Hash(bits, k, 17) / 4294967296.0;
@@ -91,9 +106,15 @@ namespace Disasters.Goo
         /// three numbers each. False when it is steeper than 45 degrees or a point lies further than
         /// <paramref name="tolerance"/> off it. The place returned is the middle put onto the plane.</summary>
         internal static bool Fit(double[] hits, int count, double tolerance, out double nx, out double ny, out double nz,
-                                 out double px, out double py, out double pz)
+                                 out double px, out double py, out double pz) =>
+            Fit(hits, count, tolerance, out nx, out ny, out nz, out px, out py, out pz, out _);
+
+        /// <summary>The same, and how far the furthest point lies off the plane.</summary>
+        internal static bool Fit(double[] hits, int count, double tolerance, out double nx, out double ny, out double nz,
+                                 out double px, out double py, out double pz, out double worst)
         {
             nx = ny = nz = 0;
+            worst = 0;
             double cx = hits[0], cy = hits[1], cz = hits[2], mx = 0, my = 0, mz = 0;
             px = cx;
             py = cy;
@@ -129,8 +150,8 @@ namespace Disasters.Goo
             pz = cz - off * nz;
             if (ny < LeastUp) return false;
             for (int i = 0; i < count; i++)
-                if (Math.Abs((hits[3 * i] - mx) * nx + (hits[3 * i + 1] - my) * ny + (hits[3 * i + 2] - mz) * nz) > tolerance) return false;
-            return true;
+                worst = Math.Max(worst, Math.Abs((hits[3 * i] - mx) * nx + (hits[3 * i + 1] - my) * ny + (hits[3 * i + 2] - mz) * nz));
+            return worst <= tolerance;
         }
 
         // The mopped byte in quarters: 0 to 1.
@@ -203,7 +224,7 @@ namespace Disasters.Goo
             {
                 if (Drawn[i] <= 0) continue;
                 ref readonly var p = ref pieces[i];
-                double radius = Drawn[i], high = Height(p, left), cos = Turned[2 * i], sin = Turned[2 * i + 1];
+                double radius = Drawn[i], high = Height(p, left) + p.Lift, cos = Turned[2 * i], sin = Turned[2 * i + 1];
                 double ux = Axes[6 * i], uy = Axes[6 * i + 1], uz = Axes[6 * i + 2], vx = Axes[6 * i + 3], vy = Axes[6 * i + 4], vz = Axes[6 * i + 5];
                 // Who may hold one of its points.
                 int near = 0;
@@ -222,7 +243,7 @@ namespace Disasters.Goo
                         double a = Lengths[i * Spokes + k];
                         double dc = directions[2 * k], ds = directions[2 * k + 1], c = dc * cos - ds * sin, s = dc * sin + ds * cos;
                         double wx = ux * c + vx * s, wy = uy * c + vy * s, wz = uz * c + vz * s;
-                        double reach = radius * a * ringOut[ring], up = ring == 0 ? -Sunk : ringUp[ring] * high;
+                        double reach = radius * a * ringOut[ring], up = ring == 0 ? -Sunk - p.Lift : ringUp[ring] * high;
                         double u = Joined(pieces, near, n, ringOut, ringU, p.X + wx * reach, p.Y + wy * reach, p.Z + wz * reach, ringU[ring]);
                         Vertex(points, normals, uv, ref vertices, mx + wx * reach + p.Nx * up, my + wy * reach + p.Ny * up,
                                mz + wz * reach + p.Nz * up, p.Nx * ringN[ring] + wx * ringSide[ring],

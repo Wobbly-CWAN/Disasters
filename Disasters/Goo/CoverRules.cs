@@ -9,8 +9,8 @@ namespace Disasters.Goo
     {
         /// <summary>The share of ground and roofs that is green, straight lines between these metres from the plant: a Normal
         /// leak's.</summary>
-        internal static double[] Far = { 0, 150, 300, 600, 1000, 1600 }, Green = { 0.95, 0.92, 0.80, 0.65, 0.55, 0.45 };
-        internal static double SmallBy = 0.8, BigBy = 1.12, BigMost = 0.97;
+        internal static double[] Far = { 0, 150, 300, 600, 1000, 1600 }, Green = { 0.98, 0.96, 0.90, 0.78, 0.62, 0.48 };
+        internal static double SmallBy = 0.8, BigBy = 1.12, BigMost = 0.99;
 
         /// <summary>The blobs' lattices and the large one's weight; how fast the field rises inwards from a blob's rim; the
         /// patches' share of the fine lattice, what they add and over how much of it they fade in.</summary>

@@ -50,12 +50,14 @@ namespace DisastersSelfTest
                 var player = Net.LocalPlayers[0];
                 yield return Until(() => !GooEvent.Live && GooEvent.Refusal(player) == null, 30f);
                 Disasters.Cost.Reset();
+                GooSlow.Reset();
                 if (!GooEvent.Summon(player, GooSize.Normal, 4321u)) { Goo9Say("leak", false, "no leak: " + GooEvent.LastRefusal); yield break; }
                 var tail = new Outcome();
                 yield return Until(() => GooEvent.Live && GooEvent.Phase >= GooPhase.Tail, 300f, tail);
                 yield return Wait(15f);
                 Info($"DATA goo9cover before the tail: goo worst {Disasters.Cost.WorstOf(Disasters.Cost.Slot.Goo):F2} ms, looking {GooCover.LookWorst:F2}, " +
                      $"emit {GooCover.MsWorst:F2}, far survey {GooCover.FarSurveyWorst:F2} ms");
+                Info($"DATA goo9cover before the tail: {GooSlow.Report()}");
                 Goo9Say("leak", tail.Ok && GooCover.Rules != null, $"tail {tail.Ok}, {GooCover.Since:F0} s since the blow; {GooEvent.Debug()}");
 
                 var out_ = Goo23Flat(City - Goo9Plant).normalized;
@@ -100,6 +102,7 @@ namespace DisastersSelfTest
                 var goo = Disasters.Cost.Of(Disasters.Cost.Slot.Goo);
                 Info($"DATA goo9cover cost: goo mean {goo.Ms / Math.Max(1, goo.Calls):F3} ms, worst {Disasters.Cost.WorstOf(Disasters.Cost.Slot.Goo):F2} ms " +
                      $"(limit 4 ms), worst looking {GooCover.LookWorst:F2} ms, worst emit {GooCover.MsWorst:F2} ms, worst far survey {GooCover.FarSurveyWorst:F2} ms");
+                Info($"DATA goo9cover {GooSlow.Report()}");
                 Info($"DATA goo9cover {GooCover.Report()}");
                 Info($"DATA goo9cover {GooPool.Report()}");
 

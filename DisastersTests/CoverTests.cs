@@ -27,18 +27,18 @@ namespace DisastersTests
             var normal = new CoverRules(1, GooSize.Normal);
             var small = new CoverRules(1, GooSize.Small);
             var big = new CoverRules(1, GooSize.Big);
-            double[] at = { 0, 150, 300, 600, 1000, 1600 }, want = { 0.95, 0.92, 0.80, 0.65, 0.55, 0.45 };
+            double[] at = { 0, 150, 300, 600, 1000, 1600 }, want = { 0.98, 0.96, 0.90, 0.78, 0.62, 0.48 };
             int wrong = 0, rising = 0;
             for (int i = 0; i < at.Length; i++)
                 if (Math.Abs(normal.Share(at[i]) - want[i]) > 1e-9 || Math.Abs(small.Share(at[i]) - 0.8 * want[i]) > 1e-9
-                    || Math.Abs(big.Share(at[i]) - Math.Min(0.97, 1.12 * want[i])) > 1e-9) wrong++;
+                    || Math.Abs(big.Share(at[i]) - Math.Min(0.99, 1.12 * want[i])) > 1e-9) wrong++;
             double last = 1;
             for (double d = 0; d <= 3000; d += 10)
             {
                 if (normal.Share(d) > last + 1e-12) rising++;
                 last = normal.Share(d);
             }
-            check("C1 the cover's share by distance and size", wrong == 0 && rising == 0 && normal.Share(5000) == 0.45,
+            check("C1 the cover's share by distance and size", wrong == 0 && rising == 0 && normal.Share(5000) == 0.48,
                   $"{wrong} of 6 wrong, rises {rising} times, {normal.Share(5000):F2} at 5000 m");
         }
 

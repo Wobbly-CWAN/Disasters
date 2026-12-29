@@ -17,7 +17,7 @@ namespace Disasters.Goo
         /// the first hit and is this long.</summary>
         private const float RimUp = 0.8f, RimLong = 1.6f, Under = 0.3f, UnderLong = 60f;
         /// <summary>Metres a big reaches at most from its middle, and more: who may hold a point.</summary>
-        private const float Reaches = 3.6f;
+        private const float Reaches = (float)BlobRules.Reaches;
         private const int EmitsAFrame = 4;
         /// <summary>From a tile's middle to its corner.</summary>
         private const double Corner = 11.4;
@@ -186,10 +186,12 @@ namespace Disasters.Goo
         private static void Survey(Tile t)
         {
             var rules = GooCover.Rules;
-            for (; t.Site < BlobRules.Sites; t.Site++)
+            // Its sites, then their fillers.
+            for (; t.Site < 2 * BlobRules.Sites; t.Site++)
             {
                 if (_raysNow >= GooCover.RaysAFrame) return;
-                LookAt(t, rules, t.Site);
+                if (t.Site < BlobRules.Sites) LookAt(t, rules, t.Site);
+                else Fill(t, rules, t.Site - BlobRules.Sites);
             }
             _surveying = null;
             GooCover.Made++;
@@ -268,6 +270,26 @@ namespace Disasters.Goo
             if (big == Fail.OffPlane && smalls >= 2) GooCover.Keep(GooCover.Kerb, bigHit.point);
         }
 
+        // A small at the far corner of the site's cell, where none of the tile's pieces lies yet.
+        private static void Fill(Tile t, CoverRules rules, int site)
+        {
+            BlobRules.PlaceFill(GooCover.Seed, t.Tx, t.Tz, site, out var x, out var z, out var r, out var bits);
+            if (!Wanted(rules, x, z, out var far, out var noise)) return;
+            if (!Cast(new Vector3((float)x, Sky, (float)z), Vector3.down, Down, out var hit)) return;
+            var at = hit.point;
+            for (int i = 0; i < t.PieceCount; i++)
+                if (BlobRules.Holds(t.Pieces[i], at.x, at.y, at.z, 1)) return;
+            GooCover.Fills++;
+            int slot = site * 4 + 3;
+            if (Look(t, rules, hit, BlobRules.Small, slot, (float)r, bits, far, noise) == Fail.None)
+            {
+                GooCover.FillsKept++;
+                return;
+            }
+            BlobRules.Place(GooCover.Seed, t.Tx, t.Tz, site, BlobRules.Dab, 3, out _, out _, out r, out bits);
+            if (Look(t, rules, hit, BlobRules.Dab, slot, (float)r, bits, far, noise) == Fail.None) GooCover.FillsKept++;
+        }
+
         private enum Fail { None, NoHit, Steep, Moving, Wet, RimMiss, OffPlane, NotWanted }
 
         private const byte SmallKept = 20, DabKept = 21;
@@ -321,7 +343,8 @@ namespace Disasters.Goo
         {
             var failed = TryAt(t, rules, hit, kind, slot, r, bits, far, noise);
             Count(failed);
-            if (failed != Fail.RimMiss && failed != Fail.OffPlane) return failed;
+            // Steep too: a tree's crown or a rock's side, with ground under it.
+            if (failed != Fail.RimMiss && failed != Fail.OffPlane && failed != Fail.Steep) return failed;
             if (_building == 0) _building = 1 << LayerMask.NameToLayer("Building");
             var point = hit.point;
             if ((1 << hit.collider.gameObject.layer & _building) != 0)
@@ -371,13 +394,14 @@ namespace Disasters.Goo
                 Hits[3 * k + 4] = at.y;
                 Hits[3 * k + 5] = at.z;
             }
-            if (!BlobRules.Fit(Hits, rim + 1, BlobRules.Tolerance[kind], out var nx, out var ny, out var nz, out var px, out var py, out var pz))
+            if (!BlobRules.Fit(Hits, rim + 1, BlobRules.Tolerance[kind], out var nx, out var ny, out var nz, out var px, out var py, out var pz,
+                               out var off))
                 return ny < BlobRules.LeastUp ? Fail.Steep : Fail.OffPlane;
             if (t.PieceCount >= t.Pieces.Length) return Fail.None;
             t.Pieces[t.PieceCount++] = new BlobRules.Piece
             {
                 X = (float)px, Y = (float)py, Z = (float)pz, Nx = (float)nx, Ny = (float)ny, Nz = (float)nz, R = r,
-                Noise = (float)noise, Far = far, Bits = bits, Kind = (byte)kind, Slot = (byte)slot,
+                Noise = (float)noise, Lift = (float)off, Far = far, Bits = bits, Kind = (byte)kind, Slot = (byte)slot,
                 Deep = rules.Patch(px, pz) < CoverRules.PatchUnder,
             };
             GooCover.Pieces[kind]++;

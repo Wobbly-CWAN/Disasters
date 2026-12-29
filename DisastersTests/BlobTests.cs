@@ -159,11 +159,11 @@ namespace DisastersTests
             Plane(20);
             hits[3 * 3 + 1] += 0.2;
             bool bumped = BlobRules.Fit(hits, 9, 0.12, out _, out var bumpUp, out _, out _, out _, out _);
-            Plane(50);
+            Plane(65);
             bool steep = BlobRules.Fit(hits, 9, 0.12, out _, out var steepUp, out _, out _, out _, out _);
             check("P3 the plane under a piece",
-                  tilted && off < 1 && Math.Abs(py - 5) < 1e-6 && Math.Abs(nz) < 1e-6 && !bumped && bumpUp >= 0.7 && !steep && steepUp < 0.7,
-                  $"20 degrees: {off:F3} degrees off; a point 0.2 m off {bumped}; 50 degrees {steep}");
+                  tilted && off < 1 && Math.Abs(py - 5) < 1e-6 && Math.Abs(nz) < 1e-6 && !bumped && bumpUp >= BlobRules.LeastUp && !steep && steepUp < BlobRules.LeastUp,
+                  $"20 degrees: {off:F3} degrees off; a point 0.2 m off {bumped}; 65 degrees {steep}");
         }
 
         private static BlobRules.Piece Tilted() => new BlobRules.Piece
@@ -212,7 +212,7 @@ namespace DisastersTests
             }
             for (int i = 0; i < pieces.Length; i++) pieces[i] = Tilted();
             BlobRules.Emit(pieces, pieces.Length, rules, 1, null, false, 96, -208, points, normals, uv, triangles, out int all, out int indices);
-            check("P4 a piece's mesh", ok && all == 37 * 64 && indices == 180 * 64, said + $" 64 pieces {all} and {indices / 3}");
+            check("P4 a piece's mesh", ok && all == 37 * BlobRules.MostPieces && indices == 180 * BlobRules.MostPieces, said + $" {BlobRules.MostPieces} pieces {all} and {indices / 3}");
         }
 
         private static void Heights(Action<string, bool, string> check)
