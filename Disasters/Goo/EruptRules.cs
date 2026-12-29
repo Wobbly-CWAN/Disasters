@@ -6,9 +6,9 @@ namespace Disasters.Goo
     internal static class EruptRules
     {
         // By ChimneyShape.Kind: tower, tall stack, thin stack. Rates are a second at power 1.
-        internal static readonly double[] Gobs = { 110, 45, 22 }, Drops = { 60, 25, 12 }, Mists = { 40, 18, 9 },
+        internal static readonly double[] Gobs = { 110, 45, 22 }, Drops = { 60, 25, 12 }, Mists = { 70, 30, 14 },
             SmokeBase = { 2.8, 1.8, 1.2 }, SmokeExtra = { 6, 3, 2 }, Disc = { 13, 2.2, 1.1 }, GobSlow = { 38, 40, 30 },
-            GobFast = { 62, 62, 48 }, GobCone = { 16, 7, 9 }, GobSmall = { 2.5, 1.4, 1.0 }, GobLarge = { 7, 3.5, 2.5 },
+            GobFast = { 62, 62, 48 }, GobCone = { 24, 10, 12 }, GobSmall = { 2.5, 1.4, 1.0 }, GobLarge = { 7, 3.5, 2.5 },
             SmokeFirst = { 34, 10, 6 }, SmokeLast = { 125, 40, 24 }, Rise = { 14, 12, 9 }, RiseMore = { 10, 8, 6 }, RiseLast = { 6, 5, 4 },
             SmokeLife = { 34, 26, 20 };
 
@@ -17,6 +17,49 @@ namespace Disasters.Goo
         // The plan's delays, made once: Power is asked every frame.
         private static GooPlan _for;
         private static double[] _delays;
+
+        internal const int MostJets = 6;
+
+        /// <summary>One stream of gobs out of a mouth: its axis (length 1), the gobs' speed, its share of them against the
+        /// others, and where its foot is from the mouth's middle.</summary>
+        internal struct Jet
+        {
+            internal double X, Y, Z, Speed, Weight, FootX, FootZ;
+        }
+
+        // By kind: how many jets at the blow and after it, and the share of a chimney's gobs that leave in one.
+        internal static readonly int[] JetsAtBlow = { 5, 2, 1 }, JetsLater = { 3, 1, 1 };
+        internal static readonly double[] JetShare = { 0.70, 0.75, 0.80 };
+        /// <summary>The blow's jets last this long: its hold and the fall after it.</summary>
+        internal const double BlowJets = BlowHold + 2;
+        /// <summary>How far to either side a jet's turn strays. Five jets' side ones stay 0.9 rad apart.</summary>
+        private const double JetStray = 0.33;
+
+        /// <summary>A frame so slow that the eruption gives up more than its amounts.</summary>
+        internal static bool Lean(double governor) => governor < 0.6;
+
+        /// <summary>The jets of one chimney for one stretch of the eruption: the first nearly straight up and the tallest,
+        /// the others round it. Returns how many.</summary>
+        internal static int Jets(uint seed, int chimney, int kind, int epoch, bool blow, Jet[] into, bool lean = false)
+        {
+            var rng = new Rng(seed ^ 0x51e7u ^ unchecked((uint)(epoch * 131 + chimney)));
+            int n = Math.Min(into.Length, (blow ? JetsAtBlow : JetsLater)[kind]);
+            if (lean && blow && kind == 0) n = Math.Min(n, JetsLater[kind]);
+            double first = rng.Range(0, 2 * Math.PI);
+            for (int k = 0; k < n; k++)
+            {
+                double tilt = (k == 0 ? rng.Range(0, 5) : rng.Range(14, 30)) * Math.PI / 180;
+                double turn = k == 0 ? rng.Range(0, 2 * Math.PI) : first + (k - 1) * 2 * Math.PI / (n - 1) + rng.Range(-JetStray, JetStray);
+                double foot = k == 0 ? 0 : Disc[kind] * 0.45;
+                into[k] = new Jet
+                {
+                    X = Math.Sin(tilt) * Math.Cos(turn), Y = Math.Cos(tilt), Z = Math.Sin(tilt) * Math.Sin(turn),
+                    Speed = GobFast[kind] * (k == 0 ? rng.Range(0.97, 1.05) : rng.Range(0.72, 0.92)),
+                    Weight = k == 0 ? 1.4 : 1, FootX = Math.Cos(turn) * foot, FootZ = Math.Sin(turn) * foot,
+                };
+            }
+            return n;
+        }
 
         /// <summary>Rays for the splashes on the plant's walls and the cooling towers' sides.</summary>
         internal const int SideRays = 180;

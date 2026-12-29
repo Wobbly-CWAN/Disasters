@@ -18,7 +18,7 @@ namespace Disasters.Goo
         private const float MessReach = 150f;
         private const float Gravity = 19.62f, Ground = 71f, Roof = 115.3f, BitLife = 12f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
-        private static readonly int[] Caps = { 1600, 1000, 500, 640 };
+        private static readonly int[] Caps = { 2000, 1000, 700, 640 };
         private static readonly Color GobGreen = new Color(0.50f, 1f, 0.32f), MistGreen = new Color(0.45f, 0.95f, 0.30f),
             SmokeDark = new Color(0.04f, 0.20f, 0.05f), SmokeMid = new Color(0.10f, 0.40f, 0.08f),
             SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f);
@@ -37,6 +37,12 @@ namespace Disasters.Goo
         private static readonly double[] Powers = new double[6];
         private static readonly Vector3[] Eyes = new Vector3[Cameras];
         private static readonly Dictionary<int, float> LastJolt = new Dictionary<int, float>();
+        /// <summary>Each chimney's jets for the stretch that runs.</summary>
+        private static readonly EruptRules.Jet[][] JetsOf = MakeJets();
+        private static readonly int[] JetCount = new int[6];
+        private static readonly double[] JetWeights = new double[6];
+        private static int _jetsFor = -1;
+        private static bool _lean;
         private static int _count, _eyes, _burst, _frames, _timed, _fell;
         private static Rng _rng;
         private static double _governor = 1, _frameSum, _frameSeconds, _msSum;
@@ -55,13 +61,30 @@ namespace Disasters.Goo
         /// <summary>The lowest the governor came.</summary>
         internal static double Governor { get; private set; } = 1;
         internal static int Jolted { get; private set; }
+        /// <summary>How often the jets were laid out anew.</summary>
+        internal static int JetFills { get; private set; }
+
+        private static EruptRules.Jet[][] MakeJets()
+        {
+            var jets = new EruptRules.Jet[6][];
+            for (int c = 0; c < jets.Length; c++) jets[c] = new EruptRules.Jet[EruptRules.MostJets];
+            return jets;
+        }
+
+        private static void ForgetJets()
+        {
+            _jetsFor = -1;
+            _lean = false;
+            Array.Clear(JetCount, 0, JetCount.Length);
+        }
 
         internal static void Begin(Transform holder)
         {
             _holder = holder;
             _broken = _joltBroken = false;
             _governor = Governor = 1;
-            Most = MostDrawn = Jolted = _timed = _fell = 0;
+            Most = MostDrawn = Jolted = JetFills = _timed = _fell = 0;
+            ForgetJets();
             MsWorst = _msSum = 0;
         }
 
@@ -210,9 +233,37 @@ namespace Disasters.Goo
             }
             Look();
             var wind = GooView.Wind * (float)(6 + 10 * plan.WindStrength);
-            if (age <= stoppedAt) Spawn(plan, age, stoppedAt, wind, dt);
+            if (age <= stoppedAt)
+            {
+                AimJets(plan, age);
+                Spawn(plan, age, stoppedAt, wind, dt);
+            }
             Most = Math.Max(Most, _count);
             Step(wind, dt, left);
+        }
+
+        // New jets as the blow's end and as each burst passes: an epoch is the blow's stretch, or the bursts gone by.
+        private static void AimJets(GooPlan plan, double age)
+        {
+            var bursts = plan.Bursts;
+            int passed = 0;
+            while (passed < bursts.Count && bursts[passed].Time <= age) passed++;
+            if (passed == 0) return;
+            bool blow = age - bursts[0].Time < EruptRules.BlowJets;
+            int epoch = blow ? 1 : passed;
+            _lean = EruptRules.Lean(_governor);
+            // With no burst since, the blow's end alone changes the jets.
+            int now = epoch * 4 + (blow ? 2 : 0) + (_lean ? 1 : 0);
+            if (now == _jetsFor) return;
+            _jetsFor = now;
+            JetFills++;
+            for (int c = 0; c < JetCount.Length; c++)
+            {
+                JetCount[c] = EruptRules.Jets(plan.Seed, c, (int)ChimneyShape.KindOf(c), epoch, blow, JetsOf[c], _lean);
+                double weight = 0;
+                for (int k = 0; k < JetCount[c]; k++) weight += JetsOf[c][k].Weight;
+                JetWeights[c] = weight;
+            }
         }
 
         // Once a second, with that second's mean frame time, while anything erupts.
@@ -265,10 +316,22 @@ namespace Disasters.Goo
 
                 for (int n = Due(c, Gob, EruptRules.Gobs[kind] * power * amount * dt); n > 0 && Live[Gob] < Caps[Gob]; n--)
                 {
-                    var bit = New(c, Gob, kind, mouth);
-                    bit.Speed = Cone((float)EruptRules.GobCone[kind]) * (Range(EruptRules.GobSlow[kind], EruptRules.GobFast[kind]) * push)
-                                + wind * Range(0.6, 1.2);
-                    bit.Size = Range(EruptRules.GobSmall[kind], EruptRules.GobLarge[kind]);
+                    Bit bit;
+                    if (JetCount[c] > 0 && _rng.Next01() < EruptRules.JetShare[kind])
+                    {
+                        var jet = PickJet(c);
+                        bit = NewAt(c, Gob, mouth + new Vector3((float)jet.FootX, 0f, (float)jet.FootZ), 0.2f * (float)EruptRules.Disc[kind]);
+                        var way = new Vector3((float)jet.X + Range(-0.06, 0.06), (float)jet.Y + Range(-0.06, 0.06), (float)jet.Z + Range(-0.06, 0.06));
+                        bit.Speed = way.normalized * ((float)jet.Speed * Range(0.94, 1.0) * push);
+                        bit.Size = Range(0.55, 1) * (float)EruptRules.GobLarge[kind];
+                    }
+                    else
+                    {
+                        bit = New(c, Gob, kind, mouth);
+                        bit.Speed = Cone((float)EruptRules.GobCone[kind]) * (Range(EruptRules.GobSlow[kind], EruptRules.GobFast[kind]) * push);
+                        bit.Size = Range(EruptRules.GobSmall[kind], 0.6 * EruptRules.GobLarge[kind]);
+                    }
+                    bit.Speed += wind * Range(0.6, 1.2);
                     bit.Life = BitLife;
                     Keep(bit);
                 }
@@ -323,12 +386,25 @@ namespace Disasters.Goo
             return new Vector3(sin * Mathf.Cos(a), cos, sin * Mathf.Sin(a));
         }
 
-        private static Bit New(int chimney, byte what, int kind, Vector3 mouth)
+        // By weight.
+        private static EruptRules.Jet PickJet(int chimney)
         {
-            float round = Range(0, 2 * Math.PI), out_ = (float)EruptRules.Disc[kind] * Mathf.Sqrt((float)_rng.Next01());
+            var jets = JetsOf[chimney];
+            double left = _rng.Next01() * JetWeights[chimney];
+            int k = 0;
+            while (k < JetCount[chimney] - 1 && left >= jets[k].Weight) left -= jets[k++].Weight;
+            return jets[k];
+        }
+
+        private static Bit New(int chimney, byte what, int kind, Vector3 mouth) => NewAt(chimney, what, mouth, (float)EruptRules.Disc[kind]);
+
+        // Somewhere in a level disc.
+        private static Bit NewAt(int chimney, byte what, Vector3 centre, float radius)
+        {
+            float round = Range(0, 2 * Math.PI), out_ = radius * Mathf.Sqrt((float)_rng.Next01());
             return new Bit
             {
-                At = mouth + new Vector3(Mathf.Cos(round) * out_, 0f, Mathf.Sin(round) * out_), Kind = what, Chimney = (byte)chimney,
+                At = centre + new Vector3(Mathf.Cos(round) * out_, 0f, Mathf.Sin(round) * out_), Kind = what, Chimney = (byte)chimney,
             };
         }
 
@@ -487,6 +563,7 @@ namespace Disasters.Goo
             Array.Clear(Live, 0, Live.Length);
             Array.Clear(Owed, 0, Owed.Length);
             LastJolt.Clear();
+            ForgetJets();
             // The puffs' systems go with the holder.
             _gobs = _strings = _mists = _billows = null;
             if (_gobLook) Object.Destroy(_gobLook);
@@ -498,6 +575,6 @@ namespace Disasters.Goo
 
         internal static string Debug() =>
             $"eruption {_count} bits, {Most} most, {MostDrawn} drawn most, {MsMean:F2} ms mean, {MsWorst:F2} worst, governor {Governor:F2}, " +
-            $"{Jolted} jolts{(_broken ? ", broken" : "")}";
+            $"{Jolted} jolts, jets laid out {JetFills} times{(_broken ? ", broken" : "")}";
     }
 }
