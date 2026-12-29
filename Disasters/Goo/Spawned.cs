@@ -12,7 +12,8 @@ namespace Disasters.Goo
         /// <summary>False once spawning failed.</summary>
         internal static bool Usable = true;
 
-        /// <summary>Marked as replaced: the game never swaps it, and removes it when its chunk unloads.</summary>
+        /// <summary>Marked as replaced: the game never swaps it, and removes it when its chunk unloads.
+        /// <paramref name="done"/> gets null when nothing was made.</summary>
         internal static bool Make(string guid, Vector3 at, Quaternion turn, Action<GameObject> done)
         {
             if (!Usable) return false;
@@ -33,7 +34,7 @@ namespace Disasters.Goo
         private static void Spawn(string guid, Vector3 at, Quaternion turn, Action<GameObject> done)
         {
             var method = ModInterop.Method(typeof(NetworkPrefab), nameof(NetworkPrefab.SpawnNetworkPrefab), typeof(string));
-            ModInterop.Call(method, null, guid, (Action<HawkNetworkBehaviour>)(made => { if (made) done(made.gameObject); }),
+            ModInterop.Call(method, null, guid, (Action<HawkNetworkBehaviour>)(made => done(made ? made.gameObject : null)),
                             (Vector3?)at, (Quaternion?)turn, null, true, false, false, true);
         }
 

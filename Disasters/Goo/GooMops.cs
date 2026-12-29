@@ -64,7 +64,7 @@ namespace Disasters.Goo
                     {
                         if (world != _world) return;
                         _coming--;
-                        Add(made);
+                        if (made != null) Add(made);
                     })) { _coming--; return; }
                 Given[player.NetworkId] = Time.time;
             }
@@ -90,11 +90,16 @@ namespace Disasters.Goo
             return at + (character ? character.GetPlayerRotation() * Vector3.forward : first) * 2f;
         }
 
+        // Called by the game's own spawn: nothing may be thrown back into it.
         private static void Add(GameObject mop)
         {
-            var head = mop.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name == "Head");
-            Mops.Add(new Made { Object = mop, Head = head });
-            if (head) head.sharedMaterial = Look(head.sharedMaterial);
+            try
+            {
+                var head = mop.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name == "Head");
+                Mops.Add(new Made { Object = mop, Head = head });
+                if (head) head.sharedMaterial = Look(head.sharedMaterial);
+            }
+            catch (Exception e) { Plugin.Write.LogWarning("a goo mop keeps its own look: " + e); }
         }
 
         // One material for every head: the wet goo's lit shader, with no pattern.
