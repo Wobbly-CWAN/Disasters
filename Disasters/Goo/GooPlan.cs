@@ -288,12 +288,16 @@ namespace Disasters.Goo
         /// <summary>The share that goes through the dull, echoing path.</summary>
         internal static double AlarmFar(double distance, bool indoors) => Math.Max(indoors ? 0.85 : 0, LifeCurve.S(150, 500, distance));
 
-        /// <summary>So that all of them together are never louder than one at full.</summary>
+        /// <summary>The squares of the six gains at the plant's gate, where all of them are loudest.</summary>
+        private const double AlarmFloor = 4.26;
+
+        /// <summary>So that all of them together are never louder than one at full, and no place is louder than the gate
+        /// just because fewer of them are near it.</summary>
         internal static double AlarmScale(IReadOnlyList<double> gains)
         {
             double sum = 0;
             for (int i = 0; i < gains.Count; i++) sum += gains[i] * gains[i];
-            return 1 / Math.Sqrt(Math.Max(1, sum));
+            return 1 / Math.Sqrt(Math.Max(AlarmFloor, sum));
         }
 
         /// <summary>The leak is shut off: nothing more leaves.</summary>
