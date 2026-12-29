@@ -259,7 +259,7 @@ namespace Disasters.Goo
                 {
                     Points[i] = new Vector3(FarPoints[k], FarPoints[k + 1], FarPoints[k + 2]);
                     Normals[i] = Vector3.up;
-                    Uv[i] = new Vector2(FarUv[i], 0f);
+                    Uv[i] = new Vector2(FarUv[i], 0.5f);
                 }
                 Send(t.Mesh, vertices, FarTriangles, indices);
                 t.Object.SetActive(true);

@@ -71,10 +71,12 @@ namespace DisastersSelfTest
                 Goo9Say("tiles", GooPool.CoverTiles > 300, $"{GooPool.CoverTiles} cover tiles over the plant");
                 Goo9Share("share-plant", Goo9Plant, 150f, 85);
                 Info($"DATA goo9cover plant sites: {GooPool.SiteEnds(Goo9Plant, 150f)}");
+                var plantSpeck = Goo9Seen(0.224f, 0.18f);
 
                 var away = Goo9Plant + out_ * 300f;
                 yield return Goo9Picture("2-out300", OnGround(away + out_ * 104f), away + high, away + out_ * 104f, away + out_ * 40f, 70f);
                 Goo9Share("share-300", away + out_ * 40f, 70f, 65);
+                var padSpeck = Goo9Seen(0.195f, 0.31f);
 
                 yield return Goo9Picture("3-city", City, City - out_ * 104f + high, City, City, 150f);
                 Goo9Share("share-city", City, 150f, 35);
@@ -93,6 +95,15 @@ namespace DisastersSelfTest
                 }
                 Info($"DATA goo9cover street at {street}, open {widest:F0} m");
                 yield return Goo9Picture("4-street", street - open * 3f, street + Vector3.up * 1.9f, street + open * 14f + Vector3.up * 0.3f, street, 20f);
+
+                // Along the street with the sun in front: the wet near look and where it turns matt.
+                var sun = RenderSettings.sun ? Goo23Flat(-RenderSettings.sun.transform.forward).normalized : open;
+                yield return Goo9Picture("4b-sun", street - sun * 3f, street + Vector3.up * 1.9f, street + sun * 14f + Vector3.up * 0.3f);
+                // From 100 m up at a slant: 80 to 190 m off, where fine tiles end and the ovals begin.
+                yield return Goo9Picture("4c-slant", street, street - open * 60f + Vector3.up * 100f, street + open * 40f);
+                // The rows of specks of run meta2, close, with and without the slope's allowance between sheets.
+                yield return Goo9Speck("9-plant", plantSpeck);
+                yield return Goo9Speck("9-pad", padSpeck);
 
                 yield return Goo9Car(street);
                 yield return Goo9Post(street);
@@ -170,6 +181,30 @@ namespace DisastersSelfTest
                 yield break;
             }
             Info("DATA goo9cover picture 6-post skipped: no lamp post in the open within 150 m of the city");
+        }
+
+        // What the first camera sees at a place of its picture (from the left, from below).
+        private static Vector3 Goo9Seen(float x, float y)
+        {
+            var camera = ModCameras.All[0].Camera;
+            return Physics.Raycast(camera.ViewportPointToRay(new Vector3(x, y, 0f)), out var hit, 900f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                ? hit.point : Vector3.zero;
+        }
+
+        private IEnumerator Goo9Speck(string name, Vector3 at)
+        {
+            if (at == Vector3.zero) { Info($"DATA goo9cover picture {name} skipped: nothing seen there"); yield break; }
+            Info($"DATA goo9cover speck {name} at {at}: {GooPool.SiteEnds(at, 12f)}");
+            Info($"DATA goo9cover speck {name} {GooPool.PiecesNear(at, 9f)}");
+            double gap = MergeRules.SlopeGap;
+            MergeRules.SlopeGap = 0;
+            GooPool.CoverAllDirty();
+            yield return Goo9Picture(name + "-before", at, at + new Vector3(6f, 34f, -6f), at);
+            Info($"DATA goo9cover speck {name} before: layers dropped {MergeRules.Dropped}");
+            MergeRules.SlopeGap = gap;
+            GooPool.CoverAllDirty();
+            yield return Goo9Picture(name, at, at + new Vector3(6f, 34f, -6f), at);
+            Info($"DATA goo9cover speck {name} after: layers dropped {MergeRules.Dropped}");
         }
 
         // On the ground, not on a roof or a floor above it.

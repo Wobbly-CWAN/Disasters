@@ -547,7 +547,7 @@ namespace Disasters.Goo
                 {
                     Points[i] = new Vector3(CoverPoints[k], CoverPoints[k + 1], CoverPoints[k + 2]);
                     Normals[i] = new Vector3(CoverNormals[k], CoverNormals[k + 1], CoverNormals[k + 2]);
-                    Uv[i] = new Vector2(CoverUv[i], 0f);
+                    Uv[i] = new Vector2(CoverUv[i], merge ? MergeRules.Tone[i] : 0.5f);
                 }
                 Send(t.CoverMesh, vertices, CoverTriangles, indices);
                 t.CoverObject.SetActive(true);
@@ -562,6 +562,8 @@ namespace Disasters.Goo
         // 50m"). Smoothness can't change inside a mesh without a shader, so a tile has one of three. Made once each.
         private static readonly Material[] CoverLooks = new Material[3];
 
+        private static Texture2D _coverShade;
+
         private static Material CoverLook(int which)
         {
             if (CoverLooks[which]) return CoverLooks[which];
@@ -569,6 +571,10 @@ namespace Disasters.Goo
             if (!wet) return null;
             var made = new Material(wet) { name = "Disasters cover " + which, hideFlags = HideFlags.DontUnloadUnusedAsset };
             if (made.HasProperty("_Glossiness")) made.SetFloat("_Glossiness", GooCover.Gloss[which]);
+            // The body's shade by a vertex's second number (MergeRules.Tone); the outline's light green is as it was.
+            if (!_coverShade) _coverShade = GooView.Ramp(16, GooCover.ShadeDark, GooCover.ShadeLight);
+            made.SetTexture("_MainTex", _coverShade);
+            made.SetTexture("_EmissionMap", _coverShade);
             return CoverLooks[which] = made;
         }
 
@@ -644,6 +650,25 @@ namespace Disasters.Goo
                     }
                 }
             return false;
+        }
+
+        /// <summary>The pieces within a radius of a place, 40 at most: for the self-test's log.</summary>
+        internal static string PiecesNear(Vector3 middle, float radius)
+        {
+            var said = new System.Text.StringBuilder();
+            int n = 0;
+            foreach (var t in Slots)
+            {
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed) continue;
+                for (int i = 0; i < t.PieceCount; i++)
+                {
+                    ref readonly var p = ref t.Pieces[i];
+                    float dx = p.X - middle.x, dz = p.Z - middle.z;
+                    if (dx * dx + dz * dz > radius * radius) continue;
+                    if (++n <= 40) said.Append(FormattableString.Invariant($" k{p.Kind} r{p.R:F1} ({dx:F1},{p.Y - middle.y:F1},{dz:F1}) up{p.Ny:F2} lift{p.Lift:F2};"));
+                }
+            }
+            return n + " pieces:" + said;
         }
 
         /// <summary>A looked-at tile of the cover is there, on dry ground: for the self-test's shares.</summary>

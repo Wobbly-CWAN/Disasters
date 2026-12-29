@@ -268,21 +268,30 @@ namespace Disasters.Goo
         }
 
         // Along u, from a splat's middle to its rim: a dark rich middle, a bright rim and drops, a thin dark edge at the ground.
-        private static Texture2D Ramp()
+        private static Texture2D Ramp() => Ramp(1, 1f, 1f);
+
+        /// <summary>The same with rows: the body (not the bright rim) from so dark in the first row to so light in the last.</summary>
+        internal static Texture2D Ramp(int high, float dark, float light)
         {
             float[] at = { 0f, 0.55f, 0.8f, 0.93f, 0.97f, 1f }, share = { 0.36f, 0.5f, 1f, 1f, 0.15f, 0.15f };
             const int wide = 64;
-            var texture = new Texture2D(wide, 1, TextureFormat.RGBA32, false)
+            var texture = new Texture2D(wide, high, TextureFormat.RGBA32, false)
             {
                 hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
             };
-            var pixels = new Color32[wide];
-            for (int i = 0, k = 0; i < wide; i++)
+            var pixels = new Color32[wide * high];
+            for (int j = 0; j < high; j++)
             {
-                float u = i / (wide - 1f);
-                while (k < at.Length - 2 && u > at[k + 1]) k++;
-                byte grey = (byte)Mathf.RoundToInt(255f * Mathf.Lerp(share[k], share[k + 1], (u - at[k]) / (at[k + 1] - at[k])));
-                pixels[i] = new Color32(grey, grey, grey, 255);
+                float body = high > 1 ? Mathf.Lerp(dark, light, j / (high - 1f)) : 1f;
+                for (int i = 0, k = 0; i < wide; i++)
+                {
+                    float u = i / (wide - 1f);
+                    while (k < at.Length - 2 && u > at[k + 1]) k++;
+                    float grey = Mathf.Lerp(share[k], share[k + 1], (u - at[k]) / (at[k + 1] - at[k]));
+                    grey *= Mathf.Lerp(body, 1f, Mathf.SmoothStep(0f, 1f, (u - 0.5f) / 0.3f));
+                    byte g = (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(grey));
+                    pixels[j * wide + i] = new Color32(g, g, g, 255);
+                }
             }
             texture.SetPixels32(pixels);
             texture.Apply(false);

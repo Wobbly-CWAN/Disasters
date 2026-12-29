@@ -32,6 +32,8 @@ namespace Disasters.Goo
         /// the first, between the two a step in between, matt beyond. A tile changes as a whole, 4 m later on the way out.</summary>
         internal static float[] Gloss = { 0.9f, 0.6f, 0.2f };
         internal static double WetWithin = 40, MattBeyond = 56;
+        /// <summary>The body's darkest and lightest shade, in parts of its green (the outline's light green is 2.8).</summary>
+        internal static float ShadeDark = 0.66f, ShadeLight = 1.34f;
         /// <summary>A frame starts no more sites once it has cast this many rays; <see cref="SlowRays"/> once a frame's looking
         /// took over <see cref="SlowLookMs"/>.</summary>
         internal static int MostRays = 120, SlowRays = 60;
