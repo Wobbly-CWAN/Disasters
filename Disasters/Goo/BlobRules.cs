@@ -157,6 +157,12 @@ namespace Disasters.Goo
             CoarseN = { 0.35, 0.86 }, CoarseSide = { 0.94, 0.51 };
         private static readonly double[] Fine_ = Directions(Spokes), Coarse_ = Directions(CoarseSpokes);
         private static readonly double[] Lobe = new double[Spokes];
+        /// <summary>Two pieces are on one plane, and share a rim, at this dot of their normals and this far off it.</summary>
+        private const double OnePlane = 0.95, OnePlaneOff = 0.3;
+        // A tile's pieces as they are drawn: radius (0 when not there), the spokes' lengths, the plane's axes, the turn.
+        private static readonly double[] Drawn = new double[MostPieces], Lengths = new double[MostPieces * Spokes],
+            Axes = new double[MostPieces * 6], Turned = new double[MostPieces * 2];
+        private static readonly int[] Near = new int[MostPieces];
 
         private static double[] Directions(int n)
         {
@@ -182,28 +188,49 @@ namespace Disasters.Goo
             for (int i = 0; i < count; i++)
             {
                 ref readonly var p = ref pieces[i];
-                if (!Shown(p, rules, level)) continue;
-                double scale = Scale(p, level, left);
+                double scale = Shown(p, rules, level) ? Scale(p, level, left) : 0;
+                Drawn[i] = scale > 0 ? p.R * scale : 0;
                 if (scale <= 0) continue;
-                double radius = p.R * scale, high = Height(p, left), turn = Turn(p.Bits), cos = Math.Cos(turn), sin = Math.Sin(turn);
-                Basis(p.Nx, p.Ny, p.Nz, out var ux, out var uy, out var uz, out var vx, out var vy, out var vz);
+                double turn = Turn(p.Bits);
+                Turned[2 * i] = Math.Cos(turn);
+                Turned[2 * i + 1] = Math.Sin(turn);
+                Basis(p.Nx, p.Ny, p.Nz, out Axes[6 * i], out Axes[6 * i + 1], out Axes[6 * i + 2], out Axes[6 * i + 3],
+                      out Axes[6 * i + 4], out Axes[6 * i + 5]);
                 for (int k = 0; k < n; k++) Lobe[k] = SpokeLeast + (1 - SpokeLeast) * Bit(p.Bits, k);
+                for (int k = 0; k < n; k++) Lengths[i * Spokes + k] = (Lobe[(k + n - 1) % n] + 2 * Lobe[k] + Lobe[(k + 1) % n]) / 4;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                if (Drawn[i] <= 0) continue;
+                ref readonly var p = ref pieces[i];
+                double radius = Drawn[i], high = Height(p, left), cos = Turned[2 * i], sin = Turned[2 * i + 1];
+                double ux = Axes[6 * i], uy = Axes[6 * i + 1], uz = Axes[6 * i + 2], vx = Axes[6 * i + 3], vy = Axes[6 * i + 4], vz = Axes[6 * i + 5];
+                // Who may hold one of its points.
+                int near = 0;
+                for (int j = 0; j < count; j++)
+                {
+                    if (j == i || Drawn[j] <= 0) continue;
+                    ref readonly var q = ref pieces[j];
+                    double dx = q.X - p.X, dy = q.Y - p.Y, dz = q.Z - p.Z, reach = radius + Drawn[j] + OnePlaneOff;
+                    if (dx * dx + dy * dy + dz * dz < reach * reach && p.Nx * q.Nx + p.Ny * q.Ny + p.Nz * q.Nz > OnePlane) Near[near++] = j;
+                }
                 int first = vertices;
                 double mx = p.X - ox, my = p.Y, mz = p.Z - oz;
                 for (int ring = 0; ring < rings; ring++)
                     for (int k = 0; k < n; k++)
                     {
-                        double a = (Lobe[(k + n - 1) % n] + 2 * Lobe[k] + Lobe[(k + 1) % n]) / 4;
+                        double a = Lengths[i * Spokes + k];
                         double dc = directions[2 * k], ds = directions[2 * k + 1], c = dc * cos - ds * sin, s = dc * sin + ds * cos;
                         double wx = ux * c + vx * s, wy = uy * c + vy * s, wz = uz * c + vz * s;
                         double reach = radius * a * ringOut[ring], up = ring == 0 ? -Sunk : ringUp[ring] * high;
+                        double u = Joined(pieces, near, n, ringOut, ringU, p.X + wx * reach, p.Y + wy * reach, p.Z + wz * reach, ringU[ring]);
                         Vertex(points, normals, uv, ref vertices, mx + wx * reach + p.Nx * up, my + wy * reach + p.Ny * up,
                                mz + wz * reach + p.Nz * up, p.Nx * ringN[ring] + wx * ringSide[ring],
-                               p.Ny * ringN[ring] + wy * ringSide[ring], p.Nz * ringN[ring] + wz * ringSide[ring], ringU[ring]);
+                               p.Ny * ringN[ring] + wy * ringSide[ring], p.Nz * ringN[ring] + wz * ringSide[ring], u);
                     }
                 int middle = vertices;
                 Vertex(points, normals, uv, ref vertices, mx + p.Nx * high, my + p.Ny * high, mz + p.Nz * high, p.Nx, p.Ny, p.Nz,
-                       p.Deep ? 0.0 : 0.2);
+                       Joined(pieces, near, n, ringOut, ringU, p.X, p.Y, p.Z, MiddleU(p)));
                 for (int ring = 0; ring < rings; ring++)
                     for (int k = 0; k < n; k++)
                     {
@@ -224,6 +251,40 @@ namespace Disasters.Goo
                         triangles[indices++] = c;
                     }
             }
+        }
+
+        private static double MiddleU(in Piece p) => p.Deep ? 0.0 : 0.2;
+
+        // One rim a mass (plan-goo-12 2.3): the ramp at a point of a plane is the least of its own and of every piece on that
+        // plane that holds the point, so no rim shows inside another piece.
+        private static double Joined(Piece[] pieces, int near, int n, double[] ringOut, double[] ringU, double x, double y, double z,
+                                     double u)
+        {
+            for (int m = 0; m < near; m++)
+            {
+                int j = Near[m];
+                ref readonly var q = ref pieces[j];
+                double dx = x - q.X, dy = y - q.Y, dz = z - q.Z;
+                if (Math.Abs(dx * q.Nx + dy * q.Ny + dz * q.Nz) > OnePlaneOff) continue;
+                double a = dx * Axes[6 * j] + dy * Axes[6 * j + 1] + dz * Axes[6 * j + 2];
+                double b = dx * Axes[6 * j + 3] + dy * Axes[6 * j + 4] + dz * Axes[6 * j + 5];
+                double along = a * Turned[2 * j] + b * Turned[2 * j + 1], across = b * Turned[2 * j] - a * Turned[2 * j + 1];
+                double away = Math.Sqrt(along * along + across * across);
+                if (away >= Drawn[j]) continue;
+                double turns = Math.Atan2(across, along) / (2 * Math.PI) * n;
+                if (turns < 0) turns += n;
+                int k = (int)turns;
+                double part = turns - k;
+                k %= n;
+                double length = Lengths[j * Spokes + k] * (1 - part) + Lengths[j * Spokes + (k + 1) % n] * part;
+                double t = away / (Drawn[j] * length);
+                if (t >= 1) continue;
+                int ring = 1;
+                while (ring < ringOut.Length && t < ringOut[ring]) ring++;
+                double inner = ring < ringOut.Length ? ringOut[ring] : 0, at = ring < ringOut.Length ? ringU[ring] : MiddleU(q);
+                u = Math.Min(u, at + (ringU[ring - 1] - at) * (t - inner) / (ringOut[ring - 1] - inner));
+            }
+            return u;
         }
 
         private static void Vertex(float[] points, float[] normals, float[] uv, ref int vertices, double x, double y, double z,

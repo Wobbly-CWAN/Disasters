@@ -17,6 +17,39 @@ namespace DisastersTests
             Levels(check);
             Wipe(check);
             Holds(check);
+            Joined(check);
+        }
+
+        // The ramp of the first piece's rim points, with a second piece 3 m off on a plane so far above.
+        private static void Joined(Action<string, bool, string> check)
+        {
+            var rules = new CoverRules(1, GooSize.Normal);
+            var points = new float[3 * BlobRules.MostVertices];
+            var normals = new float[3 * BlobRules.MostVertices];
+            var uv = new float[BlobRules.MostVertices];
+            var triangles = new int[BlobRules.MostIndices];
+            var said = "";
+            bool ok = true;
+            foreach (bool coarse in new[] { false, true })
+                foreach (float above in new[] { 0f, 0.5f })
+                {
+                    var two = new[]
+                    {
+                        new BlobRules.Piece { Ny = 1, R = 3, Bits = 1 },
+                        new BlobRules.Piece { X = 3, Y = above, Ny = 1, R = 3, Bits = 2 },
+                    };
+                    BlobRules.Emit(two, 2, rules, 1, null, coarse, 0, 0, points, normals, uv, triangles, out int v, out _);
+                    int rim = coarse ? BlobRules.CoarseSpokes : BlobRules.Spokes, inner = 0, outer = 0;
+                    for (int i = 0; i < 2 * rim; i++)
+                    {
+                        int at = i < rim ? i : v / 2 + i - rim;
+                        if (uv[at] < 0.999f) inner++;
+                        else outer++;
+                    }
+                    ok &= above == 0 ? inner >= 4 && outer >= 8 : inner == 0;
+                    said += $" {above} m above: {inner} of {inner + outer} rim points joined;";
+                }
+            check("P9 overlapping pieces on one plane show one rim", ok, said);
         }
 
         private static void Sites(Action<string, bool, string> check)
