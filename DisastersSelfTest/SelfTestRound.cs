@@ -94,6 +94,7 @@ namespace DisastersSelfTest
             // The goo leak's spike (plan-goo.md 2.2), about 12 minutes.
             all.Add("goospike", (GooSpikeSection, 850f));
             all.Add("goosplats", (GooSplatsSection, 300f));
+            all.Add("goo", (GooSection, 480f));
 #endif
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();
