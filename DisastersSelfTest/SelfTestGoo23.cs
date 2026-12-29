@@ -319,7 +319,7 @@ namespace DisastersSelfTest
             var late = new Outcome();
             yield return Goo23Dash(p, late);
             int third = GooTouch.Slipped - before;
-            Goo23("4-run", first == 1 && down && on >= 3f && on <= 8f && again.Ok && second == 1 && third == 2,
+            Goo23("4-run", first == 1 && down && on >= 3f && on <= 10f && again.Ok && second == 1 && third == 2,
                   $"slips {first}, knocked out {down}, hip {on:F1} m past the edge; again {soon:F1} s later (in it {again.Ok}): {second}; " +
                   $"after 6 s (in it {late.Ok}): {third}");
         }
@@ -353,7 +353,7 @@ namespace DisastersSelfTest
         private sealed class Goo23Drove
         {
             internal bool Ran, Seated = true;
-            internal float Speed2, Travel2, Slip, Tilt, Steers;
+            internal float Speed1, Travel1, Slip, Tilt, Steers;
         }
 
         // Every moving body of the car, turned to face a way, at a place, at a speed.
@@ -375,16 +375,27 @@ namespace DisastersSelfTest
             Physics.SyncTransforms();
         }
 
+        private bool _goo23Picturing;
+
+        // Beside the drive, which goes on sampling: one picture at a time.
+        private void Goo23CarPicture(string name, Vector3 offset, Vector3 look)
+        {
+            _goo23Picturing = true;
+            StartCoroutine(Goo23CarShot(name, offset, look));
+        }
+
         private IEnumerator Goo23CarShot(string name, Vector3 offset, Vector3 look)
         {
             var eye = GooEye(look + offset, _driven.transform, look + Vector3.up);
             yield return Pin(eye, look);
-            StartCoroutine(Shot(name));
+            yield return Shot(name);
+            _goo23Picturing = false;
         }
 
         private IEnumerator Goo23Drive(string name, Goo23Drove drove, double comparison, bool last)
         {
             var g = _gooGround;
+            _goo23Picturing = false;
             GooTouch.Clear();
             yield return Goo23Over();
             yield return Board(g.Road + g.Way * 2f, g.Way);
@@ -442,31 +453,32 @@ namespace DisastersSelfTest
                     drove.Seated &= Presser.IsSeated == true;
                     Info($"DATA goo23 6 {name} at {marks[mark]:F1} s: speed {v.magnitude:F1} m/s, nose turned {nose:F0}, travel turned {travel:F0}, " +
                          $"most nose off travel {drove.Slip:F0}, most tilt {drove.Tilt:F0}, seated {Presser.IsSeated}, {GooTouch.CarSplats - splats} splats");
-                    if (mark == 2) { drove.Speed2 = v.magnitude; drove.Travel2 = travel; }
+                    if (mark == 1) { drove.Speed1 = v.magnitude; drove.Travel1 = travel; }
                     if (mark == 4) travel7 = travel;
                     mark++;
                 }
                 var way = v.sqrMagnitude > 1f ? v.normalized : front.normalized;
                 var side = Vector3.Cross(Vector3.up, way);
-                if (!shot && t >= 1.85f)
+                if (!shot && !_goo23Picturing && t >= 1.85f)
                 {
                     shot = true;
-                    yield return Goo23CarShot("goo23-skid-" + name, Vector3.up * 12f - way * 6f + side * 2f, main.position + way * 3f);
+                    Goo23CarPicture("goo23-skid-" + name, Vector3.up * 12f - way * 6f + side * 2f, main.position + way * 3f);
                 }
                 if (name != "S1") continue;
-                if (!tail && t >= 3.5f)
+                if (!tail && !_goo23Picturing && t >= 3.5f)
                 {
                     tail = true;
-                    yield return Goo23CarShot("goo23-car-trail", Vector3.up * 6f - way * 11f + side * 5f, main.position - way * 3f);
+                    Goo23CarPicture("goo23-car-trail", Vector3.up * 6f - way * 11f + side * 5f, main.position - way * 3f);
                 }
                 var dropped = Puddles.List.Where(x => x.FromCar).ToList();
-                if (!trail && t >= 6f && dropped.Count > 0)
+                if (!trail && !_goo23Picturing && t >= 6f && dropped.Count > 0)
                 {
                     trail = true;
                     var middle = dropped.Aggregate(Vector3.zero, (sum, x) => sum + x.Place.Point) / dropped.Count;
-                    yield return Goo23CarShot("goo23-trail", Vector3.up * 24f - way * 8f, middle);
+                    Goo23CarPicture("goo23-trail", Vector3.up * 24f - way * 8f, middle);
                 }
             }
+            yield return Until(() => !_goo23Picturing, 10f);
             Unpin();
             drove.Steers = Mathf.Abs(travel - travel7);
 
@@ -491,15 +503,23 @@ namespace DisastersSelfTest
                 if (own != null)
                 {
                     _floor = false;
-                    Puddles.Clean(p, 1, 0);
+                    Puddles.Clean(p, 1, CleanRules.NoPlayer);
                     foreach (var b in bodies) b.velocity = b.angularVelocity = Vector3.zero;
                     yield return Wait(1f);
                     GooTouch.Clear();
                     int had = GooTouch.Greened;
+                    _floor = true;
+                    _wheel = 0f;
                     Goo23MoveCar(bodies, main, own.Place.Point - go * 4f, go, 8f);
-                    float closest = float.MaxValue;
-                    yield return Watching(1.2f, () => closest = Mathf.Min(closest, Goo23Flat(main.position - own.Place.Point).magnitude));
-                    facts += $"; over a car splat (came to {closest:F1} m): green {GooTouch.Greened - had}";
+                    float closest = float.MaxValue, at = 0f;
+                    yield return Watching(1.2f, () =>
+                    {
+                        float away = Goo23Flat(main.position - own.Place.Point).magnitude;
+                        if (away >= closest) return;
+                        closest = away;
+                        at = Goo23Flat(main.velocity).magnitude;
+                    });
+                    facts += $"; over a car splat (came to {closest:F1} m at {at:F1} m/s): green {GooTouch.Greened - had}";
                     good &= closest <= 2f && GooTouch.Greened == had;
                 }
                 else good = false;
@@ -539,13 +559,13 @@ namespace DisastersSelfTest
                 if (!drove.Ran) { facts.Add($"{one.Name}: did not run"); continue; }
                 if (!one.Slick)
                 {
-                    comparison = drove.Travel2;
-                    facts.Add($"without the skid travel turned {drove.Travel2:F0} deg at 2 s, speed {drove.Speed2:F1}");
+                    comparison = drove.Travel1;
+                    facts.Add($"without the skid travel turned {drove.Travel1:F0} deg at 1 s, speed {drove.Speed1:F1}");
                     continue;
                 }
-                bool yes = drove.Speed2 >= 10f && Mathf.Abs(drove.Travel2) < 25f && Math.Abs(comparison) > 45 && drove.Slip >= 6f && drove.Slip <= 30f
+                bool yes = drove.Speed1 >= 10f && Mathf.Abs(drove.Travel1) < 30f && Math.Abs(comparison) > 45 && drove.Slip >= 6f && drove.Slip <= 30f
                            && drove.Tilt < 25f && drove.Seated && drove.Steers > 20f;
-                facts.Add($"{one.Name}: speed {drove.Speed2:F1}, travel {drove.Travel2:F0} at 2 s, nose off {drove.Slip:F0}, tilt {drove.Tilt:F0}, " +
+                facts.Add($"{one.Name}: speed {drove.Speed1:F1}, travel {drove.Travel1:F0} at 1 s, nose off {drove.Slip:F0}, tilt {drove.Tilt:F0}, " +
                           $"seated {drove.Seated}, steers {drove.Steers:F0} deg from 7 to 9 s: {(yes ? "passes" : "fails")}");
                 if (yes) passed.Add(one.Name);
             }

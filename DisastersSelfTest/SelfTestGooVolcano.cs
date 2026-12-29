@@ -29,6 +29,11 @@ namespace DisastersSelfTest
         private double _gooCleanAt, _gooSputterSum, _gooTailSum;
         private int _gooSputterFrames, _gooTailFrames;
         private Vector3? _gooWide;
+        // The eruption's frames and the pictures, by real time: a frame near a picture is no measure of the worst.
+        private readonly List<(float At, double Age, double Ms)> _gooEruptFrames = new List<(float, double, double)>();
+        private readonly List<(float From, float To)> _gooShots = new List<(float, float)>();
+        private double _gooEruptSum;
+        private int _gooEruptTimed;
 
         private sealed class GooStep1b
         {
@@ -48,6 +53,10 @@ namespace DisastersSelfTest
             _gooPicturing = false;
             _gooCleanAt = _gooSputterSum = _gooTailSum = 0;
             _gooSputterFrames = _gooTailFrames = 0;
+            _gooEruptFrames.Clear();
+            _gooShots.Clear();
+            _gooEruptSum = 0;
+            _gooEruptTimed = 0;
         }
 
         private void GooSpanTime(string span, float ms)
@@ -70,6 +79,10 @@ namespace DisastersSelfTest
 
         private void GooVolcanoWatch()
         {
+            GooErupted(out double total, out int timed);
+            if (timed == _gooEruptTimed + 1) _gooEruptFrames.Add((Time.realtimeSinceStartup, GooEvent.Age, total - _gooEruptSum));
+            _gooEruptSum = total;
+            _gooEruptTimed = timed;
             if (GooEvent.Cleaning && _gooCleanAt == 0) _gooCleanAt = GooEvent.Age;
             if (GooClog.Made > 0 && GooEvent.Age < GooEvent.Plan.Begins(GooPhase.Tail) + 4) _gooSkinMs.Add((float)GooClog.LastMs);
             // The eruption counts its whole leak: what it had at the sputter's start and end gives the sputter alone.
@@ -300,7 +313,9 @@ namespace DisastersSelfTest
             _pinEye = eye;
             _pinLook = look;
             _gooPicturing = true;
+            float from = Time.realtimeSinceStartup;
             yield return PinnedShot(name);
+            _gooShots.Add((from, Time.realtimeSinceStartup));
             _gooPicturing = false;
             _gooSkipUntil = Time.unscaledTime + 0.3f;
         }
@@ -415,8 +430,12 @@ namespace DisastersSelfTest
             Info($"DATA goo frame spans (ms): {string.Join("; ", new[] { "calm-ground", "calm-wide", "calm-under", "clogged", "blow", "ground", "wide", "gate", "under", "plant", "column", "after" }.Select(GooFrames))}");
             Check("goo plant: 1200 bits at once, times the governor's lowest", GooErupt.Most >= 1200 * GooErupt.Governor,
                   $"{GooErupt.Most}, governor {GooErupt.Governor:F2}");
-            Check("goo plant: the eruption under 1.5 ms mean over the sputter, 4 ms worst", sputter > 0 && sputter < 1.5 && GooErupt.MsWorst < 4,
-                  $"{sputter:F2} mean, {GooErupt.MsWorst:F2} worst");
+            var away = _gooEruptFrames.Where(f => _gooShots.All(s => f.At < s.From - 0.5f || f.At > s.To + 0.5f))
+                .OrderByDescending(f => f.Ms).ToList();
+            var worst = away.FirstOrDefault();
+            Check("goo plant: the eruption under 1.5 ms mean over the sputter, 4 ms worst away from pictures",
+                  sputter > 0 && sputter < 1.5 && away.Count > 0 && worst.Ms < 4,
+                  $"{sputter:F2} mean; {worst.Ms:F2} worst at age {worst.Age:F1} of {away.Count} frames ({GooErupt.MsWorst:F2} with the pictures')");
             Check("goo plant: the skins under 0.4 ms", _gooSkinMs.Count > 0 && skinMean < 0.4f, $"{skinMean:F3} ms mean");
             bool measured = _gooFrames.TryGetValue("under", out var under) & _gooFrames.TryGetValue("calm-under", out var calm);
             Check("goo plant: under the towers at most 3 ms a frame over calm", measured && under.Average() - calm.Average() <= 3f,
