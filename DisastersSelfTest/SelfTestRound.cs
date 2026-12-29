@@ -97,6 +97,8 @@ namespace DisastersSelfTest
             all.Add("goo", (GooSection, 900f));
             all.Add("gooplant", (GooPlantSection, 600f));
             all.Add("goocity", (GooCitySection, 300f));
+            // The puddles drawn as pools (plan-goo-7a), about 9 minutes.
+            all.Add("goopool", (GooPoolSection, 1000f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
             all.Add("goo23", (Goo23Section, 1050f));
             // The plant's fire engines and workers (plan-goo-trucks), about 7 minutes; it quits the world and loads it again.

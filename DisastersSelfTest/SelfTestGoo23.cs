@@ -614,16 +614,22 @@ namespace DisastersSelfTest
             Goo23("6-skid", passed.Count > 0, $"passing: {(passed.Count > 0 ? string.Join(",", passed) : "none")}. {string.Join(" | ", facts)}");
         }
 
-        // Forty-eight puddles, the last skid's car still tracked and a second one.
+        // As many puddles as may lie, the last skid's car still tracked and a second one.
         private IEnumerator Goo23Cost()
         {
             var g = _gooGround;
             if (Puddles.Count == 0) Goo23Road(8f, 1f);
             yield return Board(g.Road + g.Way * Mathf.Max(6f, g.Length - 10f), g.Way);
             yield return Wait(1f);
-            for (int i = 0; i < 200 && Puddles.Count < (int)GooPlan.PuddleCap; i++)
-                Goo23Road(6f + 2f * (i / 4), 0.8f, (i % 4 - 1.5f) * 2f);
-            yield return Wait(3f);
+            // Spread out, 8 m apart: a tile holds twelve discs. What the ground round the strip doesn't take is owed far off.
+            int most = (int)GooPlan.PuddleCap;
+            for (int i = 0; i < 625 && Puddles.Count < most; i++)
+                Goo23Road(6f + 8f * (i / 25 - 12), 0.8f, 8f * (i % 25 - 12));
+            int near = Puddles.Count, pooled = Puddles.List.Count(x => x.Pooled);
+            if (GooPoolFar(g.Road, out var far))
+                for (int i = 0; i < most && Puddles.Count < most; i++) GooPoolOwe(far + Vector3.right * (i % 16) * 3f, 0.6, (uint)i);
+            Info($"DATA goo23 cost: {pooled} pooled and {near - pooled} splats round the strip, {Puddles.Count - near} owed far off");
+            yield return Wait(Mathf.Max(3f, (near - pooled) * 0.03f));
             Goo23SweepMops();
             Disasters.Cost.Reset();
             yield return Wait(5f);
@@ -799,7 +805,8 @@ namespace DisastersSelfTest
             if (GooMops.Count == 0) yield return Wait(3f);
             var held = new Outcome();
             GooMops.Made mop = null;
-            yield return Goo23Grab(p.Place.Point - g.Way * 3.5f, g.Way, held, m => mop = m);
+            // So far from the rim that the mop doesn't wipe before the walk.
+            yield return Goo23Grab(p.Place.Point - g.Way * ((float)p.Body + 2.3f), g.Way, held, m => mop = m);
             if (!held.Ok) { Goo23("9-mop", false, $"no mop in the hand (mop {mop != null}, {GooMops.Count} mops)"); yield break; }
             var eye = GooEye(p.Place.Point + g.Side * 3.5f - g.Way * 1f + Vector3.up * 2f, mop.Object.transform, p.Place.Point + Vector3.up * 0.3f);
             yield return Pin(eye, p.Place.Point + Vector3.up * 0.4f);
@@ -923,7 +930,7 @@ namespace DisastersSelfTest
 
         // ------------------------------------------------------------------ 9r: taken and swung as a person does it
 
-        private IEnumerator Goo23MopReal()
+        private IEnumerator Goo23MopReal(float[] fars = null)
         {
             var g = _gooGround;
             var player = Net.LocalPlayers[0];
@@ -934,10 +941,11 @@ namespace DisastersSelfTest
             var lines = GooHear(out var stop);
             var passes = new List<string>();
             int passed = 0;
+            if (fars == null) fars = new[] { 0.25f, 0.85f, 1.45f };
             try
             {
                 // The walk line crosses the handle this far from the head.
-                foreach (float far in new[] { 0.25f, 0.85f, 1.45f })
+                foreach (float far in fars)
                 {
                     keys.Grab = false;
                     keys.Stick = 0f;
@@ -1033,7 +1041,7 @@ namespace DisastersSelfTest
                 keys.Grab = false;
                 keys.Stick = keys.Pitch = 0f;
             }
-            Goo23("9r-mop-real", passed == 3, string.Join(" | ", passes));
+            Goo23("9r-mop-real", passed == fars.Length, string.Join(" | ", passes));
         }
 
         private IEnumerator Goo23Wall()
@@ -1074,8 +1082,12 @@ namespace DisastersSelfTest
 
         // ------------------------------------------------------------------ 11: the station's hose
 
+        // What the hose's puddle was: "goopool" asks.
+        private bool _goo23HosePooled, _goo23HoseWet, _goo23HoseGone;
+
         private IEnumerator Goo23Hose()
         {
+            _goo23HosePooled = _goo23HoseWet = _goo23HoseGone = false;
             yield return Wait(1f);
             var hose = GooNearest(Object.FindObjectsOfType<FireTruckHose>().Where(h => !h.GetComponentInParent<PortableHosePipe>()))
                        ?? GooNearest(Object.FindObjectsOfType<FireTruckHose>());
@@ -1118,8 +1130,10 @@ namespace DisastersSelfTest
             if (p == null) { Goo23("11-hose", false, "no puddle there"); yield break; }
             float began = Time.time, touched = -1f, gone = -1f, next = 0f;
             int picture = 0;
+            _goo23HosePooled = p.Pooled;
             while (Time.time - began < 8f && (gone < 0f || picture < 6))
             {
+                _goo23HoseWet |= p.Wet;
                 if (touched < 0f && p.Amount < 1) { touched = Time.time - Time.deltaTime; next = Time.time; }
                 if (touched >= 0f && picture < 6 && Time.time >= next)
                 {
@@ -1131,6 +1145,7 @@ namespace DisastersSelfTest
             }
             yield return Wait(1f);
             float took = gone >= 0f && touched >= 0f ? gone - touched : -1f;
+            _goo23HoseGone = gone >= 0f;
             double credit = GooClean.Ledger.Share(player);
             Info($"DATA goo23 credit hose player={player} share={credit:F2} popups={_goo23Popups}");
             Goo23("11-hose", took >= 1.5f && took <= 2.5f && credit > 0.5 && _goo23Popups > 0,
