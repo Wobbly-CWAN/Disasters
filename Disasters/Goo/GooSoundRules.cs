@@ -90,7 +90,7 @@ namespace Disasters.Goo
         internal static readonly GooShotSpec Mop = new GooShotSpec(OwnSounds.Mop, 3, 0.3f, 0.92f, 1.1f, 3f, 30f);
 
         internal static float StepGap = 0.42f, SlipStepGap = 0.3f, StepSpeed = 1f, MopGap = 0.55f, MopSpeed = 0.5f;
-        internal static float RumbleLevel = 0.3f, RumbleIn = 0.5f, RumbleOut = 4f, RumbleSpread = 120f;
+        internal static float RumbleLevel = 0.12f, RumbleIn = 0.5f, RumbleOut = 4f, RumbleSpread = 120f;
         internal static float BubbleLevel = 0.18f, BubbleReach = 25f, BubbleLeast = 1.5f, BubbleSpread = 60f;
 
         /// <summary>The file of a group to play, never the one of last time. <paramref name="u"/> is in 0 to 1.</summary>
@@ -121,7 +121,7 @@ namespace Disasters.Goo
         {
             if (stoppedAt < blow && age >= stoppedAt) return 1;
             double t = age - blow;
-            double clog = t < 0 && age >= firstGurgle ? 0.7 : 1;
+            double clog = t < 0 && age >= firstGurgle ? 0.85 : 1;
             double dip = t < -0.55 ? 1
                        : t < -0.4 ? LifeCurve.Lerp(1, 0.15, (t + 0.55) / 0.15)
                        : t < 0 ? 0.15

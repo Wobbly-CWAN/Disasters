@@ -169,14 +169,28 @@ namespace DisastersTests
             check("N7 goo wind: strength 0.3 to 1", weakest >= 0.3 && strongest <= 1, $"{weakest:F2} to {strongest:F2}");
             check("N7 goo wind: east of the plant gets twice the town's blobs", downwind >= 2 * upwind, $"{downwind:F0} against {upwind:F0}");
 
-            check("N8 goo alarm: level by distance", Math.Abs(GooPlan.AlarmGain(60) - 1) <= 0.02 && Math.Abs(GooPlan.AlarmGain(150) - 0.5) <= 0.02
-                && Math.Abs(GooPlan.AlarmGain(300) - 0.25) <= 0.02 && GooPlan.AlarmGain(900) == 0, "");
+            bool falling = Enumerable.Range(1, 32).All(i => GooPlan.AlarmGain(50 * i) <= GooPlan.AlarmGain(50 * (i - 1)));
+            check("N8 goo alarm: level by distance", Math.Abs(GooPlan.AlarmGain(60) - 1) <= 0.02 && Math.Abs(GooPlan.AlarmGain(400) - 0.398) <= 0.02
+                && Math.Abs(GooPlan.AlarmGain(800) - 0.2) <= 0.02 && GooPlan.AlarmGain(1600) == 0 && falling, "");
+            check("N8 goo alarm: clear to 300 m, dull from 1000 m and indoors", GooPlan.AlarmFar(300, false) == 0
+                && Math.Abs(GooPlan.AlarmFar(1000, false) - 1) < 1e-9 && GooPlan.AlarmFar(0, true) >= 0.85, "");
             double six = GooPlan.AlarmScale(new double[] { 1, 1, 1, 1, 1, 1 }), one = GooPlan.AlarmScale(new[] { 0.5 });
             check("N8 goo alarm: many together are scaled", Math.Abs(six - 0.408) <= 0.001 && Math.Abs(one - 0.485) <= 0.001, $"{six:F3}, {one:F3}");
             var speakers = GooPlan.Speakers;
             check("N8 goo alarm: delays 0 to 0.45 s, tunings within 1.2 % and none equal",
                 speakers.Length == 6 && speakers[0].Delay == 0 && Math.Abs(speakers[5].Delay - 0.45) < 1e-9
                 && speakers.All(s => Math.Abs(s.Tune - 1) <= 0.012) && speakers.Select(s => s.Tune).Distinct().Count() == 6, "");
+
+            // All six together for a listener south to north of the plant, as at sound/offline's places.
+            double Heard(double z)
+            {
+                var gains = speakers.Select(s => GooPlan.AlarmGain(Math.Sqrt((s.X + 743) * (s.X + 743) + (s.Y - 42) * (s.Y - 42)
+                    + (s.Z - z) * (s.Z - z)))).ToArray();
+                return 20 * Math.Log10(Math.Sqrt(gains.Sum(g => g * g)) * GooPlan.AlarmScale(gains));
+            }
+            double gate = Heard(-150), at300 = Heard(130) - gate, at700 = Heard(530) - gate;
+            check("N47 goo alarm: by the curve, one at full at the gate, 4 to 7 dB less at 300 m, 10 to 14 at 700 m",
+                Math.Abs(gate) <= 0.01 && at300 <= -4 && at300 >= -7 && at700 <= -10 && at700 >= -14, $"{gate:F1}, {at300:F1}, {at700:F1} dB");
 
             GooPlan x = new GooPlan(1234, GooSize.Normal), y = new GooPlan(1234, GooSize.Normal);
             check("N9 goo plan: the same seed gives the same plan",

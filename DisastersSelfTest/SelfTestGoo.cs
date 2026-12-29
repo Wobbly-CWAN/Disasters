@@ -145,7 +145,7 @@ namespace DisastersSelfTest
             GooWatchStart();
             yield return GooSummon(GooSize.Normal, "city");
             yield return Wait(3f);
-            Check("goo city: the alarm barely heard", GooAlarm.Level < 0.01f, $"{GooAlarm.Level:F4}");
+            GooCityAlarm();
             yield return GooUntilAge(38);
             var eye = GooCityCamera(GooHip());
             yield return Pin(eye, GooCityLook);
@@ -186,6 +186,17 @@ namespace DisastersSelfTest
             GooLine("city");
             Check("goo city: at least 20 landings on the ground", GooEvent.OnGround >= 20, $"{GooEvent.OnGround}");
             yield return GooStopped();
+        }
+
+        // Before the first gurgle: the loudest speaker at what the curve gives the nearest one, from where the camera is.
+        private void GooCityAlarm()
+        {
+            var eye = ModCameras.All.First(c => c.IsValid).Camera.transform.position;
+            var away = GooPlan.Speakers.Select(s => Vector3.Distance(eye, new Vector3((float)s.X, (float)s.Y, (float)s.Z))).ToList();
+            var gains = away.Select(d => GooPlan.AlarmGain(d)).ToList();
+            double there = GooAlarm.Full * gains.Max() * GooPlan.AlarmScale(gains) * Disasters.Tuning.Sirens;
+            Check("goo city: the alarm clearly heard in the city", GooAlarm.Level > 0.02f && Math.Abs(GooAlarm.Level - there) <= 0.15 * there,
+                  $"{GooAlarm.Level:F4}, {there:F4} expected at {away.Min():F0} m");
         }
 
         private IEnumerator GooStopped()

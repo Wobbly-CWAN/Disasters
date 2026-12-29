@@ -303,7 +303,8 @@ namespace Disasters.Goo
 
         internal static double DrawnSize(double size, double away, double least = 0.03) => Math.Max(size, least * away);
 
-        private static readonly double[] Distances = { 60, 150, 300, 600, 900 }, Decibels = { 0, -6, -12, -24, -60 };
+        // The tornado sirens' own curve, so it is heard across town; gone at 1600 m, so it still belongs to the plant.
+        private static readonly double[] Distances = { 60, 400, 800, 1200, 1600 }, Decibels = { 0, -8, -14, -22, -60 };
 
         internal static double AlarmGain(double distance)
         {
@@ -317,9 +318,10 @@ namespace Disasters.Goo
         }
 
         /// <summary>The share that goes through the dull, echoing path.</summary>
-        internal static double AlarmFar(double distance, bool indoors) => Math.Max(indoors ? 0.85 : 0, LifeCurve.S(150, 500, distance));
+        internal static double AlarmFar(double distance, bool indoors) => Math.Max(indoors ? 0.85 : 0, LifeCurve.S(300, 1000, distance));
 
-        /// <summary>The squares of the six gains at the plant's gate, where all of them are loudest.</summary>
+        /// <summary>Six gains whose squares add to less than this are not scaled up; at the gate they add to more, so the
+        /// six together are one at full there.</summary>
         private const double AlarmFloor = 4.26;
 
         /// <summary>So that all of them together are never louder than one at full, and no place is louder than the gate
