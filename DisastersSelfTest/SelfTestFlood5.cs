@@ -131,10 +131,10 @@ namespace DisastersSelfTest
             _f23Dice = new HashSet<string> { "CandyCane(Clone)" };
             _f23Made.Clear();
             _f23Car = _f23Bag = _f23Barrel = _f23Parked = _f23Stray = null;
-            _f5Hands = ModPatches.Group(this, "flood5 hands", g => g.Patch(
+            _f5Hands = ModPatches.Group(this, "flood5 hands " + (++_groups), g => g.Patch(
                 g.Method(typeof(PlayerCharacterMovement), "SimulateButtons", typeof(bool), typeof(bool), typeof(bool), typeof(bool)),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(F5Hands))));
-            _f4Ears = ModPatches.Group(this, "flood5 ears", g => g.Patch(
+            _f4Ears = ModPatches.Group(this, "flood5 ears " + (++_groups), g => g.Patch(
                 typeof(ModNotify).GetMethods().First(m => m.Name == "Show"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(F4Ears))));
             Check("H the headlines can be heard", _f4Ears.Active, _f4Ears.Error);
             F4Told.Clear();

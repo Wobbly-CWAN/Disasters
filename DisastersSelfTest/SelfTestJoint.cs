@@ -89,7 +89,7 @@ namespace DisastersSelfTest
             Check("J2 clear weather and no job", JointSetup() && Jobs.Now() == JobKind.None, Jobs.Debug());
             yield return Teleport(F23Street);
             if (!F23Find()) { Check("J2 the sea is nine tiles at 6.5 with a box", false, $"{_f23Tiles.Count} tiles"); yield break; }
-            _f4Ears = ModPatches.Group(this, "joint1 ears", g => g.Patch(
+            _f4Ears = ModPatches.Group(this, "joint1 ears " + (++_groups), g => g.Patch(
                 typeof(ModNotify).GetMethods().First(m => m.Name == "Show"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(F4Ears))));
             if (!F4Roof()) { Check("J2 a roof over y 50 near the street", false, "none within 80 m"); yield break; }
             F4Stand(_f4Roof);

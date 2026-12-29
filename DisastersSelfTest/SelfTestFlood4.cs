@@ -77,7 +77,7 @@ namespace DisastersSelfTest
             yield return Teleport(F23Street);
             if (!F23Find()) { Check("G0 the sea is nine tiles at 6.5 with a box", false, $"{_f23Tiles.Count} tiles"); yield break; }
             yield return F23Setup();
-            _f4Ears = ModPatches.Group(this, "flood4 ears", g => g.Patch(
+            _f4Ears = ModPatches.Group(this, "flood4 ears " + (++_groups), g => g.Patch(
                 typeof(ModNotify).GetMethods().First(m => m.Name == "Show"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(F4Ears))));
             Check("G0 the headlines can be heard", _f4Ears.Active, _f4Ears.Error);
             if (!F4Roof()) { Check("G0 a roof over y 50 near the street", false, "none within 80 m"); yield break; }

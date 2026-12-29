@@ -29,7 +29,7 @@ namespace DisastersSelfTest
             GuardOn();
             float began = Time.time;
             // An expired clock then ends nothing, as with the cheat for it: every job here has to end without.
-            _jobTimer = ModPatches.Group(this, "test job timer", g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
+            _jobTimer = ModPatches.Group(this, "test job timer " + (++_groups), g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(StopTheTimer))));
             Check("B300 the timer patch applies", _jobTimer.Active, _jobTimer.Error);
             // Beside where the game gives them out.

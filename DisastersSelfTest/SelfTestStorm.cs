@@ -176,7 +176,7 @@ namespace DisastersSelfTest
         {
             w.Set(w.Calm);
             yield return Wait(1f);
-            _weatherLock = ModPatches.Group(this, "weather lock", g => g.Patch(
+            _weatherLock = ModPatches.Group(this, "weather lock " + (++_groups), g => g.Patch(
                 g.Method(typeof(WeatherSystem), "ServerSetWeatherByIndex", typeof(int), typeof(bool), typeof(float?)),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(BeforeSetWeather))));
             Check("B35 the lock patch applies", _weatherLock.Active, _weatherLock.Error);

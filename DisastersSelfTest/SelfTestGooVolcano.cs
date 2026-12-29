@@ -22,6 +22,10 @@ namespace DisastersSelfTest
         private readonly List<float> _gooSkinMs = new List<float>();
         private string _gooSpan;
         private int _gooSkip;
+        private bool _gooPicturing;
+        private float _gooSkipUntil;
+        /// <summary>No two pictures nearer in game seconds than this, but for two that are both wanted.</summary>
+        private const double GooApart = 3.6;
         private double _gooCleanAt, _gooSputterSum, _gooTailSum;
         private int _gooSputterFrames, _gooTailFrames;
         private Vector3? _gooWide;
@@ -40,6 +44,8 @@ namespace DisastersSelfTest
             _gooSkinMs.Clear();
             _gooSpan = null;
             _gooSkip = 0;
+            _gooSkipUntil = 0f;
+            _gooPicturing = false;
             _gooCleanAt = _gooSputterSum = _gooTailSum = 0;
             _gooSputterFrames = _gooTailFrames = 0;
         }
@@ -194,13 +200,28 @@ namespace DisastersSelfTest
                 if (!parent) continue;
                 var renderer = parent.GetComponent<MeshRenderer>();
                 var colliders = parent.GetComponents<Collider>().Select(c => $"{c.GetType().Name} {c.enabled} {c.bounds.center} {c.bounds.size}");
-                var colour = system.main.startColor;
+                var smoke = GooSmokeColour(system.main.startColor);
                 lines.Add($"{parent.name} at {parent.position}: shown {(renderer ? renderer.enabled.ToString() : "no renderer")}, " +
                           $"material {(renderer && renderer.sharedMaterial ? renderer.sharedMaterial.GetInstanceID() : 0)}, " +
-                          $"{string.Join(", ", colliders)}, smoke {colour.mode} {colour.colorMin} {colour.colorMax}");
+                          $"{string.Join(", ", colliders)}, smoke {smoke}");
             }
             lines.Sort(StringComparer.Ordinal);
             return lines;
+        }
+
+        // Only the fields its mode uses: the others hold whatever is left in them.
+        private static string GooSmokeColour(ParticleSystem.MinMaxGradient colour)
+        {
+            string Keys(Gradient g) => g == null ? "none"
+                : string.Join(" ", g.colorKeys.Select(k => $"{k.color}@{k.time:F2}")) + " alpha " +
+                  string.Join(" ", g.alphaKeys.Select(k => $"{k.alpha:F2}@{k.time:F2}"));
+            switch (colour.mode)
+            {
+                case ParticleSystemGradientMode.Color: return $"Color {colour.color}";
+                case ParticleSystemGradientMode.TwoColors: return $"TwoColors {colour.colorMin} {colour.colorMax}";
+                case ParticleSystemGradientMode.TwoGradients: return $"TwoGradients {Keys(colour.gradientMin)}; {Keys(colour.gradientMax)}";
+                default: return $"{colour.mode} {Keys(colour.gradient)}";
+            }
         }
 
         private static List<GameObject> GooSkins() =>
@@ -278,8 +299,10 @@ namespace DisastersSelfTest
             _gooSpan = camera;
             _pinEye = eye;
             _pinLook = look;
+            _gooPicturing = true;
             yield return PinnedShot(name);
-            _gooSkip = 3;
+            _gooPicturing = false;
+            _gooSkipUntil = Time.unscaledTime + 0.3f;
         }
 
         private List<GooStep1b> _gooSteps;
@@ -292,7 +315,8 @@ namespace DisastersSelfTest
             var plan = new GooPlan(seed, GooSize.Normal);
             var bursts = plan.Bursts;
             double blow = bursts[0].Time;
-            var cough = plan.Coughs.Where(c => c.Chimney < 2).DefaultIfEmpty(plan.Coughs.Last()).Last();
+            // Not the choke before the blow, which has its own picture.
+            var cough = plan.Coughs.Where(c => c.Chimney < 2 && !c.Last).DefaultIfEmpty(plan.Coughs.Last()).Last();
             // The biggest burst while no other camera's frames are measured.
             var big = bursts.Where(b => b.Time > blow + 6 && b.Time < 59 || b.Time > 93 && b.Time < 115)
                 .OrderByDescending(b => b.Blobs).ThenByDescending(b => b.Time).Select(b => b.Time).DefaultIfEmpty(blow + 10).First();
@@ -318,29 +342,42 @@ namespace DisastersSelfTest
             var steps = new List<GooStep1b>();
             void Shot(double age, string camera, Vector3 eye, Vector3 look, string name) =>
                 steps.Add(new GooStep1b { Age = age, Camera = camera, Eye = eye, Look = look, Name = name });
+            // Dropped when a wanted one is that near.
+            void Fill(double age, string camera, Vector3 eye, Vector3 look, string name)
+            {
+                if (steps.All(s => s.Do != null || Math.Abs(s.Age - age) >= GooApart)) Shot(age, camera, eye, look, name);
+            }
             void At(double age, Action act) => steps.Add(new GooStep1b { Age = age, Do = act });
 
+            // The wanted ones, first.
             Shot(4.5, "ground", groundEye, groundLook, "goo-clog-rest");
-            for (int i = 0; i < 23; i++) Shot(6 + 1.5 * i, "ground", groundEye, groundLook, $"goo-clog-{i + 1:00}");
-            Shot(cough.Time - 0.9, "ground", groundEye, groundLook, "goo-clog-swollen");
-            Shot(cough.Time - 0.08, "ground", groundEye, groundLook, "goo-clog-stretched");
-            At(20, GooSkinsCheck);
-            At(34, () => Check("goo plant: the alarm has stopped 3 s after 30 s", GooAlarm.Voices == 0,
-                               $"{GooAlarm.Voices} channels at {GooEvent.Age:F0} s"));
-            for (int i = 0; i < 11; i++) Shot(40 + 2 * i, "wide", wideEye, wideLook, $"goo-wide-{i + 1:00}");
-            double[] after = { 0.15, 0.7, 1.4, 2.2, 3.0 };
-            for (int i = 0; i < after.Length; i++) Shot(blow + after[i], "wide", wideEye, wideLook, $"goo-blow-{i + 1}");
-            Shot(big + 1.0, "gate", gateEye, gateLook, "goo-gate-peak-1");
-            Shot(big + 2.0, "gate", gateEye, gateLook, "goo-gate-peak-2");
-            for (int i = 0; i < 8; i++) Shot(62 + 2 * i, "under", underEye, underLook, $"goo-under-{i + 1:00}");
-            for (int i = 0; i < 7; i++) Shot(78 + 2 * i, "plant", plantEye, plantLook, $"goo-plant-{i + 1:00}");
+            Shot(cough.Time - 0.5, "ground", groundEye, groundLook, "goo-clog-swollen");
+            Shot(blow - 0.3, "wide", wideEye, wideLook, "goo-clog-choke");
+            Shot(blow + 0.7, "wide", wideEye, wideLook, "goo-blow-1");
+            Shot(blow + 4.5, "wide", wideEye, wideLook, "goo-blow-2");
+            Shot(big + 1.2, "gate", gateEye, gateLook, "goo-gate-peak");
+            Shot(70, "under", underEye, underLook, "goo-under-1");
+            Shot(90, "under", underEye, underLook, "goo-under-2");
+            Shot(80, "plant", plantEye, plantLook, "goo-plant-1");
+            Shot(110, "plant", plantEye, plantLook, "goo-plant-2");
             Shot(100, "column", wideEye, new Vector3(-765f, 215f, -300f), "goo-column");
-            Shot(122, "after", wideEye, wideLook, "goo-after-1");
+            Shot(124, "after", wideEye, wideLook, "goo-after-1");
+            Shot(135, "after", wideEye, wideLook, "goo-after-2");
+            Shot(150, "plant", plantEye, plantLook, "goo-plant-mess");
+            Shot(156, "after", groundEye, groundLook, "goo-after-ground");
+
+            // The clog from afar, then from the ground and afar in turn.
+            for (int i = 0; i < 4; i++) Fill(10 + 8 * i, "wide", wideEye, wideLook, $"goo-far-{i + 1}");
+            for (int i = 0; 42 + 8 * i <= 118; i++)
+                if (i % 2 == 0) Fill(42 + 8 * i, "ground", groundEye, groundLook, $"goo-ground-{i / 2 + 1:00}");
+                else Fill(42 + 8 * i, "wide", wideEye, wideLook, $"goo-wide-{i / 2 + 1:00}");
+
+            At(20, GooSkinsCheck);
+            At(blow - 3, () => Check("goo plant: the alarm still plays 3 s before the blow", GooAlarm.Voices > 0,
+                                     $"{GooAlarm.Voices} channels at {GooEvent.Age:F0} s"));
+            At(blow + 3, () => Check("goo plant: the alarm has stopped 3 s after the blow", GooAlarm.Voices == 0,
+                                     $"{GooAlarm.Voices} channels at {GooEvent.Age:F0} s"));
             At(126, () => Check("goo plant: the skins are gone 6 s into the tail", GooSkins().Count == 0, $"{GooSkins().Count}; {GooClog.Debug()}"));
-            Shot(126, "after", wideEye, wideLook, "goo-after-2");
-            Shot(135, "after", wideEye, wideLook, "goo-after-3");
-            Shot(150, "after", wideEye, wideLook, "goo-after-4");
-            Shot(150, "after", groundEye, groundLook, "goo-after-ground");
 
             _gooSteps = steps.OrderBy(s => s.Age).ToList();
         }
@@ -352,7 +389,11 @@ namespace DisastersSelfTest
                 yield return GooUntilAge(step.Age);
                 if (!GooEvent.Live) break;
                 if (step.Do != null) step.Do();
-                else yield return GooPicture(step.Camera, step.Eye, step.Look, step.Name);
+                else
+                {
+                    if (GooEvent.Age - step.Age > 0.5) Info($"DATA goo late {step.Name} {GooEvent.Age - step.Age:F1}");
+                    yield return GooPicture(step.Camera, step.Eye, step.Look, step.Name);
+                }
             }
             _gooSpan = null;
 

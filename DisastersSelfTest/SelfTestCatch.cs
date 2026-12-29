@@ -686,7 +686,7 @@ namespace DisastersSelfTest
             var copies = new Dictionary<string, string>();
             yield return Guard("M15 city", Compare("city", copies, () => Teleport(City)), 400f);
             // The pizza job has a timer that runs out within the 90 s control, so it stands still for this case.
-            _jobTimer = ModPatches.Group(this, "test job timer", g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
+            _jobTimer = ModPatches.Group(this, "test job timer " + (++_groups), g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(StopTheTimer))));
             Check("M15 job: the timer patch applies", _jobTimer.Active, _jobTimer.Error);
             Settings.DuringJobs.Value = false;

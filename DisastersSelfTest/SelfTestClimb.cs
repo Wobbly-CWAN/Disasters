@@ -100,7 +100,7 @@ namespace DisastersSelfTest
             _climbDone.Clear();
             try
             {
-                keys = ModPatches.Group(this, "test climbout keys", g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
+                keys = ModPatches.Group(this, "test climbout keys " + (++_groups), g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
                     postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
                 Check("climbout the input patch applies", keys.Active, keys.Error);
                 Disasters.Weather.Tuning.Waves = 1;

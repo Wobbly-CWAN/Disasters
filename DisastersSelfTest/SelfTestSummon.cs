@@ -90,7 +90,7 @@ namespace DisastersSelfTest
             var size = Settings.FloodSize.Value;
             yield return Until(() => !FloodEvent.Live && !Wet.HighWater.On && Engine.Vortexes.Count == 0, 90f, new Outcome());
             SummonForget();
-            var ears = ModPatches.Group(this, "summon ears", g => g.Patch(
+            var ears = ModPatches.Group(this, "summon ears " + (++_groups), g => g.Patch(
                 typeof(ModNotify).GetMethods().First(m => m.Name == "Show"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(F4Ears))));
             try
             {

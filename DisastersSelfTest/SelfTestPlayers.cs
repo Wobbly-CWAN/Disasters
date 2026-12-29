@@ -390,7 +390,7 @@ namespace DisastersSelfTest
         // As the Cheats Menu's "No knockouts" does it; a test copy may not have that mod.
         private bool RefuseKnockouts()
         {
-            _noKnockout = ModPatches.Group(this, $"test no knockout {_groups++}", g => g.Patch(g.Method(typeof(RagdollController), "Knockout"),
+            _noKnockout = ModPatches.Group(this, "test no knockout " + (++_groups), g => g.Patch(g.Method(typeof(RagdollController), "Knockout"),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(RefuseKnockout))));
             return _noKnockout.Active;
         }

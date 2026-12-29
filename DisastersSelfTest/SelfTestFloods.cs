@@ -129,7 +129,7 @@ namespace DisastersSelfTest
                 if (text.StartsWith("high water: '", StringComparison.Ordinal)) _floodsSaid.Add(text);
                 if (e.Level <= LogLevel.Error || text.StartsWith("high water: begun", StringComparison.Ordinal)) lines.Add(text);
             };
-            var ears = ModPatches.Group(this, "floods ears", g => g.Patch(
+            var ears = ModPatches.Group(this, "floods ears " + (++_groups), g => g.Patch(
                 typeof(ModNotify).GetMethods().First(m => m.Name == "Show"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(F4Ears))));
             Plugin.Write.LogEvent += hear;
             _floodsBack = () =>

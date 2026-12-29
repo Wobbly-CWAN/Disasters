@@ -95,6 +95,8 @@ namespace DisastersSelfTest
             all.Add("goospike", (GooSpikeSection, 850f));
             all.Add("goosplats", (GooSplatsSection, 300f));
             all.Add("goo", (GooSection, 900f));
+            all.Add("gooplant", (GooPlantSection, 420f));
+            all.Add("goocity", (GooCitySection, 300f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
             all.Add("goo23", (Goo23Section, 900f));
 #endif

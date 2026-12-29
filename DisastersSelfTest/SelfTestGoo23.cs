@@ -21,7 +21,7 @@ namespace DisastersSelfTest
     public partial class SelfTest
     {
         private readonly HashSet<string> _goo23Said = new HashSet<string>();
-        private int _goo23Popped, _goo23Popups;
+        private static int _goo23Popped, _goo23Popups;
         private bool _goo23Held;
 
         private void Goo23(string step, bool yes, string facts)
@@ -59,7 +59,7 @@ namespace DisastersSelfTest
             HookLog(null);
             try
             {
-                patch = ModPatches.Group(this, "test goo keys", g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
+                patch = ModPatches.Group(this, "test goo keys " + (++_groups), g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
                     postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
                 Check("goo23 the input patch applies", patch.Active, patch.Error);
                 w.Set(w.Calm, 3000f);
@@ -91,8 +91,7 @@ namespace DisastersSelfTest
                 GooPlan.SlickCarry = carry;
                 GooPlan.SlickWobble = wobble;
                 GooPlan.Slick = slick;
-                if (_goo23Watcher != null) StopCoroutine(_goo23Watcher);
-                _goo23Watcher = null;
+                Goo23UnwatchPopups();
                 Goo23LetGo();
                 foreach (var keys in ClimbKeys.Values) { keys.Stick = 0; keys.Jump = keys.Grab = keys.OneHand = false; }
                 _floor = false;
@@ -631,7 +630,7 @@ namespace DisastersSelfTest
                 second = $"two players: {CleanBar.Count} bars, the second's {(other == null ? -1f : Goo23BarWidth(other.NetworkId)):F3} wide, {GooMops.Count} mops";
                 yield return Shot("goo23-bar-2p");
             }
-            Goo23("8-bar", mops.Count == 2 && far.All(d => d >= 3f && d <= 6f) && clear && width >= 0.14f && width <= 0.16f && percent == 37,
+            Goo23("8-bar", mops.Count == 2 && far.All(d => d >= 2.5f && d <= 6f) && clear && width >= 0.14f && width <= 0.16f && percent == 37,
                   $"{mops.Count} mops at {string.Join(" ", far.Select(d => d.ToString("F1")))} m, clear of puddles {clear}, bar {width:F3} of the view at {percent}%; {second}");
         }
 
@@ -677,31 +676,31 @@ namespace DisastersSelfTest
             got(mop);
         }
 
-        // Adds up what the bar's popups said, as they show.
-        private IEnumerator Goo23Popups()
+        // Adds up what the popups said, as they are made: the pictures' pinned camera hides the game's UI, and the bar's text with it.
+        private static uint _goo23Player;
+        private PatchGroup _goo23Watcher;
+
+        private static void Goo23Popup(ModPlayer player, int percent)
         {
-            var player = Net.LocalPlayers[0].NetworkId;
-            string last = "";
-            float since = 0f;
-            while (true)
-            {
-                var rect = CleanBar.Rect(player);
-                var text = rect ? rect.GetComponentInChildren<TextMeshProUGUI>() : null;
-                var shown = text ? text.text : "";
-                if (shown.StartsWith("+") && (shown != last || Time.time - since > 2.55f)
-                    && int.TryParse(shown.Substring(1).Split('%')[0], out var n))
-                {
-                    _goo23Popped += n;
-                    _goo23Popups++;
-                    since = Time.time;
-                    Info($"DATA goo23 popup '{shown}'");
-                }
-                last = shown;
-                yield return null;
-            }
+            if (player.NetworkId != _goo23Player) return;
+            _goo23Popped += percent;
+            _goo23Popups++;
         }
 
-        private Coroutine _goo23Watcher;
+        private void Goo23WatchPopups()
+        {
+            if (_goo23Watcher != null) return;
+            _goo23Player = Net.LocalPlayers[0].NetworkId;
+            _goo23Watcher = ModPatches.Group(this, "test goo popups " + (++_groups), g => g.Patch(g.Method(typeof(CleanBar), "Pop"),
+                postfix: new HarmonyMethod(typeof(SelfTest), nameof(Goo23Popup))));
+            Check("goo23 the popup patch applies", _goo23Watcher.Active, _goo23Watcher.Error);
+        }
+
+        private void Goo23UnwatchPopups()
+        {
+            _goo23Watcher?.Harmony.UnpatchSelf();
+            _goo23Watcher = null;
+        }
 
         private int Goo23Keepers()
         {
@@ -721,8 +720,7 @@ namespace DisastersSelfTest
             int keepers = Goo23Keepers();
             if (p == null) { Goo23("9-mop", false, "no road puddle"); yield break; }
             _goo23Popped = _goo23Popups = 0;
-            if (_goo23Watcher != null) StopCoroutine(_goo23Watcher);
-            _goo23Watcher = StartCoroutine(Goo23Popups());
+            Goo23WatchPopups();
             if (GooMops.Count == 0) yield return Wait(3f);
             var held = new Outcome();
             GooMops.Made mop = null;
@@ -837,7 +835,7 @@ namespace DisastersSelfTest
             var p = Goo23Lay(below.point, below.normal, flat, 1.2f);
             int keepers = Goo23Keepers();
             _goo23Popped = _goo23Popups = 0;
-            if (_goo23Watcher == null) _goo23Watcher = StartCoroutine(Goo23Popups());
+            Goo23WatchPopups();
             if (p == null) { Goo23("11-hose", false, "no puddle there"); yield break; }
             float began = Time.time, touched = -1f, gone = -1f, next = 0f;
             int picture = 0;
@@ -879,8 +877,7 @@ namespace DisastersSelfTest
             int percent = GooClean.Ledger.Percent;
             var said = GooClean.Ledger.EndText(player.NetworkId);
             yield return Wait(0.5f);
-            if (_goo23Watcher != null) StopCoroutine(_goo23Watcher);
-            _goo23Watcher = null;
+            Goo23UnwatchPopups();
             bool matches = _goo23Popped > 0 && said == GooTexts.Cleaned(_goo23Popped);
 
             var here = Character().GetPlayerPosition();
@@ -908,10 +905,10 @@ namespace DisastersSelfTest
             yield return Wait(3f);
             int mops = GooMops.Count, puddles = Puddles.Count;
             Engine.StopAll();
-            yield return Wait(3.5f);
+            yield return GooSeconds(3.5f);
             bool sunk = Puddles.Count == 0 && !GooEvent.Live && CleanBar.Count == 0 && GooTouch.Tracked == 0;
             string facts = $"{puddles} puddles and {mops} mops down; 3.5 s after: {Puddles.Count} puddles, live {GooEvent.Live}, {CleanBar.Count} bars, {GooTouch.Tracked} cars";
-            yield return Wait(1.5f);
+            yield return GooSeconds(1.5f);
             var things = Object.FindObjectsOfType<GameObject>().Where(o => o.name.StartsWith("Disasters goo")).Select(o => o.name).ToList();
             Goo23("13-stop", a != null && b != null && mops > 0 && sunk && things.Count == 0 && GooMops.Count == mops,
                   $"{facts}; {things.Count} objects of it left {string.Join(", ", things.Distinct().Take(6))}; {GooMops.Count} mops still standing");

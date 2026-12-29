@@ -587,12 +587,19 @@ namespace DisastersSelfTest
         // A picture from where the camera was last pinned, pinned again right before: it has gone back to the player in some.
         private IEnumerator PinnedShot(string name)
         {
+            float began = Time.realtimeSinceStartup;
             yield return Pin(_pinEye, _pinLook);
+            float pinned = Time.realtimeSinceStartup;
             float off = 0f;
             foreach (var c in ModCameras.All) off = Mathf.Max(off, (c.Camera.transform.position - _pinEye).magnitude);
             Check($"{name}: the camera is where it was put", off <= 0.5f, $"{off:F2} m off");
             yield return Shot(name);
+            // What a picture costs, once for each place the camera is put.
+            if (_shotTimed.Add(_pinEye))
+                Info($"DATA shot ms pin={(pinned - began) * 1000f:F0} shot={(Time.realtimeSinceStartup - pinned) * 1000f:F0} eye={_pinEye}");
         }
+
+        private readonly System.Collections.Generic.HashSet<Vector3> _shotTimed = new System.Collections.Generic.HashSet<Vector3>();
 
         private IEnumerator Pin(Vector3 eye, Vector3 look)
         {
@@ -804,7 +811,7 @@ namespace DisastersSelfTest
             _mooRoot = _tornado.Root.transform;
             _moos = 0;
             _mooEnabled = false;
-            _moo = ModPatches.Group(this, "spike moo", g => g.Patch(g.Method(typeof(AnimationSound), "PlaySound", typeof(string)),
+            _moo = ModPatches.Group(this, "spike moo " + (++_groups), g => g.Patch(g.Method(typeof(AnimationSound), "PlaySound", typeof(string)),
                 postfix: new HarmonyMethod(typeof(SelfTest), nameof(AfterPlaySound))));
             if (!_moo.Active) { Check("A6 the PlaySound patch applies", false, _moo.Error); yield break; }
             float longest = animator.runtimeAnimatorController.animationClips.Max(c => c.length);

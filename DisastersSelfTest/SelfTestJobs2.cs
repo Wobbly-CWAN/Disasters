@@ -23,7 +23,7 @@ namespace DisastersSelfTest
             HookLog(null);
             GuardOn();
             float began = Time.time;
-            _jobTimer = ModPatches.Group(this, "test job timer", g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
+            _jobTimer = ModPatches.Group(this, "test job timer " + (++_groups), g => g.Patch(g.Method(typeof(JobMissionTimer), "OnServerUpdate"),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(StopTheTimer))));
             Check("B312 the timer patch applies", _jobTimer.Active, _jobTimer.Error);
             var cases = new (string Name, Func<string, IEnumerator> Run, float Most)[]
@@ -32,7 +32,7 @@ namespace DisastersSelfTest
             };
             var only = _mode.Value.Substring(5).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             // The player stays where the test puts them; the taxi is the vehicles' business.
-            var stays = ModPatches.Group(this, "test player stays", g => g.Patch(g.Method(typeof(PlayerCatch), "Step", typeof(double)),
+            var stays = ModPatches.Group(this, "test player stays " + (++_groups), g => g.Patch(g.Method(typeof(PlayerCatch), "Step", typeof(double)),
                 prefix: new HarmonyMethod(typeof(SelfTest), nameof(StopTheTimer))));
             Check("B312 the player patch applies", stays.Active, stays.Error);
             foreach (var one in cases)

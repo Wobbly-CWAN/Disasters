@@ -106,7 +106,7 @@ namespace DisastersSelfTest
             HookLog(null);
             try
             {
-                patch = ModPatches.Group(this, "test goo keys", g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
+                patch = ModPatches.Group(this, "test goo keys " + (++_groups), g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
                     postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
                 Check("goospike the input patch applies", patch.Active, patch.Error);
                 w.Set(w.Calm, 3000f);

@@ -475,7 +475,7 @@ namespace DisastersSelfTest
 
         private void F23Ears()
         {
-            _f23Ears = ModPatches.Group(this, "flood23 ears", g =>
+            _f23Ears = ModPatches.Group(this, "flood23 ears " + (++_groups), g =>
             {
                 void Hook(Type type, string method, string mine) =>
                     g.Patch(g.Method(type, method, typeof(Water), typeof(Collider)), postfix: new HarmonyMethod(typeof(SelfTest), mine));

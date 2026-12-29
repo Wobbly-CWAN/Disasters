@@ -152,7 +152,7 @@ namespace DisastersSelfTest
             HookLog(null);
             try
             {
-                keysPatch = ModPatches.Group(this, "test swim keys", g =>
+                keysPatch = ModPatches.Group(this, "test swim keys " + (++_groups), g =>
                 {
                     g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput)));
                     g.Patch(g.Method(typeof(RagdollPart), "ResetPose"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(SwimSnapped)));

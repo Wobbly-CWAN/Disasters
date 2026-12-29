@@ -28,7 +28,7 @@ namespace DisastersSelfTest
 
         private void GuardOn()
         {
-            _noInput = ModPatches.Group(this, "test no input", g =>
+            _noInput = ModPatches.Group(this, "test no input " + (++_groups), g =>
             {
                 var no = new HarmonyMethod(typeof(SelfTest), nameof(NoKey));
                 foreach (var name in new[] { "GetKey", "GetKeyDown" }) g.Patch(g.Method(typeof(Input), name, typeof(KeyCode)), prefix: no);

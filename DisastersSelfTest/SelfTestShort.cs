@@ -74,7 +74,7 @@ namespace DisastersSelfTest
 
                 if (swim)
                 {
-                    keysPatch = ModPatches.Group(this, "short swim keys", g =>
+                    keysPatch = ModPatches.Group(this, "short swim keys " + (++_groups), g =>
                         g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
                     Check($"{id} the stick patch applies", keysPatch.Active, keysPatch.Error);
                     var alive = new Outcome();

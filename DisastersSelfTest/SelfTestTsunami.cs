@@ -530,7 +530,7 @@ namespace DisastersSelfTest
             yield return F5Setup();
             _tsuId = "tsunami";
             var made = new List<Tracked>();
-            var ears = ModPatches.Group(this, "tsunami ears", g => g.Patch(
+            var ears = ModPatches.Group(this, "tsunami ears " + (++_groups), g => g.Patch(
                 typeof(ModNotify).GetMethods().First(m => m.Name == "Show"), postfix: new HarmonyMethod(typeof(SelfTest), nameof(F4Ears))));
             try
             {

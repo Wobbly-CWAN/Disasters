@@ -140,7 +140,7 @@ namespace DisastersSelfTest
             try
             {
                 if (traffic) traffic.bTrafficEnabled = false;
-                calm = ModPatches.Group(this, "test land no knockout", g => g.Patch(g.Method(typeof(RagdollController), "Knockout"),
+                calm = ModPatches.Group(this, "test land no knockout " + (++_groups), g => g.Patch(g.Method(typeof(RagdollController), "Knockout"),
                     prefix: new HarmonyMethod(typeof(SelfTest), nameof(RefuseKnockout))));
                 Check("land the knockout patch applies", calm.Active, calm.Error);
                 Disasters.Weather.Tuning.Waves = 1;
