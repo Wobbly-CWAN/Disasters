@@ -20,11 +20,11 @@ namespace Disasters.Goo
         internal const double LeastUp = 0.7;
 
         // By kind. Not const, for tuning.
-        internal static double[] RadiusLeast = { 3.0, 1.4, 0.6 }, RadiusMost = { 3.6, 1.75, 0.8 };
+        internal static double[] RadiusLeast = { 2.4, 1.0, 0.5 }, RadiusMost = { 4.2, 2.0, 0.9 };
         internal static double[] Tolerance = { 0.12, 0.09, 0.06 };
         internal static int[] Rim = { 8, 6, 4 };
         /// <summary>How far a big's middle lies from its cell's and a small's from its quarter's, each way, at most.</summary>
-        internal static double BigJitter = 0.8, SmallJitter = 0.25;
+        internal static double BigJitter = 1.8, SmallJitter = 0.9;
 
         internal struct Piece
         {
