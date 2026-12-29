@@ -375,7 +375,7 @@ namespace DisastersTests
             int towers = 0, faces = 0, wrong = 0;
             for (int k = 0; k < EruptRules.SideRays; k++)
             {
-                EruptRules.Side(k, out var from, out var way, out var reach, out var radius);
+                EruptRules.Side(1234, k, out var from, out var way, out var reach, out var radius);
                 bool building = from.X > -770.8 && from.X < -715.1 && from.Z > -282.3 && from.Z < -167.8;
                 if (k % 3 == 0) towers++;
                 else if (way.X == -1) faces++;

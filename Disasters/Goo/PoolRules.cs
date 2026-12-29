@@ -75,7 +75,7 @@ namespace Disasters.Goo
         /// other add.</summary>
         internal static double EdgeHigh = 0.02, DomeHigh = 0.14, StackHigh = 0.05;
         /// <summary>The rim's waves of 2, 3 and 5 lobes.</summary>
-        internal static double Wobble2 = 0.10, Wobble3 = 0.07, Wobble5 = 0.05;
+        internal static double Wobble2 = 0.16, Wobble3 = 0.11, Wobble5 = 0.08;
         /// <summary>Bubbles and drops: most are small, a few large (the share between least and most is squared).
         /// A bubble is so high for its radius; a drop is <see cref="DropHigh"/> and so much of its radius.</summary>
         internal static double BubbleLeast = 0.12, BubbleMost = 0.45, BubbleHigh = 0.65, DropLeast = 0.12, DropMost = 0.45, DropHigh = 0.04,
@@ -152,8 +152,16 @@ namespace Disasters.Goo
             part.Drops = Math.Max(0, Math.Min(MostSpots, DropsEach));
             for (int i = 0; i < part.Drops; i++)
             {
-                double a = rng.Range(0, 2 * Math.PI), u = rng.Next01(), r = DropLeast + (DropMost - DropLeast) * u * u;
-                double c = Math.Cos(a), s = Math.Sin(a);
+                double u = rng.Next01(), r = DropLeast + (DropMost - DropLeast) * u * u, a, c, s;
+                // Off a bay rather than a far-out lobe, where there is no room beside the rim. A few tries.
+                int tries = 0;
+                do
+                {
+                    a = rng.Range(0, 2 * Math.PI);
+                    c = Math.Cos(a);
+                    s = Math.Sin(a);
+                }
+                while (++tries < 4 && radius * Rim(part, c, s) + 0.55 > radius + 0.75 - r);
                 // Never out of a mop's reach of its own puddle.
                 double far = Math.Min(radius * Rim(part, c, s) + rng.Range(0.55, 1.5), radius + 0.75 - r);
                 part.DropX[i] = far * c;
@@ -417,12 +425,27 @@ namespace Disasters.Goo
             int ai = Math.Min(i, i2), aj = Math.Min(j, j2), bi = Math.Max(i, i2), bj = Math.Max(j, j2);
             int a = Node(ai, aj), b = Node(bi, bj);
             if (kept[a] >= 0) return kept[a];
-            double t = Math.Max(0.02, Math.Min(0.98, (0.5 - s.F[a]) / (s.F[b] - s.F[a])));
+            double t = Math.Max(0.02, Math.Min(0.98, Between(s.F[a - (b - a)], s.F[a], s.F[b], s.F[b + (b - a)])));
             Normal(s, ai, aj, cell, out var x, out var y, out var z);
             Normal(s, bi, bj, cell, out var x2, out var y2, out var z2);
             double ground = s.G[a] + (s.G[b] - s.G[a]) * t;
             return kept[a] = Vertex(s, (ai + (bi - ai) * t) * cell, ground + Top(0.5), (aj + (bj - aj) * t) * cell,
                 x + (x2 - x) * t, y + (y2 - y) * t, z + (z2 - z) * t, Colour(0.5));
+        }
+
+        // Where the curve through four nodes in a row is a half, between the middle two: a wavy rim bends too much for a
+        // straight line. Halved, so it can't leave them; the two tiles that share an edge read the same four.
+        private static double Between(double f0, double f1, double f2, double f3)
+        {
+            double c1 = (f2 - f0) / 2, c2 = f0 - 2.5 * f1 + 2 * f2 - f3 / 2, c3 = (f3 - f0) / 2 + 1.5 * (f1 - f2);
+            double low = 0, high = 1;
+            for (int i = 0; i < 7; i++)
+            {
+                double mid = (low + high) / 2;
+                if (f1 + mid * (c1 + mid * (c2 + mid * c3)) >= 0.5 == f1 >= 0.5) low = mid;
+                else high = mid;
+            }
+            return (low + high) / 2;
         }
 
         private static int Under(PoolScratch s, int top, double ground)

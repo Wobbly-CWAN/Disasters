@@ -465,7 +465,7 @@ namespace Disasters.Goo
             _nextSide = _age + SideGap;
             try
             {
-                EruptRules.Side(_tried++, out var from, out var way, out var reach, out var radius);
+                EruptRules.Side(_plan.Seed, _tried++, out var from, out var way, out var reach, out var radius);
                 if (!Physics.Raycast(Point(from), Point(way), out var hit, (float)reach, Ground.Solid, QueryTriggerInteraction.Ignore)
                     || Mathf.Abs(hit.normal.y) > 0.5f || !Splash(hit, (float)radius, true, _sides)) return;
                 _sides++;
@@ -486,7 +486,9 @@ namespace Disasters.Goo
             var z = Vector3.Cross(x, n);
             if (!Lies(hit.point, n, x, z, radius) && !Lies(hit.point, n, x, z, radius *= 0.6f)) return false;
             var shapes = wall ? WallShapes : StainShapes;
-            int shape = number % shapes.Length;
+            // Its shape, its turn and its stretch are its own, or a roof fills up with one star stamped in a row.
+            var own = new Rng(_plan.Seed ^ (wall ? 0x61c3u : 0x1e4bu) ^ unchecked((uint)(number + 1) * 2654435761u));
+            int shape = (int)(own.Next01() * shapes.Length);
             if (!shapes[shape])
             {
                 shapes[shape] = new Mesh { name = "Disasters stain", hideFlags = HideFlags.DontUnloadUnusedAsset };
@@ -494,10 +496,11 @@ namespace Disasters.Goo
             }
             var o = Thing("stain", shapes[shape], _wet);
             o.transform.position = hit.point + n * (wall ? 0.05f : 0.02f);
-            // Those from above are each turned their own way round: the golden angle.
-            o.transform.rotation = wall ? Quaternion.LookRotation(z, n)
-                : Quaternion.FromToRotation(Vector3.up, n) * Quaternion.Euler(0f, number * 137.5f, 0f);
-            o.transform.localScale = new Vector3(radius * 1.15f, (float)SplatShape.Height(radius), radius);
+            // On a wall only a little off level: its drips still hang.
+            o.transform.rotation = wall ? Quaternion.AngleAxis((float)own.Range(-12, 12), n) * Quaternion.LookRotation(z, n)
+                : Quaternion.FromToRotation(Vector3.up, n) * Quaternion.Euler(0f, (float)own.Range(0, 360), 0f);
+            o.transform.localScale = new Vector3(radius * 1.15f * (float)own.Range(0.8, 1.2), (float)SplatShape.Height(radius),
+                                                 radius * (float)own.Range(0.8, 1.2));
             o.SetActive(true);
             return true;
         }
@@ -606,6 +609,10 @@ namespace Disasters.Goo
                 var x = Vector3.ProjectOnPlane(wall ? Vector3.down : place.Travel, place.Normal);
                 if (x.sqrMagnitude < 0.01f) x = Vector3.ProjectOnPlane(Vector3.forward, place.Normal);
                 x.Normalize();
+                // Neighbours come from the same chimney: along their travel they would all point the same way.
+                var own = new Rng(place.Seed ^ 0x4a19u);
+                x = Quaternion.AngleAxis((float)(wall ? own.Range(-12, 12) : own.Range(0, 360)), place.Normal) * x;
+                var stretch = new Vector3((float)own.Range(0.85, 1.15), 1f, (float)own.Range(0.85, 1.15));
                 var turn = Quaternion.LookRotation(Vector3.Cross(x, place.Normal), place.Normal);
                 var at = place.Point + place.Normal * 0.02f;
                 free.Wall = wall;
@@ -620,7 +627,7 @@ namespace Disasters.Goo
                     free.Up = free.On.InverseTransformVector(place.Normal);
                     free.Down = free.On.InverseTransformVector(x);
                     var s = free.On.lossyScale;
-                    free.Shrink = new Vector3(1f / Mathf.Max(0.01f, s.x), 1f / Mathf.Max(0.01f, s.y), 1f / Mathf.Max(0.01f, s.z));
+                    free.Shrink = Vector3.Scale(stretch, new Vector3(1f / Mathf.Max(0.01f, s.x), 1f / Mathf.Max(0.01f, s.y), 1f / Mathf.Max(0.01f, s.z)));
                     var local = Quaternion.Inverse(free.On.rotation) * turn;
                     free.Object.transform.SetParent(free.On, false);
                     free.Object.transform.localRotation = local;
@@ -630,7 +637,7 @@ namespace Disasters.Goo
                     free.At = at;
                     free.Up = place.Normal;
                     free.Down = x;
-                    free.Shrink = Vector3.one;
+                    free.Shrink = stretch;
                     free.Object.transform.rotation = turn;
                 }
                 Place(free);
@@ -917,7 +924,7 @@ namespace Disasters.Goo
 
         private static Vector3 Where(Flying one, double t)
         {
-            var at = _plan.At(new V3(one.From.x, one.From.y, one.From.z), new V3(one.To.x, one.To.y, one.To.z), one.Flight, t);
+            var at = _plan.At(new V3(one.From.x, one.From.y, one.From.z), new V3(one.To.x, one.To.y, one.To.z), one.Flight, t, one.Loft, one.Side);
             return new Vector3((float)at.X, (float)at.Y, (float)at.Z);
         }
 

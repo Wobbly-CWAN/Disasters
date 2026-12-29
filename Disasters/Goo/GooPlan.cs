@@ -198,10 +198,12 @@ namespace Disasters.Goo
                 for (int j = 0; j < burst.Blobs; j++)
                 {
                     bool deep = j == 0 && burst.Blobs >= 4;
+                    // The first opens the burst; the rest leave any time while the chimney surges, or they fly in a string.
+                    double after = j == 0 ? 0 : launch.Range(0, 0.6 + 0.25 * burst.Blobs);
                     _blobs.Add(new GooBlob
                     {
                         Index = _blobs.Count, Chimney = burst.Chimney, Burst = i, Deep = deep,
-                        Launch = burst.Time + j * launch.Range(0.08, 0.25),
+                        Launch = burst.Time + after,
                         Size = deep ? 4.5 : launch.Range(2.5, 3.2),
                     });
                 }
@@ -267,14 +269,13 @@ namespace Disasters.Goo
         internal static double StrayLeast = 25, StrayMost = 90;
 
         // More with every leader, from their own stream so that the leaders stay as they were: near ones that land so
-        // close that they melt into one sheet with it, on different sides of it, and one far from where the leader was aimed.
+        // close that they often melt into one sheet with it, any way round it, and one far from where the leader was aimed.
         private void Follow(Rng rng)
         {
             int leaders = _blobs.Count, nears = Nears;
             for (int i = 0; i < leaders; i++)
             {
                 var leader = _blobs[i];
-                double turn = rng.Range(0, 2 * Math.PI);
                 for (int k = 0; k <= nears; k++)
                 {
                     bool near = k < nears;
@@ -283,9 +284,9 @@ namespace Disasters.Goo
                     blob.Kind = near ? PoolRules.Near : PoolRules.Stray;
                     blob.Deep = false;
                     blob.Launch = leader.Launch + rng.Range(0.15, 0.4);
-                    blob.Size = rng.Range(2.0, 2.6);
-                    double d = near ? rng.Range(0.7, 1.1) * (PoolRules.Wide(leader.Size) + PoolRules.Wide(blob.Size)) : rng.Range(StrayLeast, StrayMost);
-                    double a = near ? turn + (k + rng.Range(-0.3, 0.3)) * 2 * Math.PI / nears : rng.Range(0, 2 * Math.PI);
+                    blob.Size = near ? rng.Range(1.4, 3.0) : rng.Range(2.0, 2.6);
+                    double d = near ? rng.Range(0.5, 1.6) * (PoolRules.Wide(leader.Size) + PoolRules.Wide(blob.Size)) : rng.Range(StrayLeast, StrayMost);
+                    double a = rng.Range(0, 2 * Math.PI);
                     blob.OffX = (near ? leader.OffX : 0) + d * Math.Cos(a);
                     blob.OffZ = (near ? leader.OffZ : 0) + d * Math.Sin(a);
                     _blobs.Add(blob);
@@ -335,18 +336,19 @@ namespace Disasters.Goo
         internal static double Bulge(double distance) => 40 + 0.13 * distance;
 
         /// <summary>A blob's place <paramref name="t"/> seconds into its flight: slow at both ends, fast in the middle, bowed
-        /// by the wind.</summary>
-        internal V3 At(V3 from, V3 to, double flight, double t)
+        /// by the wind. <paramref name="loft"/> and <paramref name="side"/> are the blob's own: how high it goes, and how far
+        /// it swings out to one side, as a share of the distance.</summary>
+        internal V3 At(V3 from, V3 to, double flight, double t, double loft = 1, double side = 0)
         {
             double p = Clamp01(t / flight);
             double x = to.X - from.X, z = to.Z - from.Z, far = Math.Sqrt(x * x + z * z);
             double mean = far / flight;
             double a = mean <= 30 ? 0 : Math.Min(0.85, 1 - 30 / mean);
             double u = p - a * Math.Sin(2 * Math.PI * p) / (2 * Math.PI);
-            double bow = Bow * WindStrength * far * 4 * u * (1 - u);
-            return new V3(from.X + x * u + WindX * bow,
-                          from.Y + (to.Y - from.Y) * u + 4 * Bulge(far) * u * (1 - u),
-                          from.Z + z * u + WindZ * bow);
+            double arch = 4 * u * (1 - u), bow = Bow * WindStrength * far * arch, swing = side * arch;
+            return new V3(from.X + x * u + WindX * bow - z * swing,
+                          from.Y + (to.Y - from.Y) * u + loft * Bulge(far) * arch,
+                          from.Z + z * u + WindZ * bow + x * swing);
         }
 
         internal static double DrawnSize(double size, double away, double least = 0.03) => Math.Max(size, least * away);

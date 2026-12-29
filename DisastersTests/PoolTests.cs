@@ -30,6 +30,7 @@ namespace DisastersTests
         private static void Followers(Action<string, bool, string> check)
         {
             int changed = 0, counts = 0, order = 0, late = 0, near = 0, stray = 0, group = 0;
+            int leadersAll = 0, bunched = 0, inside = 0, outside = 0, nearAll = 0;
             foreach (uint seed in new uint[] { 1, 77, 4242 })
                 foreach (GooSize size in new[] { GooSize.Small, GooSize.Normal, GooSize.Big })
                 {
@@ -52,17 +53,31 @@ namespace DisastersTests
                     {
                         var l = by[b.Leader];
                         if (b.Chimney != l.Chimney || b.Burst != l.Burst || b.Site != l.Site || b.Aim != l.Aim || b.Deep
-                            || b.Size < 2 || b.Size > 2.6 || b.Launch - l.Launch < 0.15 - 1e-9 || b.Launch - l.Launch > 0.4 + 1e-9) late++;
+                            || b.Size < (b.Kind == PoolRules.Near ? 1.4 : 2) || b.Size > (b.Kind == PoolRules.Near ? 3.0 : 2.6) || b.Launch - l.Launch < 0.15 - 1e-9 || b.Launch - l.Launch > 0.4 + 1e-9) late++;
                         if (b.Kind == PoolRules.Near)
                         {
                             double share = Math.Sqrt(Sq(b.OffX - l.OffX) + Sq(b.OffZ - l.OffZ)) / (PoolRules.Wide(l.Size) + PoolRules.Wide(b.Size));
-                            if (share < 0.7 - 1e-9 || share > 1.1 + 1e-9) near++;
+                            if (share < 0.5 - 1e-9 || share > 1.6 + 1e-9) near++;
+                            nearAll++;
+                            if (share < 0.8) inside++;
+                            if (share > 1.3) outside++;
                         }
                         else
                         {
                             double far = Math.Sqrt(Sq(b.OffX) + Sq(b.OffZ));
                             if (far < GooPlan.StrayLeast - 1e-9 || far > GooPlan.StrayMost + 1e-9) stray++;
                         }
+                    }
+                    foreach (var l in leaders)
+                    {
+                        var round = all.Where(b => b.Leader == l.Index && b.Kind == PoolRules.Near)
+                            .Select(b => Math.Atan2(b.OffZ - l.OffZ, b.OffX - l.OffX)).OrderBy(a => a).ToList();
+                        double gap = 2 * Math.PI;
+                        for (int i = 0; i < round.Count; i++)
+                            gap = Math.Min(gap, (i + 1 < round.Count ? round[i + 1] : round[0] + 2 * Math.PI) - round[i]);
+                        leadersAll++;
+                        // Under 0.4 of an even step: what even spacing with its sway never does.
+                        if (gap < 0.4 * 2 * Math.PI / round.Count) bunched++;
                     }
                     double sum = all.Sum(b => PoolRules.Weight(b.Kind, nears));
                     if (Math.Abs(sum - n) > 1e-9 || leaders.Any(l => Math.Abs(all.Where(b => b.Leader == l.Index).Sum(b => PoolRules.Weight(b.Kind, nears)) - 1) > 1e-9)
@@ -72,7 +87,10 @@ namespace DisastersTests
             check("N70 followers: 120, 210, 240: three near ones a leader, two in a big leak, and a stray", counts == 0, $"{counts} wrong");
             check("N70 followers: in order of launch, then index", order == 0, $"{order} wrong");
             check("N70 followers: as their leader, 0.15 to 0.4 s after it", late == 0, $"{late} wrong");
-            check("N70 followers: near ones land 0.7 to 1.1 of the two radii from their leader", near == 0, $"{near} wrong");
+            check("N70 followers: near ones land 0.5 to 1.6 of the two radii from their leader", near == 0, $"{near} wrong");
+            check("N70 followers: not evenly round their leader, some close in and some far out",
+                bunched > 0.25 * leadersAll && inside > 0.15 * nearAll && outside > 0.15 * nearAll,
+                $"{bunched} of {leadersAll} bunched, {inside} close and {outside} far of {nearAll}");
             check("N70 followers: strays 25 to 90 m from the aim", stray == 0, $"{stray} wrong");
             check("N71 weights: a group is one, a plan its leaders", group == 0, $"{group} wrong");
         }
@@ -92,10 +110,10 @@ namespace DisastersTests
                     double a = k * 2 * Math.PI / 64, rim = PoolRules.Rim(part, Math.Cos(a), Math.Sin(a));
                     least = Math.Min(least, rim);
                     most = Math.Max(most, rim);
-                    off = Math.Max(off, Math.Abs(rim - (1 + 0.10 * Math.Sin(2 * a + two) + 0.07 * Math.Sin(3 * a + three) + 0.05 * Math.Sin(5 * a + five))));
+                    off = Math.Max(off, Math.Abs(rim - (1 + 0.16 * Math.Sin(2 * a + two) + 0.11 * Math.Sin(3 * a + three) + 0.08 * Math.Sin(5 * a + five))));
                 }
             }
-            check("N72 pool rim: between 0.78 and 1.22, as the waves", least >= 0.78 && most <= 1.22 && off <= 1e-9, $"{least:F3} {most:F3} {off:G3}");
+            check("N72 pool rim: between 0.65 and 1.35, as the waves", least >= 0.65 && most <= 1.35 && off <= 1e-9, $"{least:F3} {most:F3} {off:G3}");
             bool falls = true;
             for (double d = -2; d < 2; d += 0.01) falls &= PoolRules.Soft(d + 0.01) <= PoolRules.Soft(d);
             check("N73 pool disc: a half at its rim, one 1.2 m inside, none 1.2 m outside, never rising",
