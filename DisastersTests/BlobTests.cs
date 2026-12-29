@@ -18,6 +18,64 @@ namespace DisastersTests
             Wipe(check);
             Holds(check);
             Joined(check);
+            Union(check);
+        }
+
+        // Light on the outline of a mass only: two bigs that overlap, a small inside a big, and the same pair across a border.
+        private static void Union(Action<string, bool, string> check)
+        {
+            var rules = new CoverRules(1, GooSize.Normal);
+            var points = new float[3 * BlobRules.MostVertices];
+            var normals = new float[3 * BlobRules.MostVertices];
+            var uv = new float[BlobRules.MostVertices];
+            var triangles = new int[BlobRules.MostIndices];
+            var said = "";
+            bool ok = true;
+            var a = new BlobRules.Piece { X = 14, Ny = 1, R = 4, Bits = 1 };
+            var b = new BlobRules.Piece { X = 17, Ny = 1, R = 4, Bits = 2 };
+            var inside = new BlobRules.Piece { X = 14.3f, Ny = 1, R = 1.5f, Bits = 3 };
+            foreach (bool coarse in new[] { false, true })
+            {
+                int each = coarse ? 17 : 37, rim = coarse ? BlobRules.CoarseSpokes : BlobRules.Spokes;
+                // Alone: dark edge, light next to it, dark from there in.
+                BlobRules.Emit(new[] { a }, 1, rules, 1, null, coarse, 0, 0, points, normals, uv, triangles, out int v, out _);
+                int lone = 0;
+                for (int i = 0; i < v; i++)
+                    if (Math.Abs(uv[i] - (i < rim ? 1 : i < 2 * rim ? (coarse ? 0.8 : 0.86) : BlobRules.BodyU)) > 1e-4) lone++;
+                // Two: what lies deep in the other is dark, what lies outside it keeps its light.
+                BlobRules.Emit(new[] { a, b }, 2, rules, 1, null, coarse, 0, 0, points, normals, uv, triangles, out v, out _);
+                int deep = 0, deepLight = 0, edge = 0, edgeDark = 0;
+                for (int i = 0; i < 2 * rim; i++)
+                {
+                    int at = i % each;
+                    var other = i < each ? b : a;
+                    double dx = points[3 * i] - other.X, dz = points[3 * i + 2] - other.Z, away = Math.Sqrt(dx * dx + dz * dz);
+                    if (i >= each || at >= 2 * rim) continue;
+                    if (away < 0.6 * 0.78 * other.R) { deep++; if (uv[i] > 0.3f) deepLight++; }
+                    else if (away > other.R) { edge++; if (uv[i] < 0.75f) edgeDark++; }
+                }
+                var together = (float[])uv.Clone();
+                // The small inside the big: no light at all.
+                BlobRules.Emit(new[] { a, inside }, 2, rules, 1, null, coarse, 0, 0, points, normals, uv, triangles, out v, out _);
+                int light = 0;
+                for (int i = each; i < v; i++)
+                    if (uv[i] > 0.3f) light++;
+                // The other one in the next tile: the same ramp as in one tile.
+                BlobRules.Beside(new[] { b }, 1, rules, 1, 0, 0);
+                BlobRules.Emit(new[] { a }, 1, rules, 1, null, coarse, 0, 0, points, normals, uv, triangles, out v, out _);
+                int across = 0;
+                for (int i = 0; i < v; i++)
+                    if (Math.Abs(uv[i] - together[i]) > 1e-4) across++;
+                // And only for that one mesh.
+                BlobRules.Emit(new[] { a }, 1, rules, 1, null, coarse, 0, 0, points, normals, uv, triangles, out v, out _);
+                int kept = 0;
+                for (int i = 0; i < v; i++)
+                    if (Math.Abs(uv[i] - together[i]) > 1e-4) kept++;
+                ok &= lone == 0 && deep >= 2 && deepLight == 0 && edge >= 4 && edgeDark == 0 && light == 0 && across == 0 && kept > 0;
+                said += $" {lone} lone wrong, {deepLight} of {deep} deep light, {edgeDark} of {edge} edge dark, {light} light inside, " +
+                        $"{across} differ across the border, {kept} without it;";
+            }
+            check("P10 light on the outline of the joined shape only", ok, said);
         }
 
         // The ramp of the first piece's rim points, with a second piece 3 m off on a plane so far above.
@@ -31,7 +89,7 @@ namespace DisastersTests
             var said = "";
             bool ok = true;
             foreach (bool coarse in new[] { false, true })
-                foreach (float above in new[] { 0f, 0.5f })
+                foreach (float above in new[] { 0f, 1f })
                 {
                     var two = new[]
                     {

@@ -171,19 +171,60 @@ namespace Disasters.Goo
         internal static double Height(in Piece p, byte[] left) =>
             SplatShape.Height(p.R) * (0.85 + 0.4 * Bit(p.Bits, 98)) * (p.Deep ? 1.5 : 1) * (0.6 + 0.4 * Left(left, p.Slot));
 
+        /// <summary>The ramp inside a mass: the darker green of a pool's middle.</summary>
+        internal const double BodyU = 0;
         // Rings from the rim inwards: how far out, how high, the ramp's u, the normal's parts along the plane's and outwards.
-        private static readonly double[] RingOut = { 1.0, 0.88, 0.62 }, RingUp = { 0, 0.5, 0.9 }, RingU = { 1.0, 0.86, 0.6 },
+        // Only the rim and the ring next to it are light.
+        private static readonly double[] RingOut = { 1.0, 0.88, 0.62 }, RingUp = { 0, 0.5, 0.9 }, RingU = { 1.0, 0.86, BodyU },
             RingN = { 0.35, 0.75, 0.96 }, RingSide = { 0.94, 0.66, 0.28 };
         private static readonly double[] CoarseOut = { 1.0, 0.75 }, CoarseUp = { 0, 0.8 }, CoarseU = { 1.0, 0.8 },
             CoarseN = { 0.35, 0.86 }, CoarseSide = { 0.94, 0.51 };
         private static readonly double[] Fine_ = Directions(Spokes), Coarse_ = Directions(CoarseSpokes);
         private static readonly double[] Lobe = new double[Spokes];
-        /// <summary>Two pieces are on one plane, and share a rim, at this dot of their normals and this far off it.</summary>
-        private const double OnePlane = 0.95, OnePlaneOff = 0.3;
-        // A tile's pieces as they are drawn: radius (0 when not there), the spokes' lengths, the plane's axes, the turn.
-        private static readonly double[] Drawn = new double[MostPieces], Lengths = new double[MostPieces * Spokes],
-            Axes = new double[MostPieces * 6], Turned = new double[MostPieces * 2];
-        private static readonly int[] Near = new int[MostPieces];
+        /// <summary>Two pieces lie on one another, and share an outline, at this dot of their normals and this far off the
+        /// other's plane.</summary>
+        private const double OnePlane = 0.7, OnePlaneOff = 0.6;
+        /// <summary>Pieces of the tiles round about that one mesh takes into account, at most.</summary>
+        private const int MostBeside = MostPieces * 5, MostHeld = MostPieces + MostBeside;
+        // A tile's pieces as they are drawn, then its neighbours': radius (0 when not there), the spokes' lengths, the plane's
+        // axes, the turn.
+        private static readonly double[] Drawn = new double[MostHeld], Lengths = new double[MostHeld * Spokes],
+            Axes = new double[MostHeld * 6], Turned = new double[MostHeld * 2];
+        private static readonly int[] Near = new int[MostHeld];
+        private static readonly Piece[] Others = new Piece[MostBeside];
+        private static readonly double[] OtherRadius = new double[MostBeside];
+        private static int _others;
+
+        /// <summary>The shown pieces of a tile beside the one whose corner is (<paramref name="ox"/>, <paramref name="oz"/>) that
+        /// may reach into its pieces: taken into account by the next <see cref="Emit"/>, and by no later one.</summary>
+        internal static void Beside(Piece[] pieces, int count, CoverRules rules, double level, double ox, double oz)
+        {
+            for (int i = 0; i < count && _others < MostBeside; i++)
+            {
+                ref readonly var p = ref pieces[i];
+                double scale = Shown(p, rules, level) ? Scale(p, level, null) : 0;
+                if (scale <= 0) continue;
+                // A tile's own pieces end this far past its sides at most.
+                double radius = p.R * scale, past = radius + Reaches + 1;
+                if (p.X < ox - past || p.X > ox + 16 + past || p.Z < oz - past || p.Z > oz + 16 + past) continue;
+                Others[_others] = p;
+                OtherRadius[_others++] = radius;
+            }
+        }
+
+        // The outline of a piece as drawn, for those who look whether they are inside it.
+        private static void Outline(int i, in Piece p, double radius, int n)
+        {
+            Drawn[i] = radius;
+            if (radius <= 0) return;
+            double turn = Turn(p.Bits);
+            Turned[2 * i] = Math.Cos(turn);
+            Turned[2 * i + 1] = Math.Sin(turn);
+            Basis(p.Nx, p.Ny, p.Nz, out Axes[6 * i], out Axes[6 * i + 1], out Axes[6 * i + 2], out Axes[6 * i + 3],
+                  out Axes[6 * i + 4], out Axes[6 * i + 5]);
+            for (int k = 0; k < n; k++) Lobe[k] = SpokeLeast + (1 - SpokeLeast) * Bit(p.Bits, k);
+            for (int k = 0; k < n; k++) Lengths[i * Spokes + k] = (Lobe[(k + n - 1) % n] + 2 * Lobe[k] + Lobe[(k + 1) % n]) / 4;
+        }
 
         private static double[] Directions(int n)
         {
@@ -210,16 +251,11 @@ namespace Disasters.Goo
             {
                 ref readonly var p = ref pieces[i];
                 double scale = Shown(p, rules, level) ? Scale(p, level, left) : 0;
-                Drawn[i] = scale > 0 ? p.R * scale : 0;
-                if (scale <= 0) continue;
-                double turn = Turn(p.Bits);
-                Turned[2 * i] = Math.Cos(turn);
-                Turned[2 * i + 1] = Math.Sin(turn);
-                Basis(p.Nx, p.Ny, p.Nz, out Axes[6 * i], out Axes[6 * i + 1], out Axes[6 * i + 2], out Axes[6 * i + 3],
-                      out Axes[6 * i + 4], out Axes[6 * i + 5]);
-                for (int k = 0; k < n; k++) Lobe[k] = SpokeLeast + (1 - SpokeLeast) * Bit(p.Bits, k);
-                for (int k = 0; k < n; k++) Lengths[i * Spokes + k] = (Lobe[(k + n - 1) % n] + 2 * Lobe[k] + Lobe[(k + 1) % n]) / 4;
+                Outline(i, p, scale > 0 ? p.R * scale : 0, n);
             }
+            int held = count + _others;
+            for (int i = 0; i < _others; i++) Outline(count + i, Others[i], OtherRadius[i], n);
+            _others = 0;
             for (int i = 0; i < count; i++)
             {
                 if (Drawn[i] <= 0) continue;
@@ -228,10 +264,10 @@ namespace Disasters.Goo
                 double ux = Axes[6 * i], uy = Axes[6 * i + 1], uz = Axes[6 * i + 2], vx = Axes[6 * i + 3], vy = Axes[6 * i + 4], vz = Axes[6 * i + 5];
                 // Who may hold one of its points.
                 int near = 0;
-                for (int j = 0; j < count; j++)
+                for (int j = 0; j < held; j++)
                 {
                     if (j == i || Drawn[j] <= 0) continue;
-                    ref readonly var q = ref pieces[j];
+                    ref readonly var q = ref (j < count ? ref pieces[j] : ref Others[j - count]);
                     double dx = q.X - p.X, dy = q.Y - p.Y, dz = q.Z - p.Z, reach = radius + Drawn[j] + OnePlaneOff;
                     if (dx * dx + dy * dy + dz * dz < reach * reach && p.Nx * q.Nx + p.Ny * q.Ny + p.Nz * q.Nz > OnePlane) Near[near++] = j;
                 }
@@ -244,14 +280,14 @@ namespace Disasters.Goo
                         double dc = directions[2 * k], ds = directions[2 * k + 1], c = dc * cos - ds * sin, s = dc * sin + ds * cos;
                         double wx = ux * c + vx * s, wy = uy * c + vy * s, wz = uz * c + vz * s;
                         double reach = radius * a * ringOut[ring], up = ring == 0 ? -Sunk - p.Lift : ringUp[ring] * high;
-                        double u = Joined(pieces, near, n, ringOut, ringU, p.X + wx * reach, p.Y + wy * reach, p.Z + wz * reach, ringU[ring]);
+                        double u = Joined(pieces, count, near, n, p.X + wx * reach, p.Y + wy * reach, p.Z + wz * reach, ringU[ring]);
                         Vertex(points, normals, uv, ref vertices, mx + wx * reach + p.Nx * up, my + wy * reach + p.Ny * up,
                                mz + wz * reach + p.Nz * up, p.Nx * ringN[ring] + wx * ringSide[ring],
                                p.Ny * ringN[ring] + wy * ringSide[ring], p.Nz * ringN[ring] + wz * ringSide[ring], u);
                     }
                 int middle = vertices;
                 Vertex(points, normals, uv, ref vertices, mx + p.Nx * high, my + p.Ny * high, mz + p.Nz * high, p.Nx, p.Ny, p.Nz,
-                       Joined(pieces, near, n, ringOut, ringU, p.X, p.Y, p.Z, MiddleU(p)));
+                       Joined(pieces, count, near, n, p.X, p.Y, p.Z, BodyU));
                 for (int ring = 0; ring < rings; ring++)
                     for (int k = 0; k < n; k++)
                     {
@@ -274,17 +310,15 @@ namespace Disasters.Goo
             }
         }
 
-        private static double MiddleU(in Piece p) => p.Deep ? 0.0 : 0.2;
-
-        // One rim a mass (plan-goo-12 2.3): the ramp at a point of a plane is the least of its own and of every piece on that
-        // plane that holds the point, so no rim shows inside another piece.
-        private static double Joined(Piece[] pieces, int near, int n, double[] ringOut, double[] ringU, double x, double y, double z,
-                                     double u)
+        // Light on the outline of a mass only: the ramp at a point is the least of its own and of every piece that lies there
+        // and holds the point, so it goes by the point's depth in all of them together. The others count by the finer rings
+        // however this tile is drawn: the coarse ones would stay half lit far inside.
+        private static double Joined(Piece[] pieces, int count, int near, int n, double x, double y, double z, double u)
         {
             for (int m = 0; m < near; m++)
             {
                 int j = Near[m];
-                ref readonly var q = ref pieces[j];
+                ref readonly var q = ref (j < count ? ref pieces[j] : ref Others[j - count]);
                 double dx = x - q.X, dy = y - q.Y, dz = z - q.Z;
                 if (Math.Abs(dx * q.Nx + dy * q.Ny + dz * q.Nz) > OnePlaneOff) continue;
                 double a = dx * Axes[6 * j] + dy * Axes[6 * j + 1] + dz * Axes[6 * j + 2];
@@ -301,9 +335,9 @@ namespace Disasters.Goo
                 double t = away / (Drawn[j] * length);
                 if (t >= 1) continue;
                 int ring = 1;
-                while (ring < ringOut.Length && t < ringOut[ring]) ring++;
-                double inner = ring < ringOut.Length ? ringOut[ring] : 0, at = ring < ringOut.Length ? ringU[ring] : MiddleU(q);
-                u = Math.Min(u, at + (ringU[ring - 1] - at) * (t - inner) / (ringOut[ring - 1] - inner));
+                while (ring < RingOut.Length && t < RingOut[ring]) ring++;
+                double inner = ring < RingOut.Length ? RingOut[ring] : 0, at = ring < RingOut.Length ? RingU[ring] : BodyU;
+                u = Math.Min(u, at + (RingU[ring - 1] - at) * (t - inner) / (RingOut[ring - 1] - inner));
             }
             return u;
         }

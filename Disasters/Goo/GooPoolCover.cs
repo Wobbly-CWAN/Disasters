@@ -98,6 +98,8 @@ namespace Disasters.Goo
                 float away = Away(t);
                 bool coarse = away > GooCover.FineWithin + (t.Coarsely ? 0 : 4);
                 if (step == t.Step && coarse == t.Coarsely) continue;
+                // Its pieces' size changes: so does the outline its neighbours see.
+                if (step != t.Step && t.Surveyed) Redraw(t);
                 t.Step = step;
                 t.Coarsely = coarse;
                 t.CoverDirty = true;
@@ -199,6 +201,19 @@ namespace Disasters.Goo
             for (int i = 0; i < t.PieceCount; i++) sum += t.Pieces[i].Y;
             if (t.PieceCount > 0) t.Mid = sum / t.PieceCount;
             t.Surveyed = t.CoverDirty = true;
+            Redraw(t);
+        }
+
+        // The tiles round one whose pieces came, went or changed size: their light outline may run through it.
+        private static void Redraw(Tile t)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    var beside = Find(t.Tx + dx, t.Tz + dz);
+                    if (beside != null && beside.Cover && beside.Surveyed) beside.CoverDirty = true;
+                }
         }
 
         private static bool Wanted(CoverRules rules, double x, double z, out double far, out double noise)
@@ -462,6 +477,14 @@ namespace Disasters.Goo
         {
             long began = Stopwatch.GetTimestamp();
             double ox = t.Tx * 16.0, oz = t.Tz * 16.0;
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    var beside = Find(t.Tx + dx, t.Tz + dz);
+                    if (beside != null && beside.Cover && beside.Surveyed)
+                        BlobRules.Beside(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), ox, oz);
+                }
             BlobRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Coarsely, ox, oz, CoverPoints, CoverNormals,
                            CoverUv, CoverTriangles, out int vertices, out int indices);
             if (vertices == 0)
@@ -500,6 +523,7 @@ namespace Disasters.Goo
         {
             var t = Slots[slot];
             if (_surveying == t) _surveying = null;
+            if (t.Surveyed) Redraw(t);
             t.Cover = t.Surveyed = t.CoverDirty = false;
             t.PieceCount = 0;
             if (t.CoverMesh) t.CoverMesh.Clear();
