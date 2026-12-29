@@ -271,7 +271,7 @@ namespace Disasters.Goo
                 Puff(truck);
                 if (!truck.Plant)
                 {
-                    GooMops.LayAt(truck.Post + truck.Side * 2.5f, truck.Turn * Vector3.forward, (int)TruckRules.TruckMops);
+                    GooMops.LayAt(truck.Post + truck.Side * 3.8f, truck.Turn * Vector3.forward, (int)TruckRules.TruckMops);
                     if (!_headline)
                     {
                         _headline = true;

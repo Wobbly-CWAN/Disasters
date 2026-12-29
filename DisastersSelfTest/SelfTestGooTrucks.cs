@@ -441,6 +441,8 @@ namespace DisastersSelfTest
             yield return Teleport(GooMuseum);
             GooPlace(GooMuseum + Vector3.up * 1.2f, 0f);
             yield return Until(() => GooTrucks.Count == 0 && GooCrew.Count == 0 && GooMops.Count == 0, 8f);
+            // What was destroyed goes at the end of the frame.
+            yield return Wait(1f);
             int objects = Object.FindObjectsOfType<GameObject>().Count(o => o.name == "Disasters goo sign" || o.name == "Disasters goo worker");
             Gt("T6", GooTrucks.Count == 0 && GooCrew.Count == 0 && GooMops.Count == 0 && objects == 0,
                $"{GooTrucks.Count} trucks, {GooCrew.Count} workers, {GooMops.Count} mops, {objects} plates and worker objects");
