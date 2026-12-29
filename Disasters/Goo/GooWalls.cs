@@ -14,7 +14,7 @@ namespace Disasters.Goo
         internal static int Probes = 6;
 
         internal static int Probed, BoxNo, Moving, Indoors, Ambient, Buried, FacesDropped, Panels, MostSeen, NoPanel, Evicted;
-        internal static int Found, Rays, Emits, Drips, Feet;
+        internal static int Found, Rays, Emits, Drips, DripsHidden, Feet, Full;
         /// <summary>Curtains hanging now (plan-goo-14 4.2).</summary>
         internal static int Curtains;
         internal static double SurveyWorst, MsSum, MsWorst;
@@ -25,7 +25,7 @@ namespace Disasters.Goo
         internal static void Reset()
         {
             Probed = BoxNo = Moving = Indoors = Ambient = Buried = FacesDropped = Panels = MostSeen = NoPanel = Evicted = 0;
-            Found = Rays = Emits = Drips = Feet = Curtains = 0;
+            Found = Rays = Emits = Drips = DripsHidden = Feet = Full = Curtains = 0;
             SurveyWorst = MsSum = MsWorst = 0;
             Array.Clear(Pieces, 0, Pieces.Length);
             Array.Clear(Layers, 0, Layers.Length);
@@ -41,7 +41,7 @@ namespace Disasters.Goo
                    FormattableString.Invariant($"faces opened {Found}, refused: moving {Moving}, indoors {Indoors}, ambient {Ambient}, third face {FacesDropped}, buried pieces {Buried}; ") +
                    FormattableString.Invariant($"panels {Panels} now ({withPieces} with pieces), most {MostSeen}, no panel {NoPanel}, evicted {Evicted}; ") +
                    FormattableString.Invariant($"pieces placed {Pieces[BlobRules.Small]} small, {Pieces[BlobRules.Dab]} dabs, {pieces} held now, {vertices} vertices now; ") +
-                   FormattableString.Invariant($"{Drips} drips, {Feet} feet, {Curtains} curtains now; ") +
+                   FormattableString.Invariant($"{Drips} drips ({DripsHidden} not laid, inside a blob), {Feet} feet, {Curtains} curtains now, {Full} pieces found no room; ") +
                    FormattableString.Invariant($"{Rays} rays, worst panel survey {SurveyWorst:F2} ms; {Emits} wall emits, mean {(Emits > 0 ? MsSum / Emits : 0):F2} ms, worst {MsWorst:F2} ms");
         }
     }

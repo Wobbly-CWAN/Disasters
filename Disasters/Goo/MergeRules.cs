@@ -61,7 +61,7 @@ namespace Disasters.Goo
         private static readonly double[] Radius = new double[MostHeld], High = new double[MostHeld], Long = new double[MostHeld],
             WayC = new double[MostHeld], WayS = new double[MostHeld];
         // One tile's shown pieces before they are combined, and their groups.
-        private const int MostStaged = BlobRules.MostPieces;
+        private const int MostStaged = WallRules.MostPieces;
         private static readonly int[] Staged = new int[MostStaged], StagedGroup = new int[MostStaged], GroupBucket = new int[MostStaged],
             GroupSeed = new int[MostStaged], GroupCount = new int[MostStaged];
         private static readonly double[] StagedR = new double[MostStaged], StagedHigh = new double[MostStaged];
