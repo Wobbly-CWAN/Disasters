@@ -1,6 +1,7 @@
 // Fair play (Mode = round, part "fairplay"): with the Cheats Menu's "No knockouts" (stood in for by the same patch) a
 // tornado takes the player on foot, swimming, in a car and in a plane; and no drive for a car or plane in the water, while a
-// boat and a sea plane go as ever. The rules are B880 to B895.
+// boat and a sea plane go as ever. A helicopter keeps its rotor in the shallows and loses it only when sunk. The rules are
+// B880 to B899.
 using System;
 using System.Collections;
 using Disasters;
@@ -15,6 +16,8 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
+        private const string BigHelicopter = "Vehicle_HelicopterBig";
+
         private static void Gas(PlayerVehicleRoadInput __instance)
         {
             var input = __instance.GetLatestInput();
@@ -50,6 +53,9 @@ namespace DisastersSelfTest
                 yield return FairDry();
                 yield return FairOff();
                 yield return Guard("fairplay a boat in water", FairCraftInWater("FW5 motorboat", MotorBoat, false), 90f);
+                yield return FairDry();
+                yield return FairOff();
+                yield return Guard("fairplay a helicopter in water", FairHelicopterInWater(), 120f);
                 yield return FairDry();
                 yield return FairOff();
                 Check("fairplay no exception from the mod", _exceptions.Count == 0, _exceptions.Count > 0 ? _exceptions[0] : $"{_allExceptions} others");
@@ -220,8 +226,8 @@ namespace DisastersSelfTest
                   $"after {on.Seconds:F1} s, throttle {input.GetLatestInput().acceleration:F1}, health {health} -> {Health(car)}");
         }
 
-        // Spawned where the player stands, the sea then raised over it.
-        private IEnumerator FairCraftInWater(string row, string id, bool stalls)
+        // Spawned where the player stands, the player seated in it: then it is _driven.
+        private IEnumerator FairAboard(string row, string id)
         {
             var spot = Vector3.zero;
             yield return OpenSpot(at => spot = at);
@@ -238,12 +244,50 @@ namespace DisastersSelfTest
             Check($"{row}: the player sits in it", seated.Ok);
             if (!seated.Ok) yield break;
             _driven = craft;
+        }
+
+        // The sea raised over it.
+        private IEnumerator FairCraftInWater(string row, string id, bool stalls)
+        {
+            yield return FairAboard(row, id);
+            if (!_driven) yield break;
+            var craft = _driven;
             if (!Wet.HighWater.Begin(at => ModSea.Depth(at.x, at.z) > 0.05, out var why)) { Check($"{row}: the water rises", false, why); yield break; }
             yield return new WaitForFixedUpdate();
             Wet.HighWater.Level(Floor(craft.transform.position).y + 4);
             yield return Wait(4f);
             Check(stalls ? $"{row}: no drive in the water" : $"{row}: drives as ever", craft && Wet.Stalled.Has(craft) == stalls,
                   $"stalled {Wet.Stalled.Has(craft)}");
+        }
+
+        // The shallows, sunk, and dry again, with the pilot in it all along.
+        private IEnumerator FairHelicopterInWater()
+        {
+            yield return FairAboard("FW6 helicopter", BigHelicopter);
+            if (!_driven) yield break;
+            var craft = _driven;
+            var heli = craft.GetComponent<PlayerHelicopterMovement>();
+            float Rotor() => heli ? heli.GetCurrentPropellerSpeed() : -1f;
+            if (!Wet.HighWater.Begin(at => ModSea.Depth(at.x, at.z) > 0.05, out var why)) { Check("FW6 the water rises", false, why); yield break; }
+            yield return new WaitForFixedUpdate();
+            var ground = Floor(craft.transform.position).y;
+            Wet.HighWater.Level(ground + 0.5f);
+            yield return Wait(6f);
+            Check("FW6 in the shallows the rotor turns", craft && !Wet.Stalled.Has(craft) && Rotor() >= 1400f,
+                  $"stalled {Wet.Stalled.Has(craft)}, rotor {Rotor():F0}");
+            Wet.HighWater.Level(ground + 6f);
+            var off = new Outcome();
+            yield return Until(() => Wet.Stalled.Has(craft), 2f, off);
+            yield return Wait(0.5f);
+            Check("FW7 sunk: the rotor stops", off.Ok && Wet.Stalled.Has(craft) && Rotor() >= 0f && Rotor() < 50f,
+                  $"after {off.Seconds:F1} s, stalled {Wet.Stalled.Has(craft)}, rotor {Rotor():F0}");
+            Wet.HighWater.Level(ground - 2f);
+            var on = new Outcome();
+            yield return Until(() => craft && !Wet.Stalled.Has(craft), 10f, on);
+            var turns = new Outcome();
+            yield return Until(() => Rotor() >= 1400f, 6f, turns);
+            Check("FW8 dry again: the rotor turns", on.Ok && turns.Ok,
+                  $"dry after {on.Seconds:F1} s, turning after {turns.Seconds:F1} s more, rotor {Rotor():F0}");
         }
     }
 }
