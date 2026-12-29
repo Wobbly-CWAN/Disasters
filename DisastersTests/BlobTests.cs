@@ -350,7 +350,7 @@ namespace DisastersTests
                 if (redraw) redraws++;
             }
             check("P7 a wipe empties the small piece under it and leaves the one further off",
-                  left[0] == 0 && left[4] == 255 && redraws == 4, $"{left[0]} and {left[4]} left, {redraws} redraws");
+                  left[0] == 0 && left[4] == 255 && redraws == 8, $"{left[0]} and {left[4]} left, {redraws} redraws");
         }
 
         private static void Holds(Action<string, bool, string> check)

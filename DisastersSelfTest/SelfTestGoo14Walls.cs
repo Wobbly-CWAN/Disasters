@@ -1,5 +1,6 @@
 // Part "goo14walls": the cover on walls (scratch/disasters/nuclear/plan-goo-14-walls.md 7), one Normal leak, about 8 minutes.
-// Pictures goo9cover-walls-1-street, -2-corner, -3-roofedge, -4-bank-slant, -5-far. "DATA goo14walls" lines carry
+// Pictures goo9cover-walls-1-street, -2-corner, -3-roofedge, -4-bank-slant, -5-far, then SelfTestGoo14Mop.cs's
+// -6-mop-before/-after and -7-hose-before/-after. "DATA goo14walls" lines carry
 // GooWalls.Report() (with the probes' hits by layer), the street's nearest panel and which way the wall sheets face.
 #if !NET6_0_OR_GREATER
 using System.Collections;
@@ -77,6 +78,10 @@ namespace DisastersSelfTest
                     var mid = from + one.Normal * (facing.distance * 0.5f);
                     var side = Vector3.Cross(one.Normal, Vector3.up);
                     float ahead = Goo14Free(mid, side), behind = Goo14Free(mid, -side);
+                    // Not from under an arcade's roof: the camera and what it stands on are under open sky.
+                    var stand = OnGround(mid);
+                    var back = ahead >= behind ? side : -side;
+                    if (!Goo14Sky(stand + Vector3.up * 1.9f) || !Goo14Sky(OnGround(stand - back * 6f) + Vector3.up * 1.9f)) continue;
                     float score = Mathf.Min(40f, Mathf.Max(ahead, behind)) + one.Pieces;
                     if (score <= best) continue;
                     best = score;
@@ -90,19 +95,19 @@ namespace DisastersSelfTest
 
                 // Where the chosen wall ends.
                 Goo14Corner(wall.At, wall.Normal, out var corner, out var out_);
-                var cornerEye = corner + (wall.Normal + out_).normalized * 12f;
-                cornerEye.y = OnGround(cornerEye).y + 2.5f;
-                if (cornerEye.y > corner.y + 6f) cornerEye.y = corner.y + 1f;
-                cornerEye = GooEye(cornerEye, null, corner + (wall.Normal + out_) * 0.6f);
-                Info($"DATA goo14walls corner at {corner}, eye {cornerEye}");
-                yield return Goo14Picture("2-corner", cornerEye, cornerEye, corner);
-
-                if (Goo14RoofEdge(out var edge, out var edgeEye))
+                if (Goo14CornerEye(corner, wall.Normal, out_, out var cornerEye))
                 {
-                    Info($"DATA goo14walls roof edge at {edge}, eye {edgeEye}");
-                    yield return Goo14Picture("3-roofedge", edgeEye, edgeEye, edge + Vector3.down * 1.5f);
+                    Info($"DATA goo14walls corner at {corner}, eye {cornerEye}");
+                    yield return Goo14Picture("2-corner", cornerEye, cornerEye, corner);
                 }
-                else Info("DATA goo14walls picture 3-roofedge skipped: no covered roof edge with open ground under it was met");
+                else Info("DATA goo14walls picture 2-corner skipped: no eye under open sky sees the corner");
+
+                if (Goo14RoofEdge(out var edge, out var edgeEye, out var angle))
+                {
+                    Info($"DATA goo14walls roof edge at {edge}, eye {edgeEye}, {angle:F0} degrees up, {GooWalls.Curtains} curtains");
+                    yield return Goo14Picture("3-roofedge", edgeEye, edgeEye, edge + Vector3.down * 1f);
+                }
+                else Info($"DATA goo14walls picture 3-roofedge skipped: no curtain with open ground in front of it ({GooWalls.Curtains} curtains)");
 
                 var away = Goo23Flat(City - Goo9Plant).normalized;
                 yield return Goo14Picture("4-bank-slant", centre, City - away * 120f + Vector3.up * 90f, City);
@@ -121,6 +126,8 @@ namespace DisastersSelfTest
                 Info($"DATA goo14walls {GooSlow.Report()}");
                 Info($"DATA goo14walls {GooCover.Report()}");
                 Info($"DATA goo14walls {GooWalls.Report()}");
+
+                yield return Goo14MopAndHose(centre);
 
                 Engine.StopAll();
                 var cleared = new Outcome();
@@ -198,22 +205,45 @@ namespace DisastersSelfTest
             }
         }
 
-        // A spot of open ground 12 m out from a covered roof's edge and well under it, with the edge in sight.
-        private static bool Goo14RoofEdge(out Vector3 edge, out Vector3 eye)
+        private static bool Goo14Sky(Vector3 from) =>
+            !Physics.Raycast(from, Vector3.up, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore);
+
+        // About 12 m out from the corner, under open sky, with the corner in sight.
+        private static bool Goo14CornerEye(Vector3 corner, Vector3 normal, Vector3 out_, out Vector3 eye)
         {
-            edge = GooCover.Kept[GooCover.Roof];
-            eye = default;
-            if (!GooCover.Has[GooCover.Roof]) return false;
-            foreach (float away in new[] { 12f, 18f, 8f })
-                for (int turn = 0; turn < 360; turn += 30)
+            foreach (float away in new[] { 12f, 9f, 16f })
+                foreach (float turn in new[] { 1f, 0.5f, 2f })
                 {
-                    var way = Quaternion.Euler(0f, turn, 0f) * Vector3.forward;
-                    if (!Physics.Raycast(edge + way * away + Vector3.up, Vector3.down, out var under, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
-                        || edge.y - under.point.y < 3f) continue;
-                    eye = under.point + Vector3.up * 1.9f;
-                    if (!Physics.Linecast(eye, edge + way * 0.8f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) return true;
+                    eye = corner + (normal + out_ * turn).normalized * away;
+                    eye.y = OnGround(eye).y + 2.5f;
+                    if (eye.y > corner.y + 6f) eye.y = corner.y + 1f;
+                    if (Goo14Sky(eye) && !Physics.Linecast(eye, corner + (normal + out_) * 0.6f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                        return true;
                 }
+            eye = default;
             return false;
+        }
+
+        // A curtain near the city seen from the street about 12 m out, looking up at about 35 degrees; the camera under open sky.
+        private static bool Goo14RoofEdge(out Vector3 edge, out Vector3 eye, out float angle)
+        {
+            edge = eye = default;
+            angle = 0f;
+            float best = float.MaxValue;
+            foreach (var one in GooPool.CurtainPlaces(City, 180f))
+            {
+                var out_ = one.Top + one.Normal * 12f;
+                if (!Physics.Raycast(out_ + Vector3.up, Vector3.down, out var under, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
+                var from = under.point + Vector3.up * 1.9f;
+                float up = Mathf.Atan2(one.Top.y - from.y, 12f) * Mathf.Rad2Deg, score = Mathf.Abs(up - 35f);
+                if (score >= best || up < 15f || up > 55f || !Goo14Sky(from)) continue;
+                if (Physics.Linecast(from, one.Top + one.Normal * 0.6f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
+                best = score;
+                edge = one.Top;
+                eye = from;
+                angle = up;
+            }
+            return eye != default;
         }
     }
 }

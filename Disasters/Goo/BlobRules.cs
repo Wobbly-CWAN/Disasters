@@ -154,8 +154,14 @@ namespace Disasters.Goo
             return worst <= tolerance;
         }
 
-        // The mopped byte in quarters: 0 to 1.
-        private static double Left(byte[] left, int slot) => left == null ? 1 : (left[slot] + 63) / 64 / 4.0;
+        // The mopped byte in eighths: 0 to 1.
+        private static double Left(byte[] left, int slot) => left == null ? 1 : (left[slot] + 31) / 32 / 8.0;
+
+        /// <summary>A tile's or a panel's mopped bytes, nothing wiped yet.</summary>
+        internal static void Full(byte[] left)
+        {
+            for (int i = 0; i < left.Length; i++) left[i] = 255;
+        }
 
         /// <summary>The piece is there at this level: the sheet's rule, at the piece's middle.</summary>
         internal static bool Shown(in Piece p, CoverRules rules, double level) => level > 0 && rules.Share(p.Far) * level > p.Noise;
@@ -164,12 +170,13 @@ namespace Disasters.Goo
         internal static double Scale(in Piece p, double level, byte[] left)
         {
             double m = Left(left, p.Slot);
-            return m <= 0 ? 0 : (0.55 + 0.45 * level) * (0.5 + 0.5 * m);
+            // Mopped or hosed it shrinks and, flatter still (Height), goes into the ground.
+            return m <= 0 ? 0 : (0.55 + 0.45 * level) * (0.35 + 0.65 * m);
         }
 
         /// <summary>A piece's thickness as drawn.</summary>
         internal static double Height(in Piece p, byte[] left) =>
-            SplatShape.Height(p.R) * (0.85 + 0.4 * Bit(p.Bits, 98)) * (p.Deep ? 1.5 : 1) * (0.6 + 0.4 * Left(left, p.Slot));
+            SplatShape.Height(p.R) * (0.85 + 0.4 * Bit(p.Bits, 98)) * (p.Deep ? 1.5 : 1) * (0.1 + 0.9 * Left(left, p.Slot));
 
         /// <summary>The ramp inside a mass: the darker green of a pool's middle.</summary>
         internal const double BodyU = 0;
@@ -375,8 +382,8 @@ namespace Disasters.Goo
             return dx * dx + dy * dy + dz * dz - off * off <= within * within;
         }
 
-        /// <summary>A wipe (session 2): every piece whose middle is within R + radius of the place, in the plane, and 1 m off
-        /// it loses part of its byte. <paramref name="redraw"/> when one passed a multiple of 64.</summary>
+        /// <summary>A wipe: every piece whose middle is within R + radius of the place, in the plane, and 1 m off
+        /// it loses part of its byte. <paramref name="redraw"/> when one passed a multiple of 32.</summary>
         internal static bool Take(Piece[] pieces, int count, byte[] left, double x, double y, double z, double radius, int amount,
                                   out bool redraw)
         {
@@ -391,7 +398,7 @@ namespace Disasters.Goo
                 int now = Math.Max(0, was - (int)Math.Max(1, amount * Math.Min(1, radius * radius / (p.R * p.R))));
                 left[p.Slot] = (byte)now;
                 took = true;
-                if ((was + 63) / 64 != (now + 63) / 64) redraw = true;
+                if ((was + 31) / 32 != (now + 31) / 32) redraw = true;
             }
             return took;
         }

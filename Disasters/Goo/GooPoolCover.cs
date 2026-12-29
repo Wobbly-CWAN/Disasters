@@ -194,6 +194,8 @@ namespace Disasters.Goo
                 t.CoverDirty = false;
                 if (t.Pieces == null) t.Pieces = new BlobRules.Piece[BlobRules.MostPieces];
                 if (t.Ends == null) t.Ends = new byte[BlobRules.Sites * 5];
+                if (t.Left == null) t.Left = new byte[BlobRules.MostPieces];
+                BlobRules.Full(t.Left);
                 // A tile with no puddle has no pool to rebuild.
                 if (t.Count == 0 && !t.Object) t.Dirty = false;
                 t.Far = far;
@@ -278,6 +280,7 @@ namespace Disasters.Goo
                 t.Ends[end] = (byte)Fail.NotWanted;
                 return;
             }
+            _eave = Vector3.zero;
             Fail big = Fail.NoHit;
             var bigHit = default(RaycastHit);
             if (Cast(new Vector3((float)x, Sky, (float)z), Vector3.down, Down, out var hit))
@@ -304,14 +307,17 @@ namespace Disasters.Goo
                     t.Ends[end + 1 + quarter] = (byte)Fail.NoHit;
                     continue;
                 }
+                int held = t.PieceCount;
                 if (Look(t, rules, hit, BlobRules.Small, site * 4 + quarter, (float)r, bits, far, noise) == Fail.None)
                 {
+                    EaveOf(t, held);
                     smalls++;
                     t.Ends[end + 1 + quarter] = SmallKept;
                     continue;
                 }
                 BlobRules.Place(seed, t.Tx, t.Tz, site, BlobRules.Dab, quarter, out _, out _, out r, out bits);
                 var dab = Look(t, rules, hit, BlobRules.Dab, site * 4 + quarter, (float)r, bits, far, noise);
+                if (dab == Fail.None) EaveOf(t, held);
                 t.Ends[end + 1 + quarter] = dab == Fail.None ? DabKept : (byte)dab;
             }
             if (big == Fail.OffPlane && smalls >= 2) GooCover.Keep(GooCover.Kerb, bigHit.point);
@@ -400,19 +406,27 @@ namespace Disasters.Goo
                 GooCover.Nudges++;
                 var n = hit.normal;
                 var from = hit.point + n * RimUp + _away.normalized * (0.5f * r);
+                var outward = -_away;
+                int held = t.PieceCount;
+                bool roof = failed == Fail.RimMiss && OnBuilding(hit);
                 if (Cast(from, -n, RimLong, out var beside) && TryAt(t, rules, beside, kind, slot, r, bits, far, noise) == Fail.None)
                 {
                     GooCover.NudgesKept++;
+                    if (roof && t.PieceCount > held) Edge(t.Pieces[held], outward);
                     return Fail.None;
                 }
             }
             // Steep too: a tree's crown or a rock's side, with ground under it.
             if (failed != Fail.RimMiss && failed != Fail.OffPlane && failed != Fail.Steep) return failed;
-            if (_building == 0) _building = 1 << LayerMask.NameToLayer("Building");
             var point = hit.point;
-            if ((1 << hit.collider.gameObject.layer & _building) != 0)
+            if (OnBuilding(hit))
             {
-                if (kind == BlobRules.Big && failed == Fail.RimMiss) GooCover.Keep(GooCover.Roof, point);
+                if (kind == BlobRules.Big && failed == Fail.RimMiss)
+                {
+                    GooCover.Keep(GooCover.Roof, point);
+                    // For the site's smalls and dabs, should the big not come to lie.
+                    _eave = -_away;
+                }
                 return failed;
             }
             GooCover.Second++;
@@ -421,6 +435,22 @@ namespace Disasters.Goo
             GooCover.SecondKept++;
             GooCover.Keep(GooCover.Thin, below.point);
             return Fail.None;
+        }
+
+        private static Vector3 _eave;
+
+        private static bool OnBuilding(in RaycastHit hit)
+        {
+            if (_building == 0) _building = 1 << LayerMask.NameToLayer("Building");
+            return (1 << hit.collider.gameObject.layer & _building) != 0;
+        }
+
+        // A small or dab kept at a site whose big hung over a roof's edge: that edge gets its curtain, once a site.
+        private static void EaveOf(Tile t, int held)
+        {
+            if (_eave == Vector3.zero || t.PieceCount <= held) return;
+            Edge(t.Pieces[held], _eave);
+            _eave = Vector3.zero;
         }
 
         private static void Count(Fail failed)
@@ -525,7 +555,7 @@ namespace Disasters.Goo
             if (merge)
             {
                 MergeRules.Start(GooCover.Combine ? t.Detail : Math.Min(t.Detail, MergeRules.Middle), GooCover.Combine, ox, oz);
-                MergeRules.Add(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, ox, oz, t.Landed);
+                MergeRules.Add(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), t.Left, ox, oz, t.Landed);
             }
             for (int dx = -1; dx <= 1; dx++)
                 for (int dz = -1; dz <= 1; dz++)
@@ -533,13 +563,13 @@ namespace Disasters.Goo
                     if (dx == 0 && dz == 0) continue;
                     var beside = Find(t.Tx + dx, t.Tz + dz);
                     if (beside == null || !beside.Cover || !beside.Surveyed) continue;
-                    if (merge) MergeRules.Add(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), null, beside.Tx * 16.0, beside.Tz * 16.0, beside.Landed);
+                    if (merge) MergeRules.Add(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), beside.Left, beside.Tx * 16.0, beside.Tz * 16.0, beside.Landed);
                     else BlobRules.Beside(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), ox, oz, beside.Landed);
                 }
             int vertices, indices;
             if (merge) MergeRules.Cut(CoverPoints, CoverNormals, CoverUv, CoverTriangles, out vertices, out indices);
             else
-                BlobRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Detail > MergeRules.Fine, ox, oz, CoverPoints, CoverNormals,
+                BlobRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), t.Left, t.Detail > MergeRules.Fine, ox, oz, CoverPoints, CoverNormals,
                                CoverUv, CoverTriangles, out vertices, out indices, t.Landed);
             if (vertices == 0)
             {
@@ -679,7 +709,7 @@ namespace Disasters.Goo
                     {
                         ref readonly var p = ref t.Pieces[i];
                         if (!LandRules.Has(t.Landed, LandRules.SiteOf(p)) || deep && !p.Deep || !BlobRules.Shown(p, rules, level)) continue;
-                        double scale = BlobRules.Scale(p, level, null);
+                        double scale = BlobRules.Scale(p, level, t.Left);
                         if (scale > 0 && BlobRules.Holds(p, at.x, at.y, at.z, scale)) return true;
                     }
                 }

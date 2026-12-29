@@ -1,0 +1,947 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using ModdingToolkit;
+using UnityEngine;
+
+namespace Disasters.Goo
+{
+    /// <summary>Crews already at work wherever goo lies (plan-goo-16): sites made where no camera can see them, a parked
+    /// engine with a hose laid out, workers mopping, or both, gone when everyone is far. They wipe the cover for the look only:
+    /// the bar never hears of them. The host's. Nothing here may end a leak.</summary>
+    internal static class GooSites
+    {
+        /// <summary>A site.</summary>
+        internal sealed class Camp
+        {
+            internal SiteRules.Site Def;
+            internal int Kind, Workers;
+            internal Vector3 Point;
+            internal readonly List<GooCrew.Patch> Patches = new List<GooCrew.Patch>();
+            internal GooTrucks.Made Truck;
+            internal bool Finished, AskedAgain, Gone;
+            /// <summary>The laid hose: where it is stowed in the engine's frame, where its nozzle is, which way it points.</summary>
+            internal FireTruckHose Hose;
+            internal Vector3 Home, Nozzle;
+            internal float Aim, NextAim, RelayAt, NextWipe;
+            internal GooCrew.Patch AimAt;
+            internal bool Laid, HoseBroken;
+        }
+
+        private enum Step { Patches, Spot, Spawn, Coming, Workers }
+
+        private sealed class Cleaned
+        {
+            internal bool Finished;
+            internal float RetryAt;
+            internal readonly List<(Vector3 At, float R)> Places = new List<(Vector3, float)>();
+        }
+
+        /// <summary>Metres the water lands ahead of its nozzle, and the nozzle goes at most from where it is stowed.</summary>
+        private const float Ahead = 2.5f, HoseOut = 8f, AimRate = 40f, NozzleRate = 2f;
+
+        /// <summary>A stowed hose's last drops are still a crew's for this long (they live 3 s).</summary>
+        private const float Drops = 4f;
+
+        internal static readonly List<Camp> Standing = new List<Camp>();
+        private static readonly (FireTruckHose Hose, float Until)[] Stowed = new (FireTruckHose, float)[8];
+        private static int _stowed;
+        private static readonly Dictionary<long, Cleaned> Cells = new Dictionary<long, Cleaned>();
+        private static readonly Dictionary<long, (bool Has, SiteRules.Site Site)> Known = new Dictionary<long, (bool, SiteRules.Site)>();
+        private static readonly List<List<SiteRules.Candidate>> Seen = new List<List<SiteRules.Candidate>>();
+        private static readonly List<List<SiteRules.Candidate>> PerCamera = new List<List<SiteRules.Candidate>>();
+        private static readonly List<SiteRules.Site> Picks = new List<SiteRules.Site>();
+        private static readonly List<(Vector3 At, float R)> Pieces = new List<(Vector3, float)>();
+        private static readonly List<Vector3> Eyes = new List<Vector3>();
+        private static readonly Func<Vector3, bool> Allowed = SiteAllowed;
+
+        private static CoverRules _rules;
+        private static Camp _placing;
+        private static Step _step;
+        private static RoadSpot.Search _search;
+        private static Vector3 _spot;
+        private static Quaternion _turn;
+        private static float _stepSince, _nextStep, _nextMake, _nextGo, _nextSeek, _nextSound, _nextFlash, _window;
+        private static int _tried, _made, _drawn, _wiper, _ground;
+        private static bool _broken, _phase, _saidLights, _spawning;
+
+        // For the log and the self-test.
+        internal static int Made, MadeInView, Wipes, Redraws;
+        internal static double WorstMs, WorstSpawnMs;
+
+        internal static void Tick()
+        {
+            if (_broken || !Net.IsAuthority) return;
+            long began = Stopwatch.GetTimestamp();
+            _spawning = false;
+            try
+            {
+                var rules = GooCover.Rules;
+                if (!GooEvent.Live || !SiteRules.On || rules == null || GooTrucks.Off)
+                {
+                    Close();
+                    return;
+                }
+                if (rules != _rules)
+                {
+                    Close();
+                    _rules = rules;
+                    Made = MadeInView = Wipes = Redraws = 0;
+                    WorstMs = WorstSpawnMs = 0;
+                    _nextGo = _nextSeek = _nextSound = _nextFlash = _window = _nextMake = 0f;
+                }
+                float now = Time.time;
+                Look();
+                if (now >= _nextGo)
+                {
+                    _nextGo = now + 2f;
+                    Going(now);
+                    Again();
+                }
+                if (_placing != null) Place(now);
+                else if (now >= _nextSeek)
+                {
+                    _nextSeek = now + 1f;
+                    Seek(now);
+                }
+                for (int i = 0; i < Standing.Count; i++)
+                    if (Standing[i].Truck != null) Hose(Standing[i], now, Time.deltaTime);
+                Wipe(now);
+                if (now >= _nextSound) Sounds(now);
+                if (now >= _nextFlash) Lights(now);
+                double ms = (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
+                if (_spawning) WorstSpawnMs = Math.Max(WorstSpawnMs, ms);
+                else WorstMs = Math.Max(WorstMs, ms);
+            }
+            catch (Exception e)
+            {
+                _broken = true;
+                Plugin.Write.LogWarning("the goo leak goes on without crew sites: " + e);
+            }
+        }
+
+        // The cameras' places, this frame.
+        private static void Look()
+        {
+            Eyes.Clear();
+            var cameras = ModCameras.All;
+            for (int i = 0; i < cameras.Count; i++)
+                if (cameras[i].IsValid && cameras[i].Camera.isActiveAndEnabled) Eyes.Add(cameras[i].Camera.transform.position);
+        }
+
+        private static float Nearest(Vector3 at)
+        {
+            float least = float.MaxValue;
+            for (int i = 0; i < Eyes.Count; i++) least = Mathf.Min(least, Vector3.Distance(Eyes[i], at));
+            return least;
+        }
+
+        /// <summary>No camera can see a crew here: far, outside its view, or behind something.</summary>
+        internal static bool Unseen(Vector3 at)
+        {
+            var cameras = ModCameras.All;
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                if (!cameras[i].IsValid) continue;
+                var camera = cameras[i].Camera;
+                if (!camera || !camera.isActiveAndEnabled) continue;
+                var eye = camera.transform.position;
+                float away = Vector3.Distance(eye, at);
+                if (away > SiteRules.ShowFar) continue;
+                if (!GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(camera), new Bounds(at + Vector3.up * 2f, new Vector3(12f, 4f, 12f))))
+                    continue;
+                for (int k = 0; k < 3; k++)
+                    if (!Physics.Linecast(eye, at + Vector3.up * (0.5f + 1.5f * k), Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                        return false;
+            }
+            return true;
+        }
+
+        // Flood, high water or a vortex: as the workers hide.
+        private static bool Away() => Engine.Vortexes.Count > 0 || Flood.FloodEvent.Live || Water.HighWater.On;
+
+        // The ground at a place, under any roof; false: nothing there.
+        private static bool GroundAt(double x, double z, out Vector3 at)
+        {
+            bool hit = Physics.Raycast(new Vector3((float)x, 600f, (float)z), Vector3.down, out var found, 700f,
+                                       _ground != 0 ? _ground : _ground = Disasters.Ground.Solid & ~LayerMask.GetMask("Building"),
+                                       QueryTriggerInteraction.Ignore);
+            at = hit ? found.point : default;
+            return hit;
+        }
+
+        private static int Engines(out int workers)
+        {
+            int engines = 0;
+            workers = 0;
+            for (int i = 0; i < Standing.Count; i++)
+            {
+                if (Standing[i].Kind != SiteRules.Mops) engines++;
+                workers += Standing[i].Workers;
+            }
+            return engines;
+        }
+
+        private static Camp Of(long key)
+        {
+            for (int i = 0; i < Standing.Count; i++)
+                if (SiteRules.Key(Standing[i].Def.Cx, Standing[i].Def.Cz) == key) return Standing[i];
+            return null;
+        }
+
+        private static Cleaned Cell(long key)
+        {
+            if (!Cells.TryGetValue(key, out var cell)) Cells[key] = cell = new Cleaned();
+            return cell;
+        }
+
+        // ------------------------------------------------------------------ which
+
+        private static void Seek(float now)
+        {
+            if (Away() || GooEvent.Cleaning && !(GooCover.Lying > 0.1)) return;
+            int engines = Engines(out int workers);
+            if (Standing.Count >= SiteRules.SiteMost) return;
+            while (PerCamera.Count < Eyes.Count) PerCamera.Add(new List<SiteRules.Candidate>());
+            Seen.Clear();
+            var seed = GooCover.Seed;
+            float reach = (float)SiteRules.ShowReach;
+            for (int e = 0; e < Eyes.Count; e++)
+            {
+                var into = PerCamera[e];
+                into.Clear();
+                Seen.Add(into);
+                var eye = Eyes[e];
+                int x1 = (int)Math.Floor((eye.x + reach) / SiteRules.Cell), z1 = (int)Math.Floor((eye.z + reach) / SiteRules.Cell);
+                for (int cx = (int)Math.Floor((eye.x - reach) / SiteRules.Cell); cx <= x1; cx++)
+                    for (int cz = (int)Math.Floor((eye.z - reach) / SiteRules.Cell); cz <= z1; cz++)
+                    {
+                        long key = SiteRules.Key(cx, cz);
+                        if (Cells.TryGetValue(key, out var cell) && (cell.Finished || now < cell.RetryAt) || Of(key) != null) continue;
+                        if (!Known.TryGetValue(key, out var known))
+                        {
+                            bool has = SiteRules.At(_rules, seed, cx, cz, out var made);
+                            Known[key] = known = (has, made);
+                        }
+                        if (!known.Has) continue;
+                        var site = known.Site;
+                        double dx = site.X - eye.x, dz = site.Z - eye.z;
+                        // The goo has reached the cell 20 s ago.
+                        if (dx * dx + dz * dz > reach * reach || !(GooCover.Lands?.Level(GooCover.Since - 20, site.Far) >= 0.5)) continue;
+                        if (!GroundAt(site.X, site.Z, out var at) || !Puddles.Ground(at)) continue;
+                        float nearest = Nearest(at);
+                        if (nearest < SiteRules.ShowLeast || nearest > SiteRules.ShowReach || !Clear(at)) continue;
+                        into.Add(new SiteRules.Candidate { Site = site, Away = Vector3.Distance(eye, at) });
+                    }
+            }
+            SiteRules.Choose(Seen, Standing.Count, engines, workers, Picks);
+            for (int i = 0; i < Picks.Count && i < 4; i++)
+            {
+                var site = Picks[i];
+                if (!GroundAt(site.X, site.Z, out var at) || !Unseen(at)) continue;
+                _placing = new Camp { Def = site, Kind = site.Kind, Workers = site.Workers, Point = at };
+                Next(Step.Patches, now);
+                _nextStep = 0f;
+                _tried = _made = 0;
+                return;
+            }
+        }
+
+        // No engine of ours and no other site near.
+        private static bool Clear(Vector3 at)
+        {
+            if (!GooTrucks.Apart(at, (float)SiteRules.EngineApart)) return false;
+            for (int i = 0; i < Standing.Count; i++)
+            {
+                float dx = Standing[i].Point.x - at.x, dz = Standing[i].Point.z - at.z;
+                if (dx * dx + dz * dz < SiteRules.SiteApart * SiteRules.SiteApart) return false;
+            }
+            return true;
+        }
+
+        private static bool SiteAllowed(Vector3 ground) => GooTrucks.InTown(ground) && Unseen(ground);
+
+        // ------------------------------------------------------------------ placing
+
+        private static void Next(Step step, float now)
+        {
+            _step = step;
+            _stepSince = now;
+        }
+
+        // The cell stays open: again in a while.
+        private static void Drop(float now, float wait, string why)
+        {
+            var camp = _placing;
+            _placing = null;
+            _search = null;
+            camp.Gone = true;
+            Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).RetryAt = now + wait;
+            Remove(camp);
+            Plugin.Write.LogInfo($"goo site at {camp.Point}: not made, {why}");
+        }
+
+        private static void Place(float now)
+        {
+            var camp = _placing;
+            if (_step == Step.Patches)
+            {
+                if (now < _nextStep) return;
+                _nextStep = now + 1f;
+                long key = SiteRules.Key(camp.Def.Cx, camp.Def.Cz);
+                if (Cells.TryGetValue(key, out var cell)) Again(cell);
+                int n = GooPool.CoverPatches(camp.Point, GooCrew.SiteReach, Pieces);
+                if (n < 0)
+                {
+                    if (now - _stepSince > 20f) Drop(now, 1f, "its cover isn't looked at");
+                }
+                else if (n == 0)
+                {
+                    Cell(key).Finished = true;
+                    _placing = null;
+                }
+                else
+                {
+                    Take(camp);
+                    if (camp.Kind == SiteRules.Mops) Next(Step.Workers, now);
+                    else if (!Spawned.Usable || TruckPaint.Broken) Demote(now, "no engine can be made");
+                    else
+                    {
+                        _search = Road(camp, true);
+                        Next(Step.Spot, now);
+                    }
+                }
+            }
+            else if (_step == Step.Spot)
+            {
+                if (GooTrucks.Searching) return;
+                var found = RoadSpot.Step(_search, SiteRules.SiteChecks, out var at, out var turn);
+                if (found == null) return;
+                if (found == true)
+                {
+                    _spot = at;
+                    _turn = turn;
+                    Next(Step.Spawn, now);
+                }
+                else if (_search.Road) _search = Road(camp, false);
+                else Demote(now, $"no spot for its engine: {RoadSpot.Why(_search)}");
+            }
+            else if (_step == Step.Spawn)
+            {
+                if (now < _nextMake) return;
+                if (!Unseen(_spot))
+                {
+                    if (now - _stepSince > 20f) Drop(now, 5f, "its engine's spot stays in view");
+                    return;
+                }
+                _nextMake = now + 0.25f;
+                _spawning = true;
+                Standing.Add(camp);
+                Next(Step.Coming, now);
+                if (!GooTrucks.SpawnSite(_spot, _turn, camp.Patches[0].At, camp))
+                {
+                    Standing.Remove(camp);
+                    Demote(now, "no engine can be made");
+                }
+            }
+            else if (_step == Step.Coming)
+            {
+                if (camp.Truck != null) Next(Step.Workers, now);
+                else if (now - _stepSince > 10f) Drop(now, 30f, "its engine never came");
+            }
+            else Staff(camp, now);
+        }
+
+        // An engine site without an engine is a mops site with two.
+        private static void Demote(float now, string why)
+        {
+            var camp = _placing;
+            Plugin.Write.LogInfo($"goo site at {camp.Point}: mops instead of an engine, {why}");
+            Engines(out int workers);
+            camp.Kind = SiteRules.Mops;
+            camp.Workers = 2;
+            _search = null;
+            if (workers + 2 > SiteRules.SiteWorkers) Drop(now, 30f, "no workers left for it");
+            else Next(Step.Workers, now);
+        }
+
+        // One worker every quarter second, unseen.
+        private static void Staff(Camp camp, float now)
+        {
+            if (now < _nextMake) return;
+            bool mops = camp.Kind == SiteRules.Mops;
+            if (!GooCrew.Template || !TruckRules.Crew)
+            {
+                if (mops) Drop(now, 30f, "no worker to copy");
+                else Stand(camp);
+                return;
+            }
+            var at = mops ? camp.Point : camp.Truck.Post;
+            if (!Unseen(at))
+            {
+                if (now - _stepSince <= 20f) return;
+                if (mops && _made == 0) Drop(now, 5f, "it stays in view");
+                else Stand(camp);
+                return;
+            }
+            if (camp.Workers == 0)
+            {
+                Stand(camp);
+                return;
+            }
+            _nextMake = now + 0.25f;
+            _spawning = true;
+            if (mops)
+            {
+                // Round its first patch, a post each, a little to a side where one won't do.
+                var patch = camp.Patches[0];
+                float ring = (float)TruckRules.Rim(patch.R * 0.6) + 1.5f;
+                for (int k = 0; k < 3; k++)
+                {
+                    float angle = _tried * 360f / camp.Workers + (k == 0 ? 0f : k == 1 ? 40f : -40f);
+                    var out_ = Quaternion.Euler(0f, angle, 0f) * Vector3.forward;
+                    if (!GooCrew.MakeAt(camp, _tried, patch.At + out_ * ring, -out_)) continue;
+                    _made++;
+                    break;
+                }
+                if (++_tried < camp.Workers) return;
+                if (_made == 0) Drop(now, 30f, "goo or no ground at every post");
+                else Stand(camp);
+            }
+            else
+            {
+                GooCrew.Staff(camp.Truck);
+                if (++_tried >= camp.Workers) Stand(camp);
+            }
+        }
+
+        private static void Stand(Camp camp)
+        {
+            _placing = null;
+            if (!Standing.Contains(camp)) Standing.Add(camp);
+            Made++;
+            Plugin.Write.LogInfo($"goo site {Kinds(camp.Kind)} at {camp.Point}: {camp.Patches.Count} patches, {(camp.Kind == SiteRules.Mops ? _made : camp.Workers)} workers" +
+                                 (camp.Truck == null ? "" : $", engine at {camp.Truck.Post}, {Vector3.Distance(camp.Truck.Post, camp.Patches[0].At):F0} m from its first patch") +
+                                 $"; {Nearest(camp.Point):F0} m from the nearest camera");
+        }
+
+        private static string Kinds(int kind) => kind == SiteRules.Mops ? "mops" : kind == SiteRules.Engine ? "engine" : "both";
+
+        private static RoadSpot.Search Road(Camp camp, bool road) => new RoadSpot.Search
+        {
+            Near = camp.Patches[0].At, Least = 5f, Most = 30f, Road = road, Headings = new[] { 0f, 45f, 90f, 135f }, Allowed = Allowed,
+        };
+
+        private static void Take(Camp camp)
+        {
+            camp.Patches.Clear();
+            for (int i = 0; i < Pieces.Count; i++) camp.Patches.Add(new GooCrew.Patch { At = Pieces[i].At, R = Pieces[i].R });
+        }
+
+        /// <summary>A site's engine is there.</summary>
+        internal static void Came(GooTrucks.Made truck)
+        {
+            var camp = truck.Site;
+            if (camp.Gone)
+            {
+                GooTrucks.Remove(truck);
+                return;
+            }
+            camp.Truck = truck;
+            if (!Unseen(truck.Object.transform.position)) MadeInView++;
+        }
+
+        // ------------------------------------------------------------------ going
+
+        private static void Going(float now)
+        {
+            for (int i = Standing.Count - 1; i >= 0; i--)
+            {
+                var camp = Standing[i];
+                if (camp == _placing) continue;
+                var truck = camp.Truck;
+                var here = truck != null && truck.Object ? truck.Object.transform.position : camp.Patches[0].At;
+                // Far from everyone, or the game took its engine with its chunk: it comes back with what it had cleaned.
+                if (truck != null && !truck.Object || Nearest(camp.Point) > SiteRules.HideFar || !Puddles.Ground(here) || !Puddles.Ground(camp.Patches[0].At))
+                {
+                    Plugin.Write.LogInfo($"goo site at {camp.Point} left: far from everyone");
+                    Remove(camp);
+                    continue;
+                }
+                if (truck != null)
+                {
+                    float dx = here.x - truck.Post.x, dz = here.z - truck.Post.z;
+                    if (dx * dx + dz * dz > 225f) Detach(camp);
+                }
+                Check(camp);
+                if (!camp.Finished) continue;
+                if (!Unseen(camp.Point) || PlayerNear(camp.Point, 40f) || camp.Truck != null && GooTrucks.Used(camp.Truck)) continue;
+                Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).Finished = true;
+                Plugin.Write.LogInfo($"goo site at {camp.Point} left: all clean");
+                Remove(camp);
+            }
+        }
+
+        private static bool PlayerNear(Vector3 at, float within)
+        {
+            var players = Net.LocalPlayers;
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].Position.HasValue && Vector3.Distance(players[i].Position.Value, at) <= within) return true;
+            return false;
+        }
+
+        // Its clean patches, and when all are, the next ones within reach or none.
+        private static void Check(Camp camp)
+        {
+            if (camp.Finished) return;
+            bool left = false;
+            for (int i = 0; i < camp.Patches.Count; i++)
+            {
+                Check(camp, camp.Patches[i]);
+                left |= !camp.Patches[i].Clean;
+            }
+            if (left) return;
+            if (!camp.AskedAgain)
+            {
+                int n = GooPool.CoverPatches(camp.Patches[0].At, 25f, Pieces);
+                if (n < 0) return;
+                camp.AskedAgain = true;
+                if (n > 0)
+                {
+                    Take(camp);
+                    return;
+                }
+            }
+            camp.Finished = true;
+            Stow(camp);
+            Plugin.Write.LogInfo($"goo site at {camp.Point}: all clean in reach");
+        }
+
+        private static void Check(Camp camp, GooCrew.Patch patch)
+        {
+            if (patch.Clean || !GooPool.CoverKnows(patch.At) || GooPool.CoverLeft(patch.At, patch.R) > 0f) return;
+            patch.Clean = true;
+            var places = Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).Places;
+            if (places.Count >= 8) places.RemoveAt(0);
+            places.Add((patch.At, patch.R));
+        }
+
+        // What was cleaned stays clean when its tiles are looked at anew.
+        private static void Again()
+        {
+            foreach (var cell in Cells.Values) Again(cell);
+        }
+
+        private static void Again(Cleaned cell)
+        {
+            for (int i = 0; i < cell.Places.Count; i++)
+            {
+                var (at, r) = cell.Places[i];
+                if (Nearest(at) <= GooCover.Reach && GooPool.CoverLeft(at, r) > 0f) GooPool.CoverWipe(at, r, 255);
+            }
+        }
+
+        private static void Detach(Camp camp)
+        {
+            var truck = camp.Truck;
+            Stow(camp);
+            truck.Site = null;
+            truck.NoCrew = true;
+            GooCrew.Detach(truck);
+            camp.Truck = null;
+            camp.Kind = SiteRules.Mops;
+            camp.Hose = null;
+            Plugin.Write.LogInfo($"goo site at {camp.Point}: its engine was driven away");
+        }
+
+        private static void Remove(Camp camp)
+        {
+            Standing.Remove(camp);
+            camp.Gone = true;
+            GooCrew.Leave(camp);
+            if (camp.Truck == null) return;
+            Stow(camp);
+            GooTrucks.Remove(camp.Truck);
+        }
+
+        // The leak is over, or there are to be no sites: the engines and workers stay for the trucks' own tidying.
+        private static void Close()
+        {
+            if (_rules == null) return;
+            _rules = null;
+            if (_placing != null)
+            {
+                // Half made: its workers rest too, and an engine still on its way goes as it comes.
+                _placing.Gone = _placing.Truck == null;
+                if (!Standing.Contains(_placing)) Standing.Add(_placing);
+            }
+            _placing = null;
+            _search = null;
+            for (int i = 0; i < Standing.Count; i++)
+            {
+                var camp = Standing[i];
+                camp.Finished = true;
+                for (int k = 0; k < camp.Patches.Count; k++) camp.Patches[k].Clean = true;
+                Stow(camp);
+            }
+            Standing.Clear();
+            Cells.Clear();
+            Known.Clear();
+            var trucks = GooTrucks.Trucks;
+            for (int i = 0; i < trucks.Count; i++) Unlight(trucks[i]);
+        }
+
+        // ------------------------------------------------------------------ the hose
+
+        /// <summary>The water is from a hose a site holds laid out: nobody's.</summary>
+        internal static bool Ours(GameObject water)
+        {
+            if (!water) return false;
+            try { return Held(water); }
+            catch (Exception) { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool Held(GameObject water)
+        {
+            var hose = water.GetComponentInParent<FireTruckHose>();
+            if (!hose) return false;
+            for (int i = 0; i < Standing.Count; i++)
+                if (Standing[i].Laid && Standing[i].Hose == hose) return !hose.IsPlayersGrabbing();
+            for (int i = 0; i < Stowed.Length; i++)
+                if (Stowed[i].Hose == hose && Time.time < Stowed[i].Until) return !hose.IsPlayersGrabbing();
+            return false;
+        }
+
+        private static void Hose(Camp camp, float now, float seconds)
+        {
+            if (camp.HoseBroken || camp == _placing || !camp.Truck.Object) return;
+            try { Lay(camp, now, seconds); }
+            catch (Exception e)
+            {
+                camp.HoseBroken = true;
+                camp.Laid = false;
+                Plugin.Write.LogWarning($"goo site at {camp.Point} has no stream: {e}");
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Lay(Camp camp, float now, float seconds)
+        {
+            var truck = camp.Truck;
+            var frame = truck.Object.transform;
+            if (!camp.Hose)
+            {
+                var toward = camp.Patches[0].At - frame.position;
+                float best = float.MinValue;
+                foreach (var one in truck.Object.GetComponentsInChildren<FireTruckHose>())
+                {
+                    float dot = Vector3.Dot(one.transform.position - frame.position, toward);
+                    if (dot <= best) continue;
+                    best = dot;
+                    camp.Hose = one;
+                }
+                if (!camp.Hose)
+                {
+                    camp.HoseBroken = true;
+                    Plugin.Write.LogInfo($"goo site at {camp.Point} has no stream: its engine has no hose");
+                    return;
+                }
+                camp.Home = frame.InverseTransformPoint(camp.Hose.transform.position);
+            }
+            var hose = camp.Hose;
+            var body = hose.GetComponent<Rigidbody>();
+            // In a player's hand it is theirs; the game stows it 3 s after they let go.
+            if (hose.IsPlayersGrabbing())
+            {
+                if (camp.Laid) body.isKinematic = false;
+                camp.Laid = false;
+                camp.RelayAt = now + 5f;
+                return;
+            }
+            if (truck.Vehicle && Candidates.Occupied(truck.Vehicle))
+            {
+                Stow(camp);
+                camp.RelayAt = now + 5f;
+                return;
+            }
+            if (camp.Finished) return;
+            var home = frame.TransformPoint(camp.Home);
+            if (camp.AimAt == null || camp.AimAt.Clean || now >= camp.NextAim)
+            {
+                camp.AimAt = Within(camp, home, camp.AimAt);
+                camp.NextAim = now + 6f;
+            }
+            var aim = camp.AimAt;
+            if (aim == null)
+            {
+                Stow(camp);
+                return;
+            }
+            var to = aim.At - home;
+            to.y = 0f;
+            float far = to.magnitude;
+            var way = far > 0.1f ? to / far : frame.forward;
+            var nozzle = home + way * Mathf.Clamp(far - Ahead, 0.5f, HoseOut);
+            nozzle.y = Under(nozzle, aim.At.y) + 0.35f;
+            float heading = Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg;
+            bool lay = !camp.Laid;
+            if (lay)
+            {
+                if (now < camp.RelayAt) return;
+                var joint = hose.GetComponent<ConfigurableJoint>();
+                var limit = joint.linearLimit;
+                limit.limit = 10f;
+                joint.linearLimit = limit;
+                body.isKinematic = true;
+                camp.Aim = heading;
+                camp.Nozzle = nozzle;
+            }
+            else
+            {
+                camp.Aim = Mathf.MoveTowardsAngle(camp.Aim, heading, AimRate * seconds);
+                camp.Nozzle = Vector3.MoveTowards(camp.Nozzle, nozzle, NozzleRate * seconds);
+            }
+            var turn = Quaternion.Euler(-15f, camp.Aim, 0f);
+            body.position = camp.Nozzle;
+            body.rotation = turn;
+            hose.transform.SetPositionAndRotation(camp.Nozzle, turn);
+            if (!lay) return;
+            hose.SetWireOn(true);
+            hose.SetWaterParticleOn(true);
+            camp.Laid = true;
+            Plugin.Write.LogInfo($"goo site at {camp.Point}: hose laid, nozzle {camp.Nozzle}, {far:F1} m from stowed to the patch");
+        }
+
+        // The next patch with cover left that the water reaches, after the one it was on.
+        private static GooCrew.Patch Within(Camp camp, Vector3 home, GooCrew.Patch after)
+        {
+            int count = camp.Patches.Count, from = after == null ? 0 : camp.Patches.IndexOf(after) + 1;
+            for (int k = 0; k < count; k++)
+            {
+                var patch = camp.Patches[(from + k) % count];
+                float dx = patch.At.x - home.x, dz = patch.At.z - home.z, reach = HoseOut + Ahead;
+                if (!patch.Clean && dx * dx + dz * dz <= reach * reach) return patch;
+            }
+            return null;
+        }
+
+        private static float Under(Vector3 at, float near) =>
+            Physics.Raycast(new Vector3(at.x, near + 3f, at.z), Vector3.down, out var hit, 8f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                ? hit.point.y : near;
+
+        private static Vector3 Land(Camp camp)
+        {
+            var at = camp.Nozzle + Quaternion.Euler(0f, camp.Aim, 0f) * Vector3.forward * Ahead;
+            at.y = Under(at, camp.AimAt.At.y);
+            return at;
+        }
+
+        // Back on its engine, water off.
+        private static void Stow(Camp camp)
+        {
+            if (!camp.Laid) return;
+            camp.Laid = false;
+            try { PutBack(camp); }
+            catch (Exception e)
+            {
+                camp.HoseBroken = true;
+                Plugin.Write.LogWarning($"goo site at {camp.Point}: its hose stays out: {e}");
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void PutBack(Camp camp)
+        {
+            var hose = camp.Hose;
+            if (!hose) return;
+            hose.GetComponent<Rigidbody>().isKinematic = false;
+            if (hose.IsPlayersGrabbing()) return;
+            Stowed[_stowed++ % Stowed.Length] = (hose, Time.time + Drops);
+            var joint = hose.GetComponent<ConfigurableJoint>();
+            var limit = joint.linearLimit;
+            limit.limit = 0.001f;
+            joint.linearLimit = limit;
+            hose.SetWaterParticleOn(false);
+            hose.ReturnHoseToStart();
+        }
+
+        // ------------------------------------------------------------------ wiping, sound, lights
+
+        // One wipe a frame at most, the crews in turn; those that would draw the cover again wait past a few a second.
+        private static void Wipe(float now)
+        {
+            if (now - _window >= 1f)
+            {
+                _window = now;
+                _drawn = 0;
+            }
+            if (_drawn >= SiteRules.RedrawsASecond) return;
+            var workers = GooCrew.Workers;
+            int n = workers.Count + Standing.Count;
+            for (int k = 0; k < n; k++)
+            {
+                int i = (_wiper + k) % n;
+                Vector3 at;
+                float radius;
+                int amount;
+                GooCrew.Worker worker = null;
+                Camp camp = null;
+                if (i < workers.Count)
+                {
+                    worker = workers[i];
+                    if (worker.Hidden || worker.Patch == null || worker.Patch.Clean || worker.State != GooCrew.State.Work || now < worker.NextWipe) continue;
+                    worker.NextWipe = now + 0.5f;
+                    at = worker.Patch.At;
+                    // By the patch's own radius, so that its own piece gets the whole amount and all of it can go.
+                    radius = worker.Patch.R;
+                    amount = SiteRules.MopAmount;
+                }
+                else
+                {
+                    camp = Standing[i - workers.Count];
+                    if (!camp.Laid || camp.AimAt == null || now < camp.NextWipe) continue;
+                    camp.NextWipe = now + 0.5f;
+                    at = Land(camp);
+                    radius = Mathf.Max(2f, camp.AimAt.R);
+                    amount = SiteRules.HoseAmount;
+                }
+                int before = GooPool.CoverRedraws;
+                if (GooPool.CoverWipe(at, radius, amount)) Wipes++;
+                _drawn += GooPool.CoverRedraws - before;
+                Redraws += GooPool.CoverRedraws - before;
+                if (worker != null) Stepped(worker);
+                else Check(camp, camp.AimAt);
+                _wiper = i + 1;
+                return;
+            }
+        }
+
+        // A puff as a patch steps down a quarter, and it is remembered once clean.
+        private static void Stepped(GooCrew.Worker worker)
+        {
+            var patch = worker.Patch;
+            int quarters = Mathf.CeilToInt(GooPool.CoverLeft(patch.At, patch.R) * 4f);
+            if (quarters < patch.Quarters)
+            {
+                patch.Quarters = quarters;
+                if (GooView.CameraDistance(patch.At) <= 40f) GooView.Few(patch.At);
+            }
+            if (quarters > 0) return;
+            if (worker.Site != null) Check(worker.Site, patch);
+            else patch.Clean = GooPool.CoverKnows(patch.At);
+        }
+
+        private static void Sounds(float now)
+        {
+            _nextSound = now + 0.1f;
+            var workers = GooCrew.Workers;
+            for (int i = 0; i < workers.Count; i++)
+            {
+                var w = workers[i];
+                if (w.Hidden || !w.Object || w.State != GooCrew.State.Work || now < w.NextSound) continue;
+                var body = w.Object.transform;
+                if (GooView.CameraDistance(body.position) > 25f) continue;
+                w.NextSound = now + 1.2f;
+                GooSounds.Mop(body.position + body.forward * 0.8f, ref w.Stroke);
+            }
+        }
+
+        private static void Lights(float now)
+        {
+            _nextFlash = now + 0.5f;
+            _phase = !_phase;
+            var trucks = GooTrucks.Trucks;
+            for (int i = 0; i < trucks.Count; i++)
+            {
+                var truck = trucks[i];
+                if (!truck.Object || !truck.Plant && truck.Site == null) continue;
+                try { Flash(truck); }
+                catch (Exception e)
+                {
+                    truck.Flashing = false;
+                    truck.Beacons = new Renderer[0];
+                    Plugin.Write.LogWarning("a goo truck's beacons stay dark: " + e.Message);
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Flash(GooTrucks.Made truck)
+        {
+            if (GooView.CameraDistance(truck.Object.transform.position) > 120f || truck.Vehicle && Candidates.Occupied(truck.Vehicle))
+            {
+                Unlight(truck);
+                return;
+            }
+            if (truck.Beacons == null) Find(truck);
+            if (!truck.Flashing)
+                for (int i = 0; i < truck.Beacons.Length; i++) truck.BeaconWas[i] = truck.Beacons[i] && truck.Beacons[i].enabled;
+            truck.Flashing = truck.Beacons.Length > 0;
+            for (int i = 0; i < truck.Beacons.Length; i++)
+                if (truck.Beacons[i]) truck.Beacons[i].enabled = truck.BeaconRed[i] == _phase;
+        }
+
+        private static void Find(GooTrucks.Made truck)
+        {
+            var found = new List<Renderer>();
+            var red = new List<bool>();
+            var lights = new List<string>();
+            foreach (var renderer in truck.Object.GetComponentsInChildren<Renderer>(true))
+            {
+                var name = renderer.name;
+                if (name.IndexOf("Light", StringComparison.OrdinalIgnoreCase) >= 0) lights.Add($"{name} {(renderer.enabled ? "on" : "off")}");
+                bool isRed = name.Contains("Red_Lights");
+                if (!isRed && !name.Contains("Blue_Lights")) continue;
+                found.Add(renderer);
+                red.Add(isRed);
+            }
+            truck.Beacons = found.ToArray();
+            truck.BeaconRed = red.ToArray();
+            truck.BeaconWas = new bool[found.Count];
+            if (_saidLights) return;
+            _saidLights = true;
+            Plugin.Write.LogInfo($"goo truck lights: {found.Count} beacons; renderers: {string.Join(", ", lights)}");
+        }
+
+        private static void Unlight(GooTrucks.Made truck)
+        {
+            if (!truck.Flashing) return;
+            truck.Flashing = false;
+            for (int i = 0; i < truck.Beacons.Length; i++)
+                if (truck.Beacons[i]) truck.Beacons[i].enabled = truck.BeaconWas[i];
+        }
+
+        internal static string Report()
+        {
+            int mops = 0, engine = 0, both = 0, streams = 0, finished = 0, workers = 0;
+            foreach (var camp in Standing)
+            {
+                if (camp.Kind == SiteRules.Mops) mops++;
+                else if (camp.Kind == SiteRules.Engine) engine++;
+                else both++;
+                if (camp.Laid) streams++;
+                if (camp.Finished) finished++;
+            }
+            foreach (var w in GooCrew.Workers)
+                if (w.Site != null) workers++;
+            return FormattableString.Invariant($"goo sites: {Standing.Count} standing ({mops} mops, {engine} engine, {both} both, {finished} finished), ") +
+                   FormattableString.Invariant($"{engine + both} engines, {streams} streaming, {workers} workers; {Made} made, {MadeInView} in view; ") +
+                   FormattableString.Invariant($"{Wipes} wipes, {Redraws} redraws asked; worst tick {WorstMs:F2} ms, with a spawn {WorstSpawnMs:F2} ms");
+        }
+
+        /// <summary>The world is going.</summary>
+        internal static void Forget()
+        {
+            Standing.Clear();
+            Cells.Clear();
+            Known.Clear();
+            _placing = null;
+            _search = null;
+            _rules = null;
+            _broken = _saidLights = false;
+            Array.Clear(Stowed, 0, Stowed.Length);
+        }
+    }
+}

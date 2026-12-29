@@ -16,6 +16,16 @@ namespace Disasters.Goo
 
         private enum Way { Going, Arrived, Stuck }
 
+        /// <summary>A piece of the cover a crew works on (plan-goo-16 3.5).</summary>
+        internal sealed class Patch
+        {
+            internal Vector3 At;
+            internal float R;
+            internal bool Clean;
+            /// <summary>The quarters left when a puff was last made.</summary>
+            internal int Quarters = 4;
+        }
+
         internal sealed class Worker
         {
             internal GameObject Object;
@@ -34,16 +44,25 @@ namespace Disasters.Goo
             internal float Approach;
             internal int Rounds;
             internal readonly List<(Puddle Puddle, float Until)> Barred = new List<(Puddle, float)>();
+            /// <summary>The site it belongs to, null for a truck's crew.</summary>
+            internal GooSites.Camp Site;
+            internal Patch Patch;
+            internal float NextWipe, NextSound;
+            internal int Stroke;
+            internal readonly List<(Patch Patch, float Until)> BarredPatches = new List<(Patch, float)>();
         }
 
         internal static readonly List<Worker> Workers = new List<Worker>();
         private static readonly Vector3 Zone = new Vector3(-750f, 71f, -220f), Source = new Vector3(-736.2f, 70.8f, -217.7f),
             Plant = new Vector3(-736f, 71f, -218f);
+        /// <summary>How far round its first patch, or its truck, a crew takes goo and cover.</summary>
+        internal const float SiteReach = 14f;
         private static readonly Collider[] Found = new Collider[8];
         private static GameObject _holder, _template;
         private static int _tries;
         private static float _nextLearn, _nextStaff, _nextHide, _nextDismiss;
         private static bool _broken;
+        private static readonly List<(Vector3 At, float R)> Pieces = new List<(Vector3, float)>();
 
         internal static int Count => Workers.Count;
 
@@ -64,7 +83,7 @@ namespace Disasters.Goo
         {
             _broken = true;
             Plugin.Write.LogWarning("the goo leak goes on without the plant's workers: " + e);
-            try { Drop(); }
+            try { DropAll(); }
             catch (Exception) { }
         }
 
@@ -82,7 +101,9 @@ namespace Disasters.Goo
                 {
                     _nextStaff = now + 2f;
                     if (GooEvent.Live && _template)
-                        for (int i = 0; i < GooTrucks.Trucks.Count; i++) Staff(GooTrucks.Trucks[i]);
+                        for (int i = 0; i < GooTrucks.Trucks.Count; i++)
+                            // A site's are made by the sites, one at a time and unseen.
+                            if (GooTrucks.Trucks[i].Site == null) Staff(GooTrucks.Trucks[i]);
                 }
                 if (now >= _nextHide)
                 {
@@ -201,21 +222,30 @@ namespace Disasters.Goo
 
         // ------------------------------------------------------------------ staffing
 
-        /// <summary>The truck gets the workers it lacks.</summary>
+        /// <summary>The truck gets the workers it lacks; a site's engine gets one a call.</summary>
         internal static void Staff(GooTrucks.Made truck)
         {
-            if (_broken || !_template || !TruckRules.Crew || !truck.Object) return;
+            if (_broken || !_template || !TruckRules.Crew || !truck.Object || truck.NoCrew) return;
             try
             {
-                int have = 0, failed = 0;
-                for (int i = 0; i < (int)TruckRules.CrewEach; i++)
+                var site = truck.Site;
+                int wanted = site != null ? truck.CrewWanted : (int)TruckRules.CrewEach, cap = site != null ? SiteRules.SiteWorkers : (int)TruckRules.CrewCap;
+                int have = 0, failed = 0, others = 0;
+                for (int i = 0; i < Workers.Count; i++)
+                    if ((Workers[i].Site != null) == (site != null)) others++;
+                for (int i = 0; i < wanted; i++)
                     if (Has(truck, i)) have++;
-                    else if (Workers.Count >= (int)TruckRules.CrewCap) continue;
-                    else if (Make(truck, i)) have++;
+                    else if (others >= cap) continue;
+                    else if (Make(truck, i, wanted))
+                    {
+                        have++;
+                        others++;
+                        if (site != null) break;
+                    }
                     else failed++;
                 if (have == truck.CrewSaid) return;
                 truck.CrewSaid = have;
-                Plugin.Write.LogInfo($"goo crew: {have} worker{(have == 1 ? "" : "s")} at the truck at {truck.Post}" +
+                Plugin.Write.LogInfo($"goo crew: {have} worker{(have == 1 ? "" : "s")} at the {(site != null ? "site's " : "")}truck at {truck.Post}" +
                                      (failed > 0 ? $"; {failed} not placed: goo or no ground at all six posts" : ""));
             }
             catch (Exception e) { Break(e); }
@@ -225,11 +255,27 @@ namespace Disasters.Goo
         internal static void Leave(GooTrucks.Made truck)
         {
             for (int i = Workers.Count - 1; i >= 0; i--)
-            {
-                if (Workers[i].Truck != truck) continue;
-                if (Workers[i].Object) Object.Destroy(Workers[i].Object);
-                Workers.RemoveAt(i);
-            }
+                if (Workers[i].Truck == truck) Drop(i);
+        }
+
+        /// <summary>The site goes: its workers with it.</summary>
+        internal static void Leave(GooSites.Camp site)
+        {
+            for (int i = Workers.Count - 1; i >= 0; i--)
+                if (Workers[i].Site == site) Drop(i);
+        }
+
+        /// <summary>The engine is taken: its workers stay as they are.</summary>
+        internal static void Detach(GooTrucks.Made truck)
+        {
+            for (int i = 0; i < Workers.Count; i++)
+                if (Workers[i].Truck == truck) Workers[i].Truck = null;
+        }
+
+        private static void Drop(int i)
+        {
+            if (Workers[i].Object) Object.Destroy(Workers[i].Object);
+            Workers.RemoveAt(i);
         }
 
         private static bool Has(GooTrucks.Made truck, int index)
@@ -240,25 +286,51 @@ namespace Disasters.Goo
         }
 
         // Its own post, else along its side, else across the truck.
-        private static bool Make(GooTrucks.Made truck, int index)
+        private static bool Make(GooTrucks.Made truck, int index, int many)
         {
-            var (side, along) = TruckRules.Post(index, (int)TruckRules.CrewEach);
+            var (side, along) = TruckRules.Post(index, many);
             for (int k = 0; k < 6; k++)
             {
                 var toward = k < 3 ? truck.Side : -truck.Side;
                 float at = (float)along + (k % 3 == 0 ? 0f : k % 3 == 1 ? 1.8f : -1.8f);
                 if (!Stand(truck.Post + toward * (float)side + truck.Turn * Vector3.forward * at, out var post)) continue;
-                var copy = Object.Instantiate(_template, post, Quaternion.LookRotation(toward));
-                copy.name = "Disasters goo worker";
-                copy.SetActive(true);
-                Workers.Add(new Worker
-                {
-                    Object = copy, Truck = truck, Index = index, Post = post, Facing = toward, GroundY = post.y,
-                    NextThink = Time.time + 0.3f * (Workers.Count + 1),
-                });
+                var one = Add(post, toward, index);
+                one.Truck = truck;
+                one.Site = truck.Site;
                 return true;
             }
             return false;
+        }
+
+        /// <summary>A site's worker at a post over this place, facing so. False: no template, no ground or goo there.</summary>
+        internal static bool MakeAt(GooSites.Camp site, int index, Vector3 over, Vector3 facing)
+        {
+            if (_broken || !_template || !TruckRules.Crew) return false;
+            try
+            {
+                if (!Stand(over, out var post)) return false;
+                Add(post, facing, index).Site = site;
+                return true;
+            }
+            catch (Exception e)
+            {
+                Break(e);
+                return false;
+            }
+        }
+
+        private static Worker Add(Vector3 post, Vector3 facing, int index)
+        {
+            var copy = Object.Instantiate(_template, post, Quaternion.LookRotation(facing));
+            copy.name = "Disasters goo worker";
+            copy.SetActive(true);
+            var one = new Worker
+            {
+                Object = copy, Index = index, Post = post, Facing = facing, GroundY = post.y,
+                NextThink = Time.time + 0.3f * (Workers.Count % 8 + 1),
+            };
+            Workers.Add(one);
+            return one;
         }
 
         // On the ground and out of the goo.
@@ -279,9 +351,10 @@ namespace Disasters.Goo
         private static void Act(Worker w, float now, float seconds)
         {
             var at = w.Object.transform.position;
-            if (w.Target != null && !Puddles.Loaded(w.Target))
+            if (w.Target != null && !Puddles.Loaded(w.Target) || w.Patch != null && (w.Patch.Clean || !SiteRules.On))
             {
                 w.Target = null;
+                w.Patch = null;
                 w.State = State.Rest;
                 w.NextThink = 0f;
             }
@@ -290,22 +363,26 @@ namespace Disasters.Goo
                 if (now < w.NextThink) return;
                 w.NextThink = now + 1f;
                 w.Target = Pick(w, now);
-                if (w.Target == null && Flat(w.Post - at).sqrMagnitude < 0.09f) return;
-                if (w.Target != null)
+                w.Patch = w.Target == null ? PickPatch(w, now) : null;
+                bool job = w.Target != null || w.Patch != null;
+                if (!job && Flat(w.Post - at).sqrMagnitude < 0.09f) return;
+                if (job)
                 {
-                    var off = at - w.Target.Place.Point;
+                    var off = at - Centre(w);
                     // The second one on a puddle comes at it from its own side.
-                    w.Approach = Mathf.Atan2(off.x, off.z) * Mathf.Rad2Deg + (On(w.Target) >= 2 ? 70f : 0f);
+                    int there = w.Target != null ? On(w.Target) : On(w.Patch);
+                    w.Approach = Mathf.Atan2(off.x, off.z) * Mathf.Rad2Deg + (there >= 2 ? 70f : 0f);
                 }
                 Set(w, State.Walk);
             }
             else if (w.State == State.Walk)
             {
-                var goal = w.Target == null ? w.Post : RimPoint(w.Target, Quaternion.Euler(0f, w.Approach, 0f) * Vector3.forward);
+                bool job = w.Target != null || w.Patch != null;
+                var goal = !job ? w.Post : RimPoint(w, Quaternion.Euler(0f, w.Approach, 0f) * Vector3.forward);
                 var way = Advance(w, goal, now, seconds);
-                if (way == Way.Arrived && w.Target != null)
+                if (way == Way.Arrived && job)
                 {
-                    var off = w.Object.transform.position - w.Target.Place.Point;
+                    var off = w.Object.transform.position - Centre(w);
                     w.Bearing = w.BearingTo = Mathf.Atan2(off.x, off.z) * Mathf.Rad2Deg;
                     Set(w, State.Work);
                     w.NextRound = now + Round(w);
@@ -317,9 +394,9 @@ namespace Disasters.Goo
                 }
                 else if (way == Way.Stuck) GiveUp(w, now);
             }
+            else if (w.Target == null && w.Patch == null) w.State = State.Rest;
             else
             {
-                var p = w.Target;
                 if (now >= w.NextRound)
                 {
                     w.NextRound = now + Round(w);
@@ -327,18 +404,23 @@ namespace Disasters.Goo
                     float turn = 40f + (w.Index * 17 + w.Rounds * 11) % 31;
                     w.BearingTo = w.Bearing + ((w.Index + w.Rounds) % 3 == 0 ? -turn : turn);
                 }
-                float radius = (float)TruckRules.Rim(p.Body);
+                float radius = Reach(w);
                 if (!w.Blocked) w.Bearing = Mathf.MoveTowards(w.Bearing, w.BearingTo, (float)TruckRules.CrewPace / radius * Mathf.Rad2Deg * seconds);
-                var goal = RimPoint(p, Quaternion.Euler(0f, w.Bearing, 0f) * Vector3.forward);
+                var goal = RimPoint(w, Quaternion.Euler(0f, w.Bearing, 0f) * Vector3.forward);
                 var way = Advance(w, goal, now, seconds);
                 if (way == Way.Stuck) GiveUp(w, now);
                 else
                 {
-                    var face = Flat(p.Place.Point - w.Object.transform.position);
+                    var face = Flat(Centre(w) - w.Object.transform.position);
                     if (face.sqrMagnitude > 0.01f) w.Object.transform.rotation = Quaternion.LookRotation(face);
                 }
             }
         }
+
+        // The middle of what it works on, and how far from that its feet stand.
+        private static Vector3 Centre(Worker w) => w.Target != null ? w.Target.Place.Point : w.Patch.At;
+
+        private static float Reach(Worker w) => (float)TruckRules.Rim(w.Target != null ? w.Target.Body : w.Patch.R * 0.6);
 
         private static float Round(Worker w) => 6f + (w.Index * 3 + w.Rounds * 7) % 5;
 
@@ -352,10 +434,12 @@ namespace Disasters.Goo
 
         private static void GiveUp(Worker w, float now)
         {
-            if (w.Target != null)
+            if (w.Target != null || w.Patch != null)
             {
-                w.Barred.Add((w.Target, now + 20f));
+                if (w.Target != null) w.Barred.Add((w.Target, now + 20f));
+                else w.BarredPatches.Add((w.Patch, now + 20f));
                 w.Target = null;
+                w.Patch = null;
                 Set(w, State.Walk);
             }
             else
@@ -369,6 +453,8 @@ namespace Disasters.Goo
         {
             for (int i = w.Barred.Count - 1; i >= 0; i--)
                 if (w.Barred[i].Until <= now) w.Barred.RemoveAt(i);
+            var site = w.Site;
+            if (site != null && (site.Finished || site.Patches.Count == 0)) return null;
             var puddles = Puddles.List;
             var at = w.Object.transform.position;
             Puddle best = null;
@@ -376,7 +462,10 @@ namespace Disasters.Goo
             for (int i = 0; i < puddles.Count; i++)
             {
                 var p = puddles[i];
-                if (!Puddles.Loaded(p) || p.Place.Normal.y <= 0.7f || Vector3.Distance(p.Place.Point, w.Post) > TruckRules.CrewReach) continue;
+                if (!Puddles.Loaded(p) || p.Place.Normal.y <= 0.7f) continue;
+                // A site's take what lies by its first patch.
+                if (site != null ? Vector3.Distance(p.Place.Point, site.Patches[0].At) > SiteReach
+                    : Vector3.Distance(p.Place.Point, w.Post) > TruckRules.CrewReach) continue;
                 float away = (p.Place.Point - at).sqrMagnitude;
                 if (away >= least || On(p) >= 2 || Barred(w, p)) continue;
                 least = away;
@@ -393,6 +482,58 @@ namespace Disasters.Goo
             return n;
         }
 
+        // Of its site's patches, or its truck's, the nearest with cover left and fewer than two on it.
+        private static Patch PickPatch(Worker w, float now)
+        {
+            for (int i = w.BarredPatches.Count - 1; i >= 0; i--)
+                if (w.BarredPatches[i].Until <= now) w.BarredPatches.RemoveAt(i);
+            if (!SiteRules.On) return null;
+            List<Patch> patches = null;
+            if (w.Site != null)
+            {
+                if (!w.Site.Finished) patches = w.Site.Patches;
+            }
+            else if (w.Truck != null && w.Truck.Object) patches = TruckPatches(w.Truck, now);
+            if (patches == null) return null;
+            var at = w.Object.transform.position;
+            Patch best = null;
+            float least = float.MaxValue;
+            for (int i = 0; i < patches.Count; i++)
+            {
+                var p = patches[i];
+                if (p.Clean) continue;
+                float away = (p.At - at).sqrMagnitude;
+                if (away >= least || On(p) >= 2) continue;
+                bool barred = false;
+                for (int k = 0; k < w.BarredPatches.Count && !barred; k++) barred = w.BarredPatches[k].Patch == p;
+                if (barred) continue;
+                least = away;
+                best = p;
+            }
+            return best;
+        }
+
+        // The cover round a truck, looked for again once all of it is clean.
+        private static List<Patch> TruckPatches(GooTrucks.Made truck, float now)
+        {
+            bool left = false;
+            for (int i = 0; i < truck.Patches.Count && !left; i++) left = !truck.Patches[i].Clean;
+            if (left || now < truck.NextPatches) return truck.Patches;
+            truck.NextPatches = now + 5f;
+            if (GooPool.CoverPatches(truck.Post, SiteReach, Pieces) < 0) return truck.Patches;
+            truck.Patches.Clear();
+            for (int i = 0; i < Pieces.Count; i++) truck.Patches.Add(new Patch { At = Pieces[i].At, R = Pieces[i].R });
+            return truck.Patches;
+        }
+
+        private static int On(Patch p)
+        {
+            int n = 0;
+            for (int i = 0; i < Workers.Count; i++)
+                if (Workers[i].Patch == p) n++;
+            return n;
+        }
+
         private static bool Barred(Worker w, Puddle p)
         {
             for (int i = 0; i < w.Barred.Count; i++)
@@ -402,11 +543,11 @@ namespace Disasters.Goo
 
         private static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
 
-        private static Vector3 RimPoint(Puddle p, Vector3 side)
+        private static Vector3 RimPoint(Worker w, Vector3 side)
         {
             var out_ = Flat(side);
             out_ = out_.sqrMagnitude < 0.01f ? Vector3.forward : out_.normalized;
-            return p.Place.Point + out_ * (float)TruckRules.Rim(p.Body);
+            return Centre(w) + out_ * Reach(w);
         }
 
         // Straight there at a walk; five times a second a look at what is just ahead.
@@ -528,7 +669,7 @@ namespace Disasters.Goo
             catch (Exception e) { Break(e); }
         }
 
-        private static void Drop()
+        private static void DropAll()
         {
             foreach (var w in Workers)
                 if (w.Object) Object.Destroy(w.Object);
@@ -538,7 +679,7 @@ namespace Disasters.Goo
         /// <summary>The world is going.</summary>
         internal static void Forget()
         {
-            Drop();
+            DropAll();
             if (_holder) Object.Destroy(_holder);
             _holder = _template = null;
             _tries = 0;
