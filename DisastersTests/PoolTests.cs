@@ -12,11 +12,16 @@ namespace DisastersTests
         internal static void Run(Action<string, bool, string> check)
         {
             Followers(check);
+            // The outline, area and melting checks are about whole discs: holes are checked by themselves.
+            double holes = PoolRules.HoleChance;
+            PoolRules.HoleChance = 0;
             Discs(check);
             OneDisc(check);
             Melting(check);
             Border(check);
             Shrinking(check);
+            PoolRules.HoleChance = holes;
+            Holes(check);
             Crowd(check);
             Spots(check);
             Rules(check);
@@ -295,6 +300,29 @@ namespace DisastersTests
                 $"{string.Join(" ", areas.Select(a => a.ToString("F1")))}, alone {gone:F1}");
         }
 
+        // A hole is bare at its middle, the disc's own middle stays goo, and another disc over a hole fills it.
+        private static void Holes(Action<string, bool, string> check)
+        {
+            int with = 0, bare = 0, middle = 0, filled = 0, small = 0;
+            for (uint seed = 1; seed <= 300; seed++)
+            {
+                var part = PoolRules.Make(seed, 8, 8, 2 + seed % 5 * 0.6);
+                if (PoolRules.Make(seed, 8, 8, 2.1).Holes != 0) small++;
+                var one = new[] { part };
+                if (PoolRules.Field(one, 1, 8, 8) < 0.99) middle++;
+                for (int h = 0; h < part.Holes; h++)
+                {
+                    with++;
+                    double x = 8 + part.HoleX[h], z = 8 + part.HoleZ[h];
+                    if (PoolRules.Field(one, 1, x, z) < 0.5) bare++;
+                    var over = PoolRules.Make(seed + 5000, x, z, 2.1);
+                    if (PoolRules.Field(new[] { part, over }, 2, x, z) >= 0.99) filled++;
+                }
+            }
+            check("N82 pool holes: bare at their middle, filled by a disc on top, the disc's middle stays goo, none in a disc under 2.2 m",
+                with > 100 && bare == with && filled == with && middle == 0 && small == 0, $"{with} holes, {bare} bare, {filled} filled, {middle} middles open, {small} in small discs");
+        }
+
         private static void Crowd(Action<string, bool, string> check)
         {
             bool fits = true;
@@ -326,13 +354,13 @@ namespace DisastersTests
                     for (int n = 0; n < p.Drops; n++)
                         if (Math.Sqrt(Sq(p.DropX[n]) + Sq(p.DropZ[n])) + p.DropR[n] > p.Radius + 0.8) far++;
                 Build(parts, 0, 0);
-                // Each is six points round and then its top.
-                for (int i = Scratch.Sheet; i < Scratch.Indices; i += 18)
+                // Each is two rings of eight and its top, 72 indices; the third triangle begins with the top.
+                for (int i = Scratch.Sheet; i < Scratch.Indices; i += 72)
                 {
-                    int v = Scratch.Triangles[i];
+                    int v = Scratch.Triangles[i + 6];
                     var p = Point(v);
                     double f = PoolRules.Field(parts, 2, p.X, p.Z);
-                    bool bubble = Math.Abs(Scratch.Uv[v] - 0.8f) < 1e-6;
+                    bool bubble = Math.Abs(Scratch.Uv[v] - 0.88f) < 1e-6;
                     if (bubble) bubbles++;
                     else drops++;
                     // A place kept in floats is a hair off the one the rule was asked about.
