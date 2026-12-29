@@ -91,7 +91,7 @@ namespace Disasters.Goo
         internal static int SplatsBuilt { get; private set; }
         /// <summary>The next splats keep this amount and never fade: for the self-test's pictures.</summary>
         internal static float? Hold;
-        /// <summary>Which of the two looks the next splats get: 1 glows more over a darker green. For the owner to pick.</summary>
+        /// <summary>Which of the two looks the next splats get: 0 the plan's, 1 a darker green that glows as much. For the owner to pick.</summary>
         internal static int Look;
         /// <summary>The last splat built: its mesh's size and what building it took.</summary>
         internal static int LastVertices { get; private set; }
@@ -198,7 +198,7 @@ namespace Disasters.Goo
             {
                 _flare = Copy(found, new Color(0f, 1f, 0.05f), new Color(0f, 2f, 0.1f));
                 _shade = Ramp();
-                _wet = Wet(found, new Color(0.1f, 0.85f, 0.1f), new Color(0f, 0.6f, 0.03f));
+                _wet = Wet(found, new Color(0.1f, 0.85f, 0.1f), new Color(0f, 1.1f, 0.06f));
                 _strong = Wet(found, new Color(0.05f, 0.55f, 0.05f), new Color(0.04f, 1.2f, 0.08f));
             }
             else
@@ -228,12 +228,15 @@ namespace Disasters.Goo
             return material;
         }
 
-        // Along u, from a splat's middle to its rim: a darker middle, a bright rim, a thin dark edge where it meets the ground.
+        // Along u, from a splat's middle to its rim: a dark rich middle, a bright rim and drops, a thin dark edge at the ground.
         private static Texture2D Ramp()
         {
-            float[] at = { 0f, 0.35f, 0.62f, 0.8f, 0.9f, 0.95f, 1f }, share = { 0.42f, 0.5f, 0.8f, 1f, 1f, 0.45f, 0.2f };
+            float[] at = { 0f, 0.55f, 0.8f, 0.93f, 0.97f, 1f }, share = { 0.3f, 0.45f, 1f, 1f, 0.15f, 0.15f };
             const int wide = 64;
-            var texture = new Texture2D(wide, 1, TextureFormat.RGBA32, false) { hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Clamp };
+            var texture = new Texture2D(wide, 1, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.DontUnloadUnusedAsset, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+            };
             var pixels = new Color32[wide];
             for (int i = 0, k = 0; i < wide; i++)
             {
