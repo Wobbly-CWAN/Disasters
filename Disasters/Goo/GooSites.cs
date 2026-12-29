@@ -911,6 +911,8 @@ namespace Disasters.Goo
             _placing = null;
             _search = null;
             _scanning = false;
+            // Ways no longer looked at would keep the engines "in view from ahead".
+            _walkers = 0;
             for (int i = 0; i < Standing.Count; i++)
             {
                 var camp = Standing[i];

@@ -34,6 +34,8 @@ namespace Disasters.Goo
             /// <summary>When it came, since when it is still (negative: it isn't), and whether the game may pin it again.</summary>
             internal float Born, StillSince = -1f;
             internal bool Parked;
+            /// <summary>When the log may say again why it stays.</summary>
+            internal float NextSaid;
             internal int CrewWanted;
             /// <summary>A site's engine that was taken: nobody is staffed at it any more.</summary>
             internal bool NoCrew;
@@ -117,7 +119,7 @@ namespace Disasters.Goo
             try
             {
                 for (int i = Count - 1; i >= 0; i--)
-                    if (!Trucks[i].Plant && Trucks[i].Leak < _leak && MayGo(Trucks[i])) Remove(i);
+                    if (!Trucks[i].Plant && Trucks[i].Leak < _leak && MayGo(Trucks[i], out _, out _, out _)) Remove(i);
                 _nextTown = _nextFollow = 0f;
                 _toldFull = false;
             }
@@ -615,14 +617,16 @@ namespace Disasters.Goo
             return false;
         }
 
-        private static bool MayGo(Made truck)
+        private static bool MayGo(Made truck, out bool used, out bool near, out bool seen)
         {
             var at = truck.Object.transform.position;
-            bool near = false;
+            near = false;
             foreach (var player in Net.LocalPlayers)
                 near |= player.Position.HasValue && Vector3.Distance(player.Position.Value, at) <= 40f;
-            bool used = Used(truck);
-            return CleanRules.MayRemove(used, near, Spawned.Seen(truck.Object)) || !used && !Puddles.Ground(at);
+            used = Used(truck);
+            // A site's goes as its workers do: a hill or a wall between counts.
+            seen = truck.Site != null ? !GooSites.Unseen(at) : Spawned.Seen(truck.Object);
+            return CleanRules.MayRemove(used, near, seen) || !used && !Puddles.Ground(at);
         }
 
         internal static void Remove(Made truck)
@@ -644,7 +648,15 @@ namespace Disasters.Goo
             if (Trucks.Count == 0 || Time.time < _nextTidy) return;
             _nextTidy = Time.time + 2f;
             for (int i = Count - 1; i >= 0; i--)
-                if (MayGo(Trucks[i])) Remove(i);
+            {
+                var truck = Trucks[i];
+                if (MayGo(truck, out bool used, out bool near, out bool seen)) Remove(i);
+                else if (Time.time >= truck.NextSaid)
+                {
+                    truck.NextSaid = Time.time + 10f;
+                    Plugin.Write.LogInfo($"goo truck at {truck.Post} stays: used {used}, near {near}, seen {seen}");
+                }
+            }
         }
 
         /// <summary>The world is going: the trucks go with it.</summary>
