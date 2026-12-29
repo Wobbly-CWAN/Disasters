@@ -16,6 +16,8 @@ namespace Disasters.Goo
         internal GooBlob Blob;
         internal Vector3 From, To, Normal = Vector3.up;
         internal double Flight, Launched;
+        /// <summary>Its own arc: see <see cref="GooPlan.At"/>.</summary>
+        internal double Loft = 1, Side;
         internal Landing Kind;
         /// <summary>Its fall has been heard, or won't be.</summary>
         internal bool Whistled;
@@ -327,12 +329,16 @@ namespace Disasters.Goo
                 var pivot = blob.Kind == PoolRules.Near ? Lands[blob.Leader] : new Vector2(aim.x, aim.z);
                 var way = new Vector2(x - pivot.x, z - pivot.y).normalized;
                 if (way == Vector2.zero) way = Vector2.up;
+                // Its own steps, or the slid ones lie on rings and spokes.
+                var slide = new Rng(_plan.Seed ^ 0x2e95u ^ unchecked((uint)blob.Index * 2654435761u));
+                float hand = (float)slide.Sign(), ox = x, oz = z;
                 bool found = false;
                 for (int step = 1; step <= SteerSteps && !found; step++)
                     for (int turn = 0; turn < 8 && !found; turn++)
                     {
-                        float bend = turn * Mathf.PI / 4f, c = Mathf.Cos(bend), s = Mathf.Sin(bend);
-                        float tx = x + (way.x * c - way.y * s) * step * SteerStep, tz = z + (way.x * s + way.y * c) * step * SteerStep;
+                        float bend = hand * turn * Mathf.PI / 4f + (float)slide.Range(-0.35, 0.35), c = Mathf.Cos(bend), s = Mathf.Sin(bend);
+                        float out_ = (step - (float)slide.Range(0, 0.8)) * SteerStep;
+                        float tx = ox + (way.x * c - way.y * s) * out_, tz = oz + (way.x * s + way.y * c) * out_;
                         if (!Physics.Raycast(new Vector3(tx, Sky, tz), Vector3.down, out var other, Down, Ground.Solid,
                                              QueryTriggerInteraction.Ignore) || Roof(other.point)) continue;
                         x = tx;
@@ -364,7 +370,10 @@ namespace Disasters.Goo
             double a = rng.Range(0, 2 * Math.PI), r = chimney.Radius * Math.Sqrt(rng.Next01());
             one.From = new Vector3((float)(chimney.X + r * Math.Cos(a)), (float)chimney.Y, (float)(chimney.Z + r * Math.Sin(a)));
             float across = new Vector2(one.To.x - one.From.x, one.To.z - one.From.z).magnitude;
-            one.Flight = GooPlan.Flight(across);
+            var arc = new Rng(_plan.Seed ^ 0x5a17u ^ unchecked((uint)blob.Index * 2654435761u));
+            one.Flight = GooPlan.Flight(across) * arc.Range(0.85, 1.2);
+            one.Loft = arc.Range(0.75, 1.3);
+            one.Side = arc.Range(-0.08, 0.08);
             return one;
         }
 
@@ -454,7 +463,7 @@ namespace Disasters.Goo
 
         private static void Splats(Flying one)
         {
-            var from = Point(_plan.At(Point(one.From), Point(one.To), one.Flight, one.Flight - 0.6));
+            var from = Point(_plan.At(Point(one.From), Point(one.To), one.Flight, one.Flight - 0.6, one.Loft, one.Side));
             var way = one.To - from;
             var travel = way.sqrMagnitude > 0.01f ? way.normalized : Vector3.down;
             uint seed = SplatShape.Seed(_plan.Seed, one.Blob.Index);
@@ -468,10 +477,9 @@ namespace Disasters.Goo
 
             if (one.Normal.y < Wall || one.Blob.Kind != PoolRules.Leader) return;
             var rng = new Rng(seed ^ 0x1177u);
-            double turn = rng.Range(0, 2 * Math.PI);
             for (int i = 0; i < 3; i++)
             {
-                double a = turn + (i + rng.Range(-0.3, 0.3)) * 2 * Math.PI / 3;
+                double a = rng.Range(0, 2 * Math.PI);
                 var out_ = new Vector3((float)Math.Cos(a), 0f, (float)Math.Sin(a));
                 float radius = (float)rng.Range(0.4, 0.8);
                 if (!Physics.Raycast(one.To + Vector3.up, out_, out var wall, 6f, Ground.Solid, QueryTriggerInteraction.Ignore)
