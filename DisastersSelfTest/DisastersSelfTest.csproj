@@ -20,6 +20,8 @@
   <ItemGroup>
     <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
     <ProjectReference Include="../Disasters/Disasters.csproj" Private="false" />
+    <!-- The goo spike's draft alarm (from freesound 706111 by randomwizkid, CC0). -->
+    <EmbeddedResource Include="Sounds/goo-alarm-draft.mp3" LogicalName="goo-alarm-draft.mp3" />
     <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager;FMODUnity;Unity.Postprocessing.Runtime;UnityEngine.UI;Rewired_Core;NWH.DWP2" />
   </ItemGroup>
 </Project>
