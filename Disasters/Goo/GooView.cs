@@ -72,7 +72,7 @@ namespace Disasters.Goo
         private static readonly Splatted[] Splats = new Splatted[MostSplats];
         private static readonly Queue<SplatPlace> Waiting = new Queue<SplatPlace>();
         private static readonly Mesh[] StainShapes = new Mesh[8];
-        private const int MostStains = 60;
+        private const int MostStains = 90;
         private const float StainFrom = 135f;
         private static int _stains;
         /// <summary>The puddles' objects, under their own root: they outlive a new leak's start.</summary>
@@ -95,7 +95,7 @@ namespace Disasters.Goo
 
         private static readonly Dictionary<string, bool> Known = new Dictionary<string, bool>();
         private static bool _blobsBroken, _ringsBroken, _slicksBroken, _splatsBroken, _soundBroken, _stacksBroken,
-            _burstsBroken, _puffsBroken;
+            _burstsBroken, _puffsBroken, _stainsBroken;
 
         // For the self-test.
         internal static int MostShown { get; private set; }
@@ -132,7 +132,7 @@ namespace Disasters.Goo
         internal static string Fallbacks =>
             $"prefabs {(Prefabs[0] ? 1 : 0)}{(Prefabs[1] ? 1 : 0)}{(Prefabs[2] ? 1 : 0)}, lit {(_wet && _wet.shader.name == "Standard")}, " +
             $"game smoke {Stacks.Count}, broken:{(_blobsBroken ? " blobs" : "")}{(_ringsBroken ? " rings" : "")}" +
-            $"{(_slicksBroken ? " slicks" : "")}{(_splatsBroken ? " splats" : "")}{(_soundBroken ? " sound" : "")}" +
+            $"{(_slicksBroken ? " slicks" : "")}{(_splatsBroken ? " splats" : "")}{(_stainsBroken ? " stains" : "")}{(_soundBroken ? " sound" : "")}" +
             $"{(_stacksBroken ? " stacks" : "")}{(_burstsBroken ? " bursts" : "")}{(_puffsBroken ? " puffs" : "")}; {GooClog.Debug()}; {GooErupt.Debug()}";
 
         // ------------------------------------------------------------------ loading
@@ -164,7 +164,7 @@ namespace Disasters.Goo
             _plan = plan;
             _age = 0;
             _stoppedAt = double.PositiveInfinity;
-            _blobsBroken = _ringsBroken = _slicksBroken = _splatsBroken = _soundBroken = _stacksBroken = _puffsBroken = false;
+            _blobsBroken = _ringsBroken = _slicksBroken = _splatsBroken = _soundBroken = _stacksBroken = _puffsBroken = _stainsBroken = false;
             MostShown = BurstsPlayed = SplatsBuilt = 0;
             _holder = new GameObject("Disasters goo");
             GooSounds.Begin();
@@ -418,7 +418,7 @@ namespace Disasters.Goo
         /// view. They share a few shapes. False when none was made.</summary>
         internal static bool Stain(Vector3 over, float radius)
         {
-            if (!_holder || _splatsBroken || _stains >= MostStains) return false;
+            if (!_holder || _stainsBroken || _stains >= MostStains) return false;
             try
             {
                 if (!Physics.Raycast(new Vector3(over.x, StainFrom, over.z), Vector3.down, out var hit, 100f, Ground.Solid,
@@ -438,7 +438,7 @@ namespace Disasters.Goo
                 _stains++;
                 return true;
             }
-            catch (Exception e) { _splatsBroken = Broke("splats", e); }
+            catch (Exception e) { _stainsBroken = Broke("stains", e); }
             return false;
         }
 
