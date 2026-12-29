@@ -368,11 +368,14 @@ namespace DisastersSelfTest
             // The wanted ones, first.
             Shot(4.5, "ground", groundEye, groundLook, "goo-clog-rest");
             Shot(cough.Time - 0.5, "ground", groundEye, groundLook, "goo-clog-swollen");
-            Shot(blow - 0.3, "wide", wideEye, wideLook, "goo-clog-choke");
+            // A picture is taken 3 s after its age here: the camera is put first (PinnedShot). This one is of the blow's
+            // first second, with the swollen one's camera just free; the choke itself has no picture on this seed.
+            Shot(blow - 2.2, "wide", wideEye, wideLook, "goo-clog-choke");
             // Plan goo 8 section 7: the jets by day and night, and the column with its core at night. The clock is turned
             // early enough for the game's light to follow.
             void Clock(double age, float time) => At(age, () => { if (ModTime.HasCycle) DayNightCycle.Instance.SetTimeOfDay(time); });
-            Shot(blow + 1.5, "wide", wideEye, wideLook, "goo8-blow-1");
+            // Taken as the blow's hold ends (4 s): the ropes are whole arcs then.
+            Shot(blow + 1.3, "wide", wideEye, wideLook, "goo8-blow-1");
             Clock(blow + 1.6, 270f);
             Shot(blow + 3, "night", wideEye, wideLook, "goo8-blow-night");
             Clock(blow + 3.2, DayTime);
@@ -419,6 +422,8 @@ namespace DisastersSelfTest
                 {
                     if (GooEvent.Age - step.Age > 0.5) Info($"DATA goo late {step.Name} {GooEvent.Age - step.Age:F1}");
                     yield return GooPicture(step.Camera, step.Eye, step.Look, step.Name);
+                    if (GooEvent.Live && (step.Name.StartsWith("goo8-blow") || step.Name == "goo-clog-choke"))
+                        Info($"DATA goo ropes at {step.Name}: blow + {GooEvent.Age - GooEvent.Plan.Bursts[0].Time:F1} s, {GooErupt.Ropes()}");
                 }
             }
             _gooSpan = null;
