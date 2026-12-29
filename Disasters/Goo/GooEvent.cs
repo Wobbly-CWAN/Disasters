@@ -84,6 +84,7 @@ namespace Disasters.Goo
 
         // For the self-test.
         internal static double Age => _age;
+        internal static double StoppedAt => _stoppedAt;
         internal static GooPlan Plan => _plan;
         internal static IReadOnlyList<Flying> Flights => InAir;
         internal static int Launched { get; private set; }
@@ -160,6 +161,8 @@ namespace Disasters.Goo
             GooSounds.Begin();
             GooView.Begin(_plan);
             GooCover.Begin(_plan);
+            Step(() => GooVapour.Begin(_plan));
+            Step(GooFog.Begin);
             Step(GooTrucks.Alarm);
             Shake(true);
             Known.Clear();
@@ -715,6 +718,12 @@ namespace Disasters.Goo
                 GooSlow.Mark(GooSlow.Part.Trucks);
                 GooAlarm.Tick(Time.deltaTime);
                 GooSlow.Mark(GooSlow.Part.Alarm);
+                long misty = System.Diagnostics.Stopwatch.GetTimestamp();
+                GooVapour.Frame(Time.deltaTime);
+                GooFog.Tick(Time.deltaTime);
+                GooVapour.LastMs = (System.Diagnostics.Stopwatch.GetTimestamp() - misty) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                GooVapour.Timed++;
+                GooSlow.Mark(GooSlow.Part.ViewVapour);
             }
             catch (Exception e) { Fail(e); }
             GooSlow.End(began, _age);
@@ -792,6 +801,8 @@ namespace Disasters.Goo
             Step(GooAlarm.Silence);
             Step(GooClean.Drop);
             Step(GooCover.Clear);
+            Step(GooVapour.Clear);
+            Step(GooFog.End);
             Step(Puddles.Clear);
             Step(GooTouch.Clear);
             Step(GooView.End);
