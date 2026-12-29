@@ -18,6 +18,11 @@ namespace Disasters.Water
         internal static bool Wet(double surface, double middle, double bottom, bool grounded, bool carried, bool masked) =>
             !(masked && !carried) && (surface > middle || !grounded && (carried || surface > bottom));
 
+        /// <summary>A helicopter has no wheels to be lifted off the ground, so only water above the middle of its body stops
+        /// it. Water masks count as in <see cref="Wet"/>.</summary>
+        internal static bool WetRotor(double surface, double middle, bool carried, bool masked) =>
+            !(masked && !carried) && surface > middle;
+
         /// <summary>Half a box's height in the world, for a box turned any way: each argument is how far up one of its axes
         /// points, times its half size there.</summary>
         internal static double Reach(double x, double y, double z) => Math.Abs(x) + Math.Abs(y) + Math.Abs(z);
