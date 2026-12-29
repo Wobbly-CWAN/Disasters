@@ -367,7 +367,7 @@ namespace DisastersTests
                 for (int c = 0; c < GooPlan.Chimneys.Length; c++)
                 {
                     int kind = (int)ChimneyShape.KindOf(c);
-                    bits += 0.01 * (EruptRules.Gobs[kind] + EruptRules.Drops[kind] + EruptRules.Mists[kind])
+                    bits += 0.01 * (EruptRules.Gobs[kind] + EruptRules.Drops[kind] + EruptRules.Mists[kind] + EruptRules.Comets[kind])
                             * EruptRules.Power(seeded, c, begins + t, never);
                 }
             check("N16 eruption: 2500 to 3000 bits by the end of the blow's hold, under 750 at a quarter",
@@ -409,7 +409,7 @@ namespace DisastersTests
                             var jet = jets[k];
                             if (jet.X != again[k].X || jet.Speed != again[k].Speed || jet.FootZ != again[k].FootZ) same++;
                             double length = Math.Sqrt(jet.X * jet.X + jet.Y * jet.Y + jet.Z * jet.Z);
-                            if (!Near(length, 1) || jet.Y < Math.Cos((k == 0 ? 5 : 30) * Math.PI / 180) - 1e-9) crooked++;
+                            if (!Near(length, 1) || jet.Y < Math.Cos((k == 0 ? 5 : 32) * Math.PI / 180) - 1e-9) crooked++;
                             if (kind != 0) continue;
                             double up = jet.Speed * jet.Y, out_ = jet.Speed * Math.Sqrt(jet.X * jet.X + jet.Z * jet.Z);
                             double flight = (up + Math.Sqrt(up * up + 2 * 19.62 * towerMouth)) / 19.62;
@@ -437,10 +437,10 @@ namespace DisastersTests
                     }
             check("N68 jets: the same for the same, others for the next epoch, as many as the tables say",
                   same == 0 && differ == 0 && wrongCount == 0, $"{same} not the same, {differ} not different, {wrongCount} wrong counts");
-            check("N69 jets: unit axes within 30 degrees of up, the first within 5, five jets' side ones 0.9 rad apart",
+            check("N69 jets: unit axes within 32 degrees of up, the first within 5, five jets' side ones 0.9 rad apart",
                   crooked == 0 && closest >= 0.9, $"{crooked} crooked, {closest:F3} rad");
-            check("N70 jets: a tower's tallest tops 80 to 115 m over the mouth and every jet down within 180 m of its foot, at power 1",
-                  lowest >= 80 && highest <= 115 && reach < 180, $"tops {lowest:F1} to {highest:F1}, reach {reach:F1} ({fromMiddle:F1} from the mouth's middle, {real:F1} with the blow's push)");
+            check("N70 jets: a tower's tallest tops 48 to 62 m over the mouth and every jet down within 180 m of its foot, at power 1",
+                  lowest >= 48 && highest <= 62 && reach < 180, $"tops {lowest:F1} to {highest:F1}, reach {reach:F1} ({fromMiddle:F1} from the mouth's middle, {real:F1} with the blow's push)");
             int lean = EruptRules.Jets(7, 0, 0, 1, true, jets, true);
             check("N71 jets: a slow frame leaves a tower 3 at the blow",
                   lean == 3 && EruptRules.Lean(0.55) && !EruptRules.Lean(0.6) && EruptRules.Jets(7, 2, 1, 1, true, jets, true) == 2, $"{lean}");
@@ -455,11 +455,17 @@ namespace DisastersTests
                   $"{EruptRules.CoreRate(plan, 0, blowAt + 20, never, 1):F2}");
 
             bool tails = true;
-            for (int k = 1; k <= 30; k++)
+            for (int k = 1; k <= 40; k++)
                 tails &= EruptRules.TailBack(k) > EruptRules.TailBack(k - 1) && EruptRules.TailWidth(k) > 0.2 - 1e-9
                          && EruptRules.TailWidth(k) <= 1 && (k <= 10 || EruptRules.TailWidth(k) < EruptRules.TailWidth(k - 1));
-            check("N73 tails: ever further back, 3.5 s for the 30th, the far ones ever narrower",
-                  tails && EruptRules.TailBack(30) > 3.4 && EruptRules.TailBack(30) < 3.6, $"{EruptRules.TailBack(30):F2} s");
+            check("N73 tails: ever further back, 3.5 s for the 30th and 6.2 s for the 40th, the far ones ever narrower",
+                  tails && EruptRules.TailBack(30) > 3.4 && EruptRules.TailBack(30) < 3.6 && EruptRules.TailBack(40) > 6.0 && EruptRules.TailBack(40) < 6.4,
+                  $"{EruptRules.TailBack(30):F2} s, {EruptRules.TailBack(40):F2} s");
+            bool beads = true;
+            for (int k = 1; k <= EruptRules.CometBeads; k++) beads &= EruptRules.CometBack(k) > EruptRules.CometBack(k - 1);
+            double lastBead = EruptRules.CometBack(EruptRules.CometBeads);
+            check("N94 comets: the beads ever further back, 3.5 s for the last, and a rate while it only dribbles",
+                  beads && lastBead > 3.4 && lastBead < 3.6 && EruptRules.CometLeast > 0.06 && EruptRules.CometLeast < 0.5, $"{lastBead:F2} s");
         }
 
         private static void RunsDown(Action<string, bool, string> check)
@@ -514,14 +520,14 @@ namespace DisastersTests
                     for (int side = 0; side < 32; side++)
                     {
                         double hang = RunRules.Skirt(seed, tower, side);
-                        if (hang < 2.5 || hang > 6 || hang != RunRules.Skirt(seed, tower, side)) skirts++;
+                        if (hang < 4 || hang > 9 || hang != RunRules.Skirt(seed, tower, side)) skirts++;
                     }
                 }
             check("N90 runs: the same for the same, 0.15 rad apart, 14 to 42 m long, 30 m over the foot",
                   same == 0 && closest >= 0.15 && outside == 0 && lowest >= RunRules.LeastOverFoot,
                   $"{same} not the same, {closest:F3} rad, {outside} too long or short, lowest end {lowest:F1} m");
             check("N91 runs: none before its start, ever longer, its whole length in the end", front == 0, $"{front} wrong");
-            check("N92 runs: width and thickness until the lower end, none there; the collar hangs 2.5 to 6 m",
+            check("N92 runs: width and thickness until the lower end, none there; the collar hangs 4 to 9 m",
                   shape == 0 && skirts == 0, $"{shape} wrong shapes, {skirts} wrong skirts");
             check("N93 runs: a drip falls outside the tower and lands past its foot", inside == 0 && fastest < 12,
                   $"{inside} into the shell, {fastest:F1} m/s sideways at most");

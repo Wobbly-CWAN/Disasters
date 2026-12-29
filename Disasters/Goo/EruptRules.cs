@@ -6,11 +6,22 @@ namespace Disasters.Goo
     internal static class EruptRules
     {
         // By ChimneyShape.Kind: tower, tall stack, thin stack. Rates are a second at power 1.
-        internal static readonly double[] Gobs = { 110, 45, 22 }, Drops = { 90, 36, 16 }, Mists = { 70, 30, 14 },
-            SmokeBase = { 2.8, 1.8, 1.2 }, SmokeExtra = { 6, 3, 2 }, Disc = { 13, 2.2, 1.1 }, GobSlow = { 38, 40, 30 },
-            GobFast = { 62, 62, 48 }, GobCone = { 24, 10, 12 }, GobSmall = { 2.5, 1.4, 1.0 }, GobLarge = { 7, 3.5, 2.5 },
-            SmokeFirst = { 34, 10, 6 }, SmokeLast = { 125, 40, 24 }, Rise = { 14, 12, 9 }, RiseMore = { 10, 8, 6 }, RiseLast = { 6, 5, 4 },
-            SmokeLife = { 34, 26, 20 }, CoreBase = { 3, 1, 0 }, CoreExtra = { 5, 2, 0 }, CoreFirst = { 14, 5, 0 }, CoreLast = { 44, 14, 0 };
+        internal static readonly double[] Gobs = { 160, 45, 22 }, Drops = { 90, 36, 16 }, Mists = { 70, 30, 14 },
+            SmokeBase = { 4, 2, 1.2 }, SmokeExtra = { 6, 3, 2 }, Disc = { 13, 2.2, 1.1 }, GobSlow = { 38, 40, 30 },
+            GobFast = { 46, 62, 48 }, GobCone = { 24, 10, 12 }, GobSmall = { 2.5, 1.4, 1.0 }, GobLarge = { 7, 3.5, 2.5 },
+            SmokeFirst = { 66, 14, 8 }, SmokeLast = { 240, 56, 32 }, Rise = { 18, 13, 9 }, RiseMore = { 10, 8, 6 }, RiseLast = { 11, 7, 5 },
+            SmokeLife = { 34, 26, 20 }, CoreBase = { 3, 1, 0 }, CoreExtra = { 5, 2, 0 }, CoreFirst = { 16, 5, 0 }, CoreLast = { 55, 16, 0 },
+            // A jet's gobs are this wide, so they join into one rope; the comets a second, the big drops with a beaded tail.
+            JetGob = { 10, 4, 2.8 }, Comets = { 6, 2, 1 };
+
+        /// <summary>How long a puff of the core glows.</summary>
+        internal const double CoreLife = 13;
+        /// <summary>The comets never stop altogether while it sputters: their rate is that of at least this power.</summary>
+        internal const double CometLeast = 0.15;
+        internal const int CometBeads = 12;
+
+        /// <summary>How long ago a comet was where the <paramref name="k"/>th bead of its tail hangs, 3.5 s for the last.</summary>
+        internal static double CometBack(int k) => 0.13 * k + 0.0135 * k * k;
 
         private const double BlowPower = 1.4, BlowHold = 2.5, Dribble = 0.06, Sympathy = 0.35;
 
@@ -29,7 +40,7 @@ namespace Disasters.Goo
 
         // By kind: how many jets at the blow and after it, and the share of a chimney's gobs that leave in one.
         internal static readonly int[] JetsAtBlow = { 5, 2, 1 }, JetsLater = { 3, 1, 1 };
-        internal static readonly double[] JetShare = { 0.70, 0.75, 0.80 };
+        internal static readonly double[] JetShare = { 0.90, 0.80, 0.80 };
         /// <summary>The blow's jets last this long: its hold and the fall after it.</summary>
         internal const double BlowJets = BlowHold + 2;
         /// <summary>How far to either side a jet's turn strays. Five jets' side ones stay 0.9 rad apart.</summary>
@@ -48,13 +59,13 @@ namespace Disasters.Goo
             double first = rng.Range(0, 2 * Math.PI);
             for (int k = 0; k < n; k++)
             {
-                double tilt = (k == 0 ? rng.Range(0, 5) : rng.Range(14, 30)) * Math.PI / 180;
+                double tilt = (k == 0 ? rng.Range(0, 5) : rng.Range(12, 32)) * Math.PI / 180;
                 double turn = k == 0 ? rng.Range(0, 2 * Math.PI) : first + (k - 1) * 2 * Math.PI / (n - 1) + rng.Range(-JetStray, JetStray);
                 double foot = k == 0 ? 0 : Disc[kind] * 0.45;
                 into[k] = new Jet
                 {
                     X = Math.Sin(tilt) * Math.Cos(turn), Y = Math.Cos(tilt), Z = Math.Sin(tilt) * Math.Sin(turn),
-                    Speed = GobFast[kind] * (k == 0 ? rng.Range(0.97, 1.05) : rng.Range(0.72, 0.92)),
+                    Speed = GobFast[kind] * (k == 0 ? rng.Range(0.97, 1.05) : rng.Range(0.80, 0.95)),
                     Weight = k == 0 ? 1.4 : 1, FootX = Math.Cos(turn) * foot, FootZ = Math.Sin(turn) * foot,
                 };
             }
@@ -62,11 +73,11 @@ namespace Disasters.Goo
         }
 
         /// <summary>How long ago a flying drop was where the <paramref name="k"/>th puff of its tail hangs: close together
-        /// behind the head, then ever further apart, 3.5 s for the 30th.</summary>
+        /// behind the head, then ever further apart, 3.5 s for the 30th and 6.2 s for the 40th.</summary>
         internal static double TailBack(int k) => k <= 10 ? 0.05 * k : 0.5 + 0.07 * (k - 10) + 0.004 * (k - 10) * (k - 10);
 
         /// <summary>A far tail puff's width against the head's: past the 10th they shrink to beads.</summary>
-        internal static double TailWidth(int k) => k <= 10 ? 1 : 0.62 - 0.42 * (k - 10) / 20.0;
+        internal static double TailWidth(int k) => k <= 10 ? 1 : 0.62 - 0.42 * (k - 10) / 30.0;
 
         /// <summary>Rays for the splashes on the plant's walls and the cooling towers' sides.</summary>
         internal const int SideRays = 180;

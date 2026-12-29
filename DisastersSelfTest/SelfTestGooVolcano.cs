@@ -430,8 +430,8 @@ namespace DisastersSelfTest
                   GooRuns.Debug());
 
             double tail = GooEvent.Live ? GooEvent.Plan.Begins(GooPhase.Tail) : 0;
-            yield return GooUntil(() => !GooEvent.Live || GooErupt.Alive == 0 || GooEvent.Age >= tail + 60, 70f);
-            Check("goo plant: nothing of the eruption alive within 60 s of the tail", GooEvent.Live && GooErupt.Alive == 0,
+            yield return GooUntil(() => !GooEvent.Live || GooErupt.Alive == 0 || GooEvent.Age >= tail + 70, 80f);
+            Check("goo plant: nothing of the eruption alive within 70 s of the tail", GooEvent.Live && GooErupt.Alive == 0,
                   $"{GooErupt.Alive} bits at age {GooEvent.Age:F0}");
             yield return GooUntil(() => !GooEvent.Live || !GooEvent.Sputtering, 30f);
 
@@ -452,7 +452,8 @@ namespace DisastersSelfTest
             var worst = away.FirstOrDefault();
             Check("goo plant: the eruption under 1.5 ms mean over the sputter, 4 ms worst away from pictures",
                   sputter > 0 && sputter < 1.5 && away.Count > 0 && worst.Ms < 4,
-                  $"{sputter:F2} mean; {worst.Ms:F2} worst at age {worst.Age:F1} of {away.Count} frames ({GooErupt.MsWorst:F2} with the pictures')");
+                  $"{sputter:F2} mean; {worst.Ms:F2} worst at age {worst.Age:F1} of {away.Count} frames ({GooErupt.MsWorst:F2} with the pictures'; " +
+                  $"{away.Where(f => f.Age > 1).Select(f => f.Ms).DefaultIfEmpty().Max():F2} after the first second, when the puffs are made)");
             Check("goo plant: the skins under 0.4 ms", _gooSkinMs.Count > 0 && skinMean < 0.4f, $"{skinMean:F3} ms mean");
             bool measured = _gooFrames.TryGetValue("under", out var under) & _gooFrames.TryGetValue("calm-under", out var calm);
             Check("goo plant: under the towers at most 3 ms a frame over calm", measured && under.Average() - calm.Average() <= 3f,

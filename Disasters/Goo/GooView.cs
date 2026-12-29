@@ -17,7 +17,7 @@ namespace Disasters.Goo
         private const string BurstGuid = "99526f99dc69b5c4b95bf92b67846ebe", BigGuid = "c85a0014fc68f86448dabebe5cafe7d7",
             SplashGuid = "250e723afd375f94db16b43ff2b13ee6";
         private const string SplatSound = "event:/Impacts/Impacts_PieSplat";
-        private const int MostBlobs = 12, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 48, TailPuffs = 30;
+        private const int MostBlobs = 12, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 48, TailPuffs = 40;
         private const float Gravity = 19.62f, SlickLife = 40f, SplatLife = 60f, SplatGoes = 15f, PopTime = 1f, Flung = 1f;
         private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f), TailGreen = new Color(0.10f, 0.80f, 0.05f),
             HaloGreen = new Color(0.55f, 1f, 0.35f);

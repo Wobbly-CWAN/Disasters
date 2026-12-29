@@ -108,6 +108,8 @@ namespace DisastersSelfTest
         private IEnumerator GooPlantLeak()
         {
             yield return Teleport(GooGate);
+            // The pictures are judged for the look at full amounts: this PC is often busy with builds.
+            GooErupt.Ungoverned = true;
             _gooCalm.Clear();
             yield return GooUntil(() => { _gooCalm.Add(Time.unscaledDeltaTime * 1000f); return false; }, 3f);
             _gooBusy.Clear();
@@ -132,12 +134,14 @@ namespace DisastersSelfTest
             Check("goo plant: the town sirens stayed silent", !_gooSirens);
             GooWatchStop();
             GooEvent.Stop(false);
+            GooErupt.Ungoverned = false;
             yield return GooAsBefore();
         }
 
         private IEnumerator GooCityLeak()
         {
             yield return GooGroundReady();
+            GooErupt.Ungoverned = true;
             Vector3 road = _gooGround.Road, way = _gooGround.Way;
             GooPlace(road + Vector3.up * 1.2f, GooHeading(way));
             yield return Wait(4f);
@@ -183,6 +187,7 @@ namespace DisastersSelfTest
             // Read while the view still lives.
             GooWatchStop();
             GooEvent.Plug();
+            GooErupt.Ungoverned = false;
             GooLine("city");
             Check("goo city: at least 20 landings on the ground", GooEvent.OnGround >= 20, $"{GooEvent.OnGround}");
             yield return GooStopped();

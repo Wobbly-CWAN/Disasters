@@ -16,8 +16,8 @@ namespace Disasters.Goo
         internal const double GroundAt = 71 - TowerFoot;
 
         // The look's numbers: not const, so the self-test can set them.
-        internal static double WidthLeast = 3, WidthMost = 6.5, LengthLeast = 14, LengthSpan = 28, ThickLeast = 0.3, ThickMost = 0.5,
-            SkirtLeast = 2.5, SkirtMost = 6, Lift = 0.10, LiftNoSkin = 0.25, DripSizeLeast = 1.2, DripSizeMost = 2;
+        internal static double WidthLeast = 4, WidthMost = 9, LengthLeast = 14, LengthSpan = 28, ThickLeast = 0.3, ThickMost = 0.5,
+            SkirtLeast = 4, SkirtMost = 9, Lift = 0.10, LiftNoSkin = 0.25, DripSizeLeast = 1.2, DripSizeMost = 2;
 
         private const double Neck = 0.88;
         /// <summary>A drip lands this far out past the tower's foot, and passes the flare no nearer than the other.</summary>
