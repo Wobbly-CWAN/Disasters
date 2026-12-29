@@ -27,6 +27,18 @@ namespace Disasters.Goo
             internal uint For = CleanRules.NoPlayer;
             internal float FarSince = -1f;
             internal int CrewSaid = -1;
+            /// <summary>The crew site it is the engine of (plan-goo-16), and how many workers that wants.</summary>
+            internal GooSites.Camp Site;
+            internal int CrewWanted;
+            /// <summary>A site's engine that was taken: nobody is staffed at it any more.</summary>
+            internal bool NoCrew;
+            /// <summary>The cover its crew wipes, and when that is looked for again.</summary>
+            internal readonly List<GooCrew.Patch> Patches = new List<GooCrew.Patch>();
+            internal float NextPatches;
+            /// <summary>Its beacons: the renderers, how each was, and whether they flash.</summary>
+            internal Renderer[] Beacons;
+            internal bool[] BeaconRed, BeaconWas;
+            internal bool Flashing;
         }
 
         internal static readonly List<Made> Trucks = new List<Made>();
@@ -34,7 +46,7 @@ namespace Disasters.Goo
         internal static bool Off;
 
         private static readonly Vector3 Forecourt = new Vector3(-736f, 70.7f, -152f);
-        private static readonly List<(Vector3 At, bool Plant)> Coming = new List<(Vector3, bool)>();
+        private static readonly List<(Vector3 At, bool Plant, GooSites.Camp Site)> Coming = new List<(Vector3, bool, GooSites.Camp)>();
         private static int _wantPlant, _leak, _world;
         private static float _nextPlant, _nextTown, _nextTidy, _nextFollow, _nextNoPlace;
         private static RoadSpot.Search _search;
@@ -121,6 +133,7 @@ namespace Disasters.Goo
                     Search();
                 }
                 catch (Exception e) { Break(e); }
+            GooSites.Tick();
             if (GooEvent.Phase != GooPhase.Over) return;
             // Also after a break: the trucks that stand still go.
             try { Tidy(); }
@@ -186,7 +199,7 @@ namespace Disasters.Goo
             {
                 _nextTown = now + 2f;
                 if (Engine.Vortexes.Count > 0 || Flood.FloodEvent.Live || Water.HighWater.On || !Wanting(out _for, out _anchor)) return;
-                if (Count + Coming.Count >= (int)TruckRules.TruckCap && !MakeRoom())
+                if (Count + Coming.Count - Own() >= (int)TruckRules.TruckCap && !MakeRoom())
                 {
                     _nextTown = now + 10f;
                     return;
@@ -217,10 +230,21 @@ namespace Disasters.Goo
             return false;
         }
 
+        // The crew sites' engines, standing or on their way: they have a cap of their own.
+        private static int Own()
+        {
+            int n = 0;
+            for (int i = 0; i < Trucks.Count; i++)
+                if (Trucks[i].Site != null) n++;
+            for (int i = 0; i < Coming.Count; i++)
+                if (Coming[i].Site != null) n++;
+            return n;
+        }
+
         private static bool Served(Vector3 at)
         {
             for (int i = 0; i < Trucks.Count; i++)
-                if (!Trucks[i].Plant && Trucks[i].Object && Vector3.Distance(Trucks[i].Object.transform.position, at) <= TruckRules.NearFar)
+                if (!Trucks[i].Plant && Trucks[i].Object && (Trucks[i].Site == null || !Trucks[i].Site.Finished) && Vector3.Distance(Trucks[i].Object.transform.position, at) <= TruckRules.NearFar)
                     return true;
             for (int i = 0; i < Coming.Count; i++)
                 if (!Coming[i].Plant && Vector3.Distance(Coming[i].At, at) <= TruckRules.NearFar) return true;
@@ -234,7 +258,7 @@ namespace Disasters.Goo
             float farthest = (float)TruckRules.NearFar;
             for (int i = Count - 1; i >= 0; i--)
             {
-                if (Trucks[i].Plant) continue;
+                if (Trucks[i].Plant || Trucks[i].Site != null) continue;
                 float near = float.MaxValue;
                 var players = Net.LocalPlayers;
                 for (int k = 0; k < players.Count; k++)
@@ -247,7 +271,7 @@ namespace Disasters.Goo
             if (best < 0)
             {
                 if (!_toldFull)
-                    Plugin.Write.LogInfo($"goo trucks: {Count} standing, none may go: the plant's stay, and each town truck is used or within {TruckRules.NearFar:F0} m of a player");
+                    Plugin.Write.LogInfo($"goo trucks: {Count - Own()} standing, none may go: the plant's stay, and each town truck is used or within {TruckRules.NearFar:F0} m of a player");
                 _toldFull = true;
                 return false;
             }
@@ -330,7 +354,7 @@ namespace Disasters.Goo
             ground.y >= 70f && ground.y <= 71.5f && !(ground.x >= -773f && ground.x <= -713f && ground.z >= -284f && ground.z <= -166f)
             && Free(ground);
 
-        private static bool InTown(Vector3 ground)
+        internal static bool InTown(Vector3 ground)
         {
             if (!Free(ground)) return false;
             var puddles = Puddles.List;
@@ -352,6 +376,21 @@ namespace Disasters.Goo
             return true;
         }
 
+        /// <summary>A search of the trucks' own is running: the sites' waits.</summary>
+        internal static bool Searching => _search != null;
+
+        /// <summary>No engine of ours, standing or on its way, within so far.</summary>
+        internal static bool Apart(Vector3 at, float far)
+        {
+            for (int i = 0; i < Trucks.Count; i++)
+                if (Trucks[i].Object && Flat(Trucks[i].Object.transform.position, at) < far) return false;
+            for (int i = 0; i < Coming.Count; i++)
+                if (Flat(Coming[i].At, at) < far) return false;
+            return true;
+        }
+
+        private static float Flat(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
+
         /// <summary>How far the nearest of our plant or town trucks is, <see cref="float.MaxValue"/> for none.</summary>
         internal static float NearestTo(Vector3? at, bool plant)
         {
@@ -370,22 +409,38 @@ namespace Disasters.Goo
             if (plant) _wantPlant--;
             var goo = plant ? new Vector3((float)GooPlan.PlantX, at.y, (float)GooPlan.PlantZ)
                 : Puddles.Nearest(at, float.MaxValue)?.Place.Point ?? _anchor;
-            var right = turn * Vector3.right;
-            var side = Vector3.Dot(goo - at, right) >= 0f ? right : -right;
-            var truck = new Made { Plant = plant, Post = at, Turn = turn, Side = side, Leak = _leak };
+            var truck = new Made { Plant = plant, Post = at, Turn = turn, Side = SideTo(turn, goo - at), Leak = _leak };
             if (!plant) truck.For = _for.NetworkId;
+            if (!Order(truck)) _wantPlant = 0;
+        }
+
+        /// <summary>A crew site's engine at a spot, its goo there. False: it can't be made.</summary>
+        internal static bool SpawnSite(Vector3 at, Quaternion turn, Vector3 goo, GooSites.Camp site) =>
+            Usable && Order(new Made
+            {
+                Post = at, Turn = turn, Side = SideTo(turn, goo - at), Leak = _leak, Site = site, CrewWanted = site.Kind == SiteRules.Both ? 2 : 0,
+            });
+
+        private static Vector3 SideTo(Quaternion turn, Vector3 toGoo)
+        {
+            var right = turn * Vector3.right;
+            return Vector3.Dot(toGoo, right) >= 0f ? right : -right;
+        }
+
+        private static bool Order(Made truck)
+        {
             int world = _world;
-            Coming.Add((at, plant));
-            if (!Spawned.Make(FireEngine, at + Vector3.up * 0.6f, turn, engine =>
+            var coming = (truck.Post, truck.Plant, truck.Site);
+            Coming.Add(coming);
+            if (Spawned.Make(FireEngine, truck.Post + Vector3.up * 0.6f, truck.Turn, engine =>
                 {
                     if (world != _world) return;
-                    Coming.Remove((at, plant));
+                    Coming.Remove(coming);
                     if (engine != null) Add(engine, truck);
                 }))
-            {
-                Coming.Remove((at, plant));
-                _wantPlant = 0;
-            }
+                return true;
+            Coming.Remove(coming);
+            return false;
         }
 
         // Called by the game's own spawn: nothing may be thrown back into it.
@@ -404,6 +459,12 @@ namespace Disasters.Goo
                 truck.Vehicle = engine.GetComponent<PlayerVehicle>();
                 Trucks.Add(truck);
                 TruckPaint.Apply(engine);
+                if (truck.Site != null)
+                {
+                    // Made out of sight: no puffs, no mops, nothing said, and its workers come from the sites.
+                    GooSites.Came(truck);
+                    return;
+                }
                 Puff(truck);
                 if (!truck.Plant)
                 {
@@ -484,6 +545,12 @@ namespace Disasters.Goo
             return CleanRules.MayRemove(used, near, Spawned.Seen(truck.Object)) || !used && !Puddles.Ground(at);
         }
 
+        internal static void Remove(Made truck)
+        {
+            int i = Trucks.IndexOf(truck);
+            if (i >= 0) Remove(i);
+        }
+
         private static void Remove(int index)
         {
             GooCrew.Leave(Trucks[index]);
@@ -511,6 +578,7 @@ namespace Disasters.Goo
             _broken = _toldNoRoom = _toldFull = false;
             _for = null;
             TruckPaint.Forget();
+            GooSites.Forget();
             GooCrew.Forget();
         }
     }
