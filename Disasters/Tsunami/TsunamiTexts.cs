@@ -12,6 +12,7 @@ namespace Disasters.Tsunami
         internal const string FriendInWarning = "The tsunami is called off: not in online games yet";
         internal const string Error = "The tsunami stopped after an error";
         internal const string NoTsunami = "No tsunami: ";
+        internal const string Off = "Tsunamis are off in this world";
         internal const string Job = "The tsunami goes on. This job may fail";
         internal const string Joined = "A tsunami is flooding the island. Get to high ground";
 

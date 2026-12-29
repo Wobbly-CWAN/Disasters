@@ -10,7 +10,7 @@ internal static class TimerTests
 {
     private static Action<string, bool, string> _check;
 
-    private static readonly double[] Defaults = { 1, 0.1, 0.3 };
+    private static readonly double[] Defaults = { 1, 0.1, 0.3, 0.1 };
     private static readonly Pace[] Levels = { Pace.VeryOften, Pace.Often, Pace.Sometimes, Pace.Rare, Pace.VeryRare };
 
     internal static void Run(Action<string, bool, string> check)
@@ -84,7 +84,7 @@ internal static class TimerTests
     private static (int[] Counts, double Mean) Draws(double[] shares)
     {
         var timer = new DisasterTimer(7);
-        var counts = new int[3];
+        var counts = new int[4];
         double sum = 0;
         const int Events = 100000;
         for (int i = 0; i < Events; i++)
@@ -101,17 +101,21 @@ internal static class TimerTests
     {
         var all = Draws(Defaults);
         var percent = all.Counts.Select(c => c / 1000.0).ToArray();
-        _check("B651 at the defaults 71.4, 7.1 and 21.4 %",
-            Math.Abs(percent[0] - 71.4) <= 0.5 && Math.Abs(percent[1] - 7.1) <= 0.5 && Math.Abs(percent[2] - 21.4) <= 0.5,
+        _check("B651 at the defaults 66.7, 6.7, 20.0 and 6.7 %",
+            Math.Abs(percent[0] - 66.7) <= 0.5 && Math.Abs(percent[1] - 6.7) <= 0.5 && Math.Abs(percent[2] - 20.0) <= 0.5
+            && Math.Abs(percent[3] - 6.7) <= 0.5,
             string.Join(", ", percent.Select(p => p.ToString("F1"))));
-        var dry = Draws(new double[] { 1, 0.1, 0 });
+        var dry = Draws(new double[] { 1, 0.1, 0, 0.1 });
         _check("B651 flood on 0: none, and the gaps stay", dry.Counts[2] == 0 && Math.Abs(dry.Mean - all.Mean) <= 0.01 * all.Mean,
             $"{dry.Counts[2]} floods, mean {dry.Mean:F0} against {all.Mean:F0} s");
+        var calm = Draws(new double[] { 1, 0.1, 0.3, 0 });
+        _check("B651 tsunami on 0: none, and the gaps stay", calm.Counts[3] == 0 && Math.Abs(calm.Mean - all.Mean) <= 0.01 * all.Mean,
+            $"{calm.Counts[3]} tsunamis, mean {calm.Mean:F0} against {all.Mean:F0} s");
     }
 
     private static void Nothing()
     {
-        var zero = new double[3];
+        var zero = new double[4];
         foreach (var (name, pace, shares) in new[] { ("Off", Pace.Off, Defaults), ("all sliders 0", Pace.Often, zero) })
         {
             var timer = new DisasterTimer(3);
@@ -244,10 +248,10 @@ internal static class TimerTests
 
     private static void Holding()
     {
-        int at = Until(FloodDrawn(), Pace.Often, 2000, out var kind, can: (t, k) => k != DisasterKind.Flood || t >= 300);
+        int at = Until(FloodDrawn(), Pace.Often, 2000, out var kind, can: (t, k) => k != DisasterKind.Flood && k != DisasterKind.Tsunami || t >= 300);
         _check("B657 a flood refused for 5 min comes at their end", kind == DisasterKind.Flood && at >= 300 && at <= 315, $"{kind} after {at} s");
-        at = Until(FloodDrawn(), Pace.Often, 2000, out kind, can: (t, k) => k != DisasterKind.Flood);
-        _check("B657 refused for good: another kind after 10 min", kind != null && kind != DisasterKind.Flood && at >= 600 && at <= 615,
+        at = Until(FloodDrawn(), Pace.Often, 2000, out kind, can: (t, k) => k != DisasterKind.Flood && k != DisasterKind.Tsunami);
+        _check("B657 refused for good: another kind after 10 min", kind != null && kind != DisasterKind.Flood && kind != DisasterKind.Tsunami && at >= 600 && at <= 615,
             $"{kind} after {at} s");
         at = Until(FloodDrawn(), Pace.Often, 3000, out kind, can: (t, k) => t >= 1000);
         _check("B657 none can: one comes as soon as one can", kind != null && at >= 1000 && at <= 1015, $"{kind} after {at} s");
@@ -260,14 +264,14 @@ internal static class TimerTests
         {
             played += 5;
             bool job = played % 700 < 420;
-            var came = timer.Tick(5, Pace.Often, true, false, Defaults, k => k != DisasterKind.Flood || !job);
+            var came = timer.Tick(5, Pace.Often, true, false, Defaults, k => k != DisasterKind.Flood && k != DisasterKind.Tsunami || !job);
             if (came == null) continue;
             events++;
             if (came == DisasterKind.Flood) floods++;
             timer.Started(Pace.Often);
         }
-        _check("B657 60 % of play on jobs: the average holds and floods stay at 16 % or more",
-            Math.Abs(played / events - 2700) <= 54 && floods >= 0.16 * events,
+        _check("B657 60 % of play on jobs: the average holds and floods stay at 15 % or more",
+            Math.Abs(played / events - 2700) <= 54 && floods >= 0.15 * events,
             $"mean {played / events / 60:F1} min, {100.0 * floods / events:F1} % floods");
     }
 
@@ -298,9 +302,9 @@ internal static class TimerTests
 
     private static void StartToStart()
     {
-        var lengths = new (double From, double To)[] { (7 * 60, 13 * 60), (9 * 60, 15 * 60), (12.8 * 60, 14.5 * 60) };
-        foreach (var (name, shares) in new[] { ("default sliders", Defaults), ("only floods", new double[] { 0, 0, 1 }),
-                                               ("only tornados", new double[] { 1, 0, 0 }) })
+        var lengths = new (double From, double To)[] { (7 * 60, 13 * 60), (9 * 60, 15 * 60), (12.8 * 60, 14.5 * 60), (5 * 60, 7 * 60) };
+        foreach (var (name, shares) in new[] { ("default sliders", Defaults), ("only floods", new double[] { 0, 0, 1, 0 }),
+                                               ("only tornados", new double[] { 1, 0, 0, 0 }) })
             foreach (var pace in Levels)
             {
                 if (pace != Pace.VeryOften && name != "default sliders") continue;
@@ -381,8 +385,9 @@ internal static class TimerTests
         var odd = Literals(source).Where(l => l.Any(c => c > 126)).ToList();
         _check("B660 the page's texts are ASCII", odd.Count == 0 && Literals(source).Count > 30, string.Join(" ", odd));
 
-        var named = Literals(source).Where(l => l.IndexOf("tsunami", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-        _check("B660 the settings' texts name no tsunami: it has none yet", named.Count == 0, string.Join(" ", named));
+        at = joined.IndexOf("const string tsunamisHelp", StringComparison.Ordinal);
+        _check("B660 the Tsunamis note names the chance slider",
+            at >= 0 && joined.Substring(at, joined.IndexOf(';', joined.IndexOf("Off:", at)) - at).Contains("Chance of a tsunami"), "");
     }
 
     private static void Kinds()

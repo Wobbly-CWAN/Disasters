@@ -106,11 +106,14 @@ namespace Disasters.Flood
         /// <summary>For one that comes by itself.</summary>
         internal static bool CanStart(out string why) => FloodRefusals.CanStart(Facts(null), Jobs.Now(), out why);
 
+        /// <summary>For a tsunami that comes by itself.</summary>
+        internal static bool CanStartTsunami(out string why) => FloodRefusals.CanStart(Facts(null, WaterKind.Tsunami), Jobs.Now(), out why);
+
         private static FloodFacts Facts(ModPlayer presser, WaterKind kind = WaterKind.Flood) => new FloodFacts
         {
             Tsunami = kind == WaterKind.Tsunami, SurgeLive = Weather.ModSea.SurgeLive,
             Active = Settings.ActiveHere, Online = OnlineGate.Allows(out var reason) ? null : reason ?? "Not in this online game",
-            Island = ModWorld.Kind == WorldKind.Island, Floods = kind == WaterKind.Tsunami || Settings.Floods.Value,
+            Island = ModWorld.Kind == WorldKind.Island, Floods = kind == WaterKind.Tsunami ? Settings.Tsunamis.Value : Settings.Floods.Value,
             Failed = _failed || HighWater.Failed || Weather.ModSea.Failed, GoingDown = _asked == null && _run != null && _run.GoesDown,
             Mapped = Weather.ModSea.Mapped, Live = Live, PuttingBack = HighWater.Putting != null || _run != null && _run.Phase == FloodPhase.After,
             HighWaterOn = HighWater.On, Asked = presser != null, Player = presser != null ? Engine.Read(presser) : default,
@@ -120,6 +123,13 @@ namespace Disasters.Flood
         {
             if (!CanStart(out _)) return false;
             Ask(seed, AsSet(Settings.FloodSize.Value), 1, null);
+            return true;
+        }
+
+        internal static bool StartTsunami(uint seed)
+        {
+            if (!CanStartTsunami(out _)) return false;
+            Ask(new Request { Kind = WaterKind.Tsunami, Size = TsunamiPlan.Own, Seed = seed, Fast = 1 });
             return true;
         }
 

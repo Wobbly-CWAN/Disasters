@@ -1,8 +1,11 @@
+using Disasters.Tsunami;
+
 namespace Disasters.Flood
 {
     /// <summary>What decides whether a flood can be called now.</summary>
     internal struct FloodFacts
     {
+        /// <summary><see cref="Floods"/>: the switch of the kind asked about is on.</summary>
         internal bool Active, Island, Floods, Failed, Mapped, Live, PuttingBack, HighWaterOn;
         /// <summary>The flood that runs is on its way down, and nothing else is asked for.</summary>
         internal bool GoingDown;
@@ -26,7 +29,7 @@ namespace Disasters.Flood
             if (!f.Active) return FloodTexts.ModOff;
             if (f.Online != null) return f.Online;
             if (!f.Island) return FloodTexts.NotIsland;
-            if (!f.Floods) return FloodTexts.Off;
+            if (!f.Floods) return f.Tsunami ? TsunamiTexts.Off : FloodTexts.Off;
             if (f.Failed) return FloodTexts.Failed;
             if (!f.Mapped) return FloodTexts.NoMap;
             // A player may summon the next one while the last goes down; one that comes by itself may not.

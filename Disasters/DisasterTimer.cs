@@ -8,7 +8,7 @@ namespace Disasters
     internal enum Pace { Off, VeryRare, Rare, Sometimes, Often, VeryOften }
 
     /// <summary>What the draw picks from. A later kind goes at the end.</summary>
-    internal enum DisasterKind { Tornado, Supertornado, Flood }
+    internal enum DisasterKind { Tornado, Supertornado, Flood, Tsunami }
 
     /// <summary>When the next disaster comes by itself, and which. One gap for all of them, kept in averages, so another
     /// level keeps the share already waited. It counts only the time it is handed.</summary>

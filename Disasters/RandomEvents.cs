@@ -22,13 +22,14 @@ namespace Disasters
         internal static DisasterTimer Timer { get; private set; } = new DisasterTimer((uint)DateTime.UtcNow.Ticks);
 
         private static readonly IdleRule _idle = new IdleRule();
-        private static readonly double[] _shares = new double[3];
+        private static readonly double[] _shares = new double[4];
         private static readonly Func<DisasterKind, bool> _can = Can;
         private static readonly Func<string, ModWorldStoreVerdict> _check = Check;
         private static ModWorldStore _store;
         private static bool _known, _broken, _floodBroken;
         // How many floods had begun when one was asked for, until it is seen to have begun or not.
         private static int? _asked;
+        private static DisasterKind _askedKind;
         private static double _passed, _unsaved;
         private static uint _seed = (uint)(DateTime.UtcNow.Ticks >> 16);
 
@@ -129,7 +130,7 @@ namespace Disasters
                 if (FloodEvent.Begun != _asked)
                 {
                     _asked = null;
-                    Came(DisasterKind.Flood);
+                    Came(_askedKind);
                 }
                 else if (FloodEvent.Live) return;
                 else
@@ -161,6 +162,7 @@ namespace Disasters
             _shares[(int)DisasterKind.Tornado] = tornados ? Settings.ChanceTornado.Value : 0;
             _shares[(int)DisasterKind.Supertornado] = tornados && Settings.Supertornados.Value ? Settings.ChanceSupertornado.Value : 0;
             _shares[(int)DisasterKind.Flood] = Settings.Floods.Value && !FloodEvent.Broken && !_floodBroken ? Settings.ChanceFlood.Value : 0;
+            _shares[(int)DisasterKind.Tsunami] = Settings.Tsunamis.Value && !FloodEvent.Broken && !_floodBroken ? Settings.ChanceTsunami.Value : 0;
             return _shares;
         }
 
@@ -168,6 +170,7 @@ namespace Disasters
         {
             var players = Engine.Players(true);
             if (players.Exists(p => p.InCutscene)) return false;
+            if (kind == DisasterKind.Tsunami) return FloodEvent.CanStartTsunami(out _) && players.Exists(p => p.HasPosition && !p.Dead);
             if (kind == DisasterKind.Flood) return FloodEvent.CanStart(out _) && players.Exists(p => p.HasPosition && !p.Dead);
             return Engine.Refusal(null, Tornado(kind)) == null && players.Exists(p => Targets.Tier(p) != TargetTier.None);
         }
@@ -176,10 +179,14 @@ namespace Disasters
 
         private static void Come(DisasterKind kind)
         {
-            if (kind == DisasterKind.Flood)
+            if (kind == DisasterKind.Flood || kind == DisasterKind.Tsunami)
             {
                 int before = FloodEvent.Begun;
-                if (FloodEvent.Start(NextSeed())) _asked = before;
+                if (kind == DisasterKind.Tsunami ? FloodEvent.StartTsunami(NextSeed()) : FloodEvent.Start(NextSeed()))
+                {
+                    _asked = before;
+                    _askedKind = kind;
+                }
                 else Timer.NotNow();
                 return;
             }

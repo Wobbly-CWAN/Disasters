@@ -26,6 +26,9 @@ namespace Disasters
         internal static WorldSetting<float> ChanceTornado { get; private set; }
         internal static WorldSetting<float> ChanceSupertornado { get; private set; }
         internal static WorldSetting<float> ChanceFlood { get; private set; }
+        internal static WorldSetting<float> ChanceTsunami { get; private set; }
+        /// <summary>Tsunamis that come by themselves have been looked at for this world.</summary>
+        internal static WorldSetting<bool> TsunamiCarried { get; private set; }
         /// <summary>The setting from before <see cref="HowOften"/>. It keeps its value, so an older version finds it again.</summary>
         internal static WorldSetting<Frequency> Old { get; private set; }
         /// <summary><see cref="Old"/> has been carried over into <see cref="HowOften"/>.</summary>
@@ -44,6 +47,8 @@ namespace Disasters
         internal static WorldSetting<int> FloodSwim { get; private set; }
 
         internal static WorldSetting<FloatingThings> Floating { get; private set; }
+
+        internal static WorldSetting<bool> Tsunamis { get; private set; }
 
         /// <summary>On in this world, and the player is in free roam.</summary>
         internal static bool ActiveHere => File.ActiveHere && Active.Value;
@@ -67,12 +72,14 @@ namespace Disasters
             const string jobsHelp = "On: they also come during pizza, jelly and furniture deliveries, the hospital and air rescue, taxi, races, " +
                 "the fire brigade, plowing and seeding, and take vehicles and goods. Garbage, harvesting, wood cutting and building: too, but loose things stay. " +
                 "All other jobs and story tasks: never. Off: none come during a job, and a summoned one takes only traffic and players. " +
-                "A flood never comes by itself during a job.";
+                "A flood or a tsunami never comes by itself during a job.";
             HowOften = File.Bind("Disasters", "HowOften", Pace.Often, howOftenHelp);
             var share = new AcceptableValueRange<float>(0f, 1f);
             ChanceTornado = File.Bind("Disasters", "ChanceTornado", 1f, chanceHelp, share);
             ChanceSupertornado = File.Bind("Disasters", "ChanceSupertornado", 0.1f, chanceHelp, share);
             ChanceFlood = File.Bind("Disasters", "ChanceFlood", 0.3f, chanceHelp, share);
+            ChanceTsunami = File.Bind("Disasters", "ChanceTsunami", 0.1f, chanceHelp, share);
+            TsunamiCarried = File.Bind("Disasters", "TsunamiCarried", false, "Tsunamis that come by themselves have been looked at for this world.");
             Old = File.Bind("Tornados", "Frequency", Frequency.Sometimes, "Only read from worlds saved before How often disasters come.");
             Carried = File.Bind("Disasters", "Carried", false, "The old Frequency setting has been carried over.");
             File.WorldChanged += CarryOver;
@@ -95,6 +102,9 @@ namespace Disasters
             // A new name: worlds that saved a length for the old times would otherwise keep it.
             FloodLength = File.Bind("Flood", "Duration", 1f, lengthHelp, new AcceptableValueRange<float>(0.5f, 2f));
             FloodSwim = File.Bind("Flood", "Swim", 40, swimHelp);
+            const string tsunamisHelp = "Off: no tsunamis at all, not even from the button. To keep the button but never get one by itself, " +
+                "set Chance of a tsunami to 0. One that comes by itself reaches the city's streets; the farm and the mountain stay dry.";
+            Tsunamis = File.Bind("Tsunami", "Tsunamis", true, tsunamisHelp);
             ModSettings.AddWorldPage(mod, "Disasters", page =>
             {
                 page.Toggle("Disasters on in this world", Active);
@@ -106,6 +116,7 @@ namespace Disasters
                 page.Slider("Chance of a tornado", ChanceTornado, 0f, 1f);
                 page.Slider("Chance of a supertornado", ChanceSupertornado, 0f, 1f);
                 page.Slider("Chance of a flood", ChanceFlood, 0f, 1f);
+                page.Slider("Chance of a tsunami", ChanceTsunami, 0f, 1f);
                 page.Note(chanceHelp);
                 page.Header("Tornado");
                 page.Toggle("Tornados", Tornados);
@@ -129,15 +140,27 @@ namespace Disasters
                 page.Note(swimHelp);
                 page.Choice("Floating things", Floating, FloatingChoices);
                 page.Note(floatingHelp);
+                page.Header("Tsunami");
+                page.Toggle("Tsunamis", Tsunamis);
+                page.Note(tsunamisHelp);
             });
         }
 
         /// <summary>A player's own choices from before become the nearest new ones: the flood size always, as Small can't be
-        /// picked any more, and how often disasters come once per world. The default needs nothing.</summary>
+        /// picked any more, and how often disasters come once per world. The default needs nothing. A world where nothing came
+        /// by itself gets no tsunamis by themselves, once.</summary>
         internal static void CarryOver()
         {
             if (!File.IsLoaded || !File.CanEdit) return;
             if (FloodSize.Value == Disasters.Flood.FloodSize.Small) FloodSize.Value = FloodChoice.CarriedOver(FloodSize.Value);
+            // A world where nothing came by itself, by its sliders or switches, gets no tsunamis by themselves either. Once.
+            if (!TsunamiCarried.Value && ChanceTsunami.Value == 0.1f
+                && (!Tornados.Value || ChanceTornado.Value <= 0 && (!Supertornados.Value || ChanceSupertornado.Value <= 0))
+                && (!Floods.Value || ChanceFlood.Value <= 0))
+            {
+                ChanceTsunami.Value = 0f;
+                TsunamiCarried.Value = true;
+            }
             if (Carried.Value || Old.Value == Frequency.Sometimes) return;
             HowOften.Value = OldPace.From(Old.Value);
             Carried.Value = true;

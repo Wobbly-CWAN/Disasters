@@ -18,6 +18,8 @@ internal static class TsunamiEventTests
     {
         _check = check;
         Refusals();
+        ByItself();
+        OwnSize();
         Covered();
         Sirens();
         SeaDepth.Load();
@@ -133,11 +135,46 @@ internal static class TsunamiEventTests
         f = fine;
         f.Player.Dead = true;
         Want("dead", FloodTexts.Dead, f, true);
+        f = fine;
+        f.Floods = false;
+        Want("switched off", TsunamiTexts.Off, f, true);
+        Want("switched off", FloodTexts.Off, f, false);
         string source = Outside("Flood/FloodEvent.cs");
-        if (!source.Contains("Floods = kind == WaterKind.Tsunami || Settings.Floods.Value,")) wrong.Add("Floods off refuses a tsunami");
+        if (!source.Contains("Floods = kind == WaterKind.Tsunami ? Settings.Tsunamis.Value : Settings.Floods.Value,")) wrong.Add("Floods off refuses a tsunami");
         if (!source.Contains("SurgeLive = Weather.ModSea.SurgeLive,")) wrong.Add("the surge isn't asked about");
         if (!Outside("Tsunami/TsunamiFront.cs").Contains("Weather.ModSea.Dry?.Invoke(at) == true")) wrong.Add("a dry place knocks out");
         _check("B925 the tsunami's refusals are the table's", wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    private static void ByItself()
+    {
+        var f = new FloodFacts
+        {
+            Active = true, Island = true, Floods = true, Mapped = true, Tsunami = true, Player = new TargetPlayer { HasPosition = true },
+        };
+        var wrong = new List<string>();
+        foreach (var job in new[] { JobKind.None, JobKind.Good, JobKind.Partly, JobKind.Alone })
+            if (FloodRefusals.CanStart(f, job, out string why) != (job == JobKind.None)) wrong.Add($"job {job}: {why ?? "allowed"}");
+        f.Live = f.HighWaterOn = true;
+        if (FloodRefusals.CanStart(f, JobKind.None, out _)) wrong.Add("while one runs");
+        f.GoingDown = true;
+        if (FloodRefusals.CanStart(f, JobKind.None, out _)) wrong.Add("from water going down");
+        _check("B957 a tsunami by itself: never on a job, never from water going down", wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    private static void OwnSize()
+    {
+        double least = double.MaxValue, most = 0;
+        for (uint seed = 1; seed <= 2000; seed++)
+        {
+            double peak = new TsunamiPlan(seed, TsunamiPlan.Own).Peak;
+            least = Math.Min(least, peak);
+            most = Math.Max(most, peak);
+        }
+        bool asked = Outside("Flood/FloodEvent.cs").Contains("Size = TsunamiPlan.Own")
+            && Outside("RandomEvents.cs").Contains("FloodEvent.StartTsunami(");
+        _check("B958 one that comes by itself is a City one",
+            TsunamiPlan.Own == TsunamiSize.City && least >= 47 && most <= 51 && asked, $"peaks {least:F2} to {most:F2}, asked for {asked}");
     }
 
     // The stop as the event and high water make it: the surge's water goes over 29 s while the level eases to the flat sea.

@@ -27,6 +27,9 @@ namespace Disasters.Tsunami
 
         internal readonly TsunamiSize Size;
 
+        /// <summary>The size of one that comes by itself.</summary>
+        internal const TsunamiSize Own = TsunamiSize.City;
+
         /// <param name="shore">When the front reaches the shore, and <paramref name="covered"/> when it has the land it gets
         /// to: the surge's own, seconds since its launch.</param>
         internal TsunamiPlan(uint seed, TsunamiSize size, double shore = NominalShore, double covered = NominalCovered)
