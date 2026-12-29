@@ -79,6 +79,7 @@ namespace Disasters.Goo
                 _search = null;
                 _nextPlant = 0f;
                 _toldNoRoom = _toldFull = false;
+                _nextNoPlace = 0f;
                 int have = 0;
                 for (int i = 0; i < Coming.Count; i++)
                     if (Coming[i].Plant) have++;

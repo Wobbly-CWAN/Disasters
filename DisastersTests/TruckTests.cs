@@ -121,7 +121,7 @@ namespace DisastersTests
             int removed = 0;
             for (int i = 0; i < 8; i++) if (CleanRules.MayRemove((i & 1) != 0, (i & 2) != 0, (i & 4) != 0)) removed += 1 + i;
             var angles = Enumerable.Range(0, 13).Select(k => TruckRules.Offset(k)).ToArray();
-            check("N66 truck spot: the angles fan out from the first way, right then left",
+            check("N67 truck spot: the angles fan out from the first way, right then left",
                   90 + angles[0] == 90 && 90 + angles[1] == 120 && 90 + angles[2] == 60 && 90 + angles[3] == 150
                   && angles.Select(a => ((a % 360) + 360) % 360).Distinct().Count() == 12 && angles[11] == 180, string.Join(" ", angles));
 
