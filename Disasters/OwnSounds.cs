@@ -7,14 +7,10 @@ using UnityEngine;
 
 namespace Disasters
 {
-    /// <summary>The mod's own recordings, embedded in its DLL: loops, played through the game's FMOD into its SFX bus, so
-    /// the SFX and master volumes and the game's pauses hold for them.</summary>
-    internal static class OwnSounds
+    /// <summary>The mod's own recordings, embedded in its DLL: loops and one-shots, played through the game's FMOD into its
+    /// SFX bus, so the SFX and master volumes and the game's pauses hold for them.</summary>
+    internal static partial class OwnSounds
     {
-        /// <summary>Their places in the list.</summary>
-        internal const int Siren = 0, Rumble = 3, Alarm = 5;
-        private static readonly string[] Files =
-            { "siren-a.ogg", "siren-b.ogg", "siren-c.ogg", "rumble-a.ogg", "rumble-b.ogg", "alarm-a.ogg" };
         private const float DullAbove = 900f, EchoDelay = 620f, EchoFeedback = 28f, EchoLevel = -9f;
         /// <summary>The game's master bus lifts everything by 35 dB, so a loud sound's volume is this little.</summary>
         internal const float Loud = 0.0135f;
@@ -39,7 +35,7 @@ namespace Disasters
             catch (Exception e)
             {
                 _broken = true;
-                Plugin.Write.LogWarning("no sirens and no rumble: " + e);
+                Plugin.Write.LogWarning("no own sounds: " + e);
             }
         }
 
@@ -58,7 +54,7 @@ namespace Disasters
             {
                 var info = new CREATESOUNDEXINFO { cbsize = Marshal.SizeOf(typeof(CREATESOUNDEXINFO)), length = (uint)data.Length };
                 Must(RuntimeManager.CoreSystem.createSound(pin.AddrOfPinnedObject(),
-                    MODE.OPENMEMORY | MODE.CREATESAMPLE | MODE._3D | MODE.LOOP_NORMAL, ref info, out Sounds[i]), Files[i]);
+                    MODE.OPENMEMORY | MODE.CREATESAMPLE | MODE._3D | (Loops(i) ? MODE.LOOP_NORMAL : MODE.LOOP_OFF), ref info, out Sounds[i]), Files[i]);
             }
             finally { pin.Free(); }
         }
@@ -127,6 +123,30 @@ namespace Disasters
             channel.setVolume(level * Loud);
             channel.setPitch(pitch);
             channel.setPaused(false);
+        }
+
+        /// <summary>Plays a recording once; FMOD does the distance: full inside <paramref name="near"/> metres, nothing at
+        /// <paramref name="far"/>. The channel frees itself.</summary>
+        internal static void Play(int sound, Vector3 at, float level, float pitch, float near, float far, bool dull = false)
+        {
+            if (!Ready || level < 0.0002f) return;
+            if (RuntimeManager.CoreSystem.playSound(Sounds[sound], dull ? _dull : _plain, true, out var channel) != RESULT.OK) return;
+            var place = new VECTOR { x = at.x, y = at.y, z = at.z };
+            var still = new VECTOR();
+            channel.set3DAttributes(ref place, ref still);
+            channel.setMode(MODE._3D_LINEARSQUAREROLLOFF);
+            channel.set3DMinMaxDistance(near, far);
+            channel.set3DSpread(25f);
+            channel.setVolume(level * Loud);
+            channel.setPitch(pitch);
+            channel.setPaused(false);
+        }
+
+        /// <summary>How long a recording is at its own pitch.</summary>
+        internal static float Seconds(int sound)
+        {
+            Sounds[sound].getLength(out uint length, TIMEUNIT.MS);
+            return length / 1000f;
         }
 
         internal static void Stop(ref Channel channel)

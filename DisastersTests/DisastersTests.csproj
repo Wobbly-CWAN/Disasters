@@ -13,6 +13,7 @@
     <!-- The storm sea's parts that need no game. -->
     <Compile Include="../Disasters/Weather/SeaLevel.cs;../Disasters/Weather/SeaShape.cs;../Disasters/Weather/WaveField.cs;../Disasters/Weather/SeaDepth.cs;../Disasters/Weather/ShoreMap.cs;../Disasters/Weather/SeaShore.cs;../Disasters/Weather/Tuning.cs;../Disasters/Weather/Stirs.cs;../Disasters/Weather/RaisedSeaBox.cs;../Disasters/Weather/SeaStrength.cs;../Disasters/Weather/SeaColour.cs;../Disasters/Weather/WaveGrid.cs;../Disasters/Weather/WaveLay.cs;../Disasters/Weather/WaveFoam.cs;../Disasters/Weather/WavePictures.cs;../Disasters/Weather/BoatRules.cs;../Disasters/Weather/PeopleRules.cs;../Disasters/Weather/ThingRules.cs;../Disasters/Weather/StormMix.cs;../Disasters/Weather/V3.cs;../Disasters/Weather/SprayField.cs;../Disasters/Weather/PlaneRules.cs;../Disasters/Weather/ClimbRules.cs;../Disasters/Weather/SwimPose.cs;../Disasters/Weather/SurgeMap.cs;../Disasters/Weather/Surge.cs;../Disasters/Weather/SurgeLine.cs;../Disasters/Weather/WaveFront.cs;../Disasters/Weather/WaveLife.cs;../Disasters/Weather/SeaHoles.cs" />
     <Compile Include="../Disasters/Goo/SplatShape.cs;../Disasters/Goo/GooPlan.cs;../Disasters/Goo/GooTexts.cs;../Disasters/Goo/PuddleRules.cs;../Disasters/Goo/CleanRules.cs" />
+    <Compile Include="../Disasters/OwnSoundFiles.cs;../Disasters/Goo/GooSoundRules.cs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="../Disasters/Weather/Assets/bed.bin.gz" LogicalName="bed.bin.gz" />
@@ -30,6 +31,7 @@
     <EmbeddedResource Include="../Disasters/Goo/*.cs" LogicalName="rule/outside/Goo/%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="loose.tsv.gz" LogicalName="loose.tsv.gz" />
     <EmbeddedResource Include="../Disasters/Icons/*.png" LogicalName="icon/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Disasters/Sounds/*.ogg" LogicalName="sound/%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="../DisastersSelfTest/SelfTestFlood5.cs;../DisastersSelfTest/SelfTestFlood5Lost.cs" LogicalName="selftest/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../Disasters/DisasterMenu.cs;../Disasters/Icons.cs;../Disasters/SummonPages.cs;../Disasters/SummonChoice.cs;../Disasters/Disasters.csproj" LogicalName="source/%(Filename)%(Extension)" />
   </ItemGroup>

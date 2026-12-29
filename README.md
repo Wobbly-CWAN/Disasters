@@ -217,13 +217,19 @@ For the in-game self-test, copy `local.env.example` to `local.env`, fill it in, 
 
 ## Thanks
 
-The sirens, the plant's alarm and the deep wind come from recordings that their authors shared as CC0 on Freesound. Thank you.
+The sirens, the plant's alarm, the deep wind and the goo's sounds come from recordings that their authors shared as CC0 on Freesound. Thank you.
 
 - [Tornado Warning Siren](https://freesound.org/people/qvantor/sounds/882920/) by Qvantor
 - [Air raid siren (Prague)](https://freesound.org/people/nooly/sounds/382611/) by nooly
 - [Alarm, Air Raid Siren, Test, Devonport](https://freesound.org/people/audiojacked/sounds/336640/) by audiojacked
 - [BoardwalkSurround](https://freesound.org/people/conradhughes/sounds/165512/) by conradhughes, recorded during Typhoon Samba in South Korea, 2012
 - [Alarm](https://freesound.org/people/randomwizkid/sounds/706111/) by randomwizkid
+- [Epic_Hit_rhapsodize](https://freesound.org/people/Rhapsodize/sounds/688612/) by rhapsodize
+- [Ship_Hit_Shields](https://freesound.org/people/lambich/sounds/350602/) by Lambich
+- [Falling Bomb](https://freesound.org/people/daleonfire/sounds/506313/) by Daleonfire
+- [Slime Jump 1](https://freesound.org/people/qubodup/sounds/751341/), [Slime Jump 2](https://freesound.org/people/qubodup/sounds/751342/), [Meat Slime Hit Layer 3](https://freesound.org/people/qubodup/sounds/877027/) and [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) by qubodup
+- [boiling eggs water bubbling slime slime-sound venom monster alien creature liquid squish foley horror zoom-h5 xy-microphone](https://freesound.org/people/dimapain/sounds/865644/) by dimapain
+- [gretzos2](https://freesound.org/people/ady_vornicu/sounds/200288/) by ady_vornicu
 
 ## License
 
