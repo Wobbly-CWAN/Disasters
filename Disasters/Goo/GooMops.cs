@@ -58,18 +58,26 @@ namespace Disasters.Goo
             if (!at.HasValue) return;
             var spot = Spot(player, at.Value);
             var side = Vector3.Cross(Vector3.up, (spot - at.Value).normalized).normalized;
+            if (LayAt(spot, side, many)) Given[player.NetworkId] = Time.time;
+        }
+
+        /// <summary>Mops in a row from a spot, as far as <see cref="GooPlan.MopCap"/> goes. True when one was asked for.</summary>
+        internal static bool LayAt(Vector3 spot, Vector3 along, int many)
+        {
+            bool any = false;
             for (int i = 0; i < many && Count + _coming < (int)GooPlan.MopCap; i++)
             {
                 int world = _world;
                 _coming++;
-                if (!Spawned.Make(Mop, spot + Vector3.up * 0.5f + side * (0.8f * i), Quaternion.identity, made =>
+                if (!Spawned.Make(Mop, spot + Vector3.up * 0.5f + along * (0.8f * i), Quaternion.identity, made =>
                     {
                         if (world != _world) return;
                         _coming--;
                         if (made != null) Add(made);
-                    })) { _coming--; return; }
-                Given[player.NetworkId] = Time.time;
+                    })) { _coming--; return any; }
+                any = true;
             }
+            return any;
         }
 
         // Flat open ground 3 to 6 m away, towards their nearest puddle first, clear of all puddles.
@@ -191,24 +199,11 @@ namespace Disasters.Goo
                 var mop = Mops[i].Object;
                 var at = mop.transform.position;
                 bool near = Net.LocalPlayers.Any(p => p.Position.HasValue && Vector3.Distance(p.Position.Value, at) <= 40f);
-                if (!CleanRules.MayRemove(Holder(mop) != null, near, Seen(mop))) continue;
+                if (!CleanRules.MayRemove(Holder(mop) != null, near, Spawned.Seen(mop))) continue;
                 Spawned.Remove(mop);
                 Mops.RemoveAt(i);
             }
             if (Mops.Count == 0 && _coming == 0) Unpaint();
-        }
-
-        private static bool Seen(GameObject mop)
-        {
-            foreach (var view in ModCameras.All)
-            {
-                var camera = view.Camera;
-                if (!camera || Vector3.Distance(camera.transform.position, mop.transform.position) > 250f) continue;
-                var planes = GeometryUtility.CalculateFrustumPlanes(camera);
-                foreach (var renderer in mop.GetComponentsInChildren<Renderer>())
-                    if (GeometryUtility.TestPlanesAABB(planes, renderer.bounds)) return true;
-            }
-            return false;
         }
 
         private static void Unpaint()

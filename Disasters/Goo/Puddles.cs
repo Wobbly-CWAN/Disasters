@@ -134,7 +134,7 @@ namespace Disasters.Goo
             }
         }
 
-        private static bool Ground(Vector3 at)
+        internal static bool Ground(Vector3 at)
         {
             try { return ChunkThere(at); }
             catch (Exception) { return true; }

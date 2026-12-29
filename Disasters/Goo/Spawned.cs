@@ -25,7 +25,7 @@ namespace Disasters.Goo
             catch (Exception e)
             {
                 Usable = false;
-                Plugin.Write.LogWarning("the goo's mops can't be made: " + e);
+                Plugin.Write.LogWarning("the goo's mops and trucks can't be made: " + e);
                 return false;
             }
         }
@@ -42,6 +42,20 @@ namespace Disasters.Goo
         {
             try { Destroy(thing); }
             catch (Exception e) { Plugin.Write.LogWarning("a goo mop stays: " + e.Message); }
+        }
+
+        /// <summary>Whether a camera within 250 m has any of it in view.</summary>
+        internal static bool Seen(GameObject thing)
+        {
+            foreach (var view in ModCameras.All)
+            {
+                var camera = view.Camera;
+                if (!camera || Vector3.Distance(camera.transform.position, thing.transform.position) > 250f) continue;
+                var planes = GeometryUtility.CalculateFrustumPlanes(camera);
+                foreach (var renderer in thing.GetComponentsInChildren<Renderer>())
+                    if (GeometryUtility.TestPlanesAABB(planes, renderer.bounds)) return true;
+            }
+            return false;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
