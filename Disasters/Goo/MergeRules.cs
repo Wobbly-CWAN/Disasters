@@ -13,7 +13,7 @@ namespace Disasters.Goo
         /// <summary>The light band inside the outline, in parts of the field over 1.</summary>
         internal static double BandBy = 0.45;
         /// <summary>The field over the outline at which the dome is at its full height.</summary>
-        internal static double DomeBy = 0.6;
+        internal static double DomeBy = 0.3;
         /// <summary>The pieces' lobed outline; false for a test's round ones.</summary>
         internal static bool Lobed = true;
         /// <summary>The middle of a lobed outline, in parts of the radius: at 1 lobed pieces reach as far as round ones.</summary>
@@ -21,7 +21,7 @@ namespace Disasters.Goo
         /// <summary>The body's form (owner: "specular up close"): every ball is a hummock, and the body is as thick as the
         /// largest of them there, softly: <see cref="DipBy"/> of a piece's thickness where balls meet, <see cref="HumpBy"/> more
         /// on a crown. Fine tiles only; the normal leans <see cref="NormalBy"/> times the top's slope.</summary>
-        internal static double DipBy = 0.6, HumpBy = 1.2, NormalBy = 1.5;
+        internal static double DipBy = 0.8, HumpBy = 1.6, NormalBy = 1.5;
         /// <summary>Glints (owner: "Without the glints, it looks weird, let's just leave it on"): inside a mass every vertex's
         /// normal leans this much the way the field falls there, whichever way that is, so the highlight breaks into small
         /// ticks all over the body. 0: one calm sheen.</summary>

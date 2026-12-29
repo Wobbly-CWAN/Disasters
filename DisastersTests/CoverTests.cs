@@ -28,7 +28,7 @@ namespace DisastersTests
             var small = new CoverRules(1, GooSize.Small);
             var big = new CoverRules(1, GooSize.Big);
             // The curve's ends and the bank area, as shares of sites (the drawn amounts are the self-test's).
-            double[] at = { 0, 460, 5000 }, want = { 0.64, 0.42, 0.18 };
+            double[] at = { 0, 460, 5000 }, want = { 0.84, 0.42, 0.20 };
             int wrong = 0, rising = 0, steps = 0;
             for (int i = 0; i < at.Length; i++)
                 if (Math.Abs(normal.Share(at[i]) - want[i]) > 0.03 || Math.Abs(small.Share(at[i]) - 0.8 * normal.Share(at[i])) > 1e-9
@@ -38,11 +38,11 @@ namespace DisastersTests
             {
                 if (normal.Share(d) > last + 1e-12) rising++;
                 last = normal.Share(d);
-                // No step: 3 points in 50 m at most (70 to 50 % in 460 m is 2 a 50 m by itself).
-                if (normal.Share(d) - normal.Share(d + 50) > 0.03) steps++;
+                // No step: 6 points of sites in 50 m at most (0.84 to 0.42 in 460 m is 4.6 a 50 m by itself; drawn it is about half).
+                if (normal.Share(d) - normal.Share(d + 50) > 0.06) steps++;
             }
             check("C1 the cover's share by distance and size", wrong == 0 && rising == 0 && steps == 0,
-                  $"{wrong} of 3 wrong, rises {rising} times, {steps} steps over 3 points in 50 m, {normal.Share(0):F2} / {normal.Share(150):F2} / {normal.Share(300):F2} / {normal.Share(460):F2} / {normal.Share(1000):F2} / {normal.Share(5000):F2} at 0 / 150 / 300 / 460 / 1000 / 5000 m");
+                  $"{wrong} of 3 wrong, rises {rising} times, {steps} steps over 6 points in 50 m, {normal.Share(0):F2} / {normal.Share(150):F2} / {normal.Share(300):F2} / {normal.Share(460):F2} / {normal.Share(1000):F2} / {normal.Share(5000):F2} at 0 / 150 / 300 / 460 / 1000 / 5000 m");
         }
 
         private static void Uniform(Action<string, bool, string> check)

@@ -10,8 +10,9 @@ namespace Disasters.Goo
         /// <summary>The share of sites that get goo by metres from the plant, a Normal leak's: one curve (owner: "i would use
         /// like a curved falloff"), End + (Near - End) exp(-(d / Reach)^Power). The drawn green is more, since pieces reach
         /// past their sites and merge; the owner's amounts are drawn ones: "70% in immediate vicinity, 50% in the bank area
-        /// [460 m out], 20-30% on rest of island".</summary>
-        internal static double Near = 0.64, End = 0.18, Reach = 613, Power = 1.5;
+        /// [460 m out], 20-30% on rest of island". Run meta4: drawn is 0.89 of the sites' share at the plant (towers,
+        /// walls, yards stay bare), 0.94 at 300 m, 1.2 in the city's flat streets.</summary>
+        internal static double Near = 0.84, End = 0.20, Reach = 440, Power = 1.5;
         internal static double SmallBy = 0.8, BigBy = 1.12, BigMost = 0.99;
 
         /// <summary>The blobs' lattices and the large one's weight; how fast the field rises inwards from a blob's rim; the
