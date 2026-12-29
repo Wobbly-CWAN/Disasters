@@ -600,10 +600,34 @@ namespace Disasters.Goo
                     Demote(now, "its engine came in view");
                     return;
                 }
-                if (camp.Truck != null) Next(Step.Workers, now);
+                if (camp.Truck != null)
+                {
+                    Retarget(camp);
+                    Next(Step.Workers, now);
+                }
                 else if (now - _stepSince > 10f) Drop(now, 30f, "its engine never came");
             }
             else Staff(camp, now);
+        }
+
+        // The engine may park out of the water's reach of the patches it came for: then those by it are its goo.
+        private static void Retarget(Camp camp)
+        {
+            var post = camp.Truck.Post;
+            float dx = camp.Patches[0].At.x - post.x, dz = camp.Patches[0].At.z - post.z, far = Mathf.Sqrt(dx * dx + dz * dz);
+            if (far <= 9f) return;
+            if (GooPool.CoverPatches(post, 10f, Pieces, 0.85f, true) > 0)
+            {
+                var old = camp.Patches.ToArray();
+                Take(camp);
+                if (Workable(camp))
+                {
+                    Plugin.Write.LogInfo($"goo site at {camp.Point}: its goo is now the engine's, {camp.Patches.Count} patches within 10 m");
+                    return;
+                }
+                camp.Patches.AddRange(old);
+            }
+            Plugin.Write.LogInfo($"goo site at {camp.Point}: no goo within the hose's reach, {far:F0} m to its first patch");
         }
 
         // An engine site without an engine is a mops site with two.

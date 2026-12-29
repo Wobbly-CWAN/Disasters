@@ -40,8 +40,10 @@ namespace Disasters.Goo
 
         internal static void Remove(GameObject thing)
         {
+            // The game took it already, with its chunk.
+            if (!thing) return;
             try { Destroy(thing); }
-            catch (Exception e) { Plugin.Write.LogWarning("a goo mop stays: " + e.Message); }
+            catch (Exception e) { Plugin.Write.LogWarning($"a goo thing stays: {e.GetType().Name} {e.Message}"); }
         }
 
         /// <summary>Whether a camera within 250 m has any of it in view.</summary>
