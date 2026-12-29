@@ -13,6 +13,9 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
+        private Vector3 _goo14MopSpot;
+        private GameObject _goo14Engine;
+
         private IEnumerator Goo14MopAndHose(Vector3 centre)
         {
             var patch = ModPatches.Group(this, "test goo keys " + (++_groups), g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
@@ -23,12 +26,18 @@ namespace DisastersSelfTest
             yield return Wait(4f);
             yield return Goo14Mop(centre);
             Goo23LetGo();
-            yield return Teleport(GooFire);
+            yield return Teleport(centre);
             yield return Wait(5f);
-            yield return Goo14Hose();
+            yield return Goo14Hose(centre);
             GooWipe.On = true;
             Goo23LetGo();
             Unpin();
+            if (_goo14Engine)
+            {
+                yield return Wait(1f);
+                Spawned.Remove(_goo14Engine);
+                _goo14Engine = null;
+            }
             Goo23SweepMops();
             patch.Harmony.UnpatchSelf();
         }
@@ -37,6 +46,7 @@ namespace DisastersSelfTest
         {
             var spot = GooPool.CoverSpots(centre, 60f).FirstOrDefault(s => Goo14Sky(s + Vector3.up * 1f));
             if (spot == default) { Check("goo14walls a flat spot of cover to mop", false, "none within 60 m"); yield break; }
+            _goo14MopSpot = spot;
             var way = Vector3.forward;
             var eye = spot - way * 3f + Vector3.right * 4f + Vector3.up * 4.5f;
             var stand = spot - way * 1.6f;
@@ -73,19 +83,53 @@ namespace DisastersSelfTest
             Unpin();
         }
 
-        private IEnumerator Goo14Hose()
+        // A spot of cover to stand on, with goo 3 m ahead and where the water comes down, and room for an engine beside it.
+        private static bool Goo14HosePlace(Vector3 centre, Vector3 mopped, out Vector3 stand, out Vector3 way, out Vector3 at, out Quaternion turn)
         {
-            // Of the hoses loaded, one with cover where its water can reach: far from the plant there is not much.
-            var hoses = Object.FindObjectsOfType<FireTruckHose>().Where(h => !h.GetComponentInParent<PortableHosePipe>()).ToList();
-            var hose = GooNearest(hoses.Where(h => GooPool.CoverSpots(h.transform.position, 12f).Count > 0)) ?? GooNearest(hoses);
-            if (hose) Info($"DATA goo14walls hose at {hose.transform.position}: {GooPool.CoverSpots(hose.transform.position, 12f).Count} flat cover spots within 12 m, {hoses.Count} hoses loaded");
-            if (!hose) { Check("goo14walls a hose near the fire station", false, "none loaded"); yield break; }
-            var owner = hose.GetComponentInParent<PlayerVehicle>();
-            var out_ = Goo23Flat(hose.transform.position - (owner ? owner.transform : hose.transform.root).position).normalized;
-            var stand = GooHit(hose.transform.position + out_ * 1.5f);
-            if (stand.y > hose.transform.position.y + 1f) stand = hose.transform.position + out_ * 1.5f;
+            foreach (var spot in GooPool.CoverSpots(centre, 60f))
+            {
+                if (Goo23Flat(spot - mopped).magnitude < 12f || !Goo14Sky(spot + Vector3.up)) continue;
+                for (int a = 0; a < 360; a += 45)
+                {
+                    way = Quaternion.Euler(0f, a, 0f) * Vector3.forward;
+                    stand = GooHit(spot - way * 3f);
+                    if (Mathf.Abs(stand.y - spot.y) > 0.5f || GooPool.CoverSpots(stand, 2f).Count == 0
+                        || GooPool.CoverSpots(spot + way * 7.5f, 3f).Count == 0) continue;
+                    var from = stand;
+                    var search = new RoadSpot.Search
+                    {
+                        Near = stand, Least = 6f, Most = 7f, Road = false, Level = true, Headings = new[] { (float)a, a + 90f },
+                        Allowed = g => Goo23Flat(g - from).magnitude > 5f,
+                    };
+                    if (RoadSpot.Step(search, 100, out at, out turn) == true) return true;
+                }
+            }
+            stand = way = at = default;
+            turn = default;
+            return false;
+        }
+
+        private IEnumerator Goo14Hose(Vector3 centre)
+        {
+            if (!Goo14HosePlace(centre, _goo14MopSpot, out var stand, out var aim, out var at, out var turned))
+            {
+                Check("goo14walls a place on the cover for a hose", false, "none within 60 m");
+                yield break;
+            }
+            if (!Spawned.Make("c5c0efc7cfbdb8445bec8e1c3195b4a7", at + Vector3.up * 0.6f, turned, made => _goo14Engine = made))
+            {
+                Check("goo14walls an engine by the cover", false, "can't be made");
+                yield break;
+            }
+            var there = new Outcome();
+            yield return Until(() => _goo14Engine, 15f, there);
+            if (!there.Ok) { Check("goo14walls an engine by the cover", false, "never came"); yield break; }
+            yield return Wait(4f);
+            var hose = GooNearest(_goo14Engine.GetComponentsInChildren<FireTruckHose>().ToList());
+            if (!hose) { Check("goo14walls an engine by the cover", false, "it has no hose"); yield break; }
+            Info($"DATA goo14walls hose: engine at {at}, stand {stand}, {Goo23Flat(hose.transform.position - stand).magnitude:F1} m from its stowed hose");
             Character().GetRagdollController().Wakeup(true);
-            GooPlace(stand + Vector3.up * 0.5f, GooHeading(out_));
+            GooPlace(stand + Vector3.up * 0.5f, GooHeading(aim));
             yield return Wait(3f);
             GooWipe.On = false;
             Character().GetPlayerBody().GetLeftHand().ForceGrab(hose.gameObject, null, true);
@@ -118,7 +162,8 @@ namespace DisastersSelfTest
                     yield return Wait(1f);
                 }
             }
-            Info($"DATA goo14walls hose: nozzle {held.transform.position}, forward {held.transform.forward}, lands {point}");
+            Info($"DATA goo14walls hose: nozzle {held.transform.position}, forward {held.transform.forward}, lands {point}, " +
+                 $"{Goo23Flat(point - Character().GetPlayerPosition()).magnitude:F1} m ahead; player on cover {GooPool.CoverSpots(Character().GetPlayerPosition(), 2f).Count > 0}");
             if (point == Vector3.zero) { Check("goo14walls the hose reaches cover", false, "no cover under the water at any turn"); yield break; }
             var side = Vector3.Cross(Vector3.up, Goo23Flat(held.transform.forward).normalized);
             var eye = GooEye(point + side * 5f + Vector3.up * 3.5f, held.transform.root, point);
