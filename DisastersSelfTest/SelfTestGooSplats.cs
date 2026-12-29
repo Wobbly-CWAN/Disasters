@@ -158,7 +158,7 @@ namespace DisastersSelfTest
 
                 // Game height, the player in view.
                 yield return GooShot("goosplats-road", road - way * 3f + side * 3.5f + Vector3.up * 2.6f, road + way * 9f);
-                yield return GooShot("goosplats-wide", road - way * 10f + side * 9f + Vector3.up * 9f, road + way * 11f);
+                yield return GooShot("goosplats-wide", road - way * 6f + Vector3.up * 10f, road + way * 11f);
                 Unpin();
                 if (kerbed)
                 {
@@ -199,12 +199,12 @@ namespace DisastersSelfTest
 
                 // A new view, so none of the first sixteen is taken away.
                 GooView.Begin(new GooPlan(1234, GooSize.Small));
-                var pair = new[] { road + way * 8f, road + way * 13f };
+                var pair = new[] { road + way * 22f, road + way * 27f };
                 for (int look = 0; look < 2; look++)
                     if (GooDown(pair[look] + Vector3.up * 4f, out var on))
                         yield return GooLay($"look {(look == 0 ? "A" : "B")}", on.point, on.normal, way, 1.8f, null, 7u, 1f, look);
-                Vector3 looksEye = road + way * 10.5f + side * 6f + Vector3.up * 3.5f, looksAt = road + way * 10.5f;
-                GooPlace(road + way * 10.5f - side * 3f + Vector3.up * 1.2f, GooHeading(side));
+                Vector3 looksEye = road + way * 24.5f + side * 8f + Vector3.up * 4.5f, looksAt = road + way * 24.5f;
+                GooPlace(road + way * 27f - side * 3f + Vector3.up * 1.2f, GooHeading(way));
                 yield return Wait(3f);
                 yield return GooShot("goosplats-looks", looksEye, looksAt);
 
@@ -220,7 +220,7 @@ namespace DisastersSelfTest
                     yield return GooLay("night wall low", foot + face * -1.4f + Vector3.up * 1.2f, normal, -normal, 0.9f, null, 11u);
                     yield return GooLay("night wall high", foot + face * 1.4f + Vector3.up * 2.4f, normal, -normal, 1.1f, null, 5u);
                 }
-                yield return GooShot("goosplats-night-wide", road - way * 10f + side * 9f + Vector3.up * 9f, road + way * 11f, 2f);
+                yield return GooShot("goosplats-night-wide", road - way * 6f + Vector3.up * 10f, road + way * 11f, 2f);
                 if (walled) yield return GooShot("goosplats-night-wall", wallEye, wallLook, 2f);
                 Info($"DATA goosplats {GooView.Fallbacks}");
                 Check("goosplats no exception from the mod or the test", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");

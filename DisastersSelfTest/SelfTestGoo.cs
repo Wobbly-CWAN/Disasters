@@ -178,13 +178,13 @@ namespace DisastersSelfTest
             var side = Vector3.Cross(Vector3.up, way).normalized;
             var names = new[] { "road", "kerb", "slope", "wall" };
             var spots = new (bool There, Vector3 At, Vector3 Normal)[4];
-            if (GooDown(road + way * 8f + Vector3.up * 4f, out var on)) spots[0] = (true, on.point, on.normal);
+            if (GooDown(road + way * 3f + Vector3.up * 4f, out var on)) spots[0] = (true, on.point, on.normal);
             if (GooKerb(road, way, out var kerb)) spots[1] = (true, kerb, Vector3.up);
             for (int a = 0; a < 360 && !spots[2].There; a += 15)
-                for (float r = 6f; r <= 60f && !spots[2].There; r += 3f)
+                for (float r = 6f; r <= 200f && !spots[2].There; r += 3f)
                     if (GooDown(road + Quaternion.Euler(0f, a, 0f) * Vector3.forward * r + Vector3.up * 8f, out var hill)
                         && hill.normal.y > 0.8f && hill.normal.y < 0.95f) spots[2] = (true, hill.point, hill.normal);
-            if (GooHouse(road, out var foot, out var out_)) spots[3] = (true, foot + Vector3.up * 1.5f, out_);
+            if (GooHouse(road + way * 10f, out var foot, out var out_)) spots[3] = (true, foot + Vector3.up * 1.5f, out_);
             var places = new List<(string Name, Vector3 At, Vector3 Normal, Vector3 Eye)>();
             for (int i = 0; i < 4; i++)
             {
