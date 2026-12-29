@@ -370,8 +370,8 @@ namespace DisastersTests
                     bits += 0.01 * (EruptRules.Gobs[kind] + EruptRules.Drops[kind] + EruptRules.Mists[kind] + EruptRules.Comets[kind])
                             * EruptRules.Power(seeded, c, begins + t, never);
                 }
-            check("N16 eruption: 2500 to 3000 bits by the end of the blow's hold, under 750 at a quarter",
-                  bits * EruptRules.Amount(1, 1) >= 2500 && bits <= 3000 && bits * EruptRules.Amount(0.25, 1) < 750, $"{bits:F0}");
+            check("N16 eruption: 2900 to 3400 bits by the end of the blow's hold, comets included, under 850 at a quarter",
+                  bits * EruptRules.Amount(1, 1) >= 2900 && bits <= 3400 && bits * EruptRules.Amount(0.25, 1) < 850, $"{bits:F0}");
 
             int towers = 0, faces = 0, wrong = 0;
             for (int k = 0; k < EruptRules.SideRays; k++)
