@@ -100,7 +100,7 @@ namespace DisastersSelfTest
                 var from = held.transform.position + way * 0.6f;
                 if ((Physics.Raycast(from, way, out var hit, GooWipe.HoseReach, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                      || Physics.Raycast(from + way * GooWipe.HoseReach, Vector3.down, out hit, 15f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
-                    && GooPool.CoverSpots(hit.point, 2.5f).Count > 0) point = hit.point;
+                    && GooPool.CoverSpots(hit.point, 5f).Count > 0) point = hit.point;
                 else
                 {
                     keys.Heading = GooHeading(Quaternion.Euler(0f, 45f, 0f) * Goo23Flat(way));
