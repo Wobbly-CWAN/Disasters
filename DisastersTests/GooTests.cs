@@ -19,6 +19,7 @@ namespace DisastersTests
             Chimneys(check);
             Eruption(check);
             Fountains(check);
+            RunsDown(check);
         }
 
         private static void Plans(Action<string, bool, string> check)
@@ -459,6 +460,71 @@ namespace DisastersTests
                          && EruptRules.TailWidth(k) <= 1 && (k <= 10 || EruptRules.TailWidth(k) < EruptRules.TailWidth(k - 1));
             check("N73 tails: ever further back, 3.5 s for the 30th, the far ones ever narrower",
                   tails && EruptRules.TailBack(30) > 3.4 && EruptRules.TailBack(30) < 3.6, $"{EruptRules.TailBack(30):F2} s");
+        }
+
+        private static void RunsDown(Action<string, bool, string> check)
+        {
+            var profile = ChimneyShape.Of(ChimneyShape.Kind.Tower);
+            int same = 0, outside = 0, front = 0, shape = 0, skirts = 0, inside = 0;
+            double closest = double.MaxValue, lowest = double.MaxValue, fastest = 0;
+            for (uint seed = 1; seed <= 1000; seed++)
+                for (int tower = 0; tower < 2; tower++)
+                {
+                    var angles = new double[RunRules.PerTower];
+                    for (int k = 0; k < RunRules.PerTower; k++)
+                    {
+                        var run = RunRules.Of(seed, tower, k);
+                        var again = RunRules.Of(seed, tower, k);
+                        if (run.Angle != again.Angle || run.Length != again.Length || run.DripGap != again.DripGap) same++;
+                        angles[k] = run.Angle;
+                        if (run.Length < 14 || run.Length > 42) outside++;
+                        lowest = Math.Min(lowest, profile.Top - profile.Foot - run.Length);
+                        if (RunRules.Front(run, 0) != 0 || RunRules.Front(run, run.Starts) != 0
+                            || Math.Abs(RunRules.Front(run, run.Starts + run.Takes) - run.Length) > 1e-9
+                            || RunRules.Front(run, 1000) > run.Length) front++;
+                        double before = 0;
+                        for (double since = run.Starts + 0.5; since < run.Starts + run.Takes; since += 0.5)
+                        {
+                            double now = RunRules.Front(run, since);
+                            if (now <= before || now > run.Length) front++;
+                            before = now;
+                        }
+                        if (RunRules.HalfWidth(run, 1) != 0 || RunRules.Thickness(run, 1) != 0) shape++;
+                        for (int j = 0; j < RunRules.Rows - 1; j++)
+                        {
+                            double s = j / (RunRules.Rows - 1.0);
+                            if (RunRules.HalfWidth(run, s) <= 0 || RunRules.Thickness(run, s) <= 0) shape++;
+                        }
+
+                        // A drip from the bead stays outside the tower all the way down and lands past its foot.
+                        double y = profile.Top - run.Length * 0.95, radius = profile.RadiusAt(y) + RunRules.Lift;
+                        double out_ = RunRules.Outward(y, radius);
+                        fastest = Math.Max(fastest, out_);
+                        double t = 0, at = y;
+                        while (at > RunRules.GroundAt && t < 12)
+                        {
+                            t += 0.02;
+                            at = y - 2 * t - 9.81 * t * t;
+                            if (at > RunRules.GroundAt && radius + out_ * t < profile.RadiusAt(at)) { inside++; break; }
+                        }
+                        if (radius + out_ * t < profile.RadiusAt(profile.Foot) + 1.4) inside++;
+                    }
+                    for (int k = 0; k < RunRules.PerTower; k++)
+                        closest = Math.Min(closest, Math.Abs(Math.IEEERemainder(angles[k] - angles[(k + 1) % RunRules.PerTower], 2 * Math.PI)));
+                    for (int side = 0; side < 32; side++)
+                    {
+                        double hang = RunRules.Skirt(seed, tower, side);
+                        if (hang < 2.5 || hang > 6 || hang != RunRules.Skirt(seed, tower, side)) skirts++;
+                    }
+                }
+            check("N90 runs: the same for the same, 0.15 rad apart, 14 to 42 m long, 30 m over the foot",
+                  same == 0 && closest >= 0.15 && outside == 0 && lowest >= RunRules.LeastOverFoot,
+                  $"{same} not the same, {closest:F3} rad, {outside} too long or short, lowest end {lowest:F1} m");
+            check("N91 runs: none before its start, ever longer, its whole length in the end", front == 0, $"{front} wrong");
+            check("N92 runs: width and thickness until the lower end, none there; the collar hangs 2.5 to 6 m",
+                  shape == 0 && skirts == 0, $"{shape} wrong shapes, {skirts} wrong skirts");
+            check("N93 runs: a drip falls outside the tower and lands past its foot", inside == 0 && fastest < 12,
+                  $"{inside} into the shell, {fastest:F1} m/s sideways at most");
         }
 
         // For the arc "with no wind".
