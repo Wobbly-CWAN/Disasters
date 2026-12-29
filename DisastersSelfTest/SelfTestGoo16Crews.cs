@@ -125,7 +125,7 @@ namespace DisastersSelfTest
                 Info($"DATA goo16crews before the end: {GooSites.Report()}");
                 var goo = Disasters.Cost.Of(Disasters.Cost.Slot.Goo);
                 Info($"DATA goo16crews cost: goo mean {goo.Ms / Math.Max(1, goo.Calls):F3} ms, worst {Disasters.Cost.WorstOf(Disasters.Cost.Slot.Goo):F2} ms; " +
-                     $"sites worst tick {GooSites.WorstMs:F2} ms, with a spawn {GooSites.WorstSpawnMs:F2} ms, {GooSites.Made} made");
+                     $"sites worst tick {GooSites.WorstMs:F2} ms, with a spawn {GooSites.WorstSpawnMs:F2} ms, {GooSites.Made} made; slowest: {GooSites.Slowest}");
                 Info($"DATA goo16crews {GooSlow.Report()}");
                 Info($"DATA goo16crews {GooCover.Report()}");
                 int inView = GooSites.MadeInView;

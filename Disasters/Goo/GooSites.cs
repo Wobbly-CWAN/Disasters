@@ -79,6 +79,19 @@ namespace Disasters.Goo
         // For the log and the self-test.
         internal static int Made, MadeInView, Wipes, Redraws;
         internal static double WorstMs, WorstSpawnMs;
+        /// <summary>Where the slowest tick's time went.</summary>
+        internal static string Slowest = "";
+        private static readonly string[] Parts = { "look", "going", "placing", "seek", "hose", "wipe", "sounds", "lights" };
+        private static readonly double[] Laps = new double[8];
+        private static long _mark;
+        private static double _slowest;
+
+        private static void Lap(int part)
+        {
+            long now = Stopwatch.GetTimestamp();
+            Laps[part] = (now - _mark) * 1000.0 / Stopwatch.Frequency;
+            _mark = now;
+        }
 
         internal static void Tick()
         {
@@ -98,17 +111,22 @@ namespace Disasters.Goo
                     Close();
                     _rules = rules;
                     Made = MadeInView = Wipes = Redraws = 0;
-                    WorstMs = WorstSpawnMs = 0;
+                    WorstMs = WorstSpawnMs = _slowest = 0;
+                    Slowest = "";
                     _nextGo = _nextSeek = _nextSound = _nextFlash = _window = _nextMake = _nextWalk = 0f;
                     _walkers = 0;
                 }
                 float now = Time.time;
+                var step = _placing != null ? _step : (Step?)null;
+                Array.Clear(Laps, 0, Laps.Length);
+                _mark = began;
                 Look();
                 if (now >= _nextWalk)
                 {
                     _nextWalk = now + 1f;
                     Walk();
                 }
+                Lap(0);
                 if (now >= _nextGo)
                 {
                     _nextGo = now + 2f;
@@ -116,18 +134,37 @@ namespace Disasters.Goo
                     Again();
                     Level();
                 }
-                if (_placing != null) Place(now);
+                Lap(1);
+                if (_placing != null)
+                {
+                    Place(now);
+                    Lap(2);
+                }
                 else if (now >= _nextSeek)
                 {
                     _nextSeek = now + 1f;
                     Seek(now);
+                    Lap(3);
                 }
                 for (int i = 0; i < Standing.Count; i++)
                     if (Standing[i].Truck != null) Hose(Standing[i], now, Time.deltaTime);
+                Lap(4);
                 Wipe(now);
+                Lap(5);
                 if (now >= _nextSound) Sounds(now);
+                Lap(6);
                 if (now >= _nextFlash) Lights(now);
-                double ms = (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
+                Lap(7);
+                double ms = (_mark - began) * 1000.0 / Stopwatch.Frequency;
+                // Said only as a tick is the slowest yet.
+                if (ms > 2 && ms > _slowest)
+                {
+                    _slowest = ms;
+                    var said = new System.Text.StringBuilder();
+                    for (int i = 0; i < Laps.Length; i++) said.Append(FormattableString.Invariant($" {Parts[i]} {Laps[i]:F2}"));
+                    Slowest = FormattableString.Invariant($"{ms:F2} ms{(_spawning ? " with a spawn" : "")}, step {(step.HasValue ? step.Value.ToString() : "none")}:{said}");
+                    Plugin.Write.LogInfo("goo sites: slowest tick yet " + Slowest);
+                }
                 if (_spawning) WorstSpawnMs = Math.Max(WorstSpawnMs, ms);
                 else WorstMs = Math.Max(WorstMs, ms);
             }
@@ -533,7 +570,8 @@ namespace Disasters.Goo
                 {
                     Plugin.Write.LogInfo($"goo site at {camp.Point} left: far from everyone");
                     Remove(camp);
-                    continue;
+                    OneGone(now);
+                    return;
                 }
                 if (truck != null)
                 {
@@ -550,7 +588,8 @@ namespace Disasters.Goo
                     {
                         Plugin.Write.LogInfo($"goo site at {camp.Point} left: {players:F0} m off{(behind ? " and behind" : "")}, unseen");
                         Remove(camp);
-                        continue;
+                        OneGone(now);
+                        return;
                     }
                 }
                 Check(camp);
@@ -559,8 +598,13 @@ namespace Disasters.Goo
                 Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).Finished = true;
                 Plugin.Write.LogInfo($"goo site at {camp.Point} left: all clean");
                 Remove(camp);
+                OneGone(now);
+                return;
             }
         }
+
+        // A site goes with its engine and workers: one a tick, the next soon after.
+        private static void OneGone(float now) => _nextGo = now + 0.1f;
 
         private static bool PlayerNear(Vector3 at, float within)
         {
