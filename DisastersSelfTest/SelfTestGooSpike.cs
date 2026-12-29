@@ -1187,7 +1187,9 @@ namespace DisastersSelfTest
             }
             finally { pin.Free(); }
             var bus = RuntimeManager.GetBus("bus:/SFX");
-            GooMust(bus.lockChannelGroup(), "SFX bus");
+            // The mod's own sounds have locked the bus already when they are loaded.
+            var locked = bus.lockChannelGroup();
+            if (locked != RESULT.ERR_ALREADY_LOCKED) GooMust(locked, "SFX bus");
             GooMust(RuntimeManager.StudioSystem.flushCommands(), "flush");
             GooMust(bus.getChannelGroup(out var sfx), "SFX group");
             GooMust(core.createChannelGroup("DisastersSelfTest alarm", out var group), "group");
