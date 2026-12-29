@@ -246,7 +246,8 @@ namespace Disasters.Flood
             var wave = plan as TsunamiPlan;
             var from = again ? $"goes on from {Weather.ModSea.Level:F1} at {plan.RateAt(0):F2} m/s, " : "";
             // Before there is a run: its own warning would count as one that is on.
-            _siren = plan.WarningTime > 0 && Sirens.Free;
+            // A tsunami always gets them: its 30 s are the one clear warning. A flood's wait for the pause, as a tornado's.
+            _siren = plan.WarningTime > 0 && (wave != null || Sirens.Free);
             _from = (asked.Presser?.Position ?? Net.LocalPlayers.Select(p => p.Position).FirstOrDefault(p => p.HasValue)) ?? Vector3.zero;
             _run = new FloodRun(plan, asked.Fast);
             Begun++;

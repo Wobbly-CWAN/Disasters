@@ -165,7 +165,7 @@ These are for all your worlds on this PC. Each one for tornados is a multiplier,
 |---|---|---|
 | `warning` | 0 to 4 | Length of the warning. 0: no warning and no sirens |
 | `sirens` | 0 to 2 | Siren loudness. 0: silent |
-| `sirenpause` | 0 to 4 | Quiet time after the sirens. 1 is 5 minutes, 0 sounds them for every tornado |
+| `sirenpause` | 0 to 4 | Quiet time after the sirens. 1 is 5 minutes, 0 sounds them for every tornado. A tsunami always sounds them |
 | `sound` | 0 to 1.4 | Wind loudness |
 | `rumble` | 0 to 2 | The deep rumble under the wind |
 | `shake` | 0 to 3 | Camera shake. 0: none |

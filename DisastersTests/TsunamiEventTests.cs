@@ -21,6 +21,7 @@ internal static class TsunamiEventTests
         ByItself();
         OwnSize();
         EndsWithTheWave();
+        AlwaysSirens();
         Covered();
         Sirens();
         SeaDepth.Load();
@@ -190,6 +191,9 @@ internal static class TsunamiEventTests
         _check("B959 the strong current ends with the wave", wrong.Count == 0 && Math.Abs(drain - 1.68) <= 0.001,
             $"drain {drain:F3} m/s; " + string.Join(", ", wrong));
     }
+
+    private static void AlwaysSirens() => _check("B960 a tsunami always gets the sirens",
+        Outside("Flood/FloodEvent.cs").Contains("_siren = plan.WarningTime > 0 && (wave != null || Sirens.Free);"), "");
 
     // The stop as the event and high water make it: the surge's water goes over 29 s while the level eases to the flat sea.
     private static void Stops()
