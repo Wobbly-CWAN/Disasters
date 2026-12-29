@@ -252,6 +252,7 @@ namespace Disasters.Goo
             var t = Slots[slot];
             if (_surveying == t) _surveying = null;
             t.Cover = t.Surveyed = false;
+            Hide(t);
             if (t.Count == 0) Free(slot);
             else t.Dirty = true;
         }
@@ -283,6 +284,48 @@ namespace Disasters.Goo
             _surveying = null;
             CoverTiles = 0;
             Array.Clear(Cursor, 0, Cursor.Length);
+            FarClear();
+        }
+
+        private static void Hide(Tile t)
+        {
+            if (!t.Shows) return;
+            t.Shows = false;
+            FarTouch(t.Tx, t.Tz);
+        }
+
+        /// <summary>The cover lies at this point of the ground or a roof (within a metre up or down); with
+        /// <paramref name="deep"/>, in one of its thick patches.</summary>
+        internal static bool CoverAt(Vector3 at, bool deep)
+        {
+            var rules = GooCover.Rules;
+            if (rules == null) return false;
+            var t = Find(Mathf.FloorToInt(at.x / 16f), Mathf.FloorToInt(at.z / 16f));
+            if (t == null || !t.Cover || !t.Surveyed) return false;
+            int i = Math.Max(0, Math.Min(15, Mathf.RoundToInt(at.x - t.Tx * 16))), j = Math.Max(0, Math.Min(15, Mathf.RoundToInt(at.z - t.Tz * 16)));
+            int node = j * 16 + i;
+            if (t.Steep[node] || t.Wet[node] || !(Math.Abs(t.High[node] - at.y) <= 1f)) return false;
+            if (!deep) return GooCover.FieldAt(at.x, at.z) >= 0.5;
+            int step = GooCover.StepAt(CoverRules.Distance(at.x, at.z));
+            return step > 0 && rules.Deep(at.x, at.z, (double)step / CoverRules.Steps);
+        }
+
+        /// <summary>A looked-at tile of the cover is there, on dry ground: for the self-test's shares.</summary>
+        internal static bool CoverKnows(Vector3 at)
+        {
+            var t = Find(Mathf.FloorToInt(at.x / 16f), Mathf.FloorToInt(at.z / 16f));
+            if (t == null || !t.Cover || !t.Surveyed) return false;
+            int i = Math.Max(0, Math.Min(15, Mathf.RoundToInt(at.x - t.Tx * 16))), j = Math.Max(0, Math.Min(15, Mathf.RoundToInt(at.z - t.Tz * 16)));
+            return !t.Wet[j * 16 + i];
+        }
+
+        /// <summary>Tiles of the cover still to be looked at or drawn, near and far. The self-test waits for none.</summary>
+        internal static int CoverPending()
+        {
+            int n = _surveying != null ? 1 : 0;
+            foreach (var t in Slots)
+                if (t != null && t.Used && t.Cover && t.Surveyed && t.Dirty) n++;
+            return n + FarPending();
         }
     }
 }

@@ -33,7 +33,7 @@ namespace Disasters.Goo
             internal GameObject Object;
             // The cover's (GooPoolCover.cs): wanted by it, looked at from the sky, the level and cell size it is drawn at,
             // the rows looked at, the middle's height and distance from the plant, the last of a puddle's calls that needs it.
-            internal bool Cover, Surveyed, Coarsely;
+            internal bool Cover, Surveyed, Coarsely, Shows;
             internal int Step, Rows, Held;
             internal float Mid;
             internal double Far;
@@ -282,6 +282,7 @@ namespace Disasters.Goo
             Array.Clear(t.In, 0, t.In.Length);
             t.Count = t.Vertices = 0;
             t.Used = t.Dirty = t.Cover = t.Surveyed = false;
+            Hide(t);
             if (_surveying == t) _surveying = null;
             Map.Remove(PoolRules.Key(t.Tx, t.Tz));
             Tiles--;
@@ -373,6 +374,8 @@ namespace Disasters.Goo
                 if (cover) AddCover(t, coarse);
                 PoolRules.Cut(Scratch, Parts, n, ox, oz, coarse);
             }
+            // The far layer leaves out what a near tile draws.
+            if (cover && !t.Shows) { t.Shows = true; FarTouch(t.Tx, t.Tz); }
             if (Scratch.Vertices == 0)
             {
                 if (t.Mesh) t.Mesh.Clear();
@@ -473,6 +476,12 @@ namespace Disasters.Goo
                 Normals[i] = new Vector3(Scratch.Normals[k], Scratch.Normals[k + 1], Scratch.Normals[k + 2]);
                 Uv[i] = new Vector2(Scratch.Uv[i], 0f);
             }
+            Send(mesh, count, Scratch.Triangles, Scratch.Indices);
+        }
+
+        // What lies in Points, Normals and Uv, into the mesh.
+        private static void Send(Mesh mesh, int count, int[] triangles, int indices)
+        {
             mesh.Clear();
 #if NET6_0_OR_GREATER
             if (_points == null)
@@ -485,16 +494,16 @@ namespace Disasters.Goo
             Points.AsSpan(0, count).CopyTo(_points.AsSpan());
             Normals.AsSpan(0, count).CopyTo(_normals.AsSpan());
             Uv.AsSpan(0, count).CopyTo(_uv.AsSpan());
-            Scratch.Triangles.AsSpan(0, Scratch.Indices).CopyTo(_triangles.AsSpan());
+            triangles.AsSpan(0, indices).CopyTo(_triangles.AsSpan());
             mesh.SetVertices(_points, 0, count);
             mesh.SetNormals(_normals, 0, count);
             mesh.SetUVs(0, _uv, 0, count);
-            mesh.SetTriangles(_triangles, 0, Scratch.Indices, 0);
+            mesh.SetTriangles(_triangles, 0, indices, 0);
 #else
             mesh.SetVertices(Points, 0, count);
             mesh.SetNormals(Normals, 0, count);
             mesh.SetUVs(0, Uv, 0, count);
-            mesh.SetTriangles(Scratch.Triangles, 0, Scratch.Indices, 0);
+            mesh.SetTriangles(triangles, 0, indices, 0);
 #endif
             mesh.RecalculateBounds();
         }

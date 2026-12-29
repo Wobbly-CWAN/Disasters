@@ -34,6 +34,8 @@ namespace Disasters.Goo
         // For the log and the self-test.
         internal static int Made, Rays, NoSlot, Rebuilds, Rows;
         internal static double SurveyWorst, MsSum, MsWorst;
+        internal static int FarMade, FarBuilds, FarNoSlot, FarBySky, FarByTerrain, FarByMap;
+        internal static double FarSurveyWorst, FarBuildWorst;
 
         internal static void Begin(GooPlan plan)
         {
@@ -44,6 +46,8 @@ namespace Disasters.Goo
             Lying = 1;
             Made = Rays = NoSlot = Rebuilds = 0;
             SurveyWorst = MsSum = MsWorst = 0;
+            FarMade = FarBuilds = FarNoSlot = FarBySky = FarByTerrain = FarByMap = 0;
+            FarSurveyWorst = FarBuildWorst = 0;
             Rows = Math.Max(1, Math.Min(16, SurveyRows));
         }
 
@@ -64,6 +68,7 @@ namespace Disasters.Goo
                 for (int i = 0; i < cameras.Count && EyeCount < MostEyes; i++)
                     if (cameras[i].IsValid && cameras[i].Camera.isActiveAndEnabled) Eyes[EyeCount++] = cameras[i].Camera.transform.position;
                 GooPool.CoverFrame();
+                GooPool.FarFrame();
             }
             catch (Exception e)
             {
@@ -92,7 +97,9 @@ namespace Disasters.Goo
 
         internal static string Report() =>
             FormattableString.Invariant($"goo cover: {Made} tiles made, {Rays} rays, worst survey {SurveyWorst:F2} ms ({Rows} rows a frame), ") +
-            FormattableString.Invariant($"{Rebuilds} rebuilds, mean {(Rebuilds > 0 ? MsSum / Rebuilds : 0):F2} ms, worst {MsWorst:F2} ms; no slot {NoSlot}");
+            FormattableString.Invariant($"{Rebuilds} rebuilds, mean {(Rebuilds > 0 ? MsSum / Rebuilds : 0):F2} ms, worst {MsWorst:F2} ms; no slot {NoSlot}; ") +
+            FormattableString.Invariant($"far: {FarMade} tiles surveyed (nodes {FarBySky} by the sky, {FarByTerrain} by the terrain, {FarByMap} by the map), ") +
+            FormattableString.Invariant($"worst survey {FarSurveyWorst:F2} ms, {FarBuilds} builds, worst {FarBuildWorst:F2} ms, no slot {FarNoSlot}");
 
         /// <summary>All of it gone at once. Harmless twice.</summary>
         internal static void Clear()

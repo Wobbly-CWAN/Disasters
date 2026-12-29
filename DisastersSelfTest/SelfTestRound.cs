@@ -99,6 +99,8 @@ namespace DisastersSelfTest
             all.Add("goocity", (GooCitySection, 300f));
             // The puddles drawn as pools (plan-goo-7a), about 9 minutes.
             all.Add("goopool", (GooPoolSection, 1000f));
+            // The cover by distance (plan-goo-9), with the pictures that decide the amount; about 7 minutes.
+            all.Add("goo9cover", (Goo9CoverSection, 900f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
             all.Add("goo23", (Goo23Section, 1200f));
             // The plant's fire engines and workers (plan-goo-trucks), about 7 minutes; it quits the world and loads it again.
@@ -125,6 +127,8 @@ namespace DisastersSelfTest
 #if !NET6_0_OR_GREATER
                 // The other goo parts run without the trucks: they would stand on their road and add mops.
                 Disasters.Goo.GooTrucks.Off = name != "gootrucks" && name.StartsWith("goo");
+                // The older leak parts count and walk their own puddles: no cover under them.
+                Disasters.Goo.GooCover.On = name == "goo9cover" || !name.StartsWith("goo");
 #endif
                 Info($"DATA round {name} start at {DateTime.Now:HH:mm:ss}, {began:F0} s");
                 yield return Guard(name, part.Run(), part.Limit);
