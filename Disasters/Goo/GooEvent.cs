@@ -55,6 +55,11 @@ namespace Disasters.Goo
 
         internal static bool Live => _plan != null;
         internal static bool Alarming => _plan != null && _plan.AlarmAt(_age) && Sirens.Wanted;
+        /// <summary>In the near silence before the blow.</summary>
+        internal static bool Hushed => _plan != null && GooSoundRules.Hushed(_age, _plan.Bursts[0].Time, _stoppedAt);
+        /// <summary>The share of its level the alarm keeps now; a clog's first gurgle comes 2.6 s before its cough.</summary>
+        internal static float AlarmShare => _plan == null ? 1f : (float)GooSoundRules.AlarmShare(_age,
+            _plan.Coughs.Count > 0 ? _plan.Coughs[0].Time - 2.6 : _plan.Bursts[0].Time, _plan.Bursts[0].Time, _stoppedAt);
         internal static bool Sputtering => _plan != null && Phase < GooPhase.CleanUp;
         /// <summary>For the self-test: the whole of it, the clean-up too.</summary>
         internal static bool Cleaning => Phase == GooPhase.CleanUp;

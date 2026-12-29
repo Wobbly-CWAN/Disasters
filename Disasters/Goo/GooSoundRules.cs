@@ -57,9 +57,9 @@ namespace Disasters.Goo
         internal static float FallLength = 2.4f, FallReach = 150f;
 
         // The six the eruption's cues will play.
-        internal static GooShotSpec Gurgle(float s) => new GooShotSpec(OwnSounds.Gurgle, 1, 0.35f + 0.35f * s, 1.05f - 0.25f * s, 1.05f - 0.25f * s, 40f, 1200f);
-        internal static GooShotSpec Strain(float s) => new GooShotSpec(OwnSounds.Strain, 1, 0.4f + 0.4f * s, 1f - 0.2f * s, 1f - 0.2f * s, 40f, 1200f);
-        internal static GooShotSpec Burp(float s) => new GooShotSpec(OwnSounds.Burp, 2, 0.3f + 0.4f * s, 1.15f - 0.3f * s, 1.15f - 0.3f * s, 40f, 1200f);
+        internal static GooShotSpec Gurgle(float s) => new GooShotSpec(OwnSounds.Gurgle, 1, 0.5f + 0.4f * s, 1.05f - 0.25f * s, 1.05f - 0.25f * s, 40f, 1200f);
+        internal static GooShotSpec Strain(float s) => new GooShotSpec(OwnSounds.Strain, 1, 0.55f + 0.45f * s, 1f - 0.2f * s, 1f - 0.2f * s, 40f, 1200f);
+        internal static GooShotSpec Burp(float s) => new GooShotSpec(OwnSounds.Burp, 2, 0.45f + 0.45f * s, 1.1f - 0.25f * s, 1.1f - 0.25f * s, 40f, 1200f);
         internal static readonly GooShotSpec Blow = new GooShotSpec(OwnSounds.Blow, 1, 1f, 1f, 1f, 150f, 3000f);
         /// <summary>Beyond this from the nearest camera the blow is dull.</summary>
         internal const float BlowDull = 600f;
@@ -72,25 +72,25 @@ namespace Disasters.Goo
 
         // A blob on its way down and where it lands.
         internal static GooShotSpec Fall(GooSize size) =>
-            size == GooSize.Big ? new GooShotSpec(OwnSounds.Fall, 1, 0.6f, 0.8f, 0.9f, 15f, 150f)
-            : size == GooSize.Small ? new GooShotSpec(OwnSounds.Fall, 1, 0.4f, 1.15f, 1.25f, 15f, 150f)
-            : new GooShotSpec(OwnSounds.Fall, 1, 0.5f, 0.95f, 1.05f, 15f, 150f);
+            size == GooSize.Big ? new GooShotSpec(OwnSounds.Fall, 1, 1f, 0.8f, 0.9f, 15f, 150f)
+            : size == GooSize.Small ? new GooShotSpec(OwnSounds.Fall, 1, 0.7f, 1.15f, 1.25f, 15f, 150f)
+            : new GooShotSpec(OwnSounds.Fall, 1, 0.85f, 0.95f, 1.05f, 15f, 150f);
 
         internal static GooShotSpec Splat(GooSize size) =>
-            size == GooSize.Big ? new GooShotSpec(OwnSounds.SplatBig, 4, 0.9f, 0.92f, 1.06f, 20f, 350f)
+            size == GooSize.Big ? new GooShotSpec(OwnSounds.SplatBig, 4, 1f, 0.92f, 1.06f, 20f, 350f)
             : size == GooSize.Small ? new GooShotSpec(OwnSounds.SplatSmall, 3, 0.5f, 0.9f, 1.1f, 8f, 120f)
             : new GooShotSpec(OwnSounds.SplatMedium, 3, 0.7f, 0.92f, 1.08f, 12f, 200f);
 
         /// <summary>A car's trail puddle, and a slip.</summary>
         internal const float TrailLevel = 0.35f, SlipLevel = 0.5f;
 
-        internal static readonly GooShotSpec Splash = new GooShotSpec(OwnSounds.Splash, 2, 0.7f, 0.92f, 1.08f, 15f, 250f);
-        internal static readonly GooShotSpec Step = new GooShotSpec(OwnSounds.Step, 6, 0.3f, 0.9f, 1.1f, 3f, 30f);
-        internal static readonly GooShotSpec Car = new GooShotSpec(OwnSounds.Car, 2, 0.6f, 0.9f, 1.05f, 8f, 90f);
-        internal static readonly GooShotSpec Mop = new GooShotSpec(OwnSounds.Mop, 3, 0.35f, 0.92f, 1.1f, 3f, 30f);
+        internal static readonly GooShotSpec Splash = new GooShotSpec(OwnSounds.Splash, 2, 0.5f, 0.92f, 1.08f, 15f, 250f);
+        internal static readonly GooShotSpec Step = new GooShotSpec(OwnSounds.Step, 6, 0.38f, 0.9f, 1.1f, 3f, 30f);
+        internal static readonly GooShotSpec Car = new GooShotSpec(OwnSounds.Car, 2, 0.45f, 0.9f, 1.05f, 8f, 90f);
+        internal static readonly GooShotSpec Mop = new GooShotSpec(OwnSounds.Mop, 3, 0.3f, 0.92f, 1.1f, 3f, 30f);
 
         internal static float StepGap = 0.42f, SlipStepGap = 0.3f, StepSpeed = 1f, MopGap = 0.55f, MopSpeed = 0.5f;
-        internal static float RumbleLevel = 0.5f, RumbleIn = 0.5f, RumbleOut = 4f, RumbleSpread = 120f;
+        internal static float RumbleLevel = 0.3f, RumbleIn = 0.5f, RumbleOut = 4f, RumbleSpread = 120f;
         internal static float BubbleLevel = 0.18f, BubbleReach = 25f, BubbleLeast = 1.5f, BubbleSpread = 60f;
 
         /// <summary>The file of a group to play, never the one of last time. <paramref name="u"/> is in 0 to 1.</summary>
@@ -101,6 +101,34 @@ namespace Disasters.Goo
             int pick = first + System.Math.Min(n - 1, (int)(u * n));
             if (again && pick >= last) pick++;
             return last = pick;
+        }
+
+        // Push, pull, push, pull: files a, b, c, b.
+        private static readonly int[] Strokes = { 0, 1, 2, 1 };
+
+        /// <summary>The file of a mop's stroke, counted from its first.</summary>
+        internal static int MopFile(int stroke) => OwnSounds.Mop + Strokes[stroke % Strokes.Length];
+
+        /// <summary>No one-shot starts this long before the blow.</summary>
+        internal const double Hush = 0.6;
+
+        /// <summary>A leak shut off before its blow has none, and nothing is held back for it.</summary>
+        internal static bool Hushed(double age, double blow, double stoppedAt) => blow <= stoppedAt && age >= blow - Hush && age < blow;
+
+        /// <summary>The share of its level the plant's alarm keeps: less from the first gurgle to the blow, and a dip from
+        /// just before the blow to 4 s after it.</summary>
+        internal static double AlarmShare(double age, double firstGurgle, double blow, double stoppedAt)
+        {
+            if (stoppedAt < blow && age >= stoppedAt) return 1;
+            double t = age - blow;
+            double clog = t < 0 && age >= firstGurgle ? 0.7 : 1;
+            double dip = t < -0.55 ? 1
+                       : t < -0.4 ? LifeCurve.Lerp(1, 0.15, (t + 0.55) / 0.15)
+                       : t < 0 ? 0.15
+                       : t < 1 ? LifeCurve.Lerp(0.15, 0.6, t)
+                       : t < 4 ? LifeCurve.Lerp(0.6, 1, (t - 1) / 3)
+                       : 1;
+            return clog * dip;
         }
 
         /// <summary>Whether a sound this far from the nearest camera is played at all.</summary>

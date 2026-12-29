@@ -89,7 +89,7 @@ namespace Disasters.Goo
                 if (moving && Time.time >= mop.NextStroke)
                 {
                     mop.NextStroke = Time.time + GooSoundRules.MopGap;
-                    GooSounds.Mop(head);
+                    GooSounds.Mop(head, ref mop.Stroke);
                 }
                 if (Puddles.Clean(best, CleanRules.Take(CleanKind.Mop, seconds, best.Weight), holder.NetworkId)) Gone.Add(holder.NetworkId);
                 // Six puffs every 1.5 s: four a second.

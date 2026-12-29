@@ -37,6 +37,7 @@ namespace DisastersTests
             Files(check);
             Choices(check);
             Caps(check);
+            Blow(check);
         }
 
         private static void Files(Action<string, bool, string> check)
@@ -110,13 +111,33 @@ namespace DisastersTests
             check("N42 goo sound: levels over 0 and at most 1, pitches in order", specs.All(s => s.Level > 0 && s.Level <= 1
                 && s.LeastPitch > 0 && s.LeastPitch <= s.MostPitch), "");
             check("N42 goo sound: the rumble and the bubbling end at their reach",
-                Math.Abs(GooSoundRules.Rumble(0) - 0.5) < 1e-6 && GooSoundRules.Rumble(1500) == 0 && GooSoundRules.Rumble(5000) == 0
+                Math.Abs(GooSoundRules.Rumble(0) - 0.3) < 1e-6 && GooSoundRules.Rumble(1500) == 0 && GooSoundRules.Rumble(5000) == 0
                 && Math.Abs(GooSoundRules.Bubble(0, 1) - 0.18) < 1e-6 && GooSoundRules.Bubble(25, 1) == 0 && GooSoundRules.Bubble(90, 1) == 0
                 && GooSoundRules.Bubble(0, 0) == 0, "");
             // The longest fall must be shorter than the shortest flight, or it could not end at its landing.
             double longest = new[] { GooSize.Small, GooSize.Normal, GooSize.Big }
                 .Max(s => GooSoundRules.FallLength / GooSoundRules.Fall(s).LeastPitch);
             check("N42 goo sound: every fall fits in the shortest flight", longest < GooPlan.Flight(0), $"{longest:F2} s");
+        }
+
+        // The mop's order, the hush before the blow and the alarm's share round it (plan-goo-sound "Round 2").
+        private static void Blow(Action<string, bool, string> check)
+        {
+            var strokes = string.Join("", Enumerable.Range(0, 9).Select(i => (char)('a' + GooSoundRules.MopFile(i) - OwnSounds.Mop)));
+            check("N44 goo sound: a mop pushes and pulls in a fixed order", strokes == "abcbabcba", strokes);
+
+            double inf = double.PositiveInfinity;
+            check("N45 goo sound: nothing starts in the last 0.6 s before the blow", GooSoundRules.Hushed(39.4, 40, inf)
+                && GooSoundRules.Hushed(39.999, 40, inf) && !GooSoundRules.Hushed(39.39, 40, inf) && !GooSoundRules.Hushed(40, 40, inf)
+                && !GooSoundRules.Hushed(39.5, 40, 20), "");
+
+            double Share(double sinceBlow) => GooSoundRules.AlarmShare(40 + sinceBlow, 8, 40, inf);
+            var at = new[] { -33.0, -30, -0.6, -0.475, -0.4, -0.001, 0, 0.5, 1, 2.5, 4, 10 };
+            var wanted = new[] { 1.0, 0.7, 0.7, 0.7 * 0.575, 0.7 * 0.15, 0.7 * 0.15, 0.15, 0.375, 0.6, 0.8, 1, 1 };
+            var off = Enumerable.Range(0, at.Length).Where(i => Math.Abs(Share(at[i]) - wanted[i]) > 1e-6)
+                .Select(i => $"{at[i]}: {Share(at[i]):F3}").ToList();
+            check("N46 goo sound: the alarm is lower while clogged, dips round the blow and comes back", off.Count == 0
+                && GooSoundRules.AlarmShare(25, 8, 40, 20) == 1, string.Join(", ", off));
         }
 
         // 10,000 starts of any group at random times: no second holds more than allowed.

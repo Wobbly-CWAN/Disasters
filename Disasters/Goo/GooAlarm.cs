@@ -80,7 +80,7 @@ namespace Disasters.Goo
             }
             // With no camera everything stays as it was.
             if (!heard) return;
-            float scale = (float)(GooPlan.AlarmScale(Gains) * _on * Tuning.Sirens);
+            float scale = (float)(GooPlan.AlarmScale(Gains) * _on * Tuning.Sirens) * GooEvent.AlarmShare;
             Level = 0f;
             for (int s = 0; s < speakers.Length; s++)
             {

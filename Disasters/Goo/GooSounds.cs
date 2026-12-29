@@ -111,7 +111,16 @@ namespace Disasters.Goo
 
         internal static void Step(Vector3 at) => Try(() => Shot(GooSoundRules.Step, at));
         internal static void Car(Vector3 at) => Try(() => Shot(GooSoundRules.Car, at));
-        internal static void Mop(Vector3 at) => Try(() => Shot(GooSoundRules.Mop, at));
+        /// <summary>A mop's strokes come in their order; one that isn't heard isn't counted.</summary>
+        internal static void Mop(Vector3 at, ref int stroke)
+        {
+            if (_broken) return;
+            try
+            {
+                if (Shot(GooSoundRules.Mop, at, file: GooSoundRules.MopFile(stroke))) stroke++;
+            }
+            catch (Exception e) { Broke(e); }
+        }
 
         // ------------------------------------------------------------------ the frame
 
@@ -223,11 +232,12 @@ namespace Disasters.Goo
 
         // ------------------------------------------------------------------ one-shots
 
-        private static bool Shot(GooShotSpec spec, Vector3 at, float? level = null, float? pitch = null, bool dull = false)
+        private static bool Shot(GooShotSpec spec, Vector3 at, float? level = null, float? pitch = null, bool dull = false,
+                                 int? file = null)
         {
-            if (!Usable || !GooSoundRules.Reaches(GooView.CameraDistance(at), spec.Far)) return false;
+            if (!Usable || GooEvent.Hushed || !GooSoundRules.Reaches(GooView.CameraDistance(at), spec.Far)) return false;
             if (!Caps.Take(spec.First, Time.time)) return false;
-            int sound = GooSoundRules.Pick(spec.First, spec.Count, ref Last[spec.First], UnityEngine.Random.value);
+            int sound = file ?? GooSoundRules.Pick(spec.First, spec.Count, ref Last[spec.First], UnityEngine.Random.value);
             float high = pitch ?? UnityEngine.Random.Range(spec.LeastPitch, spec.MostPitch);
             OwnSounds.Play(sound, at, (float)((level ?? spec.Level) * Tuning.GooSound), high, spec.Near, spec.Far, dull);
             Played[sound]++;

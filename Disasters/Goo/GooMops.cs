@@ -21,6 +21,8 @@ namespace Disasters.Goo
             /// <summary>Where the head was a step ago, and when its next stroke may be heard.</summary>
             internal Vector3? Was;
             internal float NextStroke;
+            /// <summary>How many of its strokes have been heard.</summary>
+            internal int Stroke;
         }
 
         internal static readonly List<Made> Mops = new List<Made>();
