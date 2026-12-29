@@ -1,19 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (unreleased)
 
 - New: the power plant meltdown. Summoned from the menu: the power plant sounds its alarm and spits green goo over the island. It splats on roads, walls, roofs and cars, turns you green, and stays lying. Run into it and you slip, drive into it and your car turns green, slides and leaves more behind. It dries up in 15 minutes.
 - New: the plant really erupts. Its chimneys swell and shiver while the alarm sounds, then all six throw up fountains of goo and thick green smoke, and the ground shakes near the plant.
 - New: clean it up faster. When the leak is over, green mops lie near you; wipe the goo or hose it off. A small bar shows how far the clean-up is.
 - New: the power plant has its own green fire engines, "as if it knew this would happen", with workers who mop up with you. When the clean-up starts, one drives up wherever you are among the goo, and comes along when you move on.
 - New: the goo has its own sounds: it splats, splashes, squelches under your feet and bubbles where it lies, and you hear what comes down near you before it lands. New fine-tuning: `goosound`, how loud they are.
-
-## 0.3.2
-
 - Tsunamis now come by themselves, like tornados and floods. Rarely: about one disaster in fifteen. They always reach the city; the farm and the mountain stay dry. Never during a job.
 - New settings per world: Tsunamis (on) and Chance of a tsunami (0.1). Existing worlds get them switched on.
 - Once a tsunami's wave is through, the water drains as calmly as a flood's.
 - A tsunami always sounds the sirens, also when they sounded for something else a moment ago.
+
+## 0.3.2 (2026-12-29)
+
+- Fixed: helicopters lost their rotor when they only touched the sea or a flood's shallows, and could not take off again. Now the water has to be above the middle of the helicopter.
+- Where Disasters is off for the world, its rule that water stops engines is off too.
 
 ## 0.3.1 (2026-12-29)
 
