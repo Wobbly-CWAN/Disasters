@@ -12,6 +12,8 @@ namespace Disasters.Goo
         internal const string Error = "The goo leak stopped after an error";
         internal const string Joined = "The power plant is leaking goo";
         internal const string Running = "One goo leak is enough";
+        internal const string Dried = "The goo has dried up";
+        internal const string Avoid = "Goo on the ground! Don't step or drive in it";
         internal const string Other = "Not while another disaster is here";
         internal static readonly string[] SizeNames = { "A splutter", "A leak", "A big leak" };
     }

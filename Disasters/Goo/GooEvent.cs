@@ -27,6 +27,8 @@ namespace Disasters.Goo
         /// <summary>The moving thing it sticks to, or null.</summary>
         internal Transform On;
         internal uint Seed;
+        /// <summary>The layer of what it lies on, -1 unknown.</summary>
+        internal int Layer;
     }
 
     /// <summary>The goo leak on the game's side: summoned, run in the physics step, drawn in the frame. What is still to be
@@ -40,6 +42,8 @@ namespace Disasters.Goo
 
         private static GooPlan _plan;
         private static double _age;
+        /// <summary>When the clean-up began.</summary>
+        private static double _cleanFrom = double.NaN;
         private static bool _failed, _shaking;
         private static double _stoppedAt = double.PositiveInfinity;
         private static int _next, _nextBurst, _turn;
@@ -50,8 +54,10 @@ namespace Disasters.Goo
         internal static bool Live => _plan != null;
         internal static bool Alarming => _plan != null && _plan.AlarmAt(_age) && Sirens.Wanted;
         internal static bool Sputtering => _plan != null && Phase < GooPhase.CleanUp;
+        /// <summary>For the self-test: the whole of it, the clean-up too.</summary>
+        internal static bool Cleaning => Phase == GooPhase.CleanUp;
         internal static GooPhase Phase =>
-            _plan == null ? GooPhase.Over : _age < _plan.Begins(GooPhase.Sputter) ? GooPhase.Warning
+            _plan == null ? GooPhase.Over : !double.IsNaN(_cleanFrom) ? GooPhase.CleanUp : _age < _plan.Begins(GooPhase.Sputter) ? GooPhase.Warning
             : _age < _plan.Begins(GooPhase.Tail) ? GooPhase.Sputter : GooPhase.Tail;
         /// <summary>How many have begun, ever.</summary>
         internal static int Begun { get; private set; }
@@ -86,7 +92,7 @@ namespace Disasters.Goo
             if (!OnlineGate.Allows(out var reason)) return reason ?? "Not in this online game";
             if (ModWorld.Kind != WorldKind.Island) return "Only on the island";
             if (_failed) return GooTexts.Error;
-            if (Live) return GooTexts.Running;
+            if (Sputtering) return GooTexts.Running;
             if (Engine.Vortexes.Count > 0 || Flood.FloodEvent.Live || Water.HighWater.On) return GooTexts.Other;
             if (presser == null) return null;
             var player = Engine.Read(presser);
@@ -116,6 +122,11 @@ namespace Disasters.Goo
         {
             // Before anything in the world changes; once per loaded world, whichever disaster comes first.
             ObjectCatch.BackupOnce();
+            // The last one's goo sinks away.
+            GooClean.Drop();
+            Puddles.Fade(3f);
+            GooTouch.NewLeak();
+            _cleanFrom = double.NaN;
             _plan = new GooPlan(seed, size);
             _age = 0;
             _stoppedAt = double.PositiveInfinity;
@@ -138,7 +149,13 @@ namespace Disasters.Goo
 
         internal static void FixedStep()
         {
-            if (_plan == null || !Net.IsAuthority) return;
+            if (!Net.IsAuthority) return;
+            if (_plan == null)
+            {
+                // Cars that are still green.
+                if (GooTouch.Busy) GooTouch.Step();
+                return;
+            }
             long began = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
@@ -156,7 +173,27 @@ namespace Disasters.Goo
                 }
                 bool nothingLeft = _next >= _plan.Blobs.Count || !_plan.Launches(_plan.Blobs[_next]);
                 bool done = Phase == GooPhase.Tail || !double.IsPositiveInfinity(_stoppedAt);
-                if (done && nothingLeft && InAir.Count == 0) Finish();
+                if (Puddles.Count > 0 || GooTouch.Busy) GooTouch.Step();
+                if (Puddles.Count > 0) Puddles.Step();
+                if (Phase == GooPhase.CleanUp)
+                {
+                    GooClean.Step(Time.fixedDeltaTime);
+                    if (GooClean.Ledger.Left <= 1e-6 && Puddles.Count == 0)
+                    {
+                        GooClean.End();
+                        Finish();
+                    }
+                }
+                else if (done && nothingLeft && InAir.Count == 0)
+                {
+                    if (Puddles.Count == 0) Finish();
+                    else
+                    {
+                        _cleanFrom = _age;
+                        Plugin.Write.LogInfo($"goo leak: clean-up at age {_age:F0}, {Puddles.Count} puddles");
+                        GooClean.Begin();
+                    }
+                }
             }
             catch (Exception e) { Fail(e); }
             Cost.Add(Cost.Slot.Goo, began);
@@ -268,7 +305,7 @@ namespace Disasters.Goo
             uint seed = SplatShape.Seed(_plan.Seed, one.Blob.Index);
             if (!Physics.Raycast(from, travel, out var hit, way.magnitude + 3f, Sticky, QueryTriggerInteraction.Ignore) || Player(hit.collider))
                 Splat(one.To, one.Normal, travel, (float)one.Blob.Size * SplatShare, null, seed);
-            else Splat(hit.point, hit.normal, travel, (float)one.Blob.Size * SplatShare, hit.rigidbody, seed);
+            else Splat(hit.point, hit.normal, travel, (float)one.Blob.Size * SplatShare, hit.rigidbody, seed, hit.collider.gameObject.layer);
 
             if (one.Normal.y < Wall) return;
             var rng = new Rng(seed ^ 0x1177u);
@@ -280,7 +317,8 @@ namespace Disasters.Goo
                 float radius = (float)rng.Range(0.4, 0.8);
                 if (!Physics.Raycast(one.To + Vector3.up, out_, out var wall, 6f, Ground.Solid, QueryTriggerInteraction.Ignore)
                     || wall.normal.y >= Wall) continue;
-                Splat(wall.point, wall.normal, out_, radius, null, unchecked(seed + (uint)(i + 1) * 7919u));
+                Splat(wall.point, wall.normal, out_, radius, null, unchecked(seed + (uint)(i + 1) * 7919u), wall.collider.gameObject.layer,
+                      GooPlan.CarWeight);
             }
         }
 
@@ -288,12 +326,47 @@ namespace Disasters.Goo
         private static bool Player(Collider collider) => collider.GetComponentInParent<PlayerCharacter>();
 
         // Fitted to what is round the hit: the plane through nine rays, else smaller, else a small one as it is.
-        internal static void Splat(Vector3 at, Vector3 normal, Vector3 travel, float radius, Rigidbody body, uint seed)
+        internal static void Splat(Vector3 at, Vector3 normal, Vector3 travel, float radius, Rigidbody body, uint seed, int layer = -1,
+                                   double weight = 1)
         {
-            var place = new SplatPlace { Point = at, Normal = normal, Travel = travel, Radius = radius, Seed = seed };
+            var place = new SplatPlace { Point = at, Normal = normal, Travel = travel, Radius = radius, Seed = seed, Layer = layer };
             if (!Fit(ref place, radius) && !Fit(ref place, radius * Smaller)) place.Radius = Small;
-            if (body && !body.isKinematic) place.On = body.transform;
+            bool moving = body && !body.isKinematic;
+            if (moving) place.On = body.transform;
+            // Without a leak (the self-test's pictures) a splat only looks.
+            if (_plan != null && Counts(place, moving) && Puddles.Add(place, weight, false, 0) != null) return;
             GooView.Splat(place);
+        }
+
+        private static bool Counts(SplatPlace place, bool moving)
+        {
+            bool road = place.Layer >= 0 && (place.Layer == LayerMask.NameToLayer("Road") || place.Layer == LayerMask.NameToLayer("Terrain"));
+            bool known = Ground.Terrain(place.Point.x, place.Point.z, out var ground);
+            return PuddleRules.Counts(moving, place.Normal.y >= 0.5f, road, known, known ? place.Point.y - ground : 0);
+        }
+
+        /// <summary>One a green car leaves behind: on what is under this point, if nothing lies there yet.</summary>
+        internal static void CarSplat(Vector3 over, Vector3 way, uint number, uint driver)
+        {
+            if (_plan == null || !Physics.Raycast(over, Vector3.down, out var hit, 3f, Ground.Solid, QueryTriggerInteraction.Ignore)) return;
+            foreach (var p in Puddles.List)
+                if (Puddles.Loaded(p) && Vector3.Distance(p.Place.Point, hit.point) <= p.Body + 0.5) return;
+            var rng = new Rng(_plan.Seed ^ 0x3ca5u ^ unchecked(number * 2654435761u));
+            var place = new SplatPlace
+            {
+                Point = hit.point, Normal = hit.normal, Travel = way, Radius = (float)rng.Range(0.7, 1.0),
+                Seed = unchecked(_plan.Seed + number * 104729u), Layer = hit.collider.gameObject.layer,
+            };
+            if (Counts(place, false) && Puddles.Add(place, GooPlan.CarWeight, true, driver) != null) GooTouch.CarSplats++;
+        }
+
+        /// <summary>For the self-test: a puddle where it says, by the way a landed blob's splat goes. Null when none was laid.</summary>
+        internal static Puddle TestPuddle(Vector3 at, Vector3 normal, Vector3 travel, float radius)
+        {
+            int before = Puddles.Count;
+            var ray = Physics.Raycast(at + normal, -normal, out var hit, FitReach, Sticky, QueryTriggerInteraction.Ignore);
+            Splat(at, normal, travel, radius, null, unchecked(1234u + (uint)before * 7919u), ray ? hit.collider.gameObject.layer : -1);
+            return Puddles.Count > before ? Puddles.List[Puddles.Count - 1] : null;
         }
 
         private static readonly Vector3[] Ring = new Vector3[8];
@@ -305,6 +378,7 @@ namespace Disasters.Goo
             var other = Vector3.Cross(side, normal);
             int found = 0, missed = 0;
             bool middle = false;
+            int layer = -1;
             Vector3 centre = default, sum = Vector3.zero;
             for (int i = 0; i < 9; i++)
             {
@@ -316,6 +390,7 @@ namespace Disasters.Goo
                     continue;
                 }
                 sum += hit.point;
+                if (layer < 0 || i == 8) layer = hit.collider.gameObject.layer;
                 if (i < 8) Ring[found++] = hit.point;
                 else
                 {
@@ -341,6 +416,7 @@ namespace Disasters.Goo
             place.Point -= plane * Vector3.Dot(place.Point - mean, plane);
             place.Normal = plane;
             place.Radius = radius;
+            place.Layer = layer;
             return true;
         }
 
@@ -352,6 +428,7 @@ namespace Disasters.Goo
             try
             {
                 GooView.Preload();
+                Puddles.Frame(Time.deltaTime);
                 if (_plan != null)
                 {
                     GooView.Frame(_age + Mathf.Max(0f, Time.time - Time.fixedTime), _stoppedAt, InAir);
@@ -385,7 +462,12 @@ namespace Disasters.Goo
         {
             if (_plan == null)
             {
-                if (friend) GooView.End();
+                if (friend)
+                {
+                    Step(Puddles.Clear);
+                    Step(GooTouch.Clear);
+                    GooView.End();
+                }
                 else GooView.PopAll();
                 return;
             }
@@ -398,7 +480,11 @@ namespace Disasters.Goo
             if (friend) Over();
             else
             {
-                Step(GooView.PopAll);
+                Step(GooClean.Drop);
+                Step(GooTouch.Clear);
+                // Puddles sink first; with none, what flies shrinks away.
+                if (Puddles.Count > 0) Step(() => Puddles.Fade(3f));
+                else Step(GooView.PopAll);
                 Finish();
             }
         }
@@ -412,6 +498,7 @@ namespace Disasters.Goo
             Step(GooAlarm.Silence);
             Step(GooView.Release);
             _plan = null;
+            _cleanFrom = double.NaN;
             InAir.Clear();
             Step(() => ModMenu.Refresh());
         }
@@ -421,10 +508,14 @@ namespace Disasters.Goo
         {
             Step(() => Shake(false));
             Step(GooAlarm.Silence);
+            Step(GooClean.Drop);
+            Step(Puddles.Clear);
+            Step(GooTouch.Clear);
             Step(GooView.End);
             Step(GooHits.Clear);
             bool was = _plan != null;
             _plan = null;
+            _cleanFrom = double.NaN;
             InAir.Clear();
             if (was) Step(() => ModMenu.Refresh());
         }
@@ -465,7 +556,7 @@ namespace Disasters.Goo
             _shaking = on && pipes;
         }
 
-        private static void All(string text)
+        internal static void All(string text)
         {
             foreach (var player in Net.LocalPlayers) Tell(player, text);
         }
@@ -476,6 +567,8 @@ namespace Disasters.Goo
         internal static string Debug() =>
             _plan == null ? $"goo: none{GooView.Debug()}"
             : $"goo: {Phase} age {_age:F0}, wind from the {_plan.WindFrom} {_plan.WindStrength:F2}, " +
-              $"{Launched} of {_plan.Blobs.Count} left, {InAir.Count} flying{GooView.Debug()}";
+              $"{Launched} of {_plan.Blobs.Count} left, {InAir.Count} flying, {Puddles.List.Count(Puddles.Loaded)} puddles " +
+              $"({Puddles.List.Count(p => p.Parked)} parked), {GooClean.Ledger.Percent}% gone, {GooTouch.Tracked} cars, " +
+              $"{GooTouch.Budget.Left} car splats left{GooView.Debug()}";
     }
 }

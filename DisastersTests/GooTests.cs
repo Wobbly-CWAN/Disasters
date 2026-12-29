@@ -15,6 +15,7 @@ namespace DisastersTests
             Plans(check);
             Splats(check);
             Picture(check);
+            Puddle(check);
         }
 
         private static void Plans(Action<string, bool, string> check)
@@ -361,6 +362,85 @@ namespace DisastersTests
                 file.Write(rgb, 0, rgb.Length);
             }
             check("N10 splat: the picture of seeds 1 to 12 is written", new FileInfo(path).Length > rgb.Length, path);
+        }
+
+        private static void Puddle(Action<string, bool, string> check)
+        {
+            check("N20 counts: moving never, a flat road at any height",
+                  !PuddleRules.Counts(true, true, true, true, 0) && PuddleRules.Counts(false, true, true, true, 30), "");
+            check("N20 counts: a high roof no, a wall 1.5 m up yes, 3 m no, unknown ground off the road no",
+                  !PuddleRules.Counts(false, true, false, true, 6) && PuddleRules.Counts(false, false, false, true, 1.5)
+                  && !PuddleRules.Counts(false, false, false, true, 3) && !PuddleRules.Counts(false, true, false, false, 0), "");
+            double body = 1.5 * SplatShape.Scale(1), small = 1.5 * SplatShape.Scale(0.5);
+            check("N21 inside: the edge, 1 % out, off the plane",
+                  PuddleRules.Inside(body, 0, 0, body) && !PuddleRules.Inside(body * 1.01, 0, 0, body) && PuddleRules.Inside(0, 0, 1.19, body)
+                  && !PuddleRules.Inside(0, 0, 1.21, body) && small < body, $"{body:F2} {small:F2}");
+            check("N22 slips: speed, the gap, seated, down",
+                  PuddleRules.Slips(3.01, 9, false, false) && !PuddleRules.Slips(2.99, 9, false, false) && !PuddleRules.Slips(4, 4.9, false, false)
+                  && !PuddleRules.Slips(4, 9, true, false) && !PuddleRules.Slips(4, 9, false, true), "");
+
+            var none = new CarDose();
+            var car = new CarDose();
+            bool first = car.Dose(0, 100);
+            bool again = car.Dose(19, 100);
+            var due = new List<double>();
+            for (double gone = 0; gone <= 60; gone += 0.5)
+                for (int i = car.Due(100 + gone); i > 0; i--)
+                {
+                    due.Add(gone);
+                    car.Dropped++;
+                }
+            check("N23 a car's dose: once in 20 s, splats at 8, 16, 24 and 32 m",
+                  first && !again && none.Due(100) == 0 && none.Slick(0) == 0 && string.Join(" ", due) == "8 16 24 32", string.Join(" ", due));
+            check("N23 slick: 1, a half at 5 s, 0 at 6 s", car.Slick(0) == 1 && car.Slick(4) == 1 && car.Slick(5) == 0.5 && car.Slick(6) == 0, "");
+
+            var budget = new CarBudget();
+            int took = 0;
+            while (budget.Take()) took++;
+            check("N24 a leak's car splats: 16", took == 16, $"{took}");
+
+            foreach (int n in new[] { 1, 10, 24, 48 })
+            {
+                var (half, all) = Dries(n, 0);
+                check($"N25 {n} puddles: half dry at 450 s, all at 900 to 901 s", Math.Abs(half - 0.5) <= 0.01 && all >= 899.9 && all <= 901, $"{half:F3} {all:F1}");
+            }
+            foreach (int n in new[] { 24, 48 })
+            {
+                var (_, all) = Dries(n, 16);
+                check($"N25 {n} puddles and 16 car splats: dry by 1,050 s", all <= 1050, $"{all:F1}");
+            }
+            var nearly = new Ledger();
+            nearly.Add(1, false);
+            nearly.Take(1 - 1e-3, false);
+            check("N25 99 % with a little left", nearly.Percent == 99, $"{nearly.Percent}");
+
+            check("N26 next to dry: a parked one, else the farthest",
+                  CleanRules.NextToDry(new[] { false, false, true }, new[] { 9.0, 20, 1 }, 3) == 2
+                  && CleanRules.NextToDry(new[] { false, false, false }, new[] { 9.0, 20, 20 }, 3) == 1
+                  && CleanRules.NextToDry(new bool[0], new double[0], 0) == -1, "");
+        }
+
+        // Drying alone, puddle by puddle, with car splats coming in at 100 s: how far at 450 s, and when it is done.
+        private static (double Half, double All) Dries(int puddles, int cars)
+        {
+            var ledger = new Ledger();
+            for (int i = 0; i < puddles; i++) ledger.Add(1, false);
+            double half = 0, current = 0, time = 0;
+            bool added = false;
+            while (ledger.Left > 1e-6 && time < 3000)
+            {
+                time += 0.02;
+                if (!added && cars > 0 && time >= 100)
+                {
+                    added = true;
+                    for (int i = 0; i < cars; i++) ledger.Add(GooPlan.CarWeight, true);
+                }
+                double take = CleanRules.Dry(0.02, ledger.Laid);
+                ledger.Take(take, false);
+                if (half == 0 && time >= 450) half = ledger.Progress;
+                current += take;
+            }
+            return (half, time);
         }
 
         private static V3 Unit(V3 v) => v.Length > 0 ? v * (1 / v.Length) : v;

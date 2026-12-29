@@ -17,7 +17,7 @@ namespace Disasters.Goo
         private const string BurstGuid = "99526f99dc69b5c4b95bf92b67846ebe", BigGuid = "c85a0014fc68f86448dabebe5cafe7d7",
             SplashGuid = "250e723afd375f94db16b43ff2b13ee6";
         private const string CoughSound = "event:/Objects/Objects_RasberryFart", SplatSound = "event:/Impacts/Impacts_PieSplat";
-        private const int MostBlobs = 12, MostRings = 6, MostSlicks = 8, MostSplats = 16, TailPuffs = 30, SmokePuffs = 40;
+        private const int MostBlobs = 12, MostRings = 6, MostSlicks = 8, MostSplats = 16, MostStayed = 48, TailPuffs = 30, SmokePuffs = 40;
         private const float Gravity = 19.62f, SlickLife = 40f, SplatLife = 60f, SplatGoes = 15f, PopTime = 1f, Flung = 1f;
         private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f);
 
@@ -52,7 +52,7 @@ namespace Disasters.Goo
             internal Vector3 At;
             internal float Born;
             internal uint Seed;
-            internal bool Up;
+            internal bool Up, Few;
         }
 
         private static GooPlan _plan;
@@ -69,6 +69,11 @@ namespace Disasters.Goo
         private static readonly Slicked[] Slicks = new Slicked[MostSlicks];
         private static readonly Splatted[] Splats = new Splatted[MostSplats];
         private static readonly Queue<SplatPlace> Waiting = new Queue<SplatPlace>();
+        /// <summary>The puddles' objects, under their own root: they outlive a new leak's start.</summary>
+        private static readonly Splatted[] Stayed = new Splatted[MostStayed];
+        private static readonly bool[] Taken = new bool[MostStayed];
+        private static readonly Queue<(int Slot, SplatPlace Place)> Staying = new Queue<(int, SplatPlace)>();
+        private static GameObject _stays;
         private static readonly List<Throw> Thrown = new List<Throw>();
         private static readonly List<float> BurstTimes = new List<float>();
         private static int _coughed;
@@ -148,7 +153,7 @@ namespace Disasters.Goo
 
         internal static void Begin(GooPlan plan)
         {
-            End();
+            End(Puddles.Count > 0);
             _plan = plan;
             _age = 0;
             _stoppedAt = double.PositiveInfinity;
@@ -168,6 +173,7 @@ namespace Disasters.Goo
             }
             for (int i = 0; i < MostSplats; i++)
                 Splats[i] = new Splatted { Mesh = new Mesh { name = "Disasters splat", hideFlags = HideFlags.DontUnloadUnusedAsset } };
+            if (!_stays) _stays = new GameObject("Disasters goo stays");
         }
 
         private static GameObject Thing(string name, Mesh mesh, Material material)
@@ -197,16 +203,19 @@ namespace Disasters.Goo
             if (found)
             {
                 _flare = Copy(found, new Color(0f, 1f, 0.05f), new Color(0f, 2f, 0.1f));
-                _shade = Ramp();
-                _wet = Wet(found, new Color(0.1f, 0.85f, 0.1f), new Color(0f, 1.1f, 0.06f));
-                _strong = Wet(found, new Color(0.05f, 0.55f, 0.05f), new Color(0.04f, 1.2f, 0.08f));
+                if (!_wet)
+                {
+                    _shade = Ramp();
+                    _wet = Wet(found, new Color(0.1f, 0.85f, 0.1f), new Color(0f, 1.1f, 0.06f));
+                    _strong = Wet(found, new Color(0.05f, 0.55f, 0.05f), new Color(0.04f, 1.2f, 0.08f));
+                }
             }
             else
             {
                 Plugin.Write.LogWarning("no lit goo: no Standard material with emission is loaded");
                 _flare = Plain();
-                _wet = Plain();
-                _strong = Plain();
+                if (!_wet) _wet = Plain();
+                if (!_strong) _strong = Plain();
             }
             // A slick fades, which an opaque material can't.
             _clear = Plain();
@@ -391,18 +400,82 @@ namespace Disasters.Goo
             Waiting.Enqueue(place);
         }
 
+        /// <summary>A puddle's splat, which doesn't fade by itself. Its number for the calls below, -1 when none can be.</summary>
+        internal static int Puddle(SplatPlace place)
+        {
+            if (!_holder || _splatsBroken) return -1;
+            int slot = Array.IndexOf(Taken, false);
+            if (slot < 0) return -1;
+            Taken[slot] = true;
+            if (Stayed[slot] == null)
+                Stayed[slot] = new Splatted { Mesh = new Mesh { name = "Disasters splat", hideFlags = HideFlags.DontUnloadUnusedAsset } };
+            Stayed[slot].Held = 1f;
+            Stayed[slot].Used = false;
+            Staying.Enqueue((slot, place));
+            return slot;
+        }
+
+        internal static void Amount(int slot, float amount)
+        {
+            if (slot >= 0 && Taken[slot] && Stayed[slot] != null) Stayed[slot].Held = amount;
+        }
+
+        internal static void Show(int slot, bool on)
+        {
+            var one = slot >= 0 && Taken[slot] ? Stayed[slot] : null;
+            if (one != null && one.Used && one.Object) one.Object.SetActive(on);
+        }
+
+        internal static void Free(int slot)
+        {
+            if (slot < 0 || !Taken[slot]) return;
+            Taken[slot] = false;
+            var one = Stayed[slot];
+            if (one == null) return;
+            if (one.Object) Object.Destroy(one.Object);
+            one.Object = null;
+            one.Used = false;
+        }
+
+        /// <summary>A few puffs where a puddle went.</summary>
+        internal static void Few(Vector3 at)
+        {
+            if (_holder) Thrown.Add(new Throw { At = at, Born = Time.time, Seed = (uint)Thrown.Count + 31u, Few = true });
+        }
+
+        internal static bool Standing => _holder;
+
+        // One a frame, the puddles first.
         private static void Build()
         {
-            if (Waiting.Count == 0 || _splatsBroken) return;
+            if (_splatsBroken) return;
             try
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
-                var place = Waiting.Dequeue();
-                var free = Splats[0];
-                foreach (var one in Splats)
+                SplatPlace place = default;
+                Splatted free = null;
+                bool stays = false;
+                float? held = Hold;
+                while (Staying.Count > 0 && free == null)
                 {
-                    if (!one.Used || !one.Object) { free = one; break; }
-                    if (one.Born < free.Born) free = one;
+                    var next = Staying.Dequeue();
+                    // Freed before it was built.
+                    if (!Taken[next.Slot] || Stayed[next.Slot].Used) continue;
+                    free = Stayed[next.Slot];
+                    held = free.Held;
+                    stays = true;
+                    place = next.Place;
+                }
+                if (!stays)
+                {
+                    if (Waiting.Count == 0) return;
+                    place = Waiting.Dequeue();
+                    free = Splats[0];
+                    foreach (var one in Splats)
+                    {
+                        if (!one.Used || !one.Object) { free = one; break; }
+                        if (one.Born < free.Born) free = one;
+                    }
                 }
                 bool wall = place.Normal.y < 0.5f;
                 var shape = SplatShape.Build(place.Seed, wall);
@@ -422,6 +495,7 @@ namespace Disasters.Goo
                 free.Mesh.RecalculateBounds();
                 if (free.Object) Object.Destroy(free.Object);
                 free.Object = Thing("splat", free.Mesh, Look == 1 ? _strong : _wet);
+                if (stays) free.Object.transform.SetParent(_stays.transform, false);
 
                 // x along its travel laid on the surface; on a wall straight down it.
                 var x = Vector3.ProjectOnPlane(wall ? Vector3.down : place.Travel, place.Normal);
@@ -432,7 +506,7 @@ namespace Disasters.Goo
                 free.Wall = wall;
                 free.Radius = place.Radius;
                 free.Born = Time.time;
-                free.Held = Hold;
+                free.Held = held;
                 free.Used = true;
                 free.On = place.On ? place.On : null;
                 if (free.On)
@@ -522,7 +596,7 @@ namespace Disasters.Goo
                 return;
             }
             Draw(None);
-            if (Settings.ActiveHere && (SplatsLying > 0 || SlicksLying > 0 || Waiting.Count > 0 || Thrown.Count > 0
+            if (Settings.ActiveHere && (Puddles.Count > 0 || SplatsLying > 0 || SlicksLying > 0 || Waiting.Count > 0 || Thrown.Count > 0
                                         || _plan.Smoke(_age, _stoppedAt) > 0)) return;
             End();
         }
@@ -705,7 +779,7 @@ namespace Disasters.Goo
                 }
                 if (_drops == null || _puffsBroken) continue;
                 var rng = new Rng(one.Seed);
-                int count = one.Up ? 12 : 24;
+                int count = one.Few ? 6 : one.Up ? 12 : 24;
                 for (int i = 0; i < count; i++)
                 {
                     float a = (float)rng.Range(0, 2 * Math.PI), much = (float)rng.Range(0.5, 1);
@@ -838,6 +912,8 @@ namespace Disasters.Goo
             if (_splatsBroken) return;
             try
             {
+                foreach (var one in Stayed)
+                    if (one != null && one.Used && one.Object && one.Object.activeSelf) Place(one);
                 foreach (var one in Splats)
                 {
                     if (!one.Used) continue;
@@ -903,7 +979,10 @@ namespace Disasters.Goo
 
         // ------------------------------------------------------------------ the end
 
-        internal static void End()
+        internal static void End() => End(false);
+
+        // With puddles still sinking, their objects and materials stay.
+        private static void End(bool keep)
         {
             _released = false;
             _popped = -1f;
@@ -932,11 +1011,29 @@ namespace Disasters.Goo
             if (_holder) Object.Destroy(_holder);
             _holder = null;
             _smoke = _tails = _drops = null;
-            foreach (var made in new Object[] { _flare, _wet, _strong, _clear, _shade, _ball, _ring, _disc })
+            foreach (var made in new Object[] { _flare, _clear, _ball, _ring, _disc })
                 if (made) Object.Destroy(made);
-            _flare = _wet = _strong = _clear = null;
+            _flare = _clear = null;
+            if (!keep)
+            {
+                Staying.Clear();
+                for (int i = 0; i < MostStayed; i++)
+                {
+                    Taken[i] = false;
+                    var one = Stayed[i];
+                    if (one == null) continue;
+                    if (one.Object) Object.Destroy(one.Object);
+                    if (one.Mesh) Object.Destroy(one.Mesh);
+                    Stayed[i] = null;
+                }
+                if (_stays) Object.Destroy(_stays);
+                _stays = null;
+                foreach (var made in new Object[] { _wet, _strong, _shade })
+                    if (made) Object.Destroy(made);
+                _wet = _strong = null;
+                _shade = null;
+            }
             Look = 0;
-            _shade = null;
             _ball = _ring = _disc = null;
             _plan = null;
         }
