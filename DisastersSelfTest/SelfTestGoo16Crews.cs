@@ -1,6 +1,6 @@
 // Part "goo16crews": the crews already at work round the island (scratch/disasters/nuclear/plan-goo-16-crews.md 6), one Normal
 // leak with the bar standing still, about 9 minutes. Pictures crew-plant, crew-plant-hose, crew-shrink-0/-30/-60, crew-city,
-// crew-air-plant, crew-air-city, crew-walk-1..4; "DATA goo16crews" lines carry the counts. Test only, never in the mod.
+// crew-air-plant, crew-air-city, crew-walk-1..4, crew-walk-met-1..6, crew-engine-level; "DATA goo16crews" lines carry the counts. Test only, never in the mod.
 #if !NET6_0_OR_GREATER
 using System;
 using System.Collections;
@@ -27,6 +27,7 @@ namespace DisastersSelfTest
             if (w == null) yield break;
             var home = Character().GetPlayerPosition();
             double rate = GooClean.Rate;
+            _goo16Parked = _goo16Askew = 0;
             PatchGroup patch = null;
             HookLog(null);
             var lines = GooHear(out var stop);
@@ -59,11 +60,14 @@ namespace DisastersSelfTest
                 int water = GooSites.Standing.Count(c => c.Laid && c.Hose && GooSites.Ours(c.Hose.gameObject));
                 Check("goo16crews C1 crews at work round the plant", Goo16Near(GooGate, 210f) >= 3 && water >= 1 && GooSites.MadeInView == 0,
                       $"{Goo16Near(GooGate, 210f)} sites within 210 m, {water} streaming, {GooSites.MadeInView} made in view; {GooSites.Report()}");
-                if (near.Count > 0)
+                var working = GooCrew.Workers.Where(x => x.Site != null && x.Object && x.State == GooCrew.State.Work && (x.Patch != null || x.Target != null))
+                    .OrderBy(x => (x.Site.Point - GooGate).sqrMagnitude).FirstOrDefault();
+                if (working != null || near.Count > 0)
                 {
-                    var point = near[0].Patches[0].At;
+                    var point = working == null ? near[0].Patches[0].At : working.Patch != null ? working.Patch.At : working.Target.Place.Point;
                     var away = Goo23Flat(GooGate - point).normalized;
-                    var eye = GooEye(point + away * 14f + Vector3.up * 5f, null, point + Vector3.up);
+                    var eye = GooEye(point + away * 8f + Vector3.up * 3f, null, point + Vector3.up);
+                    Info($"DATA goo16crews crew-plant: a worker at work there {working != null}");
                     yield return GtShot("crew-plant", eye, point + Vector3.up * 0.8f);
                     Goo16Log("crew-plant");
                 }
@@ -113,6 +117,10 @@ namespace DisastersSelfTest
 
                 // ---- C5 and C6: walking the street
                 yield return Goo16Walk();
+                yield return Goo16EngineShot();
+                Check("goo16crews C10 engines stand level", _goo16Parked > 0 && _goo16Askew == 0 && !lines.Any(l => l.Contains("degrees askew")),
+                      $"{_goo16Parked} looks at a parked plant or site engine, {_goo16Askew} of them over 5 degrees, " +
+                      $"{lines.Count(l => l.Contains("degrees askew"))} log lines of one askew");
 
                 // ---- C7: far and back
                 if (shrunk != null) yield return Goo16FarAndBack(shrunk);
@@ -128,15 +136,28 @@ namespace DisastersSelfTest
                      $"sites worst tick {GooSites.WorstMs:F2} ms, with a spawn {GooSites.WorstSpawnMs:F2} ms, {GooSites.Made} made; slowest: {GooSites.Slowest}");
                 Info($"DATA goo16crews {GooSlow.Report()}");
                 Info($"DATA goo16crews {GooCover.Report()}");
+                Info($"DATA goo16crews ticks: first {GooSites.FirstMs:F2} ms, {GooSites.Over03} of {GooSites.Ticks} over 0.3 ms, {GooSites.Over1} over 1 ms, " +
+                     $"worst {GooSites.WorstMs:F2} ms");
+                Check("goo16crews C11 the sites' ticks", GooSites.Over1 <= 5 && !lines.Any(l => l.Contains("without crew sites")),
+                      $"{GooSites.Over1} of {GooSites.Ticks} ticks over 1 ms");
                 int inView = GooSites.MadeInView;
                 Engine.StopAll();
                 yield return Wait(1f);
                 yield return Teleport(GooMuseum);
                 yield return Wait(2f);
+                var gone = new Outcome();
+                yield return Until(() => !GooTrucks.Trucks.Any(t => t.Object && t.Site != null), 20f, gone);
+                foreach (var t in GooTrucks.Trucks.Where(t => t.Object && t.Site != null))
+                {
+                    var at = t.Object.transform.position;
+                    Info($"DATA goo16crews engine at {at}: {Vector3.Distance(at, Character().GetPlayerPosition()):F0} m from the player, used {GooTrucks.Used(t)}, " +
+                         $"unseen {GooSites.Unseen(at)}, seen by bounds {Spawned.Seen(t.Object)}");
+                }
                 int engines = GooTrucks.Trucks.Count(t => t.Object && t.Site != null), crew = GooCrew.Workers.Count(x => x.Site != null);
                 Check("goo16crews C9 nothing of the sites is left", engines == 0 && crew == 0 && inView == 0,
                       $"{engines} site engines, {crew} site workers, {GooTrucks.Count} trucks and {GooCrew.Count} workers in all, {inView} sites made in view");
-                Check("goo16crews the sites did not stop", !lines.Any(l => l.Contains("without crew sites") || l.Contains("has no stream") || l.Contains("without the plant's")));
+                Check("goo16crews the sites did not stop", !lines.Any(l => l.Contains("without crew sites") || l.Contains("has no stream") || l.Contains("without the plant's")
+                                                                   || l.Contains("stays") && l.Contains("askew")));
                 Check("goo16crews no exception from the mod or the test", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
             }
             finally
@@ -155,6 +176,7 @@ namespace DisastersSelfTest
         }
 
         private GooSites.Camp _goo16Camp;
+        private int _goo16Parked, _goo16Askew;
         private List<(Vector3 At, float R)> _goo16Clean = new List<(Vector3, float)>();
 
         private static float Goo16Flat(Vector3 a, Vector3 b) => Goo23Flat(a - b).magnitude;
@@ -168,21 +190,53 @@ namespace DisastersSelfTest
                 Info($"DATA goo16crews {what} site kind {c.Kind} at {c.Point}, {c.Patches.Count(p => !p.Clean)} of {c.Patches.Count} patches, " +
                      $"first {(c.Patches.Count > 0 ? GooPool.CoverLeft(c.Patches[0].At, c.Patches[0].R) : 0f):F2} left, " +
                      $"{GooCrew.Workers.Count(x => x.Site == c)} workers, engine {(c.Truck != null ? $"{Goo16Flat(c.Truck.Post, c.Point):F0} m off" : "none")}, " +
-                     $"stream {c.Laid}, finished {c.Finished}");
+                     $"stream {c.Laid}, finished {c.Finished}; workers: {GooCrew.Debug(c)}");
+            bool counted = what == "plant" || what == "city" || what == "walk 300 m";
+            foreach (var t in GooTrucks.Trucks)
+            {
+                if (!t.Object) continue;
+                float tilt = Vector3.Angle(t.Object.transform.up, Vector3.up);
+                Info($"DATA goo16crews {what} truck at {t.Post}: {(t.Plant ? "plant" : t.Site != null ? "site" : "follower")}, tilt {tilt:F0}, " +
+                     $"parked {t.Parked}, righted {t.Righted}");
+                if (!counted || !t.Parked || !t.Plant && t.Site == null) continue;
+                _goo16Parked++;
+                if (tilt > 5f) _goo16Askew++;
+            }
+        }
+
+        // The nearest parked site engine, from its side.
+        private IEnumerator Goo16EngineShot()
+        {
+            var here = Character().GetPlayerPosition();
+            var truck = GooTrucks.Trucks.Where(t => t.Object && t.Site != null && t.Parked)
+                .OrderBy(t => (t.Object.transform.position - here).sqrMagnitude).FirstOrDefault();
+            if (truck == null)
+            {
+                Info("DATA goo16crews picture crew-engine-level skipped: no parked site engine");
+                yield break;
+            }
+            var at = truck.Object.transform.position;
+            var eye = GooEye(at + Goo23Flat(truck.Object.transform.right).normalized * 9f + Vector3.up * 2.5f, null, at + Vector3.up);
+            yield return GtShot("crew-engine-level", eye, at + Vector3.up);
+            Info($"DATA goo16crews crew-engine-level: engine at {at}, tilt {Vector3.Angle(truck.Object.transform.up, Vector3.up):F0}, stream {truck.Site.Laid}");
+            Unpin();
         }
 
         // A mops site is watched for a minute from one eye.
         private IEnumerator Goo16Shrink(ModPlayer player)
         {
-            var mops = GooSites.Standing.Where(c => c.Patches.Count > 0 && !c.Finished && GooCrew.Workers.Any(x => x.Site == c)).ToList();
-            // No puddle by it, or its workers stay on that with the bar standing still; then the one with most left.
-            _goo16Camp = mops.OrderByDescending(c => c.Kind == SiteRules.Mops)
-                .ThenBy(c => Puddles.Nearest(c.Patches[0].At, GooCrew.SiteReach) != null)
-                .ThenByDescending(c => GooPool.CoverLeft(c.Patches[0].At, c.Patches[0].R)).FirstOrDefault();
+            List<GooSites.Camp> Ready() => GooSites.Standing.Where(c => !c.Finished && c.Patches.Count(p => !p.Clean) >= 2
+                && GooCrew.Workers.Count(x => x.Site == c && x.State == GooCrew.State.Work && x.Patch != null) >= 2).ToList();
+            var waited = new Outcome();
+            yield return Until(() => Ready().Count > 0, 20f, waited);
+            GooCrew.Patch Worked(GooSites.Camp c) => GooCrew.Workers.Where(x => x.Site == c && x.State == GooCrew.State.Work && x.Patch != null)
+                .GroupBy(x => x.Patch).OrderByDescending(g => g.Count()).First().Key;
+            var here = Character().GetPlayerPosition();
+            _goo16Camp = Ready().OrderByDescending(c => Worked(c).R).ThenBy(c => (c.Point - here).sqrMagnitude).FirstOrDefault();
             var camp = _goo16Camp;
-            if (camp == null) { Check("goo16crews C2 a patch shrinks", false, "no site with workers"); yield break; }
-            var first = camp.Patches[0];
-            var eye = GooEye(first.At + Goo23Flat(GooGate - first.At).normalized * 9f + Vector3.up * 5f, null, first.At + Vector3.up * 0.5f);
+            if (camp == null) { Check("goo16crews C2 a patch shrinks", false, "no site with two workers at work on a patch in 20 s"); yield break; }
+            var first = Worked(camp);
+            var eye = GooEye(first.At + Goo23Flat(GooGate - first.At).normalized * 6f + Vector3.up * 3f, null, first.At + Vector3.up * 0.5f);
             yield return GtSpace();
             yield return Pin(eye, first.At);
             yield return Wait(0.5f);
@@ -209,7 +263,8 @@ namespace DisastersSelfTest
                 if (t >= next)
                 {
                     next += 10f;
-                    Info($"DATA goo16crews shrink at {t:F0} s: first patch {GooPool.CoverLeft(first.At, first.R):F2}, {GooSites.Wipes - wipes} wipes, {GooCrew.Counts()}");
+                    Info($"DATA goo16crews shrink at {t:F0} s: first patch {GooPool.CoverLeft(first.At, first.R):F2}, {GooSites.Wipes - wipes} wipes, {GooCrew.Counts()}; " +
+                         GooCrew.Debug(camp));
                 }
                 yield return null;
             }
@@ -251,6 +306,7 @@ namespace DisastersSelfTest
             var seen = new Dictionary<GooSites.Camp, (float First, float Least)>();
             int pictures = 0, crowded = 0, most = 0, mostWorkers = 0, mostEngines = 0;
             var last = from;
+            var shot = new HashSet<GooSites.Camp>();
             for (int step = 0; step <= 60; step++)
             {
                 var at = from + way * (5f * step);
@@ -268,6 +324,17 @@ namespace DisastersSelfTest
                     seen[c] = seen.TryGetValue(c, out var had) ? (had.First, Mathf.Min(had.Least, d)) : (d, d);
                     if (GooTrucks.Trucks.Any(t => t.Object && !t.Plant && t.Site == null && Goo16Flat(t.Object.transform.position, c.Point) < 60f)) crowded++;
                 }
+                // A picture of each site as it is first met.
+                var meets = GooSites.Standing.FirstOrDefault(c => !shot.Contains(c) && Goo16Flat(c.Point, here) <= 40f);
+                if (meets != null && shot.Count < 6)
+                {
+                    shot.Add(meets);
+                    GooPlace(at + Vector3.up * 1.5f, GooHeading(Goo23Flat(meets.Point - at).normalized));
+                    yield return Wait(0.3f);
+                    yield return Shot($"crew-walk-met-{shot.Count}");
+                    Info($"DATA goo16crews crew-walk-met-{shot.Count}: site kind {meets.Kind} at {meets.Point}, {Goo16Flat(meets.Point, here):F0} m off");
+                    GooPlace(at + Vector3.up * 1.5f, GooHeading(way));
+                }
                 most = Math.Max(most, GooSites.Standing.Count);
                 mostWorkers = Math.Max(mostWorkers, GooCrew.Count);
                 mostEngines = Math.Max(mostEngines, GooTrucks.Count);
@@ -281,9 +348,9 @@ namespace DisastersSelfTest
             foreach (var p in seen)
                 Info($"DATA goo16crews walk site kind {p.Key.Kind} at {p.Key.Point}: first standing with the player {p.Value.First:F0} m off, nearest {p.Value.Least:F0} m");
             int early = met.Count(p => p.Value.First >= 60f);
-            Check("goo16crews C5 a walker meets crews already at work", early >= 2 && GooSites.MadeInView == 0 && crowded == 0,
+            Check("goo16crews C5 a walker meets crews already at work", early >= 3 && GooSites.MadeInView == 0 && crowded == 0,
                   $"{seen.Count} sites stood on the way, {met.Count} came within 40 m, {early} of them stood before the player was within 60 m; " +
-                  $"{GooSites.MadeInView} made in view; a follower engine within 60 m of a site {crowded} times; at most {most} sites, {mostEngines} trucks, {mostWorkers} workers at once");
+                  $"{GooSites.MadeInView} made in view, {GooSites.CameInView} engines taken back; a follower engine within 60 m of a site {crowded} times; at most {most} sites, {mostEngines} trucks, {mostWorkers} workers at once");
 
             // C6: standing among the goo.
             var before = GooTrucks.Trucks.Where(t => !t.Plant && t.Site == null).ToList();
