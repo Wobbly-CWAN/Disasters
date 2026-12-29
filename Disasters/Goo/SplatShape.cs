@@ -18,6 +18,8 @@ namespace Disasters.Goo
         internal readonly List<Point2> Uv = new List<Point2>(1100);
         /// <summary>Which way each drip points, radians from +x.</summary>
         internal readonly List<double> Drips = new List<double>(2);
+        /// <summary>The round ends: each drip's drop and the loose drop's two.</summary>
+        internal readonly List<(double X, double Z, double R)> Ends = new List<(double X, double Z, double R)>(4);
         internal int Arms;
         internal bool Loose;
 
@@ -109,6 +111,7 @@ namespace Disasters.Goo
                         Drop = Arm((far - 0.2) * c2, (far - 0.2) * s2, far * c2, far * s2, 0.06, q),
                     };
                     Drips.Add(Math.Atan2(s2, c2));
+                    Ends.Add((far * c2, far * s2, q));
                 }
                 else
                 {
@@ -123,13 +126,15 @@ namespace Disasters.Goo
                 Loose = true;
                 int k = Pick(rng, n);
                 double a = (angle[k] + angle[(k + 1) % n] + (k == n - 1 ? 2 * Math.PI : 0)) / 2;
-                double r = rng.Range(1.3, 1.5), q = rng.Range(0.11, 0.17);
+                double r = rng.Range(1.3, 1.5), q = rng.Range(0.14, 0.19);
                 _ax = r * Math.Cos(a);
                 _az = r * Math.Sin(a);
                 _aq = q;
                 _bx = (r + 0.12) * Math.Cos(a + 0.13);
                 _bz = (r + 0.12) * Math.Sin(a + 0.13);
-                _bq = q * 0.65;
+                _bq = q * 0.8;
+                Ends.Add((_ax, _az, _aq));
+                Ends.Add((_bx, _bz, _bq));
             }
         }
 

@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Generic;
+using Disasters.Tsunami;
+
+namespace Disasters.Goo
+{
+    internal enum GooPhase { Warning, Sputter, Tail, CleanUp, Over }
+    internal enum GooSize { Small, Normal, Big }
+    internal enum GooAim : byte { Player, Town, Plant }
+
+    internal struct GooBlob
+    {
+        internal int Index, Chimney, Burst;
+        /// <summary>An index into <see cref="SirenPlan.Sites"/>; a player's blob goes there when there is nobody to aim at.</summary>
+        internal int Site;
+        internal GooAim Aim;
+        /// <summary>Seconds from the event's start.</summary>
+        internal double Launch;
+        /// <summary>Metres from the aim point.</summary>
+        internal double OffX, OffZ;
+        internal double Size;
+        internal bool Deep;
+    }
+
+    internal struct GooCough
+    {
+        internal double Time, Strength;
+        internal int Chimney;
+    }
+
+    internal struct GooBurst
+    {
+        internal double Time;
+        internal int Chimney, Blobs;
+    }
+
+    /// <summary>Everything a goo leak does, from its seed. No Unity types.</summary>
+    internal sealed class GooPlan
+    {
+        internal static bool Deadly = false, Money = false, GreenSea = true;
+
+        internal const double WarningTime = 40, AlarmTime = 30, SputterTime = 80, SmokeIn = 15, SmokeOut = 30, RingTime = 3,
+            TintRadius = 8, KnockRadius = 4, TintSeconds = 5, PlantX = -760, PlantZ = -290, Bow = 0.08;
+
+        internal readonly struct Chimney
+        {
+            internal readonly string Name;
+            internal readonly double X, Y, Z, Radius, Share;
+            internal readonly int Least, Most;
+
+            internal Chimney(string name, double x, double y, double z, double radius, double share, int least, int most)
+            {
+                Name = name; X = x; Y = y; Z = z; Radius = radius; Share = share; Least = least; Most = most;
+            }
+
+            internal V3 Mouth => new V3(X, Y, Z);
+        }
+
+        /// <summary>Their mouths, from the scene's mesh bounds.</summary>
+        internal static readonly Chimney[] Chimneys =
+        {
+            new Chimney("west tower", -802.0, 145.5, -328.3, 8, 0.30, 2, 5),
+            new Chimney("east tower", -727.0, 145.4, -328.6, 8, 0.30, 2, 5),
+            new Chimney("tall stack", -790.2, 148.4, -232.2, 1.5, 0.16, 1, 2),
+            new Chimney("thin stack 1", -727.9, 107.6, -290.8, 1, 0.08, 1, 1),
+            new Chimney("thin stack 2", -742.6, 107.6, -290.8, 1, 0.08, 1, 1),
+            new Chimney("thin stack 3", -756.8, 107.6, -290.8, 1, 0.08, 1, 1),
+        };
+
+        internal readonly struct Speaker
+        {
+            internal readonly string Name;
+            internal readonly double X, Y, Z, Delay, Tune;
+
+            internal Speaker(int index, string name, double x, double y, double z)
+            {
+                Name = name; X = x; Y = y; Z = z;
+                Delay = index * 0.09;
+                var rng = new Rng(unchecked(0x60a1a2u + (uint)index * 7919u));
+                double off = rng.Range(0.003, 0.012);
+                Tune = 1 + off * rng.Sign();
+            }
+        }
+
+        /// <summary>On the plant building's walls.</summary>
+        internal static readonly Speaker[] Speakers =
+        {
+            new Speaker(0, "gate", -743, 90, -167),
+            new Speaker(1, "north-east corner", -714, 100, -170),
+            new Speaker(2, "east wall", -714, 100, -225),
+            new Speaker(3, "south-east corner", -714, 100, -283),
+            new Speaker(4, "south-west corner", -772, 100, -283),
+            new Speaker(5, "west wall", -772, 100, -225),
+        };
+
+        private static readonly int[] Counts = { 24, 42, 60 }, PlayerAims = { 14, 24, 34 }, TownAims = { 6, 10, 14 };
+
+        internal readonly uint Seed;
+        internal readonly GooSize Size;
+        /// <summary>Where the wind blows to, a unit vector; how strong; and the side it comes from.</summary>
+        internal readonly double WindX, WindZ;
+        internal double WindStrength { get; set; }
+        internal readonly string WindFrom;
+
+        private readonly List<GooBlob> _blobs = new List<GooBlob>();
+        private readonly List<GooCough> _coughs = new List<GooCough>();
+        private readonly List<GooBurst> _bursts = new List<GooBurst>();
+        private double _plug = double.PositiveInfinity;
+
+        internal IReadOnlyList<GooBlob> Blobs => _blobs;
+        internal IReadOnlyList<GooCough> Coughs => _coughs;
+        internal IReadOnlyList<GooBurst> Bursts => _bursts;
+
+        internal GooPlan(uint seed, GooSize size)
+        {
+            Seed = seed;
+            Size = size;
+
+            var wind = new Rng(seed ^ 0x11d5u);
+            double u = wind.Next01();
+            double angle = (u < 0.75 ? wind.Range(-70, 70) : wind.Range(-180, 180)) * Math.PI / 180;
+            WindX = Math.Cos(angle);
+            WindZ = Math.Sin(angle);
+            WindStrength = wind.Range(0.3, 1);
+            // Degrees clockwise from north (+z), of where it comes from.
+            double from = Math.Atan2(-WindX, -WindZ) * 180 / Math.PI;
+            WindFrom = TsunamiTexts.Side((from + 360) % 360);
+
+            int left = Counts[(int)size];
+            var deal = new Rng(seed ^ 0x2b07u);
+            while (left > 0)
+            {
+                int chimney = ByShare(deal.Next01());
+                var c = Chimneys[chimney];
+                int n = c.Least + (int)(deal.Next01() * (c.Most - c.Least + 1));
+                if (_bursts.Count < 3) n = Math.Min(n, 2);
+                n = Math.Min(n, left);
+                _bursts.Add(new GooBurst { Chimney = chimney, Blobs = n });
+                left -= n;
+            }
+
+            var when = new Rng(seed ^ 0x3c19u);
+            var t = new double[_bursts.Count];
+            for (int i = 0; i < t.Length; i++) t[i] = when.Next01();
+            Array.Sort(t);
+            for (int i = 0; i < t.Length; i++)
+            {
+                t[i] *= SputterTime;
+                if (i > 0) t[i] = Math.Max(t[i], t[i - 1] + 0.8);
+            }
+            double last = t[t.Length - 1];
+            if (last > SputterTime - 1)
+                for (int i = 0; i < t.Length; i++) t[i] *= (SputterTime - 1) / last;
+            for (int i = 0; i < t.Length; i++)
+            {
+                var burst = _bursts[i];
+                burst.Time = t[i] + WarningTime;
+                _bursts[i] = burst;
+            }
+
+            var launch = new Rng(seed ^ 0x4e2du);
+            for (int i = 0; i < _bursts.Count; i++)
+            {
+                var burst = _bursts[i];
+                for (int j = 0; j < burst.Blobs; j++)
+                {
+                    bool deep = j == 0 && burst.Blobs >= 4;
+                    _blobs.Add(new GooBlob
+                    {
+                        Index = _blobs.Count, Chimney = burst.Chimney, Burst = i, Deep = deep,
+                        Launch = burst.Time + j * launch.Range(0.08, 0.25),
+                        Size = deep ? 4.5 : launch.Range(2.5, 3.2),
+                    });
+                }
+            }
+            // Dealt in launch order: a burst's late blob can leave after the next burst's first.
+            _blobs.Sort((a, b) => a.Launch.CompareTo(b.Launch));
+
+            Aim(new Rng(seed ^ 0x5f33u), (int)size);
+
+            var cough = new Rng(seed ^ 0x6a41u);
+            double at = 8;
+            while (true)
+            {
+                at += cough.Range(1.5, 6) * (1 - 0.6 * at / WarningTime);
+                if (at >= WarningTime - 1) break;
+                _coughs.Add(new GooCough { Time = at, Chimney = ByShare(cough.Next01()), Strength = 0.2 + 0.8 * at / WarningTime });
+            }
+        }
+
+        private void Aim(Rng rng, int size)
+        {
+            var aims = new GooAim[_blobs.Count];
+            for (int i = 0; i < aims.Length; i++)
+                aims[i] = i < PlayerAims[size] ? GooAim.Player : i < PlayerAims[size] + TownAims[size] ? GooAim.Town : GooAim.Plant;
+            for (int i = aims.Length - 1; i > 0; i--)
+            {
+                int j = (int)(rng.Next01() * (i + 1));
+                (aims[i], aims[j]) = (aims[j], aims[i]);
+            }
+            var weights = new double[SirenPlan.Sites.Length];
+            double all = 0;
+            for (int i = 0; i < weights.Length; i++)
+            {
+                double x = SirenPlan.Sites[i].X - PlantX, z = SirenPlan.Sites[i].Z - PlantZ;
+                double length = Math.Sqrt(x * x + z * z);
+                double cos = length > 0 ? (x * WindX + z * WindZ) / length : 0;
+                weights[i] = 1 + 2 * WindStrength * Math.Max(0, cos);
+                all += weights[i];
+            }
+            for (int i = 0; i < _blobs.Count; i++)
+            {
+                var blob = _blobs[i];
+                blob.Index = i;
+                blob.Aim = aims[i];
+                double pick = rng.Next01() * all;
+                int site = 0;
+                while (site < weights.Length - 1 && pick >= weights[site]) pick -= weights[site++];
+                blob.Site = site;
+                double r = blob.Aim == GooAim.Player ? (rng.Next01() < 0.08 ? rng.Range(0, 3) : rng.Range(10, 55))
+                         : blob.Aim == GooAim.Town ? rng.Range(10, 90) : rng.Range(60, 220);
+                double a = rng.Range(0, 2 * Math.PI);
+                blob.OffX = r * Math.Cos(a);
+                blob.OffZ = r * Math.Sin(a);
+                _blobs[i] = blob;
+            }
+        }
+
+        private static int ByShare(double u)
+        {
+            int i = 0;
+            while (i < Chimneys.Length - 1 && u >= Chimneys[i].Share) u -= Chimneys[i++].Share;
+            return i;
+        }
+
+        /// <summary>What the plant's own blobs are aimed round: a little downwind of it.</summary>
+        internal Point2 PlantAim => new Point2(PlantX + 80 * WindStrength * WindX, PlantZ + 80 * WindStrength * WindZ);
+
+        /// <summary>CleanUp and Over are the event's to say.</summary>
+        internal double Begins(GooPhase phase) =>
+            phase == GooPhase.Warning ? 0 : phase == GooPhase.Sputter ? WarningTime
+            : phase == GooPhase.Tail ? WarningTime + SputterTime : double.PositiveInfinity;
+
+        internal bool AlarmAt(double age) => age < AlarmTime;
+
+        /// <summary>The green in the chimneys' smoke, 0 to 1.</summary>
+        internal double Smoke(double age, double stoppedAt)
+        {
+            double end = Math.Min(Begins(GooPhase.Tail), stoppedAt);
+            double share = Clamp01(Math.Min(age, end) / SmokeIn);
+            return age <= end ? share : share * Clamp01(1 - (age - end) / SmokeOut);
+        }
+
+        internal static double Flight(double distance) => Math.Max(6, Math.Min(14, 6 + distance / 250));
+
+        internal static double Bulge(double distance) => 40 + 0.13 * distance;
+
+        /// <summary>A blob's place <paramref name="t"/> seconds into its flight: slow at both ends, fast in the middle, bowed
+        /// by the wind.</summary>
+        internal V3 At(V3 from, V3 to, double flight, double t)
+        {
+            double p = Clamp01(t / flight);
+            double x = to.X - from.X, z = to.Z - from.Z, far = Math.Sqrt(x * x + z * z);
+            double mean = far / flight;
+            double a = mean <= 30 ? 0 : Math.Min(0.85, 1 - 30 / mean);
+            double u = p - a * Math.Sin(2 * Math.PI * p) / (2 * Math.PI);
+            double bow = Bow * WindStrength * far * 4 * u * (1 - u);
+            return new V3(from.X + x * u + WindX * bow,
+                          from.Y + (to.Y - from.Y) * u + 4 * Bulge(far) * u * (1 - u),
+                          from.Z + z * u + WindZ * bow);
+        }
+
+        internal static double DrawnSize(double size, double away, double least = 0.015) => Math.Max(size, least * away);
+
+        private static readonly double[] Distances = { 60, 150, 300, 600, 900 }, Decibels = { 0, -6, -12, -24, -60 };
+
+        internal static double AlarmGain(double distance)
+        {
+            int last = Distances.Length - 1;
+            if (distance <= Distances[0]) return 1;
+            if (distance >= Distances[last]) return 0;
+            int i = 0;
+            while (distance > Distances[i + 1]) i++;
+            double db = LifeCurve.Lerp(Decibels[i], Decibels[i + 1], (distance - Distances[i]) / (Distances[i + 1] - Distances[i]));
+            return Math.Pow(10, db / 20);
+        }
+
+        /// <summary>The share that goes through the dull, echoing path.</summary>
+        internal static double AlarmFar(double distance, bool indoors) => Math.Max(indoors ? 0.85 : 0, LifeCurve.S(150, 500, distance));
+
+        /// <summary>So that all of them together are never louder than one at full.</summary>
+        internal static double AlarmScale(IReadOnlyList<double> gains)
+        {
+            double sum = 0;
+            for (int i = 0; i < gains.Count; i++) sum += gains[i] * gains[i];
+            return 1 / Math.Sqrt(Math.Max(1, sum));
+        }
+
+        /// <summary>The leak is shut off: nothing more leaves.</summary>
+        internal void Plug(double age) => _plug = Math.Min(_plug, age);
+
+        internal bool Launches(GooBlob blob) => blob.Launch <= _plug;
+
+        private static double Clamp01(double v) => v < 0 ? 0 : v > 1 ? 1 : v;
+    }
+}

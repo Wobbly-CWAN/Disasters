@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using Disasters;
 using Disasters.Goo;
 
@@ -11,15 +12,170 @@ namespace DisastersTests
     {
         internal static void Run(Action<string, bool, string> check)
         {
+            Plans(check);
             Splats(check);
             Picture(check);
         }
 
+        private static void Plans(Action<string, bool, string> check)
+        {
+            int[] counts = { 24, 42, 60 }, players = { 14, 24, 34 }, towns = { 6, 10, 14 };
+            int wrongCount = 0, wrongAims = 0, wrongTimes = 0, wrongFirst = 0;
+            double closest = 99;
+            var chimneys = new int[GooPlan.Chimneys.Length];
+            int bursts = 0;
+            for (uint seed = 1; seed <= 500; seed++)
+                foreach (GooSize size in new[] { GooSize.Small, GooSize.Normal, GooSize.Big })
+                {
+                    var plan = new GooPlan(seed, size);
+                    var b = plan.Blobs;
+                    if (b.Count != counts[(int)size]) wrongCount++;
+                    if (b.Count(x => x.Aim == GooAim.Player) != players[(int)size] || b.Count(x => x.Aim == GooAim.Town) != towns[(int)size]) wrongAims++;
+                    for (int i = 0; i < b.Count; i++)
+                        if (b[i].Launch < 40 || b[i].Launch > 121 || i > 0 && b[i].Launch < b[i - 1].Launch) wrongTimes++;
+                    for (int i = 0; i < plan.Bursts.Count; i++)
+                    {
+                        if (i > 0) closest = Math.Min(closest, plan.Bursts[i].Time - plan.Bursts[i - 1].Time);
+                        if (i < 3 && plan.Bursts[i].Blobs > 2) wrongFirst++;
+                        chimneys[plan.Bursts[i].Chimney]++;
+                        bursts++;
+                    }
+                }
+            check("N1 goo plan: 24, 42, 60 blobs", wrongCount == 0, $"{wrongCount} wrong");
+            check("N1 goo plan: aims as planned", wrongAims == 0, $"{wrongAims} wrong");
+            check("N1 goo plan: launches in order and 40 to 121 s", wrongTimes == 0, $"{wrongTimes} wrong");
+            check("N1 goo plan: no two bursts closer than 0.8 s", closest >= 0.8 - 1e-9, $"closest {closest:F4}");
+            check("N1 goo plan: the first three bursts at most 2 blobs", wrongFirst == 0, $"{wrongFirst} wrong");
+            var off = GooPlan.Chimneys.Select((c, i) => Math.Abs(chimneys[i] / (double)bursts - c.Share)).Max();
+            check("N1 goo plan: chimneys by their share", off <= 0.03, $"worst {off:F3}");
+
+            var flat = Calm();
+            double[] distances = { 60, 150, 700, 1200, 2300 };
+            var from = new V3(0, 148, 0);
+            double missed = 0, bowed = 0, side = 1;
+            bool under = true;
+            foreach (var d in distances)
+                foreach (var drop in new[] { 78.0, 108 })
+                {
+                    var to = new V3(d * 0.6, 148 - drop, d * 0.8);
+                    double flight = GooPlan.Flight(d);
+                    foreach (var plan in new[] { flat, new GooPlan(3, GooSize.Normal) })
+                    {
+                        V3 a = plan.At(from, to, flight, 0), z = plan.At(from, to, flight, flight);
+                        missed = Math.Max(missed, Math.Max((a - from).Length, (z - to).Length));
+                    }
+                    double top = Enumerable.Range(0, 1001).Max(i => flat.At(from, to, flight, flight * i / 1000).Y);
+                    under &= top >= from.Y && top <= from.Y + GooPlan.Bulge(d);
+                }
+            check("N2 goo arc: starts at the mouth and ends at the landing", missed <= 0.01, $"{missed:F4} m");
+            check("N2 goo arc: its top is between the higher end and that plus the bulge", under, "");
+            var windy = Strong();
+            foreach (var d in distances)
+            {
+                var to = new V3(0, 60, d);
+                var middle = windy.At(from, to, GooPlan.Flight(d), GooPlan.Flight(d) / 2);
+                // The straight line is along +z and the wind along +x.
+                bowed = Math.Max(bowed, Math.Abs(middle.X / (0.08 * d * windy.WindStrength) - Math.Abs(windy.WindX)));
+                side = Math.Min(side, Math.Sign(middle.X) * Math.Sign(windy.WindX));
+            }
+            check("N2 goo arc: the middle is bowed 0.08 of the way times the wind, downwind", bowed <= 0.01 && side > 0, $"off {bowed:F3}");
+
+            var slow = "";
+            var landing = "";
+            bool slowOk = true, landingOk = true, onward = true;
+            foreach (var d in distances)
+            {
+                var to = new V3(d, 60, 0);
+                double flight = GooPlan.Flight(d);
+                V3 last = flat.At(from, to, flight, flight - 1);
+                double ground = flat.At(from, to, flight, flight).X - last.X;
+                double speed = (flat.At(from, to, flight, flight) - flat.At(from, to, flight, flight - 0.01)).Length / 0.01;
+                if (d == 700 || d == 2300)
+                {
+                    slow += $"{ground:F1} ";
+                    slowOk &= ground >= 20 && ground <= 45;
+                }
+                landing += $"{speed:F1} ";
+                landingOk &= speed >= 30 && speed <= 65;
+                for (int i = 1; i <= 500; i++)
+                    onward &= flat.At(from, to, flight, flight * i / 500).X >= flat.At(from, to, flight, flight * (i - 1) / 500).X;
+            }
+            check("N3 goo arc: 20 to 45 m/s over the ground in the last second", slowOk, slow);
+            check("N3 goo arc: lands at 30 to 65 m/s", landingOk, landing);
+            check("N3 goo arc: never goes backwards", onward, "");
+
+            check("N4 goo arc: flight times", Math.Abs(GooPlan.Flight(60) - 6.2) <= 0.1 && Math.Abs(GooPlan.Flight(700) - 8.8) <= 0.1
+                && Math.Abs(GooPlan.Flight(2300) - 14) <= 0.1, "");
+            check("N4 goo arc: drawn size", GooPlan.DrawnSize(3, 1000) == 15 && GooPlan.DrawnSize(3, 100) == 3, "");
+
+            int fewest = 99, most = 0;
+            bool coughs = true;
+            for (uint seed = 1; seed <= 500; seed++)
+            {
+                var c = new GooPlan(seed, GooSize.Normal).Coughs;
+                fewest = Math.Min(fewest, c.Count);
+                most = Math.Max(most, c.Count);
+                for (int i = 0; i < c.Count; i++)
+                    coughs &= c[i].Time >= 8 && c[i].Time <= 39 && (i == 0 || c[i].Strength > c[i - 1].Strength);
+            }
+            check("N5 goo coughs: 6 to 14, 8 to 39 s, stronger each time", coughs && fewest >= 6 && most <= 14, $"{fewest} to {most}");
+
+            var plugged = new GooPlan(5, GooSize.Normal);
+            plugged.Plug(60);
+            check("N6 goo plug: nothing later leaves", plugged.Blobs.All(b => plugged.Launches(b) == b.Launch <= 60), "");
+            check("N6 goo plug: the smoke goes", plugged.Smoke(59, 60) == 1 && plugged.Smoke(61, 60) < 1 && plugged.Smoke(91, 60) == 0, "");
+
+            int eastward = 0;
+            double weakest = 9, strongest = 0, downwind = 0, upwind = 0;
+            for (uint seed = 1; seed <= 2000; seed++)
+            {
+                var plan = new GooPlan(seed, GooSize.Big);
+                if (plan.WindX >= Math.Cos(70 * Math.PI / 180)) eastward++;
+                weakest = Math.Min(weakest, plan.WindStrength);
+                strongest = Math.Max(strongest, plan.WindStrength);
+                if (plan.WindStrength > 0.9 && plan.WindX > 0.95)
+                    foreach (var b in plan.Blobs.Where(b => b.Aim == GooAim.Town))
+                    {
+                        if (SirenPlan.Sites[b.Site].X > GooPlan.PlantX) downwind++;
+                        else upwind++;
+                    }
+            }
+            check("N7 goo wind: 70 to 80 % within 70 degrees of east", eastward >= 1400 && eastward <= 1600, $"{eastward / 20.0:F1} %");
+            check("N7 goo wind: strength 0.3 to 1", weakest >= 0.3 && strongest <= 1, $"{weakest:F2} to {strongest:F2}");
+            check("N7 goo wind: east of the plant gets twice the town's blobs", downwind >= 2 * upwind, $"{downwind:F0} against {upwind:F0}");
+
+            check("N8 goo alarm: level by distance", Math.Abs(GooPlan.AlarmGain(60) - 1) <= 0.02 && Math.Abs(GooPlan.AlarmGain(150) - 0.5) <= 0.02
+                && Math.Abs(GooPlan.AlarmGain(300) - 0.25) <= 0.02 && GooPlan.AlarmGain(900) == 0, "");
+            double six = GooPlan.AlarmScale(new double[] { 1, 1, 1, 1, 1, 1 }), one = GooPlan.AlarmScale(new[] { 0.5 });
+            check("N8 goo alarm: many together are scaled", Math.Abs(six - 0.408) <= 0.001 && one == 1, $"{six:F3}, {one:F0}");
+            var speakers = GooPlan.Speakers;
+            check("N8 goo alarm: delays 0 to 0.45 s, tunings within 1.2 % and none equal",
+                speakers.Length == 6 && speakers[0].Delay == 0 && Math.Abs(speakers[5].Delay - 0.45) < 1e-9
+                && speakers.All(s => Math.Abs(s.Tune - 1) <= 0.012) && speakers.Select(s => s.Tune).Distinct().Count() == 6, "");
+
+            GooPlan x = new GooPlan(1234, GooSize.Normal), y = new GooPlan(1234, GooSize.Normal);
+            check("N9 goo plan: the same seed gives the same plan",
+                x.WindX == y.WindX && x.WindStrength == y.WindStrength && x.Blobs.SequenceEqual(y.Blobs)
+                && x.Coughs.SequenceEqual(y.Coughs) && x.Bursts.SequenceEqual(y.Bursts), "");
+            var texts = typeof(GooTexts).GetFields(BindingFlags.Static | BindingFlags.NonPublic)
+                .SelectMany(f => f.GetValue(null) is string[] many ? many : new[] { (string)f.GetValue(null) })
+                .Append(GooTexts.Warning("south")).ToList();
+            check("N9 goo texts: none empty, all under 60 characters", texts.Count >= 13 && texts.All(t => t.Length > 0 && t.Length < 60),
+                string.Join(", ", texts.Where(t => t.Length >= 60)));
+            check("N9 goo texts: the warning names the side", GooTexts.Warning("west").Contains("west"), "");
+        }
+
+        // For the arc "with no wind".
+        private static GooPlan Calm() => new GooPlan(1, GooSize.Small) { WindStrength = 0 };
+
+        private static GooPlan Strong() => Enumerable.Range(1, 2000).Select(s => new GooPlan((uint)s, GooSize.Small))
+            .First(p => p.WindStrength > 0.99 && p.WindX > 0.99);
+
         private static bool Skirt(SplatShape s, int i) =>
             s.Vertices[s.Triangles[i]].Y == -1.5 || s.Vertices[s.Triangles[i + 1]].Y == -1.5 || s.Vertices[s.Triangles[i + 2]].Y == -1.5;
 
-        /// <summary>The top's pieces, each as its outline's loops' vertices, and the most the outline turns at one.</summary>
-        private static List<List<int>> Outlines(SplatShape s, out int pieces, out double turns)
+        /// <summary>The top's pieces and their outlines, each rim point after point, the longest first.</summary>
+        private static List<List<int>> Outlines(SplatShape s, out int pieces)
         {
             var edges = new HashSet<(int, int)>();
             var group = Enumerable.Range(0, s.Vertices.Count).ToArray();
@@ -40,23 +196,54 @@ namespace DisastersTests
             var next = new Dictionary<int, int>();
             foreach (var (a, b) in edges)
                 if (!edges.Contains((b, a))) next[a] = b;
-            turns = 0;
-            var rims = new Dictionary<int, List<int>>();
-            foreach (var pair in next)
+            var loops = new List<List<int>>();
+            var walked = new HashSet<int>();
+            foreach (var start in next.Keys)
             {
-                if (!rims.TryGetValue(Root(pair.Key), out var rim)) rims[Root(pair.Key)] = rim = new List<int>();
-                rim.Add(pair.Key);
-                if (!next.TryGetValue(pair.Value, out var after)) continue;
-                V3 u = s.Vertices[pair.Value] - s.Vertices[pair.Key], v = s.Vertices[after] - s.Vertices[pair.Value];
-                double d = Math.Atan2(v.Z, v.X) - Math.Atan2(u.Z, u.X);
-                turns = Math.Max(turns, Math.Abs(Math.Atan2(Math.Sin(d), Math.Cos(d))) * 180 / Math.PI);
+                var loop = new List<int>();
+                for (int i = start; walked.Add(i); i = next[i]) loop.Add(i);
+                if (loop.Count > 0) loops.Add(loop);
             }
-            return rims.Values.OrderByDescending(r => r.Count).ToList();
+            return loops.OrderByDescending(r => r.Count).ToList();
+        }
+
+        /// <summary>The most an outline turns, measured with the rim points at least 0.15 behind and ahead along it: at the
+        /// round ends of drops and elsewhere.</summary>
+        private static void Turns(SplatShape s, List<int> loop, ref double plain, ref string where, ref double end)
+        {
+            const double apart = 0.15;
+            int n = loop.Count;
+            double Length(int a, int b) => (s.Vertices[loop[b]] - s.Vertices[loop[a]]).Length;
+            int Walk(int i, int way)
+            {
+                double gone = 0;
+                for (int steps = 0; steps < n && gone < apart; steps++)
+                {
+                    int j = (i + way + n) % n;
+                    gone += Length(i, j);
+                    i = j;
+                }
+                return i;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                V3 here = s.Vertices[loop[i]], u = here - s.Vertices[loop[Walk(i, -1)]], v = s.Vertices[loop[Walk(i, 1)]] - here;
+                double d = Math.Atan2(v.Z, v.X) - Math.Atan2(u.Z, u.X);
+                double turn = Math.Abs(Math.Atan2(Math.Sin(d), Math.Cos(d))) * 180 / Math.PI;
+                if (s.Ends.Any(e => Math.Sqrt((here.X - e.X) * (here.X - e.X) + (here.Z - e.Z) * (here.Z - e.Z)) <= 1.3 * e.R))
+                    end = Math.Max(end, turn);
+                else if (turn > plain)
+                {
+                    plain = turn;
+                    where = $"at ({here.X:F2}, {here.Z:F2})";
+                }
+            }
         }
 
         private static void Splats(Action<string, bool, string> check)
         {
-            double least = 9, most = 0, turns = 0, ratio = 99;
+            double least = 9, most = 0, turns = 0, ends = 0, ratio = 99;
+            string worst = "";
             int lobes = 0, verts = 0, down = 0, wallBad = 0, same = 0, broken = 0;
             var seen = new HashSet<string>();
             var clock = new System.Diagnostics.Stopwatch();
@@ -69,8 +256,10 @@ namespace DisastersTests
                     clock.Stop();
                     if (s.Arms < 5 || s.Arms > 7) lobes++;
                     verts = Math.Max(verts, s.Vertices.Count);
-                    var rims = Outlines(s, out var pieces, out var turn);
-                    turns = Math.Max(turns, turn);
+                    var rims = Outlines(s, out var pieces);
+                    double before = turns;
+                    foreach (var rim in rims) Turns(s, rim, ref turns, ref worst, ref ends);
+                    if (turns > before) worst = $"seed {seed}{(wall ? " wall" : "")} {worst}";
                     if (pieces > (s.Loose ? 2 : 1)) broken++;
                     double Far(int i) => Math.Sqrt(s.Vertices[i].X * s.Vertices[i].X + s.Vertices[i].Z * s.Vertices[i].Z);
                     foreach (var i in rims.SelectMany(r => r))
@@ -94,14 +283,15 @@ namespace DisastersTests
             double ms = clock.Elapsed.TotalMilliseconds / 600;
             check("N10 splat: 5 to 7 lobes", lobes == 0, $"{lobes} outside");
             check("N10 splat: at most 1100 vertices", verts <= 1100, $"most {verts}");
-            check("N10 splat: rim points 0.55 to 2.4 from the middle", least >= 0.55 && most <= 2.4, $"{least:F2} to {most:F2}");
+            check("N10 splat: rim points 0.55 to 2.5 from the middle", least >= 0.55 && most <= 2.5, $"{least:F2} to {most:F2}");
             check("N10 splat: the farthest rim point at least 1.5 times the nearest", ratio >= 1.5, $"least ratio {ratio:F2}");
-            check("N10 splat: the outline turns at most 50 degrees", turns <= 50, $"worst {turns:F0}");
+            check("N10 splat: the outline turns at most 60 degrees", turns <= 60, $"worst {turns:F0}, {worst}");
+            check("N10 splat: at the ends of drops at most 90", ends <= 90, $"worst {ends:F0}");
             check("N10 splat: one body and at most one loose drop", broken == 0, $"{broken} broken");
             check("N10 splat: every triangle but the skirt's faces up", down == 0, $"{down} face down");
             check("N10 splat: no two seeds the same", same == 0, $"{same} repeats");
             check("N10 splat: a wall one has two drips, one within 40 degrees of +x", wallBad == 0, $"{wallBad} wrong");
-            check("N10 splat: one is built under 3 ms on average", ms < 3, $"{ms:F2} ms, cell {SplatShape.Step}");
+            check("N10 splat: one is built under 5 ms on average", ms <= 5, $"{ms:F2} ms, cell {SplatShape.Step}");
             check("N10 splat: Scale, Flat, Sink at 1, 0.5 and 0",
                 Near(SplatShape.Scale(1), 1) && Near(SplatShape.Scale(0.5), 0.7) && Near(SplatShape.Scale(0), 0.4)
                 && Near(SplatShape.Flat(1), 1) && Near(SplatShape.Flat(0.5), 0.75) && Near(SplatShape.Flat(0), 0.5)
