@@ -108,10 +108,13 @@ namespace Disasters.Goo
                         _search = null;
                     }
                     Search();
-                    if (GooEvent.Phase == GooPhase.Over) Tidy();
                 }
                 catch (Exception e) { Break(e); }
-            if (GooEvent.Phase == GooPhase.Over) GooCrew.Dismiss();
+            if (GooEvent.Phase != GooPhase.Over) return;
+            // Also after a break: the trucks that stand still go.
+            try { Tidy(); }
+            catch (Exception e) { if (!_broken) Break(e); }
+            GooCrew.Dismiss();
         }
 
         // ------------------------------------------------------------------ where
@@ -150,7 +153,7 @@ namespace Disasters.Goo
                 _search = new RoadSpot.Search
                 {
                     Near = Forecourt, Least = 0f, Most = 50f, Road = false, Headings = new[] { 0f, 45f, 315f, 90f },
-                    Allowed = AtPlant,
+                    Allowed = AtPlant, CrewRoom = 3.6f,
                 };
             }
             else if (_wantTown > 0 && now >= _nextTown && GooEvent.Cleaning)
@@ -271,7 +274,9 @@ namespace Disasters.Goo
                 Puff(truck);
                 if (!truck.Plant)
                 {
-                    GooMops.LayAt(truck.Post + truck.Side * 3.8f, truck.Turn * Vector3.forward, (int)TruckRules.TruckMops);
+                    // Beside the tail, out of the lane and of the workers' way.
+                    GooMops.LayAt(truck.Post + truck.Side * 2.6f - truck.Turn * Vector3.forward * 3f, -(truck.Turn * Vector3.forward),
+                                  (int)TruckRules.TruckMops);
                     if (!_headline)
                     {
                         _headline = true;

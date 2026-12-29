@@ -30,6 +30,8 @@ namespace Disasters.Goo
             internal bool Blocked;
             /// <summary>Where it stands round its puddle, and where it is going to, in degrees.</summary>
             internal float Bearing, BearingTo;
+            /// <summary>The side of its puddle it walks to, in degrees.</summary>
+            internal float Approach;
             internal int Rounds;
             internal readonly List<(Puddle Puddle, float Until)> Barred = new List<(Puddle, float)>();
         }
@@ -242,11 +244,17 @@ namespace Disasters.Goo
                 w.NextThink = now + 1f;
                 w.Target = Pick(w, now);
                 if (w.Target == null && Flat(w.Post - at).sqrMagnitude < 0.09f) return;
+                if (w.Target != null)
+                {
+                    var off = at - w.Target.Place.Point;
+                    // The second one on a puddle comes at it from its own side.
+                    w.Approach = Mathf.Atan2(off.x, off.z) * Mathf.Rad2Deg + (On(w.Target) >= 2 ? 70f : 0f);
+                }
                 Set(w, State.Walk);
             }
             else if (w.State == State.Walk)
             {
-                var goal = w.Target == null ? w.Post : RimPoint(w.Target, at - w.Target.Place.Point);
+                var goal = w.Target == null ? w.Post : RimPoint(w.Target, Quaternion.Euler(0f, w.Approach, 0f) * Vector3.forward);
                 var way = Advance(w, goal, now, seconds);
                 if (way == Way.Arrived && w.Target != null)
                 {
@@ -374,9 +382,11 @@ namespace Disasters.Goo
                 if (w.Blocked)
                 {
                     if (w.BlockedSince < 0f) w.BlockedSince = now;
-                    return now - w.BlockedSince > 2f ? Way.Stuck : Way.Going;
+                    if (now - w.BlockedSince > 4f) return Way.Stuck;
+                    // Round what is in the way: a step 60 degrees to one side, else to the other.
+                    if (now - w.BlockedSince <= 0.6f || !Turned(w, at, ref way)) return Way.Going;
                 }
-                w.BlockedSince = -1f;
+                else w.BlockedSince = -1f;
                 next += way * Mathf.Min(left, (float)TruckRules.CrewPace * seconds);
                 body.rotation = Quaternion.LookRotation(way);
             }
@@ -385,15 +395,35 @@ namespace Disasters.Goo
             return left > 0.1f ? Way.Going : Way.Arrived;
         }
 
+        private static bool Turned(Worker w, Vector3 at, ref Vector3 way)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var turned = Quaternion.Euler(0f, i == 0 ? 60f : -60f, 0f) * way;
+                if (!Clear(w, at, at + turned * 0.25f)) continue;
+                way = turned;
+                return true;
+            }
+            return false;
+        }
+
         private static bool Clear(Worker w, Vector3 at, Vector3 next)
         {
             if (!Physics.Raycast(next + Vector3.up * 1.5f, Vector3.down, out var hit, 2.5f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                 || !TruckRules.StepOk(at.y, hit.point.y) || hit.normal.y < 0.8f) return false;
             int n = Touch.Sphere(new Vector3(next.x, hit.point.y + 1f, next.z), 0.35f, Found, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
-                if (Found[i] && !Found[i].transform.IsChildOf(w.Object.transform)) return false;
+                if (Found[i] && !OfAWorker(Found[i].transform)) return false;
             w.GroundY = hit.point.y;
             return true;
+        }
+
+        // Workers don't stand in each other's way.
+        private static bool OfAWorker(Transform part)
+        {
+            for (int i = 0; i < Workers.Count; i++)
+                if (Workers[i].Object && part.IsChildOf(Workers[i].Object.transform)) return true;
+            return false;
         }
 
         // ------------------------------------------------------------------ for the clean-up
