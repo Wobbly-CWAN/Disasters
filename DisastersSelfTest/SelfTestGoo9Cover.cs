@@ -121,6 +121,7 @@ namespace DisastersSelfTest
                 stop();
                 GooClean.Rate = rate;
                 GooCover.Merge = true;
+                GooCover.Combine = true;
                 GooEvent.Stop(false);
                 UnhookLog();
                 Unpin();
@@ -242,8 +243,11 @@ namespace DisastersSelfTest
         // Every tile drawn again one way, what that took and what it made, and the picture.
         private IEnumerator Goo9Way(string name, bool merge, Vector3 middle, float radius)
         {
-            GooCover.Merge = !merge;
-            GooCover.Merge = merge;
+            // Both ways merged (plan-goo-13 session 2): every piece its own ball, then combined by distance.
+            GooCover.Merge = true;
+            GooCover.Combine = !merge;
+            GooCover.Combine = merge;
+            MergeRules.Given = MergeRules.Balls = 0;
             int emits = GooCover.Emits;
             double sum = GooCover.MsSum, worst = GooCover.MsWorst;
             GooCover.MsWorst = 0;
@@ -256,7 +260,7 @@ namespace DisastersSelfTest
             float took = Time.realtimeSinceStartup - from;
             yield return Wait(1f);
             Goo9Drawn(middle, radius, out int meshes, out long vertices, out long triangles, out int green, out int known);
-            Info($"DATA goo9cover way {name} {(merge ? "merged" : "domes")}: {n} emits in {took:F1} s, mean {mean:F3} ms, worst {most:F2} ms; " +
+            Info($"DATA goo9cover way {name} {(merge ? "ovals" : "pieces")}: {MergeRules.Given} pieces as {MergeRules.Balls} balls, {n} emits in {took:F1} s, mean {mean:F3} ms, worst {most:F2} ms; " +
                  $"{meshes} near meshes, {vertices} vertices, {triangles} triangles; drawn green {green} of {known} points " +
                  $"({(known > 0 ? 100.0 * green / known : 0):F0} %); layers dropped {MergeRules.Dropped}, overruns {MergeRules.Overruns}; " +
                  $"{GooPool.CoverPending()} still owed");

@@ -121,6 +121,7 @@ namespace DisastersTests
             Timing(check);
             Necks(check);
             Area(check);
+            Detail(check);
             var folder = Environment.GetEnvironmentVariable("MERGE_CSV");
             if (folder != null) Draw(folder);
         }
@@ -426,6 +427,78 @@ namespace DisastersTests
             check("P20 the merged sheet covers no less than the pieces did (0.97)", least >= 0.97, said + FormattableString.Invariant($" least {least:F3}"));
         }
 
+        // A tile of 3 x 3 at a detail, each tile's pieces added as the game does.
+        private static Mesh EmitAt(BlobRules.Piece[][] tiles, int tx, int tz, int detail)
+        {
+            MergeRules.Start(detail, 16 * tx, 16 * tz);
+            MergeRules.Add(tiles[3 * tz + tx], tiles[3 * tz + tx].Length, Rules, 1, null, 16 * tx, 16 * tz);
+            for (int i = 0; i < 9; i++)
+                if (i != 3 * tz + tx) MergeRules.Add(tiles[i], tiles[i].Length, Rules, 1, null, 16 * (i % 3), 16 * (i / 3));
+            MergeRules.Cut(Points, Normals, Uv, Triangles, out int v, out int n);
+            var mesh = new Mesh { Points = new V[v], Triangles = new int[n] };
+            for (int i = 0; i < v; i++)
+                mesh.Points[i] = new V { X = Points[3 * i] + 16 * tx, Y = Points[3 * i + 1], Z = Points[3 * i + 2] + 16 * tz, U = Uv[i] };
+            Array.Copy(Triangles, mesh.Triangles, n);
+            return mesh;
+        }
+
+        private static BlobRules.Piece[][] Tiles(BlobRules.Piece[] patch) =>
+            Enumerable.Range(0, 9).Select(i => patch.Where(p => Math.Min(2, (int)(p.X / 16)) == i % 3 && Math.Min(2, (int)(p.Z / 16)) == i / 3).ToArray()).ToArray();
+
+        // Detail by distance (brief-lod): what the ovals cover against every piece its own, and what a tile costs.
+        private static void Detail(Action<string, bool, string> check)
+        {
+            var said = "";
+            double least = double.MaxValue, most = 0;
+            foreach (var (bigs, smalls, dabs) in new[] { (8, 14, 8), (20, 30, 20), (50, 60, 30), (144, 180, 90) })
+            {
+                var area = new double[3];
+                var balls = new int[3];
+                var vertices = new int[3];
+                var ms = new double[3];
+                for (int seed = 0; seed < 4; seed++)
+                {
+                    var tiles = Tiles(Patch(300 + seed, bigs, smalls, dabs, 0, 48));
+                    for (int detail = 0; detail < 3; detail++)
+                    {
+                        int side = (int)(48 / Dot);
+                        var grid = new bool[side * side];
+                        for (int t = 0; t < 9; t++)
+                        {
+                            MergeRules.Given = MergeRules.Balls = 0;
+                            var mesh = EmitAt(tiles, t % 3, t / 3, detail);
+                            if (t == 4)
+                            {
+                                balls[detail] += MergeRules.Balls;
+                                vertices[detail] += mesh.Points.Length;
+                            }
+                            for (int i = 0; i < mesh.Points.Length; i++)
+                            {
+                                Points[3 * i] = (float)(mesh.Points[i].X - 16 * (t % 3));
+                                Points[3 * i + 2] = (float)(mesh.Points[i].Z - 16 * (t / 3));
+                            }
+                            Array.Copy(mesh.Triangles, Triangles, mesh.Triangles.Length);
+                            Fill(grid, side, mesh.Points.Length, mesh.Triangles.Length, 16 * (t % 3), 16 * (t / 3));
+                        }
+                        area[detail] += grid.Count(g => g) * Dot * Dot;
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        for (int i = 0; i < 50; i++) EmitAt(tiles, 1, 1, detail);
+                        ms[detail] += watch.Elapsed.TotalMilliseconds / 50 / 4;
+                    }
+                }
+                for (int detail = 1; detail < 3; detail++)
+                {
+                    least = Math.Min(least, area[detail] / area[0]);
+                    most = Math.Max(most, area[detail] / area[0]);
+                }
+                said += FormattableString.Invariant($" {bigs + smalls + dabs} pieces: green {area[0] / 4 / 2304:P0}, middle {area[1] / area[0]:F3}, far {area[2] / area[0]:F3} of fine;") +
+                        FormattableString.Invariant($" middle tile balls {balls[0] / 4} / {balls[1] / 4} / {balls[2] / 4}, vertices {vertices[0] / 4} / {vertices[1] / 4} / {vertices[2] / 4},") +
+                        FormattableString.Invariant($" ms {ms[0]:F2} / {ms[1]:F2} / {ms[2]:F2};");
+            }
+            check("P21 detail by distance covers what every piece did, within a tenth", least >= 0.95 && most <= 1.10,
+                  said + FormattableString.Invariant($" least {least:F3}, most {most:F3}"));
+        }
+
         // Rows for a drawing: "scene,x1,z1,x2,z2" for each side of an outline.
         private static void Draw(string folder)
         {
@@ -459,6 +532,13 @@ namespace DisastersTests
                                                       a.X, a.Z, b.X, b.Z, c.X, c.Z, a.U, b.U, c.U));
                     }
                 }
+            foreach (var (name, bigs, smalls, dabs) in new[] { ("sparse", 8, 14, 8), ("half", 20, 30, 20), ("dense", 50, 60, 30) })
+            {
+                var lod = Patch(20261229, bigs, smalls, dabs, 0, 48);
+                var tiles = Tiles(lod);
+                for (int detail = 0; detail < 3; detail++)
+                    for (int t = 0; t < 9; t++) Rows($"lod-{name}-{detail}", EmitAt(tiles, t % 3, t / 3, detail).Outline(16 * (t % 3), 16 * (t / 3)));
+            }
             foreach (var p in patch) text.AppendLine(string.Format(CultureInfo.InvariantCulture, "circle,{0:F4},{1:F4},{2:F4}", p.X, p.Z, p.R));
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, "meta-outlines.csv"), text.ToString());

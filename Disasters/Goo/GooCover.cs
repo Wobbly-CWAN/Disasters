@@ -12,6 +12,26 @@ namespace Disasters.Goo
         internal static bool On = true;
         /// <summary>How far from a camera tiles are made (flat), and how near one a tile has half-metre cells.</summary>
         internal static double Reach = 220, FineWithin = 64;
+        /// <summary>How near a camera a tile's pieces are combined by 4 m squares; beyond, by 8 m ones.</summary>
+        internal static double MiddleWithin = 130;
+        /// <summary>False: no tile is drawn coarser than <see cref="MergeRules.Middle"/> with every piece its own (for comparing).</summary>
+        internal static bool Combine
+        {
+            get => _combine;
+            set
+            {
+                if (_combine == value) return;
+                _combine = value;
+                GooPool.CoverAllDirty();
+            }
+        }
+
+        private static bool _combine = true;
+
+        /// <summary>The cover's smoothness by distance from a camera (owner: "specular up close, smooth beyond 50m"): wet within
+        /// the first, between the two a step in between, matt beyond. A tile changes as a whole, 4 m later on the way out.</summary>
+        internal static float[] Gloss = { 0.9f, 0.6f, 0.2f };
+        internal static double WetWithin = 40, MattBeyond = 56;
         /// <summary>A frame starts no more sites once it has cast this many rays; <see cref="SlowRays"/> once a frame's looking
         /// took over <see cref="SlowLookMs"/>.</summary>
         internal static int MostRays = 120, SlowRays = 60;
@@ -81,7 +101,7 @@ namespace Disasters.Goo
             Lying = 1;
             Made = Rays = NoSlot = Emits = 0;
             LookWorst = MsSum = MsWorst = 0;
-            MergeRules.Dropped = MergeRules.Overruns = 0;
+            MergeRules.Dropped = MergeRules.Overruns = MergeRules.Given = MergeRules.Balls = 0;
             NotWanted = NoHit = Steep = Moving = Wet = RimMiss = OffPlane = Second = SecondKept = Fills = FillsKept = Nudges = NudgesKept = 0;
             Array.Clear(Pieces, 0, Pieces.Length);
             Array.Clear(Has, 0, Has.Length);
@@ -149,7 +169,7 @@ namespace Disasters.Goo
             FormattableString.Invariant($"goo cover: {Made} tiles made, pieces {Pieces[0]} big, {Pieces[1]} small, {Pieces[2]} dabs; {NotWanted} sites not wanted; ") +
             FormattableString.Invariant($"failed: rim miss {RimMiss}, off plane {OffPlane}, steep {Steep}, moving {Moving}, wet {Wet}, no hit {NoHit}; ") +
             FormattableString.Invariant($"second looks {Second} tried, {SecondKept} kept; fillers {Fills} tried, {FillsKept} kept; nudges {Nudges} tried, {NudgesKept} kept; {Rays} rays, worst looking {LookWorst:F2} ms in a frame ({RaysAFrame} rays a frame); ") +
-            FormattableString.Invariant($"{Emits} emits, mean {(Emits > 0 ? MsSum / Emits : 0):F2} ms, worst {MsWorst:F2} ms; merge: layers dropped {MergeRules.Dropped}, overruns {MergeRules.Overruns}; no slot {NoSlot}; ") +
+            FormattableString.Invariant($"{Emits} emits, mean {(Emits > 0 ? MsSum / Emits : 0):F2} ms, worst {MsWorst:F2} ms; merge: {MergeRules.Given} pieces as {MergeRules.Balls} balls, layers dropped {MergeRules.Dropped}, overruns {MergeRules.Overruns}; no slot {NoSlot}; ") +
             FormattableString.Invariant($"far: {FarMade} tiles surveyed (nodes {FarBySky} by the sky, {FarByTerrain} by the terrain, {FarByMap} by the map), ") +
             FormattableString.Invariant($"worst survey {FarSurveyWorst:F2} ms, {FarBuilds} builds, worst {FarBuildWorst:F2} ms, no slot {FarNoSlot}");
 

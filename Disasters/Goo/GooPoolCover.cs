@@ -98,12 +98,22 @@ namespace Disasters.Goo
                 // By the far corner: once that is at a level, the whole tile is.
                 int step = GooCover.StepAt(t.Far + Corner);
                 float away = Away(t);
-                bool coarse = away > GooCover.FineWithin + (t.Coarsely ? 0 : 4);
-                if (step == t.Step && coarse == t.Coarsely) continue;
+                int look = away <= GooCover.WetWithin + (t.Look == 0 ? 4 : 0) ? 0 : away <= GooCover.MattBeyond + (t.Look <= 1 ? 4 : 0) ? 1 : 2;
+                if (look != t.Look && t.CoverObject)
+                {
+                    var with = CoverLook(look);
+                    if (with)
+                    {
+                        t.CoverObject.GetComponent<MeshRenderer>().sharedMaterial = with;
+                        t.Look = look;
+                    }
+                }
+                int detail = DetailAt(away, t.Detail);
+                if (step == t.Step && detail == t.Detail) continue;
                 // Its pieces' size changes: so does the outline its neighbours see.
                 if (step != t.Step && t.Surveyed) Redraw(t);
                 t.Step = step;
-                t.Coarsely = coarse;
+                t.Detail = detail;
                 t.CoverDirty = true;
             }
             CoverTiles = covers;
@@ -128,6 +138,13 @@ namespace Disasters.Goo
                 if (ms > GooCover.SlowLookMs && GooCover.Made > 1) GooCover.RaysAFrame = Math.Min(GooCover.RaysAFrame, GooCover.SlowRays);
             }
             Draw();
+        }
+
+        // Detail by distance; a tile keeps the finer one for a few metres more, so it doesn't flicker at the border.
+        private static int DetailAt(float away, int now)
+        {
+            if (away <= GooCover.FineWithin + (now == MergeRules.Fine ? 4 : 0)) return MergeRules.Fine;
+            return away <= GooCover.MiddleWithin + (now <= MergeRules.Middle ? 8 : 0) ? MergeRules.Middle : MergeRules.Far;
         }
 
         // The nearest tile to a camera that the cover doesn't have, and the start of its sites.
@@ -178,7 +195,7 @@ namespace Disasters.Goo
                 t.Far = far;
                 t.Mid = eye.y;
                 t.Step = GooCover.StepAt(far + Corner);
-                t.Coarsely = Away(t) > GooCover.FineWithin;
+                t.Detail = DetailAt(Away(t), MergeRules.Far);
                 CoverTiles++;
                 _surveying = t;
                 Survey(t);
@@ -488,20 +505,25 @@ namespace Disasters.Goo
         {
             long began = Stopwatch.GetTimestamp();
             double ox = t.Tx * 16.0, oz = t.Tz * 16.0;
+            bool merge = GooCover.Merge;
+            if (merge)
+            {
+                MergeRules.Start(GooCover.Combine ? t.Detail : Math.Min(t.Detail, MergeRules.Middle), GooCover.Combine, ox, oz);
+                MergeRules.Add(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, ox, oz);
+            }
             for (int dx = -1; dx <= 1; dx++)
                 for (int dz = -1; dz <= 1; dz++)
                 {
                     if (dx == 0 && dz == 0) continue;
                     var beside = Find(t.Tx + dx, t.Tz + dz);
-                    if (beside != null && beside.Cover && beside.Surveyed)
-                        BlobRules.Beside(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), ox, oz);
+                    if (beside == null || !beside.Cover || !beside.Surveyed) continue;
+                    if (merge) MergeRules.Add(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), null, beside.Tx * 16.0, beside.Tz * 16.0);
+                    else BlobRules.Beside(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), ox, oz);
                 }
             int vertices, indices;
-            if (GooCover.Merge)
-                MergeRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Coarsely, ox, oz, CoverPoints, CoverNormals,
-                                CoverUv, CoverTriangles, out vertices, out indices);
+            if (merge) MergeRules.Cut(CoverPoints, CoverNormals, CoverUv, CoverTriangles, out vertices, out indices);
             else
-                BlobRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Coarsely, ox, oz, CoverPoints, CoverNormals,
+                BlobRules.Emit(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), null, t.Detail > MergeRules.Fine, ox, oz, CoverPoints, CoverNormals,
                                CoverUv, CoverTriangles, out vertices, out indices);
             if (vertices == 0)
             {
@@ -513,7 +535,8 @@ namespace Disasters.Goo
                 if (!t.CoverObject)
                 {
                     var stays = GooView.Stays;
-                    var look = GooView.WetLook;
+                    t.Look = 2;
+                    var look = CoverLook(t.Look);
                     // Not there yet: it stays owed.
                     if (!stays || !look) return;
                     if (!t.CoverMesh) t.CoverMesh = new Mesh { name = "Disasters cover", hideFlags = HideFlags.DontUnloadUnusedAsset };
@@ -533,6 +556,20 @@ namespace Disasters.Goo
             // The far layer leaves out what a near tile draws.
             if (!t.Shows) { t.Shows = true; FarTouch(t.Tx, t.Tz); }
             GooCover.Timed((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency);
+        }
+
+        // The wet look by distance: shiny near a camera, matt and calm far off (owner: "specular up close, smooth beyond
+        // 50m"). Smoothness can't change inside a mesh without a shader, so a tile has one of three. Made once each.
+        private static readonly Material[] CoverLooks = new Material[3];
+
+        private static Material CoverLook(int which)
+        {
+            if (CoverLooks[which]) return CoverLooks[which];
+            var wet = GooView.WetLook;
+            if (!wet) return null;
+            var made = new Material(wet) { name = "Disasters cover " + which, hideFlags = HideFlags.DontUnloadUnusedAsset };
+            if (made.HasProperty("_Glossiness")) made.SetFloat("_Glossiness", GooCover.Gloss[which]);
+            return CoverLooks[which] = made;
         }
 
         private static void Uncover(int slot)
