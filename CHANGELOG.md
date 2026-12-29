@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Tsunamis now come by themselves, like tornados and floods. Rarely: about one disaster in fifteen. They always reach the city; the farm and the mountain stay dry. Never during a job.
+- New settings per world: Tsunamis (on) and Chance of a tsunami (0.1). Existing worlds get them switched on.
+
 ## 0.3.1 (2026-12-29)
 
 - Fixed: the city tunnel looked flooded in a storm and after a flood, and cars lost their engine in it.

@@ -90,7 +90,7 @@ If a button is greyed out, the text under it says why. Both work on the island a
 
 In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`, `flood`, and `tsunami` (`tsunami beach`, `city` or `farm`).
 
-Tornados and supertornados also come by themselves, in free roam and during many jobs. Floods come by themselves too, but never during a job.
+Tornados and supertornados also come by themselves, in free roam and during many jobs. Floods and tsunamis come by themselves too, but never during a job.
 
 ## In a flood
 
@@ -104,11 +104,11 @@ The sirens sound for half a minute while the sea pulls back. Then it goes quiet,
 
 The wave knocks you down and sweeps you off. You can't drown until the water has got as far as it goes, which leaves time to swim to a roof. Boats ride the wave and can flip.
 
-Tsunamis only come when you summon one, and only while no flood is under way. The wave has no sound of its own yet. From a Farm (big) one you can't run from everywhere.
+A tsunami also comes by itself now and then, about one disaster in fifteen, and that one is a City (medium) one. Tsunamis start only while no flood is under way. The wave has no sound of its own yet. From a Farm (big) one you can't run from everywhere.
 
 ## How often they come
 
-One timer for all disasters. "How often disasters come" sets the average play time from the start of one to the start of the next; the real time is random, from about a third of it to not quite twice. When one is due, the three chance sliders decide which: a higher number comes up more often than a lower one, and they don't change how often disasters come.
+One timer for all disasters. "How often disasters come" sets the average play time from the start of one to the start of the next; the real time is random, from about a third of it to not quite twice. When one is due, the four chance sliders decide which: a higher number comes up more often than a lower one, and they don't change how often disasters come.
 
 | Level | Average |
 |---|---|
@@ -144,6 +144,7 @@ Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
 | Chance of a tornado | 1 | 0 to 1. 0: never by itself, but its button still works |
 | Chance of a supertornado | 0.1 | As above. A supertornado comes alone |
 | Chance of a flood | 0.3 | As above |
+| Chance of a tsunami | 0.1 | As above. Always a City one |
 | Tornados | on | Off: no tornados, not even from the buttons |
 | Tornados during jobs | on | Off: none come during a job, and a summoned one takes only traffic and players |
 | Most tornados at once | 5 | 1 to 5, supertornados included |
@@ -154,6 +155,7 @@ Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
 | Flood length | 1 | 0.5 to 2. 1 is about 12 minutes from the sirens to dry land |
 | Swimming in a flood | 40 s | How long you swim before you tire: 20 to 120 s, or never tired |
 | Floating things | Normal | Normal, Few or None. Fewer is lighter on a slow PC |
+| Tsunamis | on | Off: no tsunamis, not even from the button |
 
 ## Fine-tuning
 
