@@ -24,6 +24,9 @@ namespace Disasters.Goo
             internal Component Text;
             internal float Width, Shown, PopFrom = float.NegativeInfinity, Told;
             internal int Popped;
+            // What the text shows, so it is only set when that changes.
+            internal int Percent = -1;
+            internal bool Popping, Settled;
         }
 
         private static readonly Dictionary<uint, Bar> Bars = new Dictionary<uint, Bar>();
@@ -143,7 +146,14 @@ namespace Disasters.Goo
                     bar.Fill.sizeDelta = new Vector2(bar.Width * bar.Shown, bar.Fill.sizeDelta.y);
                     bar.Paint.color = since < 0.3f ? Color.Lerp(Color.white, Green, since / 0.3f) : Green;
                 }
-                if (bar.Text) Write(bar, since);
+                if (bar.Text)
+                    try { Write(bar, since); }
+                    catch (Exception e)
+                    {
+                        _textBroken = true;
+                        bar.Text = null;
+                        Plugin.Write.LogWarning("no text on the goo clean-up bar, notices instead: " + e);
+                    }
                 if ((_barBroken || _textBroken) && since >= GooPlan.PopupGap && Time.time >= bar.Told)
                 {
                     bar.Told = Time.time + 2f;
@@ -158,14 +168,20 @@ namespace Disasters.Goo
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Write(Bar bar, float since)
         {
+            bool popped = since < GooPlan.PopupGap, growing = since < 0.3f;
+            int percent = GooClean.Ledger.Percent;
+            // One more write after the pop's 0.3 s leaves it at its own size.
+            if (!growing && bar.Settled && popped == bar.Popping && percent == bar.Percent) return;
             var text = (TextMeshProUGUI)bar.Text;
-            bool popped = since < GooPlan.PopupGap;
-            text.text = popped ? GooTexts.Pop(bar.Popped) : $"{GooTexts.Bar} {GooClean.Ledger.Percent}%";
+            text.text = popped ? GooTexts.Pop(bar.Popped) : $"{GooTexts.Bar} {percent}%";
             text.color = popped ? PopGreen : Color.white;
             text.outlineColor = new Color32(0, 0, 0, 255);
             text.outlineWidth = popped ? 0.2f : 0f;
             float scale = popped ? Mathf.Lerp(1.4f, 1f, since / 0.3f) : 1f;
             text.rectTransform.localScale = new Vector3(scale, scale, 1f);
+            bar.Percent = percent;
+            bar.Popping = popped;
+            bar.Settled = !growing;
         }
 
         /// <summary>The bars go, without a word.</summary>
