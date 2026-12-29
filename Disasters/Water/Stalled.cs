@@ -53,7 +53,7 @@ namespace Disasters.Water
             if (_failed) return;
             try
             {
-                if (!Net.IsAuthority || ModWorld.Kind != WorldKind.Island || !Weather.ModSea.Mapped)
+                if (!Settings.ActiveHere || !Net.IsAuthority || ModWorld.Kind != WorldKind.Island || !Weather.ModSea.Mapped)
                 {
                     All.Clear();
                     return;
