@@ -392,6 +392,8 @@ namespace DisastersSelfTest
                 if (left30 < 0f && t >= 30f)
                 {
                     left30 = GooPool.CoverLeft(first.At, first.R);
+                    // Stuck: what lies there, how high and how turned (fix-6, C2).
+                    if (left30 >= left0 - 0.001f) Info($"DATA goo16crews shrink stuck at {first.At}, R {first.R:F1}: {GooPool.PiecesNear(first.At, first.R)}");
                     yield return PinnedShot("crew-shrink-30");
                 }
                 if (t >= next)

@@ -975,7 +975,7 @@ namespace Disasters.Goo
                     ref readonly var p = ref t.Pieces[i];
                     float dx = p.X - middle.x, dz = p.Z - middle.z;
                     if (dx * dx + dz * dz > radius * radius) continue;
-                    if (++n <= 40) said.Append(FormattableString.Invariant($" k{p.Kind} r{p.R:F1} ({dx:F1},{p.Y - middle.y:F1},{dz:F1}) up{p.Ny:F2} lift{p.Lift:F2};"));
+                    if (++n <= 40) said.Append(FormattableString.Invariant($" k{p.Kind} r{p.R:F1} ({dx:F1},{p.Y - middle.y:F1},{dz:F1}) up{p.Ny:F2} lift{p.Lift:F2} left{t.Left[p.Slot]};"));
                 }
             }
             return n + " pieces:" + said;

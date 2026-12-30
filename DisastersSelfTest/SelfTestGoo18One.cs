@@ -259,9 +259,15 @@ namespace DisastersSelfTest
             float cleared = GooPool.CoverLeft(wiped, 1f);
             int greened = GooTouch.Greened, splats = GooTouch.CarSplats, percent = GooClean.Ledger.Percent;
             double strength = 0, soiled = GooClean.Ledger.Soiled;
-            float began = Time.time;
+            float began = Time.time, say = 0f;
+            var from = _driven.transform.position;
             while (Time.time - began < 4f && _driven)
             {
+                if (Time.time >= say)
+                {
+                    say = Time.time + 1f;
+                    Info(FormattableString.Invariant($"DATA goo18one car at {Time.time - began:F0} s: seated {Presser.IsSeated}, {Goo23Flat(_driven.transform.position - from).magnitude:F1} m driven; {GooTouch.RidesSaid()}"));
+                }
                 foreach (var b in bodies) { b.WakeUp(); b.velocity = go * 12f + Vector3.up * b.velocity.y; }
                 strength = Math.Max(strength, GooTouch.Strength);
                 yield return new WaitForFixedUpdate();

@@ -206,6 +206,26 @@ namespace Disasters.Goo
             return new Ride { Vehicle = vehicle, Body = body, Road = road, Wheels = vehicle.GetComponentsInChildren<WheelCollider>(true) };
         }
 
+        /// <summary>For the self-test's log: each ride, what it found, and what lies under each wheel at two heights.</summary>
+        internal static string RidesSaid()
+        {
+            var said = new System.Text.StringBuilder().Append(Rides.Count).Append(" rides;");
+            foreach (var ride in Rides)
+            {
+                said.Append($" driven {ride.Driven}, in {ride.In}:");
+                if (!ride.Vehicle) continue;
+                var up = ride.Vehicle.transform.up;
+                foreach (var wheel in ride.Wheels)
+                {
+                    if (!wheel) continue;
+                    var low = wheel.transform.position - up * wheel.radius;
+                    said.Append($" {(wheel.isGrounded ? "g" : "-")}{GooPool.CoverUnder(low, 0.6f)}/{GooPool.CoverUnder(low, 0.9f)}");
+                }
+                said.Append(';');
+            }
+            return said.ToString();
+        }
+
         private static void Run(Ride ride, double now, bool asked)
         {
             var body = ride.Body;
