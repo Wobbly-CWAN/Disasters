@@ -9,13 +9,13 @@ namespace Disasters.Goo
         internal static bool Crew = true;
 
         /// <summary>Not const: the self-test can set them.</summary>
-        internal static double TruckCap = 4, TruckLong = 9, TruckWide = 3.2, TruckFromPlayer = 12, TruckFromGoo = 1, TruckApart = 11,
+        internal static double TruckCap = 4, TruckLong = 9, TruckWide = 3.2, TruckFromPlayer = 20, TruckFromGoo = 1, TruckApart = 11,
             TruckMops = 3, SpotChecks = 40, SignWide = 1.6, SignHigh = 0.8, SignUp = 0.72, SignAlong = 0, CrewEach = 2, CrewCap = 8,
             CrewReach = 40, CrewPace = 1.2, CrewSolid = 1;
 
         /// <summary>A player with goo this near wants an engine; it parks at most this far from them; one farther off than
         /// <see cref="NearFar"/> isn't theirs any more, and after this many seconds of that it leaves (plan-goo-6-bugs 2).</summary>
-        internal static double NearGoo = 45, NearMost = 36, NearFar = 50, NearWait = 5;
+        internal static double NearGoo = 45, NearMost = 45, NearFar = 50, NearWait = 5;
 
         /// <summary>A new engine is set upright if it stands more askew than this, so many times at most, once it has been
         /// still so long, or has been there <see cref="SettleLongest"/>.</summary>

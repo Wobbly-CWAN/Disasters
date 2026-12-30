@@ -281,7 +281,7 @@ namespace Disasters.Goo
                 for (int k = 0; k < players.Count; k++)
                     if (players[k].Position.HasValue)
                         near = Mathf.Min(near, Vector3.Distance(players[k].Position.Value, Trucks[i].Object.transform.position));
-                if (near <= farthest || Used(Trucks[i])) continue;
+                if (near <= farthest || Used(Trucks[i]) || !GooSites.MayVanish(Trucks[i].Object.transform.position)) continue;
                 farthest = near;
                 best = i;
             }
@@ -317,7 +317,7 @@ namespace Disasters.Goo
                     continue;
                 }
                 if (truck.FarSince < 0f) truck.FarSince = now;
-                if (now - truck.FarSince < TruckRules.NearWait || Used(truck)) continue;
+                if (now - truck.FarSince < TruckRules.NearWait || Used(truck) || !GooSites.MayVanish(truck.Object.transform.position)) continue;
                 Puff(truck);
                 Plugin.Write.LogInfo($"goo truck at {truck.Post} left: player {truck.For} is {far:F0} m away among other goo");
                 Remove(i);
@@ -364,12 +364,14 @@ namespace Disasters.Goo
         private static RoadSpot.Search Town(bool road) => new RoadSpot.Search
         {
             Near = _anchor, Least = (float)TruckRules.TruckFromPlayer, Most = (float)TruckRules.NearMost, Road = road, Start = _view,
-            Headings = new[] { 0f, 45f, 90f, 135f }, Allowed = InTown,
+            Headings = new[] { 0f, 45f, 90f, 135f }, Allowed = InTownUnmade,
         };
 
         private static bool AtPlant(Vector3 ground) =>
             ground.y >= 70f && ground.y <= 71.5f && !(ground.x >= -773f && ground.x <= -713f && ground.z >= -284f && ground.z <= -166f)
-            && Free(ground);
+            && Free(ground) && GooSites.MayAppear(ground);
+
+        private static readonly Func<Vector3, bool> InTownUnmade = ground => InTown(ground) && GooSites.MayAppear(ground);
 
         internal static bool InTown(Vector3 ground)
         {
@@ -484,6 +486,9 @@ namespace Disasters.Goo
                     GooSites.Came(truck);
                     return;
                 }
+                // Asked again here: it came some frames after its spot was chosen.
+                GooSites.MayAppear(engine.transform.position);
+                GooSites.NoteMade(truck.Plant ? "plant truck" : "town truck");
                 Puff(truck);
                 if (!truck.Plant)
                 {
@@ -693,7 +698,7 @@ namespace Disasters.Goo
             Plugin.Write.LogInfo($"goo truck at {truck.Post}: parked {tilt:F0} degrees, " +
                                  $"{at.y - truck.Post.y:F2} m over its spot, righted {truck.Righted}");
             bool ours = truck.Plant || truck.Site != null;
-            if (ours && (tilt > TruckRules.Askew || off) && truck.Righted >= TruckRules.Rightings && !Used(truck) && GooSites.Unseen(at))
+            if (ours && (tilt > TruckRules.Askew || off) && truck.Righted >= TruckRules.Rightings && !Used(truck) && GooSites.MayVanish(at))
             {
                 Plugin.Write.LogInfo($"goo truck at {truck.Post}: would not stand, taken away");
                 TakenAway++;
@@ -785,8 +790,7 @@ namespace Disasters.Goo
             foreach (var player in Net.LocalPlayers)
                 near |= player.Position.HasValue && Vector3.Distance(player.Position.Value, at) <= 40f;
             used = Used(truck);
-            // A site's goes as its workers do: a hill or a wall between counts.
-            seen = truck.Site != null ? !GooSites.Unseen(at) : Spawned.Seen(truck.Object);
+            seen = !GooSites.MayVanish(at);
             return CleanRules.MayRemove(used, near, seen) || !used && !Puddles.Ground(at);
         }
 

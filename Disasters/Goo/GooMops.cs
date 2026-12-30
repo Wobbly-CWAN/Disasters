@@ -228,7 +228,7 @@ namespace Disasters.Goo
                 var mop = Mops[i].Object;
                 var at = mop.transform.position;
                 bool near = Net.LocalPlayers.Any(p => p.Position.HasValue && Vector3.Distance(p.Position.Value, at) <= 40f);
-                if (!CleanRules.MayRemove(Holder(mop) != null, near, Spawned.Seen(mop))) continue;
+                if (!CleanRules.MayRemove(Holder(mop) != null, near, !GooSites.MayVanish(at))) continue;
                 Spawned.Remove(mop);
                 Mops.RemoveAt(i);
             }

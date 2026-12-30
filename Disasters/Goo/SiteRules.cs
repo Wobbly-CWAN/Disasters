@@ -19,7 +19,7 @@ namespace Disasters.Goo
 
         /// <summary>A site is made between these from the nearest camera; unseen past <see cref="ShowFar"/>; gone past
         /// <see cref="HideFar"/> from everyone.</summary>
-        internal static double ShowLeast = 60, ShowReach = 190, ShowFar = 140, HideFar = 260;
+        internal static double ShowLeast = 20, ShowReach = 190, ShowFar = 140, HideFar = 260;
         /// <summary>An unseen site gives up its place this far from every player, or this far behind them once they have moved
         /// away from it for so long; new ones are taken ahead of a walker first.</summary>
         internal static double GiveFar = 180, GiveBehind = 80, BehindSeconds = 3, AheadLeast = 60, AheadMost = 140;
@@ -45,6 +45,30 @@ namespace Disasters.Goo
         internal static double WayNearFrom = 40, WayNearTo = 110, WayFarTo = 190;
         /// <summary>Of the caps, what the lottery's sites leave free for way sites.</summary>
         internal static int WaySites = 2, WayWorkers = 4;
+
+        /// <summary>The one rule for making and removing things (fix-5 B0), in metres from the nearest player or camera:
+        /// from <see cref="AppearFar"/> anything, in view or not; from <see cref="AppearNear"/> behind or hidden; from
+        /// <see cref="AppearWall"/> only hidden; never nearer. In front is within <see cref="FrontHalf"/> degrees of a
+        /// camera's way, flat.</summary>
+        internal static double AppearFar = 70, AppearNear = 20, AppearWall = 15, FrontHalf = 100;
+
+        /// <summary><paramref name="hidden"/> is asked only when the distance and the way don't settle it.</summary>
+        internal static bool MayAppear(double nearest, bool inFront, Func<bool> hidden)
+        {
+            if (nearest < AppearWall) return false;
+            if (nearest >= AppearFar) return true;
+            if (nearest < AppearNear) return hidden();
+            return !inFront || hidden();
+        }
+
+        /// <summary>A place (dx, dz) from an eye that looks the way (fx, fz), flat, lies in front of it.</summary>
+        internal static bool InFront(double dx, double dz, double fx, double fz)
+        {
+            double d = Math.Sqrt(dx * dx + dz * dz), f = Math.Sqrt(fx * fx + fz * fz);
+            // Right above or below, or an eye that looks straight down: in front.
+            if (d < 0.01 || f < 0.01) return true;
+            return (dx * fx + dz * fz) / (d * f) > Math.Cos(FrontHalf * Math.PI / 180);
+        }
 
         // How far on the way from the plant's caps to the city's, d metres from the plant.
         private static double CityShare(double d) => Math.Max(0, Math.Min(1, (d - 250) / 100));

@@ -116,6 +116,10 @@ namespace Disasters.Goo
 
         // For the log and the self-test.
         internal static int Made, MadeInView, Wipes, Redraws, CameInView, WayMade, WayNear, WayFar;
+        /// <summary>What was made: how many, how many between 20 and 70 m, the lines cast to hide them, the nearest any was
+        /// made, and how many in front and in the open under 70 m (none).</summary>
+        internal static int Appeared, AppearedNear, AppearRays, FrontOpen;
+        internal static float LeastAppear = float.MaxValue;
         internal static readonly int[] WayRefused = new int[6];
         private static readonly string[] WayWhy = { "unknown cover", "no goo", "taken cell", "in view", "chunk not loaded", "no ground hit" };
         /// <summary>The first tick since the rules came, which the rest of the numbers leave out; and of the ticks without a
@@ -170,6 +174,8 @@ namespace Disasters.Goo
                     Close();
                     _rules = rules;
                     Made = MadeInView = Wipes = Redraws = CameInView = WayMade = WayNear = WayFar = 0;
+                    Appeared = AppearedNear = AppearRays = FrontOpen = 0;
+                    LeastAppear = float.MaxValue;
                     Array.Clear(WayRefused, 0, WayRefused.Length);
                     _wayTry = _wayWalker = _waySlot = 0;
                     _wayWant = -1;
@@ -416,6 +422,88 @@ namespace Disasters.Goo
             return rank;
         }
 
+        /// <summary>The one rule for making something here (<see cref="SiteRules.MayAppear"/>), from every local player's
+        /// body and every camera.</summary>
+        internal static bool MayAppear(Vector3 at)
+        {
+            _asked = at;
+            var players = Net.LocalPlayers;
+            var cameras = ModCameras.All;
+            float nearest = float.MaxValue;
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].Position.HasValue) nearest = Mathf.Min(nearest, Vector3.Distance(players[i].Position.Value, at));
+            bool inFront = false;
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                if (!cameras[i].IsValid) continue;
+                var camera = cameras[i].Camera;
+                if (!camera || !camera.isActiveAndEnabled) continue;
+                var eye = camera.transform.position;
+                var way = camera.transform.forward;
+                nearest = Mathf.Min(nearest, Vector3.Distance(eye, at));
+                inFront |= SiteRules.InFront(at.x - eye.x, at.z - eye.z, way.x, way.z);
+                // Third person: from the body too.
+                for (int k = 0; k < players.Count; k++)
+                {
+                    if (players[k].LocalPlayerId != cameras[i].LocalPlayerId || !players[k].Position.HasValue) continue;
+                    var body = players[k].Position.Value;
+                    inFront |= SiteRules.InFront(at.x - body.x, at.z - body.z, way.x, way.z);
+                }
+            }
+            _askedNearest = nearest;
+            _askedFront = inFront;
+            _askedHidden = -1;
+            return SiteRules.MayAppear(nearest, inFront, HiddenAsked);
+        }
+
+        /// <summary>Leaving is the same rule.</summary>
+        internal static bool MayVanish(Vector3 at) => MayAppear(at);
+
+        // What the last asking found, for the note of what was then made.
+        private static Vector3 _asked;
+        private static float _askedNearest;
+        private static bool _askedFront;
+        private static int _askedHidden;
+        private static readonly Func<bool> HiddenAsked = () =>
+        {
+            int rays = _rays;
+            bool hidden = HiddenFromAll(_asked);
+            _askedHidden = hidden ? 1 : 0;
+            AppearRays += _rays - rays;
+            return hidden;
+        };
+
+        // From every camera near, and from where one who walks will be in a moment.
+        private static bool HiddenFromAll(Vector3 at)
+        {
+            var cameras = ModCameras.All;
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                if (!cameras[i].IsValid) continue;
+                var camera = cameras[i].Camera;
+                if (!camera || !camera.isActiveAndEnabled) continue;
+                var eye = camera.transform.position;
+                if (Vector3.Distance(eye, at) > SiteRules.AppearFar) continue;
+                if (!Hidden(eye, at)) return false;
+                for (int k = 0; k < _walkers; k++)
+                    if (Way[k] != Vector3.zero && !Hidden(eye + Way[k] * (float)SiteRules.Lead, at)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Something was made where <see cref="MayAppear"/> last said it might: counted and said.</summary>
+        internal static void NoteMade(string what)
+        {
+            float nearest = _askedNearest;
+            Appeared++;
+            if (nearest >= SiteRules.AppearNear && nearest < SiteRules.AppearFar) AppearedNear++;
+            if (nearest < LeastAppear) LeastAppear = nearest;
+            bool far = nearest >= SiteRules.AppearFar;
+            if (!far && _askedFront && _askedHidden != 1) FrontOpen++;
+            Plugin.Write.LogInfo(FormattableString.Invariant($"goo made: {what} at {_asked}, {(nearest == float.MaxValue ? -1f : nearest):F0} m from the nearest player, ") +
+                                 $"{(_askedFront ? "front" : "behind")}, {(_askedHidden == 1 ? "hidden" : far ? "far" : "open")}");
+        }
+
         /// <summary>No camera can see a crew here: far, outside its view, or behind something.</summary>
         internal static bool Unseen(Vector3 at) => !InView(at, (float)SiteRules.ShowFar);
 
@@ -648,7 +736,7 @@ namespace Disasters.Goo
             {
                 var site = Picks[i];
                 if (!GroundAt(site.X, site.Z, out var at)) continue;
-                if (!Unseen(at))
+                if (!MayAppear(at))
                 {
                     Refused[7]++;
                     continue;
@@ -775,7 +863,7 @@ namespace Disasters.Goo
                     WayRefused[patches < 0 ? 0 : 1]++;
                     continue;
                 }
-                if (Nearest(at) < SiteRules.ShowLeast || !Unseen(at))
+                if (!MayAppear(at))
                 {
                     WayRefused[3]++;
                     continue;
@@ -815,7 +903,7 @@ namespace Disasters.Goo
             return true;
         }
 
-        private static bool SiteAllowed(Vector3 ground) => GooTrucks.InTown(ground) && Unseen(ground);
+        private static bool SiteAllowed(Vector3 ground) => GooTrucks.InTown(ground) && MayAppear(ground);
 
         // ------------------------------------------------------------------ placing
 
@@ -892,7 +980,7 @@ namespace Disasters.Goo
             else if (_step == Step.Spawn)
             {
                 if (now < _nextMake) return;
-                if (!Unseen(_spot))
+                if (!MayAppear(_spot))
                 {
                     if (now - _stepSince > 20f) Drop(now, 5f, "its engine's spot stays in view");
                     return;
@@ -973,7 +1061,7 @@ namespace Disasters.Goo
             var at = mops ? camp.Point : camp.Truck.Post;
             // Looked at every quarter second, not every frame.
             _nextMake = now + 0.25f;
-            if (!Unseen(at))
+            if (!MayAppear(at))
             {
                 if (now - _stepSince <= 20f) return;
                 if (mops && _made == 0) Drop(now, 5f, "it stays in view");
@@ -991,14 +1079,22 @@ namespace Disasters.Goo
                 // Round its first patch, a post each, a little to a side where one won't do.
                 var patch = camp.Patches[0];
                 float ring = (float)TruckRules.Rim(patch.R * 0.6) + 1.5f;
+                bool shown = false;
                 for (int k = 0; k < 3; k++)
                 {
                     float angle = _tried * 360f / camp.Workers + (k == 0 ? 0f : k == 1 ? 40f : -40f);
                     var out_ = Quaternion.Euler(0f, angle, 0f) * Vector3.forward;
-                    if (!GooCrew.MakeAt(camp, _tried, patch.At + out_ * ring, -out_)) continue;
+                    if (!GooCrew.MakeAt(camp, _tried, patch.At + out_ * ring, -out_, out bool refused))
+                    {
+                        shown |= refused;
+                        continue;
+                    }
                     _made++;
+                    shown = false;
                     break;
                 }
+                // A post that may not appear now is asked again, not given up.
+                if (shown && now - _stepSince <= 20f) return;
                 if (++_tried < camp.Workers) return;
                 if (_made == 0) Drop(now, 30f, "goo or no ground at every post");
                 else Stand(camp);
@@ -1067,7 +1163,7 @@ namespace Disasters.Goo
                 return;
             }
             // The frames between the order and the engine: the player has moved on.
-            if (!Unseen(truck.Object.transform.position))
+            if (!MayAppear(truck.Object.transform.position))
             {
                 CameInView++;
                 Plugin.Write.LogInfo($"goo site at {camp.Point}: its engine came in view, taken back");
@@ -1080,6 +1176,7 @@ namespace Disasters.Goo
                 }
                 return;
             }
+            NoteMade("engine");
             camp.Truck = truck;
         }
 
@@ -1106,7 +1203,7 @@ namespace Disasters.Goo
                 // Only a used engine is driven away.
                 if (dx * dx + dz * dz > 225f)
                 {
-                    if (GooTrucks.Used(truck) || !Unseen(here)) Detach(camp);
+                    if (GooTrucks.Used(truck) || !MayVanish(here)) Detach(camp);
                     else if (!GooTrucks.PutBack(truck))
                     {
                         // It will not stand there: the crew goes on with mops, the engine goes unseen.
@@ -1123,7 +1220,7 @@ namespace Disasters.Goo
                 else if (camp.BehindSince < 0f) camp.BehindSince = now;
                 double behindFor = camp.BehindSince < 0f ? 0 : now - camp.BehindSince;
                 bool far = players > SiteRules.GiveFar || players > SiteRules.GiveBehind && behindFor >= SiteRules.BehindSeconds;
-                if (far && (camp.Truck == null || !GooTrucks.Used(camp.Truck)) && !InView(camp.Point, float.MaxValue))
+                if (far && (camp.Truck == null || !GooTrucks.Used(camp.Truck)) && MayVanish(camp.Point))
                 {
                     Plugin.Write.LogInfo($"goo site at {camp.Point} left: {players:F0} m off{(behind ? " and behind" : "")}, unseen");
                     Remove(camp);
@@ -1136,7 +1233,7 @@ namespace Disasters.Goo
             {
                 if (camp.Workers == 0 || AtWork(camp)) camp.IdleSince = -1f;
                 else if (camp.IdleSince < 0f) camp.IdleSince = now;
-                else if (SiteRules.Idle(now - camp.IdleSince, true) && Unseen(camp.Point))
+                else if (SiteRules.Idle(now - camp.IdleSince, true) && MayVanish(camp.Point))
                 {
                     Plugin.Write.LogInfo($"goo site at {camp.Point} left: nobody reaches its goo ({GooCrew.Debug(camp)})");
                     Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).RetryAt = now + 300f;
@@ -1146,7 +1243,7 @@ namespace Disasters.Goo
                 }
                 return;
             }
-            if (PlayerNear(camp.Point, 40f) || camp.Truck != null && GooTrucks.Used(camp.Truck) || !Unseen(camp.Point)) return;
+            if (PlayerNear(camp.Point, 40f) || camp.Truck != null && GooTrucks.Used(camp.Truck) || !MayVanish(camp.Point)) return;
             Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).Finished = true;
             Plugin.Write.LogInfo($"goo site at {camp.Point} left: all clean");
             Remove(camp);
@@ -1695,7 +1792,9 @@ namespace Disasters.Goo
                    FormattableString.Invariant($"; first tick {FirstMs:F2} ms, {Over03} of {_ticks} ticks over 0.3 ms, {Over1} over 1 ms; {CameInView} engines taken back; refused: ") +
                    string.Join(", ", RefusedSaid()) + "; over 0.3 ms by step: " + string.Join(", ", OverSaid()) +
                    "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; most rays in a tick {_raysMost}; way sites {WayMade}, refused: " + string.Join(", ", WaySaid()) +
-                   $"; way slots near {WayNear} far {WayFar}";
+                   $"; way slots near {WayNear} far {WayFar}" +
+                   FormattableString.Invariant($"; made {Appeared} things ({AppearedNear} at 20 to 70 m, {FrontOpen} in front and open), the nearest at ") +
+                   FormattableString.Invariant($"{(Appeared == 0 ? -1f : LeastAppear):F0} m, {AppearRays} lines cast to hide them");
         }
 
         private static string[] OverSaid()

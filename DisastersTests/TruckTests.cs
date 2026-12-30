@@ -17,6 +17,27 @@ namespace DisastersTests
             Sites(check);
             Lean(check);
             CrewAhead(check);
+            Appear(check);
+        }
+
+        // The one rule for making and removing things (fix-5 B0).
+        private static void Appear(Action<string, bool, string> check)
+        {
+            int asked = 0;
+            bool Rule(double d, bool front, bool hidden) => SiteRules.MayAppear(d, front, () =>
+            {
+                asked++;
+                return hidden;
+            });
+            bool near = !Rule(10, false, true) && !Rule(14.9, false, true) && Rule(17, false, true) && !Rule(17, false, false);
+            bool middle = Rule(25, false, false) && !Rule(25, true, false) && Rule(25, true, true) && !Rule(69, true, false);
+            asked = 0;
+            bool far = Rule(70, true, false) && Rule(25, false, false) && asked == 0;
+            check("N-appear never under 15 m, hidden only to 20, behind or hidden to 70, anything from there; no ray where none is needed",
+                  near && middle && far, $"near {near}, middle {middle}, far {far}, {asked} asked");
+            check("N-appear in front is 100 degrees to each side, flat",
+                  SiteRules.InFront(10, 0, 1, 0) && SiteRules.InFront(-1, 10, 1, 0) && !SiteRules.InFront(-3, 10, 1, 0) && !SiteRules.InFront(-10, 0, 1, 0)
+                  && SiteRules.InFront(-10, 0, 0, 0), "");
         }
 
         // The crew ahead of a walker (fix-leftovers3 1).

@@ -240,20 +240,21 @@ namespace Disasters.Goo
             {
                 var site = truck.Site;
                 int wanted = site != null ? truck.CrewWanted : (int)TruckRules.CrewEach, cap = site != null ? SiteRules.SiteWorkers : (int)TruckRules.CrewCap;
-                int have = 0, failed = 0, others = 0;
+                int have = 0, failed = 0, others = 0, waiting = 0;
                 for (int i = 0; i < Workers.Count; i++)
                     if ((Workers[i].Site != null) == (site != null)) others++;
                 for (int i = 0; i < wanted; i++)
                     if (Has(truck, i)) have++;
                     else if (others >= cap) continue;
-                    else if (Make(truck, i, wanted))
+                    else if (Make(truck, i, wanted, out bool refused))
                     {
                         have++;
                         others++;
                         if (site != null) break;
                     }
+                    else if (refused) waiting++;
                     else failed++;
-                if (have == truck.CrewSaid) return;
+                if (have == truck.CrewSaid || have == 0 && failed == 0 && waiting > 0) return;
                 truck.CrewSaid = have;
                 Plugin.Write.LogInfo($"goo crew: {have} worker{(have == 1 ? "" : "s")} at the {(site != null ? "site's " : "")}truck at {truck.Post}" +
                                      (failed > 0 ? $"; {failed} not placed: goo or no ground at all six posts" : ""));
@@ -295,16 +296,24 @@ namespace Disasters.Goo
             return false;
         }
 
-        // Its own post, else along its side, else across the truck.
-        private static bool Make(GooTrucks.Made truck, int index, int many)
+        // Its own post, else along its side, else across the truck. <paramref name="refused"/>: only because it may not
+        // appear there now.
+        private static bool Make(GooTrucks.Made truck, int index, int many, out bool refused)
         {
+            refused = false;
             var (side, along) = TruckRules.Post(index, many);
             for (int k = 0; k < 6; k++)
             {
                 var toward = k < 3 ? truck.Side : -truck.Side;
                 float at = (float)along + (k % 3 == 0 ? 0f : k % 3 == 1 ? 1.8f : -1.8f);
                 if (!Stand(truck.Post + toward * (float)side + truck.Turn * Vector3.forward * at, out var post)) continue;
+                if (!GooSites.MayAppear(post))
+                {
+                    refused = true;
+                    continue;
+                }
                 var one = Add(post, toward, index);
+                GooSites.NoteMade("worker");
                 one.Truck = truck;
                 one.Site = truck.Site;
                 return true;
@@ -312,14 +321,22 @@ namespace Disasters.Goo
             return false;
         }
 
-        /// <summary>A site's worker at a post over this place, facing so. False: no template, no ground or goo there.</summary>
-        internal static bool MakeAt(GooSites.Camp site, int index, Vector3 over, Vector3 facing)
+        /// <summary>A site's worker at a post over this place, facing so. False: no template, no ground or goo there, or
+        /// (<paramref name="refused"/>) it may not appear there now.</summary>
+        internal static bool MakeAt(GooSites.Camp site, int index, Vector3 over, Vector3 facing, out bool refused)
         {
+            refused = false;
             if (_broken || !_template || !TruckRules.Crew) return false;
             try
             {
                 if (!Stand(over, out var post)) return false;
+                if (!GooSites.MayAppear(post))
+                {
+                    refused = true;
+                    return false;
+                }
                 Add(post, facing, index).Site = site;
+                GooSites.NoteMade("worker");
                 return true;
             }
             catch (Exception e)
@@ -454,7 +471,7 @@ namespace Disasters.Goo
                 else if (!had || Flat(w.By - w.Site.Nozzle).magnitude > 1.6f || Vector3.Dot(Flat(w.By - w.Site.Nozzle), stream) > 0.2f) w.By = post;
             }
             // Far behind, and nobody sees either end: it is there.
-            if (w.HasBy && Flat(w.By - body.position).sqrMagnitude > 9f && GooSites.Unseen(w.By) && GooSites.Unseen(body.position))
+            if (w.HasBy && Flat(w.By - body.position).sqrMagnitude > 9f && GooSites.MayAppear(w.By) && GooSites.MayVanish(body.position))
             {
                 body.position = w.By;
                 w.GroundY = w.By.y;
@@ -477,7 +494,7 @@ namespace Disasters.Goo
                 if (way == Way.Stuck)
                 {
                     SayNozzle(w, $"stuck at {Flat(w.By - body.position).magnitude:F1} m by {(w.BlockedBy ? w.BlockedBy.name : "no ground")}");
-                    if (GooSites.Unseen(w.By))
+                    if (GooSites.MayAppear(w.By) && GooSites.MayVanish(body.position))
                     {
                         body.position = w.By;
                         w.GroundY = w.By.y;
@@ -792,7 +809,7 @@ namespace Disasters.Goo
                         bool near = false;
                         foreach (var player in Net.LocalPlayers)
                             near |= player.Position.HasValue && Vector3.Distance(player.Position.Value, thing.transform.position) <= 40f;
-                        if (near || Spawned.Seen(thing)) continue;
+                        if (near || !GooSites.MayVanish(thing.transform.position)) continue;
                     }
                     if (thing) Object.Destroy(thing);
                     Workers.RemoveAt(i);
