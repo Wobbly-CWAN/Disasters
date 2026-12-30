@@ -18,6 +18,10 @@ namespace Disasters.Goo
         private const int PuffBits = 4, PuffsAFrame = 6, BallsMost = 6;
         private static readonly Vector4[] Balls = new Vector4[BallsMost];
         private static int _puffFrame, _puffs;
+        // Something that moves under a landing near a camera gets a splat of its own; so many rays a frame for it.
+        private const float CarNear = 60f, CarOver = 4f, CarRay = 6f;
+        private const int CarsAFrame = 4;
+        private static int _carFrame, _cars;
         private const int LanderBeads = 5;
         /// <summary>A thing with less than this left in the air does not pop up this near a camera.</summary>
         private const float TooLate = 2f, TooNear = 150f;
@@ -77,6 +81,8 @@ namespace Disasters.Goo
         internal static int LandersMost { get; private set; }
         // Balls made, the most at once, and those that left with their site not yet drawn.
         internal static int Pops, PopsUnseen;
+        /// <summary>Splats on things that move.</summary>
+        internal static int OnCar;
         internal static int PopsMost { get; private set; }
 
         private static readonly Bit[] Bits = new Bit[Capacity];
@@ -148,7 +154,7 @@ namespace Disasters.Goo
             Reached = OnSite = InGoo = OnFar = OnSlick = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
             NoneBare = NoneFar = NoneWater = NoneHigh = NoTile = FarSoon = 0;
             Landers = LandersDown = Unseen = LandersMost = 0;
-            Pops = PopsUnseen = PopsMost = _puffFrame = _puffs = 0;
+            Pops = PopsUnseen = PopsMost = OnCar = _puffFrame = _puffs = _carFrame = _cars = 0;
             _lookFirst = _lookCount = _gooSeen = 0;
             _now = 0;
             _makeWorst = 0;
@@ -769,6 +775,7 @@ namespace Disasters.Goo
             bit.At = bit.To;
             Reached++;
             if (bit.Kind == Sent) LandersDown++;
+            if (bit.Fate != Fate.Far) Car(bit);
             switch (bit.Fate)
             {
                 case Fate.Claim:
@@ -793,6 +800,24 @@ namespace Disasters.Goo
                     break;
             }
             return true;
+        }
+
+        // A car or a loose thing where it comes down has its own mark; the ground's site lands as well.
+        private static void Car(in Bit bit)
+        {
+            if (Near(bit.To) > CarNear) return;
+            if (_carFrame != Time.frameCount)
+            {
+                _carFrame = Time.frameCount;
+                _cars = 0;
+            }
+            if (_cars >= CarsAFrame) return;
+            _cars++;
+            if (!Physics.Raycast(bit.To + Vector3.up * CarOver, Vector3.down, out var hit, CarRay, GooEvent.Moving, QueryTriggerInteraction.Ignore)
+                || GooEvent.Player(hit.collider)) return;
+            GooEvent.Splat(hit.point, hit.normal, bit.Speed.normalized, 0.5f * bit.Size, hit.rigidbody,
+                           CoverRules.Hash((uint)Reached, bit.Site, 41), hit.collider.gameObject.layer, GooPlan.CarWeight);
+            OnCar++;
         }
 
         // Mist up and out from where it hit, and its splat's sound.
@@ -896,7 +921,7 @@ namespace Disasters.Goo
             $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, farSoon {FarSoon}, slick {OnSlick}; sprayed {Sprayed} " +
             $"({(Reached + Sprayed > 0 ? 100.0 * Sprayed / (Reached + Sprayed) : 0):F1} %: bare {NoneBare}, far {NoneFar}, water {NoneWater}, " +
             $"high {NoneHigh}, unsurveyed {NoTile}), landers {Landers} made, {LandersDown} down, {LandersFlying} flying, {LandersMost} most, " +
-            $"{Unseen} near sites with none; balls {Pops} made, {PopsMost} most, {PopsUnseen} gone unseen; aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
+            $"{Unseen} near sites with none; balls {Pops} made, {PopsMost} most, {PopsUnseen} gone unseen; on cars {OnCar}; aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
             $"blobs {GooEvent.Landed} landed, {GooEvent.Marked} left goo; sites landed {GooPool.LandedSites}, redraws {GooPool.LandRedraws}, " +
             $"worst wait to a redraw near a camera {GooPool.LandWaitWorst:F2} s; eruption {MsMean:F2} ms mean, {MsWorst:F2} worst; " +
             $"cover emit {(GooCover.Emits > 0 ? GooCover.MsSum / GooCover.Emits : 0):F2} ms mean over {GooCover.Emits}";

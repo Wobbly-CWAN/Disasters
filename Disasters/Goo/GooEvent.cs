@@ -470,7 +470,9 @@ namespace Disasters.Goo
         // ------------------------------------------------------------------ where a splat goes
 
         private static int _moving;
-        private static int Sticky => Ground.Solid | (_moving != 0 ? _moving : _moving = LayerMask.GetMask("DynamicObject", "Vehicle"));
+        /// <summary>The layers of the things that move: what a splat rides on.</summary>
+        internal static int Moving => _moving != 0 ? _moving : _moving = LayerMask.GetMask("DynamicObject", "Vehicle");
+        private static int Sticky => Ground.Solid | Moving;
 
         private static Vector3 Point(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
         private static V3 Point(Vector3 v) => new V3(v.x, v.y, v.z);
@@ -504,7 +506,7 @@ namespace Disasters.Goo
         }
 
         // A splat lies on things, never on people.
-        private static bool Player(Collider collider) => collider.GetComponentInParent<PlayerCharacter>();
+        internal static bool Player(Collider collider) => collider.GetComponentInParent<PlayerCharacter>();
 
         // Fitted to what is round the hit: the plane through nine rays, else smaller, else a small one as it is.
         internal static void Splat(Vector3 at, Vector3 normal, Vector3 travel, float radius, Rigidbody body, uint seed, int layer = -1,
