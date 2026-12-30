@@ -1,6 +1,6 @@
 // The release checks that stay short: one flood with the storm sea (in Mode = compat as K8), and Mode = gpshort for Game
 // Pass: the menu's pages, that flood with a swim in it, and a tornado with "No knockouts". Both then run a beach tsunami
-// on the southern shore (about 6 minutes more).
+// on the southern shore (about 6 minutes more), and the short meltdown check of SelfTestGooShort.cs (about 4 more).
 using System;
 using System.Collections;
 using System.Linq;
@@ -400,6 +400,7 @@ namespace DisastersSelfTest
             yield return Guard("no knockouts", FairOnFoot(true), 120f);
             yield return PlayerDone();
             yield return Guard("a short tsunami", ShortTsunami("T1"), 700f);
+            yield return Guard("the meltdown", ShortMeltdown("M1"), 300f);
             CheckShaders("gpshort");
             UnhookLog();
             Check("gpshort no exception from the mod", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
