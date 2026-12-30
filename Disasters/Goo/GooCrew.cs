@@ -82,6 +82,10 @@ namespace Disasters.Goo
             internal bool Landed;
             internal Quaternion Upright;
             internal Vector3 TiltAxis;
+            /// <summary>Out of a car's way: until when (0: not), which way, and whether the other side is being tried.</summary>
+            internal float DodgeUntil;
+            internal Vector3 DodgeWay;
+            internal bool Swapped;
         }
 
         internal static readonly List<Worker> Workers = new List<Worker>();
@@ -108,6 +112,8 @@ namespace Disasters.Goo
         internal static int Frames;
         /// <summary>Workers a car has hit.</summary>
         internal static int Flung;
+        /// <summary>No worker steps aside. For the self-test.</summary>
+        internal static bool NoDodge;
 
         internal static string Cost() =>
             FormattableString.Invariant($"crew frames {Frames}, mean {(Frames == 0 ? 0 : MsSum / Frames):F3} ms, worst {MsWorst:F2} ms, ") +
@@ -222,6 +228,12 @@ namespace Disasters.Goo
                             Fly(w, now, Mathf.Min(seconds, 0.1f));
                             w.Owed = 0f;
                             if (w.Left) Gone(i);
+                            continue;
+                        }
+                        if (Aside(w, now, seconds))
+                        {
+                            w.Owed = 0f;
+                            Watch(w, now);
                             continue;
                         }
                         // Far off: every fourth frame, or twice a second, with the seconds gone by.
@@ -504,7 +516,9 @@ namespace Disasters.Goo
                 Object.Destroy(thing);
                 return;
             }
-            w.Ghost = w.Landed = false;
+            w.Ghost = w.Landed = w.Swapped = false;
+            w.DodgeUntil = 0f;
+            w.DodgeWay = Vector3.zero;
             w.FlungAt = w.LandedAt = w.Tilt = w.NoGroundSince = 0f;
             w.Fling = Vector3.zero;
             Level(w, 0);
@@ -598,6 +612,56 @@ namespace Disasters.Goo
             Solidity(w);
         }
 
+        // Out of a coming car's way, instead of whatever else it was doing. True while at it.
+        private static bool Aside(Worker w, float now, float seconds)
+        {
+            var body = w.Object.transform;
+            var cars = GooDrivers.Cars;
+            if (!NoDodge)
+                for (int i = 0; i < cars.Count; i++)
+                {
+                    var car = cars[i];
+                    var from = body.position - car.At;
+                    int side = DriveRules.Dodge(from.x, from.z, car.Way.x, car.Way.z, car.Pace);
+                    if (side == 0) continue;
+                    if (!w.Swapped) w.DodgeWay = new Vector3(car.Way.z, 0f, -car.Way.x) * side;
+                    if (w.DodgeUntil == 0f) Set(w, State.Walk);
+                    w.DodgeUntil = now + 0.5f;
+                }
+            if (w.DodgeUntil == 0f) return false;
+            if (now >= w.DodgeUntil)
+            {
+                w.DodgeUntil = 0f;
+                w.Swapped = false;
+                w.Target = null;
+                w.Patch = null;
+                w.State = State.Rest;
+                w.NextThink = now + 1f;
+                return false;
+            }
+            if (!StepAside(w, seconds) && !w.Swapped)
+            {
+                w.Swapped = true;
+                w.DodgeWay = -w.DodgeWay;
+                StepAside(w, seconds);
+            }
+            return true;
+        }
+
+        private static bool StepAside(Worker w, float seconds)
+        {
+            var body = w.Object.transform;
+            var at = body.position;
+            var next = at + w.DodgeWay * ((float)TruckRules.CrewJog * 1.5f * seconds);
+            if (!Physics.Raycast(next + Vector3.up * 1.5f, Vector3.down, out var hit, 2.5f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                || !TruckRules.StepOk(at.y, hit.point.y) || hit.normal.y < 0.8f) return false;
+            w.GroundY = hit.point.y;
+            next.y = Mathf.MoveTowards(at.y, w.GroundY, 1.5f * seconds);
+            body.position = next;
+            body.rotation = Quaternion.LookRotation(w.DodgeWay);
+            return true;
+        }
+
         private static bool Hit(Worker w, float now)
         {
             if (!w.Ghost) return false;
@@ -639,6 +703,8 @@ namespace Disasters.Goo
             w.Patch = null;
             w.State = State.Rest;
             w.Detour = 0;
+            w.DodgeUntil = 0f;
+            w.Swapped = false;
             Flung++;
             Solidity(w);
         }
