@@ -123,6 +123,7 @@ namespace DisastersTests
             Area(check);
             Detail(check);
             Puddle(check);
+            Capped(check);
             var folder = Environment.GetEnvironmentVariable("MERGE_CSV");
             if (folder != null) Draw(folder);
         }
@@ -465,6 +466,20 @@ namespace DisastersTests
             check("P22 a puddle is one outline with the cover it lies in, a nearly dry one adds under 5 %",
                   parts == 1 && rimNot == 0 && far == 0 && nearlyGone <= without * 1.05 && Flat(joined) >= without,
                   FormattableString.Invariant($"{parts} outlines, rim sides not light {rimNot}, light inside {far}; {without:F1}, {Flat(joined):F1}, {nearlyGone:F1} m2"));
+        }
+
+        // fix-6 F1.1: a wide puddle is drawn as a big cover piece, and one mopped dry not at all.
+        private static void Capped(Action<string, bool, string> check)
+        {
+            var cover = new[] { Piece(6, 7, 3), Piece(9.5, 7, 3, bits: 2), Piece(8, 10, 3, bits: 3) };
+            var wide = Piece(10, 11, PuddleRules.Acting(4.5, true), bits: 4);
+            var small = Piece(10, 11, 2.2, bits: 4);
+            wide.Noise = small.Noise = -1;
+            double a = Flat(WithPuddle(cover, wide, 255)), b = Flat(WithPuddle(cover, small, 255)), without = Flat(WithPuddle(cover, null, 0)),
+                   dry = Flat(WithPuddle(cover, wide, 0));
+            check("N-cap a puddle of 4.5 m adds no more than one of 2.2 m, a dry one nothing, and with the cover off it keeps its width",
+                  Math.Abs(a - b) <= b * 0.02 && Math.Abs(dry - without) < 0.01 && PuddleRules.Acting(4.5, false) == 4.5 && PuddleRules.Acting(1.5, true) == 1.5,
+                  FormattableString.Invariant($"4.5 m {a:F1}, 2.2 m {b:F1}, none {without:F1}, dry {dry:F1} m2"));
         }
 
         // A tile of 3 x 3 at a detail, each tile's pieces added as the game does.

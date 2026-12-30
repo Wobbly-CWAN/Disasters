@@ -42,7 +42,8 @@ namespace Disasters.Goo
         internal bool Holds(Vector3 at)
         {
             var p = Local(at);
-            return PuddleRules.Inside(p.x, p.y, p.z, Body);
+            bool onCover = GooCover.Rules != null && GooCover.Merge;
+            return PuddleRules.Inside(p.x, p.y, p.z, PuddleRules.Acting(Place.Radius, onCover) * SplatShape.Scale(Amount));
         }
     }
 

@@ -13,6 +13,11 @@ namespace Disasters.Goo
             return terrainKnown && overTerrain <= GooPlan.HighMost;
         }
 
+        /// <summary>A puddle drawn in the cover's merge is no wider than a big cover piece (fix-6 F1.1), and acts as far.</summary>
+        internal const double DrawnMost = 2.2;
+
+        internal static double Acting(double radius, bool onCover) => onCover ? Math.Min(radius, DrawnMost) : radius;
+
         internal static bool Inside(double along, double across, double off, double body) =>
             along * along + across * across <= body * body && Math.Abs(off) <= GooPlan.OffPlane;
 

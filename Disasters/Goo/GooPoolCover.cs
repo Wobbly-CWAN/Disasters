@@ -699,6 +699,9 @@ namespace Disasters.Goo
         // A tile's puddles as pieces, for its place in the merged sheet.
         private static readonly BlobRules.Piece[] ExtraPieces = new BlobRules.Piece[PoolRules.MostInTile];
         private static readonly byte[] ExtraLeft = new byte[PoolRules.MostInTile];
+        // For the self-test: the widest puddle drawn so far, and how many.
+        internal static float WidestExtra;
+        internal static int ExtrasMade;
 
         private static int Extras(Tile t)
         {
@@ -710,13 +713,19 @@ namespace Disasters.Goo
                 // A disc is listed in up to nine tiles: its own draws it.
                 if (Mathf.FloorToInt(at.x / 16f) != t.Tx || Mathf.FloorToInt(at.z / 16f) != t.Tz) continue;
                 if (!(Puddles.Loaded(p) || p.Drawn > 0.02) || p.Place.Normal.y < 0.5f) continue;
+                int left = Mathf.Clamp(Mathf.RoundToInt(255 * (float)p.Drawn), 0, 255);
+                // Where goo of the cover lies already, its pieces are the look.
+                if (left == 0 || CoverUnder(at, 0.6f) != 0) continue;
+                float wide = Mathf.Min(p.Place.Radius, (float)PuddleRules.DrawnMost);
+                WidestExtra = Mathf.Max(WidestExtra, wide);
+                ExtrasMade++;
                 ExtraPieces[n] = new BlobRules.Piece
                 {
                     X = at.x, Y = at.y, Z = at.z, Nx = p.Place.Normal.x, Ny = p.Place.Normal.y, Nz = p.Place.Normal.z,
-                    R = p.Place.Radius, Noise = -1, Bits = p.Place.Seed, Kind = BlobRules.Small, Slot = (byte)n,
+                    R = wide, Noise = -1, Bits = p.Place.Seed, Kind = BlobRules.Small, Slot = (byte)n,
                     Deep = p.Weight >= 0.5,
                 };
-                ExtraLeft[n] = (byte)Mathf.Clamp(Mathf.RoundToInt(255 * (float)p.Drawn), 1, 255);
+                ExtraLeft[n] = (byte)left;
                 n++;
             }
             return n;
@@ -903,6 +912,16 @@ namespace Disasters.Goo
             return false;
         }
 
+        // For the self-test: the piece that answered last, its normal's upward and the point's height over it.
+        internal static float UnderNy, UnderDy;
+
+        /// <summary>For the self-test's log: the tile holding a place.</summary>
+        internal static string TileState(Vector3 at)
+        {
+            var t = Find(Mathf.FloorToInt(at.x / 16f), Mathf.FloorToInt(at.z / 16f));
+            return t == null ? "no tile" : FormattableString.Invariant($"cover {t.Cover}, surveyed {t.Surveyed}, landed {t.Landed}, level {(t.Cover && t.Surveyed ? Level(t) : -1):F2}, {t.PieceCount} pieces");
+        }
+
         // For the self-test: how often and how long feet and wheels have asked.
         internal static long UnderLooks, UnderTicks;
 
@@ -933,6 +952,8 @@ namespace Disasters.Goo
                         double reach = 0.85 * p.R * BlobRules.Scale(p, level, t.Left);
                         if (dx * dx + dy * dy + dz * dz - plane * plane > reach * reach || !BlobRules.Shown(p, rules, level)) continue;
                         found = p.Deep ? 2 : 1;
+                        UnderNy = p.Ny;
+                        UnderDy = dy;
                         if (found == 2) break;
                     }
                 }
