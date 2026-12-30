@@ -54,6 +54,7 @@ namespace DisastersSelfTest
                 yield return Teleport(new Vector3(Goo20Start.x, City.y, Goo20Start.z));
                 yield return Wait(10f);
                 if (!RoadCache.Nearest(Goo20Start, 30f, out _goo20From)) { Check("goo20drive a street to drive", false, "no road point within 30 m"); yield break; }
+                yield return Goo20Far();
                 yield return Board(_goo20From, Vector3.forward);
                 if (!_driven) yield break;
                 Info($"DATA goo20drive street from {_goo20From}: {GooSites.Standing.Count} sites, {GooCrew.Count} workers, {GooTrucks.Count} engines");

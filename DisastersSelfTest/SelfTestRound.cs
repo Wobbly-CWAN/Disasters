@@ -110,7 +110,7 @@ namespace DisastersSelfTest
             // One goo (fix-5, Part A): its look, what it does and its bar; about 9 minutes.
             all.Add("goo18one", (Goo18OneSection, 900f));
             // The workers and the cars (fix-10): a street driven, a worker stepping aside and one hit.
-            all.Add("goo20drive", (Goo20DriveSection, 600f));
+            all.Add("goo20drive", (Goo20DriveSection, 800f));
             // The crews already at work round the island (plan-goo-16); about 9 minutes.
             all.Add("goo16crews", (Goo16CrewsSection, 1200f));
             // Their second half (fix-6 F5a): idle and wiped sites, costs, the end and what was made; about 14 minutes.
