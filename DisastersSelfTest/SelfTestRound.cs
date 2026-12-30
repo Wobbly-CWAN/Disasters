@@ -111,6 +111,8 @@ namespace DisastersSelfTest
             all.Add("goo16crews", (Goo16CrewsSection, 1200f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
             all.Add("goo23", (Goo23Section, 1200f));
+            // The release page's pictures (part "shots040"), about 20 minutes.
+            all.Add("shots040", (Shots040Section, 2400f));
             // The plant's fire engines and workers (plan-goo-trucks), about 7 minutes; it quits the world and loads it again.
             all.Add("gootrucks", (GooTrucksSection, 1250f));
 #endif
