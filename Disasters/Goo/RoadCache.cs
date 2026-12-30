@@ -4,73 +4,105 @@ using UnityEngine;
 
 namespace Disasters.Goo
 {
-    /// <summary>Where the roads are (fix-5 B3): each 100 m chunk's road points on a 12.5 m lattice, looked for once a world
-    /// and only while the chunk is loaded, a few rays a tick. The host's.</summary>
+    /// <summary>Where the roads are (fix-6 F2): points along the game's own traffic network, by 100 m chunk, read once a world.
+    /// The streets' colliders are on no layer of their own, so no ray can tell them. The host's.</summary>
     internal static class RoadCache
     {
-        private const float Chunk = 100f, Apart = 12.5f, Reach = 190f;
-        private const int Side = 8, RaysATick = 8;
+        private const float Chunk = 100f, Every = 10f;
         private static readonly Dictionary<long, Vector3[]> Chunks = new Dictionary<long, Vector3[]>();
-        private static readonly List<Vector3> Found = new List<Vector3>(Side * Side);
-        // The chunk being looked at, and its next ray; negative: none.
-        private static int _cx, _cz, _next = -1;
-        private static int _road = -1;
+        private static readonly Dictionary<long, List<Vector3>> Filling = new Dictionary<long, List<Vector3>>();
+        private static readonly List<Vector3> Counted = new List<Vector3>(256);
+        private static bool _built;
+        private static int _roads, _nodes, _points;
 
         private static long Key(int cx, int cz) => (long)cx << 32 | (uint)cz;
 
         private static int Of(double x) => (int)Math.Floor(x / Chunk);
 
-        private static Vector3 Point(int cx, int cz, int i) =>
-            new Vector3(cx * Chunk + Apart * (i % Side + 0.5f), 600f, cz * Chunk + Apart * (i / Side + 0.5f));
+        /// <summary>The network has been read: what there is, is known everywhere.</summary>
+        internal static bool Scanned(double x, double z, double within = 0) => _built;
 
-        /// <summary>Every chunk so far from the place has been looked at.</summary>
-        internal static bool Scanned(double x, double z, double within = 0)
-        {
-            for (int cx = Of(x - within); cx <= Of(x + within); cx++)
-                for (int cz = Of(z - within); cz <= Of(z + within); cz++)
-                    if (!Chunks.ContainsKey(Key(cx, cz))) return false;
-            return true;
-        }
-
-        /// <summary>A few more rays, of the nearest chunk within reach of a camera that hasn't been looked at.</summary>
+        /// <summary>Reads the network, once; asked again while the game has none yet.</summary>
         internal static void Step(List<Vector3> eyes)
         {
-            if (_next < 0 && !Choose(eyes)) return;
-            if (_road < 0) _road = LayerMask.NameToLayer("Road");
-            for (int n = 0; n < RaysATick && _next < Side * Side; n++, _next++)
-                if (Physics.Raycast(Point(_cx, _cz, _next), Vector3.down, out var hit, 700f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
-                    && hit.collider.gameObject.layer == _road && hit.normal.y >= 0.9f) Found.Add(hit.point);
-            if (_next < Side * Side) return;
-            Chunks[Key(_cx, _cz)] = Found.ToArray();
-            _next = -1;
+            if (_built) return;
+            try { Build(); }
+            catch (Exception e)
+            {
+                _built = true;
+                Chunks.Clear();
+                Filling.Clear();
+                Plugin.Write.LogInfo("goo roads: no traffic network: " + e.Message);
+            }
         }
 
-        private static bool Choose(List<Vector3> eyes)
+        private static void Build()
         {
-            float least = Reach * Reach;
-            bool any = false;
-            for (int e = 0; e < eyes.Count; e++)
+            var manager = UnitySingleton<TrafficManager>.InstanceExists ? UnitySingleton<TrafficManager>.Instance : null;
+            if (manager == null) return;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            _roads = _nodes = _points = 0;
+            Filling.Clear();
+            foreach (Road road in manager.GetComponentsInChildren<Road>(true))
             {
-                var eye = eyes[e];
-                for (int cx = Of(eye.x - Reach); cx <= Of(eye.x + Reach); cx++)
-                    for (int cz = Of(eye.z - Reach); cz <= Of(eye.z + Reach); cz++)
-                    {
-                        float dx = Math.Max(0f, Math.Max(cx * Chunk - eye.x, eye.x - (cx + 1) * Chunk)),
-                              dz = Math.Max(0f, Math.Max(cz * Chunk - eye.z, eye.z - (cz + 1) * Chunk)), away = dx * dx + dz * dz;
-                        if (away >= least || Chunks.ContainsKey(Key(cx, cz))) continue;
-                        // All of it is loaded.
-                        if (!Puddles.Ground(Point(cx, cz, 0)) || !Puddles.Ground(Point(cx, cz, Side - 1))
-                            || !Puddles.Ground(Point(cx, cz, Side * (Side - 1))) || !Puddles.Ground(Point(cx, cz, Side * Side - 1))) continue;
-                        least = away;
-                        any = true;
-                        _cx = cx;
-                        _cz = cz;
-                    }
+                _roads++;
+                // Not GetRoadNodes(): that is empty before the road has woken.
+                foreach (RoadNodeBase node in road.GetComponentsInChildren<RoadNodeBase>(true))
+                {
+                    _nodes++;
+                    var from = node.transform.position;
+                    Keep(from);
+                    RoadNodeBase next = null;
+                    // A decider without its roads may throw: no segment then.
+                    try { next = node.GetNextNode(); }
+                    catch (Exception) { }
+                    if (next == null) continue;
+                    var way = next.transform.position - from;
+                    float length = way.magnitude;
+                    // A jump across the island is no street.
+                    if (length > 300f) continue;
+                    for (float d = Every; d < length; d += Every) Keep(from + way * (d / length));
+                }
             }
-            if (!any) return false;
-            Found.Clear();
-            _next = 0;
-            return true;
+            // None yet: the world is still coming.
+            if (_nodes == 0) return;
+            int most = 0;
+            foreach (var pair in Filling)
+            {
+                Chunks[pair.Key] = pair.Value.ToArray();
+                most = Math.Max(most, pair.Value.Count);
+            }
+            Filling.Clear();
+            _built = true;
+            Plugin.Write.LogInfo(FormattableString.Invariant(
+                $"goo roads: {_roads} roads, {_nodes} nodes, {_points} points kept in {Chunks.Count} chunks; most in a chunk {most}; ") +
+                FormattableString.Invariant($"chunks with points within 300 m of the plant {Around(GooPlan.PlantX, GooPlan.PlantZ)}, of the city point {Around(-315, -166)}; ") +
+                FormattableString.Invariant($"{watch.Elapsed.TotalMilliseconds:F2} ms"));
+        }
+
+        private static int Around(double x, double z)
+        {
+            int n = 0;
+            for (int cx = Of(x - 300); cx <= Of(x + 300); cx++)
+                for (int cz = Of(z - 300); cz <= Of(z + 300); cz++)
+                    if (Chunks.ContainsKey(Key(cx, cz))) n++;
+            return n;
+        }
+
+        // Kept unless one is there already (SiteRules.Thin), which looks in this chunk and the eight round it.
+        private static void Keep(Vector3 p)
+        {
+            int px = Of(p.x), pz = Of(p.z);
+            for (int cx = px - 1; cx <= px + 1; cx++)
+                for (int cz = pz - 1; cz <= pz + 1; cz++)
+                {
+                    if (!Filling.TryGetValue(Key(cx, cz), out var there)) continue;
+                    for (int i = 0; i < there.Count; i++)
+                        if (SiteRules.TooNear(there[i].x, there[i].y, there[i].z, p.x, p.y, p.z)) return;
+                }
+            if (!Filling.TryGetValue(Key(px, pz), out var into)) Filling[Key(px, pz)] = into = new List<Vector3>();
+            into.Add(p);
+            _points++;
         }
 
         /// <summary>The road points within a rectangle, added to the list; how many it has then.</summary>
@@ -84,6 +116,13 @@ namespace Disasters.Goo
                         if (points[i].x >= x0 && points[i].x < x1 && points[i].z >= z0 && points[i].z < z1) into.Add(points[i]);
                 }
             return into.Count;
+        }
+
+        /// <summary>How many points lie in the square so far round a place.</summary>
+        internal static int Near(Vector3 at, float within)
+        {
+            Counted.Clear();
+            return In(at.x - within, at.z - within, at.x + within, at.z + within, Counted);
         }
 
         /// <summary>The road point nearest a place, flat, within so far.</summary>
@@ -108,12 +147,16 @@ namespace Disasters.Goo
             return any;
         }
 
+        /// <summary>On a street or just beside it: coarse, the points lie up to 10 m apart along a lane.</summary>
+        internal static bool On(Vector3 at, float half = 4.5f) =>
+            Nearest(at, half + 5f, out var p) && (p.x - at.x) * (p.x - at.x) + (p.z - at.z) * (p.z - at.z) <= half * half && Mathf.Abs(p.y - at.y) <= 3f;
+
         /// <summary>The world is going.</summary>
         internal static void Clear()
         {
             Chunks.Clear();
-            Found.Clear();
-            _next = -1;
+            Filling.Clear();
+            _built = false;
         }
     }
 }

@@ -361,11 +361,17 @@ namespace Disasters.Goo
             Allowed = AtPlant, CrewRoom = crewRoom,
         };
 
-        private static RoadSpot.Search Town(bool road) => new RoadSpot.Search
+        private static RoadSpot.Search Town(bool road)
         {
-            Near = _anchor, Least = (float)TruckRules.TruckFromPlayer, Most = (float)TruckRules.NearMost, Road = road, Start = _view,
-            Headings = new[] { 0f, 45f, 90f, 135f }, Allowed = InTownUnmade,
-        };
+            var search = new RoadSpot.Search
+            {
+                Near = _anchor, Least = (float)TruckRules.TruckFromPlayer, Most = (float)TruckRules.NearMost, Road = road, Start = _view,
+                Headings = new[] { 0f, 45f, 90f, 135f }, Allowed = InTownUnmade,
+            };
+            // Along the street where one is near (fix-6 F2.3).
+            if (road && RoadCache.Nearest(_anchor, 45f, out var by) && GooSites.Along(by, out var bearing)) search.Headings = new[] { bearing, bearing + 180f };
+            return search;
+        }
 
         private static bool AtPlant(Vector3 ground) =>
             ground.y >= 70f && ground.y <= 71.5f && !(ground.x >= -773f && ground.x <= -713f && ground.z >= -284f && ground.z <= -166f)

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using Disasters;
@@ -203,6 +204,7 @@ namespace DisastersTests
 
             Dense(check);
             Streets(check);
+            Thinning(check);
             Chosen(check);
             Giving(check);
             Way(check);
@@ -247,6 +249,38 @@ namespace DisastersTests
                 }
             check("N-dense with goo everywhere 3 cells with a site lie within 60 m of 99.5 % of places, never under 2",
                   least >= 2 && full >= places * 0.995, $"at least {least}, 3 or more at {full} of {places}");
+        }
+
+        // fix-6 F2: the thinning of the traffic network's points, and a cell with 16 of them.
+        private static void Thinning(Action<string, bool, string> check)
+        {
+            var kept = new List<SiteRules.RoadPoint>();
+            for (int lane = 0; lane < 2; lane++)
+                for (int d = 0; d <= 80; d += 8) SiteRules.Thin(kept, d, 10, lane * 3.5);
+            bool apart = true;
+            for (int i = 0; i < kept.Count; i++)
+                for (int k = i + 1; k < kept.Count; k++)
+                    apart &= (kept[i].X - kept[k].X) * (kept[i].X - kept[k].X) + (kept[i].Z - kept[k].Z) * (kept[i].Z - kept[k].Z) >= 36;
+            var bridge = new List<SiteRules.RoadPoint>();
+            SiteRules.Thin(bridge, 0, 10, 0);
+            bool over = SiteRules.Thin(bridge, 1, 16, 0);
+            check("N-thin two lanes 3.5 m apart come to one line 6 m apart, a bridge 6 m over a street keeps both",
+                  kept.Count >= 8 && kept.Count <= 14 && apart && over && bridge.Count == 2, $"{kept.Count} points, apart {apart}, bridge {bridge.Count}");
+            var rules = new CoverRules(4321u, GooSize.Normal);
+            var xz = new double[32];
+            int made = 0;
+            int c0 = (int)Math.Floor(GooPlan.PlantX / SiteRules.Cell), d0 = (int)Math.Floor(GooPlan.PlantZ / SiteRules.Cell);
+            for (int cx = c0 - 5; cx < c0 + 5; cx++)
+                for (int cz = d0 - 5; cz < d0 + 5; cz++)
+                {
+                    for (int i = 0; i < 16; i++)
+                    {
+                        xz[2 * i] = cx * SiteRules.Cell + 2 + i % 4 * 6;
+                        xz[2 * i + 1] = cz * SiteRules.Cell + 2 + i / 4 * 6;
+                    }
+                    if (SiteRules.AtRoad(rules, 4321u, cx, cz, xz, 16, out var site, out bool onRoad) && onRoad) made++;
+                }
+            check("N-thin a cell with 16 road points takes one of them", made > 0, $"{made} of 100 cells");
         }
 
         // fix-5 B3: roads 8 m wide every 64 m both ways, their points on the cache's 12.5 m lattice.

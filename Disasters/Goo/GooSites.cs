@@ -96,7 +96,7 @@ namespace Disasters.Goo
             new Dictionary<long, (bool, SiteRules.Site, byte, Vector3, bool)>();
         private static bool _openGround;
         private static readonly List<Vector3> Roads = new List<Vector3>(64);
-        private static readonly double[] RoadXZ = new double[18];
+        private static readonly double[] RoadXZ = new double[32];
         private static readonly List<List<SiteRules.Candidate>> Seen = new List<List<SiteRules.Candidate>>();
         private static readonly List<List<SiteRules.Candidate>> PerCamera = new List<List<SiteRules.Candidate>>();
         private static readonly List<SiteRules.Site> Picks = new List<SiteRules.Site>();
@@ -197,6 +197,7 @@ namespace Disasters.Goo
                     _wayTry = _wayWalker = _waySlot = 0;
                     _wayWant = -1;
                     _nextWay = 0f;
+                    _saidRoad = false;
                     _openGround = _wayOpen = _wayHadRoad = _wayNoRoad = false;
                     WorstMs = WorstSpawnMs = _slowest = FirstMs = TickSum = 0;
                     _ticks = Over03 = Over1 = 0;
@@ -341,6 +342,7 @@ namespace Disasters.Goo
             {
                 Prepare(typeof(GooSites));
                 Prepare(typeof(SiteRules));
+                Prepare(typeof(RoadCache));
                 RuntimeHelpers.RunClassConstructor(typeof(SiteRules).TypeHandle);
                 RuntimeHelpers.RunClassConstructor(typeof(CoverRules).TypeHandle);
                 RuntimeHelpers.RunClassConstructor(typeof(LandRules).TypeHandle);
@@ -863,7 +865,7 @@ namespace Disasters.Goo
         {
             ground = at;
             if (!Physics.Raycast(at + Vector3.up * 1.5f, Vector3.down, out var hit, 4f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
-                || hit.collider.gameObject.layer != LayerMask.NameToLayer("Road")) return false;
+                || !RoadCache.On(hit.point)) return false;
             ground = hit.point;
             return true;
         }
@@ -894,7 +896,7 @@ namespace Disasters.Goo
         }
 
         // The way the road runs by a place, in degrees: between the two road points nearest it.
-        private static bool Along(Vector3 at, out float bearing)
+        internal static bool Along(Vector3 at, out float bearing)
         {
             bearing = 0f;
             Roads.Clear();
@@ -1363,12 +1365,36 @@ namespace Disasters.Goo
             if (!Standing.Contains(camp)) Standing.Add(camp);
             Made++;
             Again(Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)));
+            if (!_saidRoad) SayRoad(camp.Point);
             var first = camp.Patches[0];
             float slope = Physics.Raycast(first.At + Vector3.up * 1.5f, Vector3.down, out var hit, 3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                 ? Vector3.Angle(hit.normal, Vector3.up) : -1f;
             Plugin.Write.LogInfo($"goo site {Kinds(camp.Kind)}{(camp.OnWay ? " on the way" : "")}{(camp.OnRoad ? " on the road" : " off the road")} at {camp.Point}: {camp.Patches.Count} patches, {(camp.Kind == SiteRules.Mops ? _made : camp.Workers)} workers" +
                                  (camp.Truck == null ? "" : $", engine at {camp.Truck.Post}, {Vector3.Distance(camp.Truck.Post, camp.Patches[0].At):F0} m from its first patch") +
                                  $"; {Nearest(camp.Point):F0} m from the nearest camera, first patch R {first.R:F1} at slope {slope:F0}");
+        }
+
+        private static bool _saidRoad;
+
+        // Where the road points lie against the ground, and on what (fix-6 F2.4).
+        private static void SayRoad(Vector3 at)
+        {
+            _saidRoad = true;
+            if (!RoadCache.Nearest(at, 200f, out var road))
+            {
+                Plugin.Write.LogInfo("goo roads at the first site: no road point within 200 m");
+                return;
+            }
+            string under = "nothing";
+            float high = 0f;
+            if (Physics.Raycast(road + Vector3.up * 3f, Vector3.down, out var hit, 12f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+            {
+                high = road.y - hit.point.y;
+                under = $"{hit.collider.name} layer {LayerMask.LayerToName(hit.collider.gameObject.layer)}";
+            }
+            float dx = road.x - at.x, dz = road.z - at.z;
+            Plugin.Write.LogInfo(FormattableString.Invariant(
+                $"goo roads at the first site: {RoadCache.Near(at, 60f)} points within 60 m, nearest {Mathf.Sqrt(dx * dx + dz * dz):F1} m, its height {high:+0.0;-0.0} m from the ground under it, under it: {under}"));
         }
 
         private static string Kinds(int kind) => kind == SiteRules.Mops ? "mops" : kind == SiteRules.Engine ? "engine" : "both";
@@ -2233,7 +2259,7 @@ namespace Disasters.Goo
                    FormattableString.Invariant($"; first tick {FirstMs:F2} ms, {Over03} of {_ticks} ticks over 0.3 ms, {Over1} over 1 ms; {CameInView} engines taken back; refused: ") +
                    string.Join(", ", RefusedSaid()) + "; over 0.3 ms by step: " + string.Join(", ", OverSaid()) +
                    "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; most rays in a tick {_raysMost}; way sites {WayMade}, refused: " + string.Join(", ", WaySaid()) +
-                   $"; way slots near {WayNear} far {WayFar}; {onRoad} on the road, {Standing.Count - onRoad} off it, {ready} standing by; " + GooCrew.Cost() +
+                   $"; way slots near {WayNear} far {WayFar}; road points near the players {(_walkers > 0 ? RoadCache.Near(At[0], 100f) : 0)}; {onRoad} on the road, {Standing.Count - onRoad} off it, {ready} standing by; " + GooCrew.Cost() +
                    FormattableString.Invariant($"; made {Appeared} things ({AppearedNear} at 20 to 70 m, {FrontOpen} in front and open), the nearest at ") +
                    FormattableString.Invariant($"{(Appeared == 0 ? -1f : LeastAppear):F0} m, {AppearRays} lines cast to hide them");
         }
@@ -2274,6 +2300,7 @@ namespace Disasters.Goo
             AgainList.Clear();
             Known.Clear();
             RoadCache.Clear();
+            _saidRoad = false;
             _placing = null;
             _search = null;
             _rules = null;

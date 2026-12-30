@@ -186,6 +186,27 @@ namespace Disasters.Goo
             return true;
         }
 
+        /// <summary>A road point (fix-6 F2).</summary>
+        internal struct RoadPoint
+        {
+            internal double X, Y, Z;
+        }
+
+        /// <summary>A road point kept within this, flat, and this much in height, stands for another.</summary>
+        internal const double RoadApart = 6, RoadHigh = 3;
+
+        internal static bool TooNear(double x, double y, double z, double px, double py, double pz) =>
+            (x - px) * (x - px) + (z - pz) * (z - pz) < RoadApart * RoadApart && Math.Abs(y - py) < RoadHigh;
+
+        /// <summary>Keeps the point unless a kept one stands for it: two lanes of a street come to about one line.</summary>
+        internal static bool Thin(List<RoadPoint> kept, double x, double y, double z)
+        {
+            for (int i = 0; i < kept.Count; i++)
+                if (TooNear(kept[i].X, kept[i].Y, kept[i].Z, x, y, z)) return false;
+            kept.Add(new RoadPoint { X = x, Y = y, Z = z });
+            return true;
+        }
+
         /// <summary>A site at a given point: the kind and workers its cell would have.</summary>
         internal static Site AtPoint(uint seed, double x, double z) =>
             Make(seed, (int)Math.Floor(x / Cell), (int)Math.Floor(z / Cell), x, z);

@@ -178,16 +178,14 @@ namespace Disasters.Goo
             ground = default;
             if (!Puddles.Ground(c) || !Down(c, out var hit) || hit.normal.y <= 0.98f) return 0;
             ground = hit.point;
-            int roads = road ? LayerMask.NameToLayer("Road") : -1;
-            if (road && hit.collider.gameObject.layer != roads) return 1;
+            if (road && !RoadCache.On(hit.point)) return 1;
             if (!allowed(ground)) return 2;
             var turn = Quaternion.Euler(0f, heading, 0f);
             Vector3 forward = turn * Vector3.forward, right = turn * Vector3.right;
             for (int i = 0; i < 4; i++)
             {
                 var corner = ground + (i < 2 ? forward * (i == 0 ? 4.2f : -4.2f) : right * (i == 2 ? 1.3f : -1.3f));
-                if (!Down(corner, out var there) || there.normal.y <= 0.98f || Mathf.Abs(there.point.y - ground.y) > 0.25f
-                    || road && there.collider.gameObject.layer != roads) return 3;
+                if (!Down(corner, out var there) || there.normal.y <= 0.98f || Mathf.Abs(there.point.y - ground.y) > 0.25f) return 3;
             }
             if (Physics.Raycast(ground + Vector3.up * 3.5f, Vector3.up, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) return 4;
             var half = new Vector3((float)TruckRules.TruckWide / 2f + crewRoom, 1.5f, (float)TruckRules.TruckLong / 2f);
