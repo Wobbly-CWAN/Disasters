@@ -217,7 +217,7 @@ namespace Disasters.Goo
                 }
                 bool nothingLeft = _next >= _plan.Blobs.Count || !_plan.Launches(_plan.Blobs[_next]);
                 bool done = Phase == GooPhase.Tail || !double.IsPositiveInfinity(_stoppedAt);
-                if (Puddles.Count > 0 || GooTouch.Busy) GooTouch.Step();
+                if (Puddles.Count > 0 || GooTouch.Busy || GooCover.Rules != null) GooTouch.Step();
                 if (Puddles.Count > 0) Puddles.Step();
                 if (Phase == GooPhase.CleanUp)
                 {

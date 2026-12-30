@@ -790,6 +790,44 @@ namespace Disasters.Goo
             return false;
         }
 
+        // For the self-test: how often and how long feet and wheels have asked.
+        internal static long UnderLooks, UnderTicks;
+
+        /// <summary>What goo of the cover lies on this point, at most <paramref name="off"/> over or under a piece's
+        /// plane: 0 none, 1 thin, 2 thick. Cheapest tests first: it is asked for every walker and wheel.</summary>
+        internal static int CoverUnder(Vector3 at, float off)
+        {
+            var rules = GooCover.Rules;
+            if (rules == null) return 0;
+            long began = Stopwatch.GetTimestamp();
+            int found = 0;
+            int x1 = Mathf.FloorToInt((at.x + Reaches) / 16f), z1 = Mathf.FloorToInt((at.z + Reaches) / 16f);
+            for (int tx = Mathf.FloorToInt((at.x - Reaches) / 16f); tx <= x1 && found < 2; tx++)
+                for (int tz = Mathf.FloorToInt((at.z - Reaches) / 16f); tz <= z1 && found < 2; tz++)
+                {
+                    var t = Find(tx, tz);
+                    if (t == null || !t.Cover || !t.Surveyed) continue;
+                    double level = Level(t);
+                    for (int i = 0; i < t.PieceCount; i++)
+                    {
+                        ref readonly var p = ref t.Pieces[i];
+                        if (p.Ny < 0.7f) continue;
+                        float dx = at.x - p.X, dz = at.z - p.Z;
+                        if (dx > p.R || dx < -p.R || dz > p.R || dz < -p.R || t.Left[p.Slot] == 0) continue;
+                        if (!LandRules.Has(t.Landed, LandRules.SiteOf(p))) continue;
+                        float dy = at.y - p.Y, plane = dx * p.Nx + dy * p.Ny + dz * p.Nz;
+                        if (plane > off || plane < -off) continue;
+                        double reach = 0.85 * p.R * BlobRules.Scale(p, level, t.Left);
+                        if (dx * dx + dy * dy + dz * dz - plane * plane > reach * reach || !BlobRules.Shown(p, rules, level)) continue;
+                        found = p.Deep ? 2 : 1;
+                        if (found == 2) break;
+                    }
+                }
+            UnderLooks++;
+            UnderTicks += Stopwatch.GetTimestamp() - began;
+            return found;
+        }
+
         /// <summary>The pieces within a radius of a place, 40 at most: for the self-test's log.</summary>
         internal static string PiecesNear(Vector3 middle, float radius)
         {

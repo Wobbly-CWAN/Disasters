@@ -770,6 +770,16 @@ namespace DisastersTests
                   first && !again && none.Due(100) == 0 && none.Slick(0) == 0 && string.Join(" ", due) == "8 16 24 32", string.Join(" ", due));
             check("N23 slick: 1, a half at 5 s, 0 at 6 s", car.Slick(0) == 1 && car.Slick(4) == 1 && car.Slick(5) == 0.5 && car.Slick(6) == 0, "");
 
+            check("N23 thin goo: 4 m/s holds, 5.5 slips, and not again within 12 s",
+                  !PuddleRules.Slips(4, 99, false, false, GooPlan.ThinSlipSpeed, GooPlan.ThinSlipGap)
+                  && PuddleRules.Slips(5.5, 99, false, false, GooPlan.ThinSlipSpeed, GooPlan.ThinSlipGap)
+                  && !PuddleRules.Slips(5.5, 11.9, false, false, GooPlan.ThinSlipSpeed, GooPlan.ThinSlipGap), "");
+            var thin = new CarDose();
+            thin.Dose(0, 0, GooPlan.ThinSlick);
+            double slid = thin.Slick(0);
+            thin.Dose(21, 0, 1);
+            check("N23 a thin dose slides 0.35, a thick one after the gap 1", slid == 0.35 && thin.Slick(21) == 1, $"{slid} {thin.Slick(21)}");
+
             var budget = new CarBudget();
             int took = 0;
             while (budget.Take()) took++;

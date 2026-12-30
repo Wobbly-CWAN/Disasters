@@ -52,6 +52,9 @@ namespace Disasters.Goo
         internal static double PuddleCap = 256, LooksCap = 16, HighMost = 2.2, OffPlane = 1.2, SlipSpeed = 3, SlipGap = 5, SlipPush = 7,
             SlipUp = 1.5, TintGap = 1, CarGreen = 90, CarSlick = 6, CarGap = 20, CarStep = 8, CarTrail = 40, CarSplats = 16,
             CarWeight = 0.25, CarCap = 8, SlickCarry = 0.8, SlickWobble = 1.4, SlickHz = 0.9, SlickLeast = 3, DryTakes = 450;
+        /// <summary>Thin goo, the cover's outside its thick patches: it trips a sprinter only, pulls a walker lightly and
+        /// makes a car slide a third as much.</summary>
+        internal static double ThinSlipSpeed = 5, ThinSlipGap = 12, ThinSlipPush = 4, ThinSlipUp = 1, ThinSlick = 0.35, ThinDrag = 0.5;
         /// <summary>The clean-up's numbers (plan-goo-23 2.1 and 2.3).</summary>
         internal static double MopTakes = 1.5, WashTakes = 0.75, WetFor = 0.3, CreditReach = 14, PopupGap = 2.5, CarCredit = 4,
             MopsEach = 2, MopCap = 14, MopFar = 60, MopAgain = 30, MopNeed = 40;

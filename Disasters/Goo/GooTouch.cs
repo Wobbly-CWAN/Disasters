@@ -13,6 +13,8 @@ namespace Disasters.Goo
         private sealed class Feet
         {
             internal double Tinted = double.NegativeInfinity, Slipped = double.NegativeInfinity, Stepped = double.NegativeInfinity;
+            /// <summary>The goo under them when last asked: 0 none, 1 thin, 2 thick.</summary>
+            internal int In;
         }
 
         private sealed class Ride
@@ -26,6 +28,8 @@ namespace Disasters.Goo
             internal Vector3 Flat;
             internal bool HasFlat;
             internal uint Driver;
+            /// <summary>The thickest goo under its wheels when last asked.</summary>
+            internal int In;
             internal readonly List<(Renderer Renderer, MaterialPropertyBlock Kept)> Painted = new List<(Renderer, MaterialPropertyBlock)>();
         }
 
@@ -35,6 +39,9 @@ namespace Disasters.Goo
         private static readonly List<Ride> Rides = new List<Ride>();
         private static bool _broken;
         private static uint _laid;
+        // Goo is looked for every this many physics steps, each walker and ride in its own.
+        private const int Every = 5;
+        private static int _steps;
 
         internal static CarBudget Budget = new CarBudget();
         // For the self-test.
@@ -54,6 +61,7 @@ namespace Disasters.Goo
         internal static void Step()
         {
             if (_broken) return;
+            _steps = (_steps + 1) % (Every * 1000);
             try
             {
                 // Read once: the toolkit builds the list anew each time.
@@ -69,20 +77,33 @@ namespace Disasters.Goo
             }
         }
 
+        // A puddle at one point, else the cover at another.
+        private static int Under(Vector3 puddleAt, Vector3 coverAt, float off, bool notFromCars)
+        {
+            var p = Puddles.At(puddleAt, notFromCars);
+            return p != null ? p.Weight >= 0.5 ? 2 : 1 : GooPool.CoverUnder(coverAt, off);
+        }
+
         private static void Walk(IReadOnlyList<ModPlayer> players)
         {
-            if (Puddles.Count == 0) return;
+            if (Puddles.Count == 0 && GooCover.Rules == null) return;
             double now = Time.time;
+            int turn = 0;
             foreach (var player in players)
             {
+                turn++;
                 if (player.IsDead == true || player.InCutscene == true) continue;
                 var controller = ModInterop.As<PlayerController>(player.GameController);
                 var character = controller != null ? controller.GetPlayerCharacter() : null;
                 var hip = character ? character.GetHipRigidbody() : null;
                 if (!hip) continue;
                 var at = hip.position;
-                if (!Puddles.Under(at, false)) continue;
                 if (!Walkers.TryGetValue(player.NetworkId, out var feet)) Walkers[player.NetworkId] = feet = new Feet();
+                bool asked = (_steps + turn) % Every == 0;
+                // The puddles with the hip, the cover with the feet.
+                if (asked) feet.In = Under(at, at + Vector3.down * 0.8f, 0.9f, false);
+                if (feet.In == 0) continue;
+                bool thick = feet.In == 2;
                 if (now - feet.Tinted >= GooPlan.TintGap)
                 {
                     feet.Tinted = now;
@@ -96,8 +117,14 @@ namespace Disasters.Goo
                     feet.Stepped = now;
                     GooSounds.Step(at + Vector3.down * 0.8f);
                 }
-                if (!ragdoll || !PuddleRules.Slips(flat.magnitude, now - feet.Slipped, player.IsSeated == true, ragdoll.IsKnockedout())) continue;
-                if (!GooHits.Throw(character, flat.normalized * (float)GooPlan.SlipPush + Vector3.up * (float)GooPlan.SlipUp)) continue;
+                if (!thick && asked && player.IsSeated != true && ragdoll && !ragdoll.IsKnockedout() && flat.magnitude > 2f)
+                    hip.AddForce(-flat * (float)GooPlan.ThinDrag, ForceMode.Acceleration);
+                if (!ragdoll || !PuddleRules.Slips(flat.magnitude, now - feet.Slipped, player.IsSeated == true, ragdoll.IsKnockedout(),
+                                                   thick ? GooPlan.SlipSpeed : GooPlan.ThinSlipSpeed, thick ? GooPlan.SlipGap : GooPlan.ThinSlipGap))
+                    continue;
+                var thrown = flat.normalized * (float)(thick ? GooPlan.SlipPush : GooPlan.ThinSlipPush)
+                             + Vector3.up * (float)(thick ? GooPlan.SlipUp : GooPlan.ThinSlipUp);
+                if (!GooHits.Throw(character, thrown)) continue;
                 feet.Slipped = now;
                 Slipped++;
                 GooSounds.Slip(at);
@@ -118,7 +145,7 @@ namespace Disasters.Goo
                     if (Rides[i].Vehicle == vehicle) ride = Rides[i];
                 if (ride == null)
                 {
-                    if (Puddles.Count == 0 || Rides.Count >= GooPlan.CarCap) continue;
+                    if (Puddles.Count == 0 && GooCover.Rules == null || Rides.Count >= GooPlan.CarCap) continue;
                     ride = Look(vehicle);
                     if (ride == null) continue;
                     Rides.Add(ride);
@@ -127,7 +154,7 @@ namespace Disasters.Goo
                 ride.LastDriven = now;
                 ride.Driver = player.NetworkId;
                 if (!Doses.TryGetValue(ride.Driver, out ride.Dose)) Doses[ride.Driver] = ride.Dose = new CarDose();
-                Run(ride, now);
+                Run(ride, now, (_steps + Rides.IndexOf(ride)) % Every == 0);
             }
             for (int i = Rides.Count - 1; i >= 0; i--)
             {
@@ -138,7 +165,7 @@ namespace Disasters.Goo
                     Rides.RemoveAt(i);
                     continue;
                 }
-                if (!ride.Driven) ride.HasFlat = false;
+                if (!ride.Driven) { ride.HasFlat = false; ride.In = 0; }
                 if (ride.Painted.Count > 0 && now >= ride.Dose.GreenUntil) Unpaint(ride);
                 if (!ride.Driven && now - ride.LastDriven > 100) { Unpaint(ride); Rides.RemoveAt(i); }
             }
@@ -165,22 +192,24 @@ namespace Disasters.Goo
             return new Ride { Vehicle = vehicle, Body = body, Road = road, Wheels = vehicle.GetComponentsInChildren<WheelCollider>(true) };
         }
 
-        private static void Run(Ride ride, double now)
+        private static void Run(Ride ride, double now, bool asked)
         {
             var body = ride.Body;
             var up = ride.Vehicle.transform.up;
             int grounded = 0;
-            bool inGoo = false;
+            int under = 0;
             foreach (var wheel in ride.Wheels)
             {
                 if (!wheel) continue;
                 if (wheel.isGrounded) grounded++;
+                if (!asked) continue;
                 var low = wheel.transform.position - up * wheel.radius;
-                inGoo |= Puddles.Under(low, true);
+                under = Math.Max(under, Under(low, low, 0.6f, true));
             }
+            if (asked) ride.In = under;
             var flat = new Vector3(body.velocity.x, 0f, body.velocity.z);
             if (ride.Road && grounded >= 2) ride.Travelled += flat.magnitude * Time.fixedDeltaTime;
-            if (inGoo && ride.Dose.Dose(now, ride.Travelled))
+            if (ride.In > 0 && ride.Dose.Dose(now, ride.Travelled, ride.In == 2 ? 1 : GooPlan.ThinSlick))
             {
                 Paint(ride);
                 Greened++;
