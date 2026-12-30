@@ -210,6 +210,9 @@ namespace DisastersSelfTest
                 yield return Goo16Wiped();
                 Goo16Time("C23");
                 yield return Goo16Taken();
+                Goo16Time("C24");
+                yield return Goo16Sprayed("its site's goo wiped", true);
+                yield return Goo16Sprayed("goo left at its site", false);
                 Goo16Time("C10 and C9");
                 int askew = lines.Count(l => l.Contains("degrees askew")), tilted = lines.Count(l => l.Contains("parked and now"));
                 Check("goo16crews C10 engines stand level", _goo16Parked > 0 && _goo16Askew == 0 && askew == 0 && tilted == 0,

@@ -84,6 +84,42 @@ namespace DisastersSelfTest
                   $"{(engine ? Vector3.Distance(engine.position, from) : -1f):F0} m from where it stood");
         }
 
+        // C24: a site engine's other hose held and sprayed for 30 s with the back to the engine.
+        private IEnumerator Goo16Sprayed(string what, bool wiped)
+        {
+            string name = $"goo16b C24 an engine being sprayed from stays, {what}";
+            var here = Character().GetPlayerPosition();
+            var truck = GooTrucks.Trucks.Where(t => t.Object && t.Site != null && t.Object.GetComponentsInChildren<FireTruckHose>().Any(h => h != t.Site.Hose))
+                .OrderBy(t => (t.Object.transform.position - here).sqrMagnitude).FirstOrDefault();
+            if (truck == null) { Check(name, false, "no site engine with a free hose"); yield break; }
+            var camp = truck.Site;
+            var engine = truck.Object.transform;
+            var hose = truck.Object.GetComponentsInChildren<FireTruckHose>().First(h => h != camp.Hose);
+            var out_ = Vector3.ProjectOnPlane(hose.transform.position - engine.position, Vector3.up).normalized;
+            yield return Teleport(hose.transform.position + out_ * 1.5f);
+            Character().GetRagdollController().Wakeup(true);
+            GooPlace(GooHit(hose.transform.position + out_ * 1.5f) + Vector3.up * 0.5f, GooHeading(out_));
+            yield return Wait(2f);
+            var hand = Character().GetPlayerBody().GetLeftHand();
+            hand.ForceGrab(hose.gameObject, null, true);
+            var keys = KeysOf(0);
+            keys.OneHand = keys.Grab = true;
+            yield return Wait(1.5f);
+            bool held = hose && hose.IsPlayersGrabbing();
+            if (wiped)
+                foreach (var p in camp.Patches.ToArray()) GooPool.CoverWipe(p.At, p.R, 255);
+            float began = Time.time;
+            while (Time.time - began < 30f && engine && hose)
+            {
+                keys.Heading = GooHeading(out_);
+                yield return Wait(0.5f);
+            }
+            bool stands = engine && hose && GooTrucks.Trucks.Contains(truck);
+            keys.OneHand = keys.Grab = false;
+            hand.ForceUngrab();
+            Check(name, held && stands, $"held {held}; engine and hose there after 30 s {stands}, theirs {truck.Theirs}, site standing {GooSites.Standing.Contains(camp)}");
+        }
+
         // C13: from three places, every second for two minutes.
         private IEnumerator Goo16Idle()
         {

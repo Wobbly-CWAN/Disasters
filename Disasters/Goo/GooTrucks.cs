@@ -849,6 +849,21 @@ namespace Disasters.Goo
             truck.Site = null;
         }
 
+        /// <summary>Water of a player's lands on the goo: the engine whose hose it is has been used, whatever its hose
+        /// says of who holds it.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Sprayed(GameObject water)
+        {
+            var hose = water ? water.GetComponentInParent<FireTruckHose>() : null;
+            if (!hose) return;
+            for (int i = 0; i < Trucks.Count; i++)
+                if (Trucks[i].Object && hose.transform.IsChildOf(Trucks[i].Object.transform))
+                {
+                    Claim(Trucks[i]);
+                    return;
+                }
+        }
+
         /// <summary>"Stop all": nobody's any more, so they go as the others do.</summary>
         internal static void Release()
         {

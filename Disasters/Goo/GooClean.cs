@@ -298,6 +298,8 @@ namespace Disasters.Goo
                 if (!p.Hit || Time.time - p.Hit.WetAt >= GooPlan.WetFor) continue;
                 // A crew's own stream cleans no puddle: a bystander would get the credit and the bar would go faster.
                 if (GooSites.Ours(p.Hit.From)) continue;
+                try { GooTrucks.Sprayed(p.Hit.From); }
+                catch (Exception) { }
                 uint player = Sprayer(p);
                 if (Puddles.Clean(p, CleanRules.Take(CleanKind.Water, seconds, p.Weight), player) && player != CleanRules.NoPlayer) Gone.Add(player);
             }
