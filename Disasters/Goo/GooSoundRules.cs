@@ -107,7 +107,7 @@ namespace Disasters.Goo
         /// <summary>The sources on the goo masses: at most so many round one player, and in all with several.</summary>
         internal const int MostMassesEach = 4, MostMasses = 6;
 
-        internal static float MassLevel = RumbleLevel, MassMost = BubbleLevel, MassStep = 0.012f, MassNear = 4f, MassFar = 45f,
+        internal static float MassLevel = 0.2f, MassMost = 0.3f, MassStep = 0.015f, MassNear = 6f, MassFar = 45f,
             MassGone = 50f, MassApart = 12f, MassFade = 0.5f, MassLook = 1f;
 
         /// <summary>A mass's level by the pieces of goo at it, before distance and fade.</summary>

@@ -68,9 +68,9 @@ namespace DisastersTests
             check("N50 goo sound: a source stays while there is goo and a player within 50 m", GooSoundRules.MassStays(true, 50)
                 && !GooSoundRules.MassStays(true, 50.1) && !GooSoundRules.MassStays(false, 1), "");
             var volumes = Enumerable.Range(0, 9).Select(GooSoundRules.MassVolume).ToList();
-            check("N51 goo sound: more goo is a little louder, capped, from the rumble's level and under the splats",
-                Math.Abs(volumes[0] - GooSoundRules.RumbleLevel) < 1e-6 && volumes.Zip(volumes.Skip(1), (a, b) => b >= a).All(x => x)
-                && Math.Abs(volumes[8] - 0.18) < 1e-6 && volumes[8] < GooSoundRules.Splat(GooSize.Small).Level,
+            check("N51 goo sound: more goo is a little louder, capped, from 0.20 to 0.30 and under the splats",
+                Math.Abs(volumes[0] - 0.2) < 1e-6 && volumes.Zip(volumes.Skip(1), (a, b) => b >= a).All(x => x)
+                && Math.Abs(volumes[8] - 0.3) < 1e-6 && volumes[8] < GooSoundRules.Splat(GooSize.Small).Level,
                 string.Join(" ", volumes.Select(v => v.ToString("F3"))));
         }
 
