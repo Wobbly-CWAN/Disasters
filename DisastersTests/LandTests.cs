@@ -352,9 +352,9 @@ namespace DisastersTests
 
         private static void Flat()
         {
-            var sizes = new[] { LandRules.BallSize(9, 5), LandRules.BallSize(9, 100), LandRules.BallSize(9, 1), LandRules.BallSize(0.3, 1) };
+            var sizes = new[] { LandRules.BallSize(3, 4), LandRules.BallSize(3, 20), LandRules.BallSize(3, 1), LandRules.BallSize(0.3, 1) };
             _check("L15b a ball is held to 2.2 m and to its share of the view from near",
-                   Math.Abs(sizes[0] - 0.8) < 1e-9 && sizes[1] == 2.2 && sizes[2] == 0.5 && sizes[3] == 0.3, string.Join(" ", sizes));
+                   Math.Abs(sizes[0] - 1.2) < 1e-9 && sizes[1] == 2.2 && sizes[2] == 0.7 && sizes[3] == 0.3, string.Join(" ", sizes));
             bool rising = true;
             for (int i = 1; i <= 100; i++) rising &= LandRules.Squash(i / 100.0) >= LandRules.Squash((i - 1) / 100.0);
             _check("L15c it goes flat from 0.6 of its way to the end",
@@ -420,8 +420,11 @@ namespace DisastersTests
                 last = size;
             }
             _check("L15 a ball starts small where the thing hit and ends whole on its piece, never shrinking",
-                   e0 == 0 && e1 == 1 && hop0 == 0 && hop1 == 0 && Math.Abs(LandRules.PopSize(0) - 0.35) < 1e-9 && LandRules.PopSize(1) == 1
+                   e0 == 0 && e1 == 1 && hop0 == 0 && hop1 == 0 && Math.Abs(LandRules.PopSize(0) - 0.6) < 1e-9 && Math.Abs(LandRules.PopSize(1) - 1) < 1e-9
                    && falls == 0, $"{e0} to {e1}, size falls {falls} times");
+            _check("L15d a ball hops 0.35 of its way, 0.6 to 1.4 m",
+                   LandRules.Hop(1) == 0.6 && Math.Abs(LandRules.Hop(3) - 1.05) < 1e-9 && LandRules.Hop(10) == 1.4 && LandRules.BallsLeast == 5,
+                   $"{LandRules.Hop(1):F2}, {LandRules.Hop(3):F2}, {LandRules.Hop(10):F2}");
         }
 
         private static void Masked()

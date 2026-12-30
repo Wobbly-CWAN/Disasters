@@ -1,5 +1,5 @@
 // Part "goo15land": everything thrown lands as goo (scratch/disasters/nuclear/goocover/plan-land2.md 6), three Normal
-// leaks of one seed, about 10 minutes. Pictures goo15land-1-plant-{03,08,burst,20}, -2-close-{gob,hit,out,mesh},
+// leaks of one seed, about 10 minutes. Pictures goo15land-1-plant-{03,08,burst,20}, -2-close-{gob,hit,spread,out,mesh},
 // -3-city-{12,30,60,end}, -3-street-{1,2,3}, -3-car, -4-out300-{12,30,60,end}, -5-shore. Per leak one "DATA goo15land
 // <leak>" line with the landings and checks 1 to 9. Landings on walls are not in it.
 #if !NET6_0_OR_GREATER
@@ -161,14 +161,21 @@ namespace DisastersSelfTest
             int pops = GooErupt.Pops;
             Info($"DATA goo15land close-up of {at}, lands at blow + {arrive:F1} s, pinned at {GooCover.Since:F1}");
             yield return Until(() => GooCover.Since >= arrive - 0.4, 12f);
+            Info($"DATA goo15land close-up gob at landing + {GooCover.Since - arrive:F2} s");
             yield return Shot("goo15land-2-close-gob");
             yield return Until(() => GooCover.Since >= arrive + 0.05, 10f);
+            Info($"DATA goo15land close-up hit at landing + {GooCover.Since - arrive:F2} s");
             yield return Shot("goo15land-2-close-hit");
+            yield return Until(() => GooCover.Since >= arrive + 0.25, 10f);
+            Info($"DATA goo15land close-up spread at landing + {GooCover.Since - arrive:F2} s");
+            yield return Shot("goo15land-2-close-spread");
             yield return Until(() => GooCover.Since >= arrive + 0.2, 10f);
+            Info($"DATA goo15land close-up out at landing + {GooCover.Since - arrive:F2} s");
             yield return Shot("goo15land-2-close-out");
             yield return Until(() => GooCover.Since >= arrive + 1.2, 10f);
+            Info($"DATA goo15land close-up mesh at landing + {GooCover.Since - arrive:F2} s");
             yield return Shot("goo15land-2-close-mesh");
-            Info($"DATA goo15land close-up: {GooErupt.Pops - pops} balls made meanwhile, {GooErupt.PopsUnseen} gone unseen in all");
+            Info($"DATA goo15land close-up: {GooErupt.Pops - pops} balls made meanwhile (fewest a landing {GooErupt.PopFewest}, widest {GooErupt.BallMetres:F2} m, {GooErupt.BallWidest:F1} degrees), {GooErupt.PopsUnseen} gone unseen in all");
         }
 
         // The city at eye level as the first things come down.

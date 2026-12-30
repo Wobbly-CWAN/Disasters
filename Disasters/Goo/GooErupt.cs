@@ -14,7 +14,7 @@ namespace Disasters.Goo
     {
         private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3, Core = 4, Comet = 5, Sent = 6, Popped = 7, Kinds = 8;
         // A landing near a camera: how long its balls go out, how near its puff is made and how many get one a frame.
-        private const float PopTime = 0.25f, PuffNear = 80f, PuffLife = 0.6f;
+        private const float PopTime = 0.45f, PuffNear = 80f, PuffLife = 0.6f;
         private const int PuffBits = 4, PuffsAFrame = 6, BallsMost = 6;
         private static readonly Vector4[] Balls = new Vector4[BallsMost];
         private static int _puffFrame, _puffs;
@@ -125,6 +125,9 @@ namespace Disasters.Goo
         private static readonly Color BallLight = Color.Lerp(GobGreen, Color.white, 0.45f);
         private static Vector3 _up = Vector3.up, _right = Vector3.right;
         internal static float BallWidest;
+        /// <summary>The widest ball in metres, the landings that threw balls, and the fewest of one.</summary>
+        internal static float BallMetres;
+        internal static int PopCalls, PopFewest;
         private static Texture2D _picture;
         private static Material _gobLook;
         private static bool _broken, _joltBroken;
@@ -174,7 +177,8 @@ namespace Disasters.Goo
             Reached = OnSite = InGoo = OnFar = OnSlick = OnWall = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
             NoneBare = NoneFar = NoneWater = NoneHigh = NoTile = FarSoon = 0;
             Landers = LandersDown = Unseen = LandersMost = LandersNear = 0;
-            BallWidest = 0f;
+            BallWidest = BallMetres = 0f;
+            PopCalls = PopFewest = 0;
             Pops = PopsUnseen = PopsMost = OnCar = _puffFrame = _puffs = _carFrame = _cars = _wallFrame = _walls = 0;
             _lookFirst = _lookCount = _gooSeen = 0;
             _now = 0;
@@ -317,7 +321,7 @@ namespace Disasters.Goo
                 case 2:
                     if (_gobLook != null)
                         _gobs = new Puffs(_holder, "goo gobs", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard },
-                                          Caps[Gob] + 2 * Caps[Popped]);
+                                          Caps[Gob] + 3 * Caps[Popped]);
                     // A landing's balls flattened on the ground.
                     if (_gobLook != null)
                         _pats = new Puffs(_holder, "goo pats", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.HorizontalBillboard },
@@ -948,7 +952,22 @@ namespace Disasters.Goo
                     Site = bit.Site,
                 });
             }
-            Pops += n;
+            // A site of few pieces: more balls round where it hit, so that it reads as a burst.
+            int balls = n;
+            for (int k = 0; balls < LandRules.BallsLeast && Live[Popped] < Caps[Popped] && _count < Bits.Length; k++, balls++)
+            {
+                float a = (72f * k + bit.Turn) * Mathf.Deg2Rad, size = 1.2f * Balls[0].w;
+                // Lifted as the pieces' balls are, so that its mark lies on the ground.
+                var to = bit.To + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * (0.6f * Balls[0].w) + Vector3.up * (0.15f * size);
+                Keep(new Bit
+                {
+                    At = bit.To, Speed = bit.To, To = to, Kind = Popped, Size = size, Life = BitLife, Fate = Fate.Claim,
+                    Lands = (float)_now + PopTime, Tx = bit.Tx, Tz = bit.Tz, Site = bit.Site,
+                });
+            }
+            Pops += balls;
+            PopCalls++;
+            PopFewest = PopCalls == 1 ? balls : Math.Min(PopFewest, balls);
             PopsMost = Math.Max(PopsMost, Live[Popped]);
             return true;
         }
@@ -960,7 +979,8 @@ namespace Disasters.Goo
         {
             float u = Out(ball);
             LandRules.Pop(u, out var e, out var hop);
-            ball.At = Vector3.Lerp(ball.Speed, ball.To, (float)e) + Vector3.up * (0.15f * ball.Size * (float)hop);
+            float fx = ball.To.x - ball.Speed.x, fz = ball.To.z - ball.Speed.z;
+            ball.At = Vector3.Lerp(ball.Speed, ball.To, (float)e) + Vector3.up * (float)(LandRules.Hop(Mathf.Sqrt(fx * fx + fz * fz)) * hop);
             if (u < 1f) return false;
             ball.Sat += dt;
             if (!SatEnough(ref ball)) return false;
@@ -1006,7 +1026,7 @@ namespace Disasters.Goo
             $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, farSoon {FarSoon}, slick {OnSlick}, wall {OnWall}; sprayed {Sprayed} " +
             $"({(Reached + Sprayed > 0 ? 100.0 * Sprayed / (Reached + Sprayed) : 0):F1} %: bare {NoneBare}, far {NoneFar}, water {NoneWater}, " +
             $"high {NoneHigh}, unsurveyed {NoTile}), landers {Landers} made, {LandersDown} down, {LandersFlying} flying, {LandersMost} most, " +
-            $"{Unseen} near sites with none; balls {Pops} made, {PopsMost} most, {PopsUnseen} gone unseen, widest {BallWidest:F1} degrees; on cars {OnCar}; aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
+            $"{Unseen} near sites with none; balls {Pops} made, {PopsMost} most, {PopsUnseen} gone unseen, widest {BallWidest:F1} degrees ({BallMetres:F2} m), {PopCalls} landings threw, fewest {PopFewest} a landing; on cars {OnCar}; aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
             $"blobs {GooEvent.Landed} landed, {GooEvent.Marked} left goo; sites landed {GooPool.LandedSites}, redraws {GooPool.LandRedraws}, " +
             $"worst wait to a redraw near a camera {GooPool.LandWaitWorst:F2} s (most due a frame {GooPool.NearDueMost}, {GooPool.NearLateFrames} frames out of time); eruption {MsMean:F2} ms mean, {MsWorst:F2} worst; " +
             $"cover emit {(GooCover.Emits > 0 ? GooCover.MsSum / GooCover.Emits : 0):F2} ms mean over {GooCover.Emits}";
@@ -1110,19 +1130,22 @@ namespace Disasters.Goo
             }
             if (bit.Kind == Popped)
             {
-                // Never faded near: it is what a near landing shows. But held small in the view, with a dark edge and a
-                // light on it, and it sinks into a flat pat as wide as its piece: what the cover then draws.
+                // Never faded near: it is what a near landing shows. A bright ball of goo with a dim edge and a light on it,
+                // held small in the view; where it touches, it leaves its mark.
                 LandRules.Pop(Out(bit), out var e, out _);
                 double s = LandRules.Squash(e);
                 float away = Near(bit.At);
-                float wide = (float)LandRules.BallSize(bit.Size * LandRules.PopSize(e), away) * left * (float)(1 - 0.75 * s);
+                float wide = (float)LandRules.BallSize(bit.Size * LandRules.PopSize(e), away) * left * (float)(1 - 0.35 * s);
+                Color goo = GooView.WetGlow;
                 if (s > 0)
-                    _pats?.Add(new Vector3(bit.To.x, bit.To.y - 0.15f * bit.Size + 0.06f, bit.To.z), bit.Size * (0.4 + 0.6 * s), left * s,
-                               GobGreen, bit.Turn);
-                var ball = bit.At + Vector3.down * (float)(0.5 * wide * s);
-                _edges?.Add(ball, wide * 1.18f, left, RopeEdge, 0);
-                _gobs?.Add(ball, wide, left, GobGreen, 0);
-                _gobs?.Add(ball + (_up * 0.22f - _right * 0.18f) * wide, wide * 0.30f, 0.55f * left, BallLight, 0);
+                    _pats?.Add(new Vector3(bit.To.x, bit.To.y - 0.15f * bit.Size + 0.06f, bit.To.z), wide * 1.3, 0.8 * left * s,
+                               goo, bit.Turn);
+                var ball = bit.At + Vector3.down * (float)(0.3 * wide * s);
+                // All in one system, drawn in the order added.
+                _gobs?.Add(ball, wide * 1.12f, left, Color.Lerp(RopeEdge, goo, 0.35f), 0);
+                _gobs?.Add(ball, wide, left, goo, 0);
+                _gobs?.Add(ball + (_up * 0.22f - _right * 0.18f) * wide, wide * 0.30f, 0.4f * left, BallLight, 0);
+                BallMetres = Mathf.Max(BallMetres, wide);
                 if (away > 0.1f) BallWidest = Mathf.Max(BallWidest, 2f * Mathf.Atan(wide * 0.5f / away) * Mathf.Rad2Deg);
                 return;
             }

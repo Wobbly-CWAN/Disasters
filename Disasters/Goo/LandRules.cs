@@ -271,11 +271,17 @@ namespace Disasters.Goo
         }
 
         /// <summary>A ball's size against its end size.</summary>
-        internal static double PopSize(double e) => 0.35 + 0.65 * e;
+        internal static double PopSize(double e) => 0.6 + 0.4 * e;
 
-        /// <summary>A ball is at most this wide, and seen from near at most this share of its distance (about 9 degrees),
+        /// <summary>How high a ball hops, in metres, for its way of <paramref name="flat"/> metres over the ground.</summary>
+        internal static double Hop(double flat) => Math.Min(1.4, Math.Max(0.6, 0.35 * flat));
+
+        /// <summary>A landing throws at least so many balls.</summary>
+        internal const int BallsLeast = 5;
+
+        /// <summary>A ball is at most this wide, and seen from near at most this share of its distance (about 17 degrees),
         /// but never under the least.</summary>
-        internal const double BallMost = 2.2, BallLeast = 0.5, BallShare = 0.16;
+        internal const double BallMost = 2.2, BallLeast = 0.7, BallShare = 0.30;
 
         internal static double BallSize(double wide, double away) =>
             Math.Min(Math.Min(wide, BallMost), Math.Max(BallLeast, BallShare * away));
