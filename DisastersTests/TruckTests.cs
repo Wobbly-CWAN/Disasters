@@ -18,6 +18,7 @@ namespace DisastersTests
             Sites(check);
             Lean(check);
             CrewAhead(check);
+            Theirs(check);
             Appear(check);
             check("N-next what a crew does after a look round, and three on a big patch",
                   SiteRules.Next(true, 0, 0, 0) == 0 && SiteRules.Next(true, 3, 3, 1) == 0 && SiteRules.Next(false, 1, 0, 0) == 1
@@ -46,6 +47,17 @@ namespace DisastersTests
         }
 
         // The crew ahead of a walker (fix-leftovers3 1).
+        // Which engines of ours may be taken away.
+        private static void Theirs(Action<string, bool, string> check)
+        {
+            double alone = TruckRules.TheirsAlone;
+            check("N119 an engine in use never goes; a player's only after a minute alone",
+                  !TruckRules.MayRemoveEngine(true, false, 0) && !TruckRules.MayRemoveEngine(true, true, 1000)
+                  && TruckRules.MayRemoveEngine(false, false, 0) && !TruckRules.MayRemoveEngine(false, true, 0)
+                  && !TruckRules.MayRemoveEngine(false, true, alone - 0.1) && TruckRules.MayRemoveEngine(false, true, alone)
+                  && TruckRules.TheirsFar == 150 && alone == 60, "");
+        }
+
         private static void CrewAhead(Action<string, bool, string> check)
         {
             bool falls = true;

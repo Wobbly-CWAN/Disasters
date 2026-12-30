@@ -1115,7 +1115,7 @@ namespace Disasters.Goo
             _search = null;
             camp.Gone = true;
             Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).RetryAt = now + wait;
-            Remove(camp);
+            Remove(camp, "its site was not made");
             Plugin.Write.LogInfo($"goo site at {camp.Point}: not made, {why}");
         }
 
@@ -1387,7 +1387,7 @@ namespace Disasters.Goo
             var camp = truck.Site;
             if (camp.Gone)
             {
-                GooTrucks.Remove(truck);
+                GooTrucks.Remove(truck, "its site is gone");
                 return;
             }
             // The frames between the order and the engine: the player has moved on.
@@ -1396,7 +1396,7 @@ namespace Disasters.Goo
                 CameInView++;
                 Plugin.Write.LogInfo($"goo site at {camp.Point}: its engine came in view, taken back");
                 camp.Withdrawn = true;
-                try { GooTrucks.Remove(truck); }
+                try { GooTrucks.Remove(truck, "it came in view"); }
                 catch (Exception e)
                 {
                     MadeInView++;
@@ -1421,7 +1421,7 @@ namespace Disasters.Goo
             if (truck != null && !truck.Object || Nearest(camp.Point) > SiteRules.HideFar || !Puddles.Ground(here) || !Puddles.Ground(camp.Patches[0].At))
             {
                 Plugin.Write.LogInfo($"goo site at {camp.Point} left: far from everyone");
-                Remove(camp);
+                Remove(camp, "its site is far from everyone, or its ground is not loaded");
                 OneGone(now);
                 return;
             }
@@ -1431,13 +1431,14 @@ namespace Disasters.Goo
                 // Only a used engine is driven away.
                 if (dx * dx + dz * dz > 225f)
                 {
-                    if (GooTrucks.Used(truck) || !MayVanish(here)) Detach(camp);
+                    if (GooTrucks.Used(truck)) GooTrucks.Claim(truck);
+                    else if (!MayVanish(here)) Detach(camp);
                     else if (!GooTrucks.PutBack(truck))
                     {
                         // It will not stand there: the crew goes on with mops, the engine goes unseen.
                         Plugin.Write.LogInfo($"goo site at {camp.Point}: its engine left its spot twice, taken away");
                         WithoutEngine(camp);
-                        GooTrucks.Remove(truck);
+                        GooTrucks.Remove(truck, "it left its spot twice");
                     }
                 }
             }
@@ -1451,7 +1452,7 @@ namespace Disasters.Goo
                 if (far && (camp.Truck == null || !GooTrucks.Used(camp.Truck)) && MayVanish(camp.Point))
                 {
                     Plugin.Write.LogInfo($"goo site at {camp.Point} left: {players:F0} m off{(behind ? " and behind" : "")}, unseen");
-                    Remove(camp);
+                    Remove(camp, "its site is off and unseen");
                     OneGone(now);
                     return;
                 }
@@ -1465,7 +1466,7 @@ namespace Disasters.Goo
                 {
                     Plugin.Write.LogInfo($"goo site at {camp.Point} left: nobody reaches its goo ({GooCrew.Debug(camp)})");
                     Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).RetryAt = now + 300f;
-                    Remove(camp);
+                    Remove(camp, "nobody reaches its site's goo");
                     OneGone(now);
                     return;
                 }
@@ -1475,7 +1476,7 @@ namespace Disasters.Goo
             if (PlayerNear(camp.Point, 20f) || camp.Truck != null && GooTrucks.Used(camp.Truck) || !MayVanish(camp.Point) || !WorkersMayVanish(camp)) return;
             Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).Finished = true;
             Plugin.Write.LogInfo($"goo site at {camp.Point} left: all clean");
-            Remove(camp);
+            Remove(camp, "its site is all clean");
             OneGone(now);
             return;
         }
@@ -1740,7 +1741,7 @@ namespace Disasters.Goo
             }
         }
 
-        private static void Detach(Camp camp)
+        internal static void Detach(Camp camp)
         {
             var truck = camp.Truck;
             GooTrucks.Unpin(truck);
@@ -1762,14 +1763,16 @@ namespace Disasters.Goo
             camp.Hose = null;
         }
 
-        private static void Remove(Camp camp)
+        private static void Remove(Camp camp, string why)
         {
+            // In use this very moment: the engine is the player's before the site goes.
+            if (camp.Truck != null && camp.Truck.Object && GooTrucks.Used(camp.Truck)) GooTrucks.Claim(camp.Truck);
             Standing.Remove(camp);
             camp.Gone = true;
             GooCrew.Leave(camp);
             if (camp.Truck == null) return;
             Stow(camp);
-            GooTrucks.Remove(camp.Truck);
+            GooTrucks.Remove(camp.Truck, why);
         }
 
         // The leak is over, or there are to be no sites: the engines and workers stay for the trucks' own tidying.

@@ -37,6 +37,53 @@ namespace DisastersSelfTest
                   $"{(came < 0f || landed < 0f ? -1f : came - landed):F0} s later");
         }
 
+        // C23: a site's engine a player sat in is theirs. Taken 300 m from its site, left, and backs turned on it.
+        private IEnumerator Goo16Taken()
+        {
+            var here = Character().GetPlayerPosition();
+            var truck = GooTrucks.Trucks.Where(t => t.Object && t.Site != null && t.Vehicle)
+                .OrderBy(t => (t.Object.transform.position - here).sqrMagnitude).FirstOrDefault();
+            if (truck == null) { Check("goo16b C23 a player's engine stays", false, "no site engine"); yield break; }
+            var engine = truck.Object.transform;
+            yield return Teleport(engine.position + engine.right * 3f);
+            Character().GetRagdollController().Wakeup(true);
+            yield return Wait(2f);
+            truck.Vehicle.GetActionEnterExitInteract().RequestEnter(LocalPc(0));
+            var seated = new Outcome();
+            yield return Until(() => Presser.IsSeated == true, 10f, seated);
+            if (!seated.Ok) { Check("goo16b C23 a player's engine stays", false, "the player does not sit in the engine"); yield break; }
+            var from = engine.position;
+            var way = City - from;
+            way.y = 0f;
+            way.Normalize();
+            var body = truck.Object.GetComponent<Rigidbody>();
+            // In steps, so that the ground is there under it.
+            for (int i = 1; i <= 10 && engine; i++)
+            {
+                var at = OnGround(from + way * (30f * i), 1.5f);
+                body.velocity = body.angularVelocity = Vector3.zero;
+                body.position = at;
+                engine.position = at;
+                yield return Wait(1f);
+            }
+            yield return Wait(3f);
+            bool carried = engine && truck.Theirs && truck.Site == null;
+            truck.Vehicle.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+            yield return Wait(2f);
+            float off = -1f;
+            if (engine)
+            {
+                var stand = OnGround(engine.position - way * 30f, 1.5f);
+                yield return Teleport(stand);
+                GooPlace(stand, GooHeading(-way));
+                yield return Wait(20f);
+                if (engine) off = Vector3.Distance(engine.position, Character().GetPlayerPosition());
+            }
+            Check("goo16b C23 a player's engine stays", carried && engine && GooTrucks.Trucks.Contains(truck),
+                  $"theirs and off its site after the ride {carried}; there after 20 s with backs turned {(bool)engine}, {off:F0} m off, " +
+                  $"{(engine ? Vector3.Distance(engine.position, from) : -1f):F0} m from where it stood");
+        }
+
         // C13: from three places, every second for two minutes.
         private IEnumerator Goo16Idle()
         {

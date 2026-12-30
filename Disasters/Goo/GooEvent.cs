@@ -762,6 +762,7 @@ namespace Disasters.Goo
         /// <summary>"Stop all", or a friend or the world's switch: also clears what is left of the last one.</summary>
         internal static void Stop(bool friend)
         {
+            Step(GooTrucks.Release);
             if (_plan == null)
             {
                 if (friend)

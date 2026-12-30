@@ -17,6 +17,13 @@ namespace Disasters.Goo
         /// <see cref="NearFar"/> isn't theirs any more, and after this many seconds of that it leaves (plan-goo-6-bugs 2).</summary>
         internal static double NearGoo = 45, NearMost = 45, NearFar = 50, NearWait = 5;
 
+        /// <summary>An engine a player has used goes only once nobody has been within so far of it for so long.</summary>
+        internal const double TheirsFar = 150, TheirsAlone = 60;
+
+        /// <summary>May an engine of ours be taken away? The one rule for every way but the island's end: never while
+        /// somebody uses it, and one a player has used (<paramref name="theirs"/>) only once it has stood alone.</summary>
+        internal static bool MayRemoveEngine(bool used, bool theirs, double aloneFor) => !used && (!theirs || aloneFor >= TheirsAlone);
+
         /// <summary>A new engine is set upright if it stands more askew than this, so many times at most, once it has been
         /// still so long, or has been there <see cref="SettleLongest"/>.</summary>
         internal static double Askew = 4, Rightings = 2, SettleStill = 0.5, SettleLongest = 6;

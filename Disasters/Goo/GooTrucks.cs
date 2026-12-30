@@ -45,6 +45,12 @@ namespace Disasters.Goo
             internal int CrewWanted;
             /// <summary>A site's engine that was taken: nobody is staffed at it any more.</summary>
             internal bool NoCrew;
+            /// <summary>A player has used it: it is theirs now. When it was last in use, and since when nobody has been
+            /// within <see cref="TruckRules.TheirsFar"/> (negative: somebody is).</summary>
+            internal bool Theirs;
+            internal float UsedAt = -1f, AloneSince = -1f;
+            /// <summary>It came for a crew site.</summary>
+            internal bool FromSite;
             /// <summary>The cover its crew wipes, and when that is looked for again.</summary>
             internal readonly List<GooCrew.Patch> Patches = new List<GooCrew.Patch>();
             internal float NextPatches;
@@ -65,7 +71,7 @@ namespace Disasters.Goo
         private static RoadSpot.Search _search;
         // Keeps the game from pinning a new engine before it has settled.
         private static GameObject _park;
-        private static float _nextSettle;
+        private static float _nextSettle, _nextClaim;
         private static bool _searchPlant, _broken, _toldNoRoom, _toldFull;
         /// <summary>The player a town search is for, where they stood, the way they looked and why no road would do.</summary>
         private static ModPlayer _for;
@@ -82,7 +88,11 @@ namespace Disasters.Goo
             get
             {
                 for (int i = Trucks.Count - 1; i >= 0; i--)
-                    if (!Trucks[i].Object) Trucks.RemoveAt(i);
+                {
+                    if (Trucks[i].Object) continue;
+                    Plugin.Write.LogInfo("goo engine gone: the game destroyed it; " + Said(Trucks[i], Time.time));
+                    Trucks.RemoveAt(i);
+                }
                 return Trucks.Count;
             }
         }
@@ -112,7 +122,7 @@ namespace Disasters.Goo
                 for (int i = 0; i < Coming.Count; i++)
                     if (Coming[i].Plant) have++;
                 for (int i = 0; i < Count; i++)
-                    if (Trucks[i].Plant) have++;
+                    if (Trucks[i].Plant && !Trucks[i].Theirs) have++;
                 _wantPlant = Usable ? Math.Max(0, 2 - have) : 0;
             }
             catch (Exception e) { Break(e); }
@@ -125,7 +135,7 @@ namespace Disasters.Goo
             try
             {
                 for (int i = Count - 1; i >= 0; i--)
-                    if (!Trucks[i].Plant && Trucks[i].Leak < _leak && MayGo(Trucks[i], out _, out _, out _)) Remove(i);
+                    if (!Trucks[i].Plant && Trucks[i].Leak < _leak && MayGo(Trucks[i], out _, out _, out _)) Remove(i, "an old leak's, as the clean-up begins");
                 _nextTown = _nextFollow = 0f;
                 _toldFull = false;
             }
@@ -140,10 +150,11 @@ namespace Disasters.Goo
                 try
                 {
                     TruckPaint.Step();
+                    Claims();
                     Settle();
                     if (TruckPaint.Broken)
                     {
-                        for (int i = Count - 1; i >= 0; i--) Remove(i);
+                        for (int i = Count - 1; i >= 0; i--) Remove(i, "the paint broke");
                         _search = null;
                     }
                     if (GooEvent.Cleaning) Follow();
@@ -247,12 +258,12 @@ namespace Disasters.Goo
             return false;
         }
 
-        // The crew sites' engines, standing or on their way: they have a cap of their own.
+        // The crew sites' engines, standing or on their way, have a cap of their own; a player's count against none.
         private static int Own()
         {
             int n = 0;
             for (int i = 0; i < Trucks.Count; i++)
-                if (Trucks[i].Site != null) n++;
+                if (Trucks[i].Site != null || Trucks[i].Theirs) n++;
             for (int i = 0; i < Coming.Count; i++)
                 if (Coming[i].Site != null) n++;
             return n;
@@ -275,7 +286,7 @@ namespace Disasters.Goo
             float farthest = (float)TruckRules.NearFar;
             for (int i = Count - 1; i >= 0; i--)
             {
-                if (Trucks[i].Plant || Trucks[i].Site != null) continue;
+                if (Trucks[i].Plant || Trucks[i].Site != null || Trucks[i].Theirs) continue;
                 float near = float.MaxValue;
                 var players = Net.LocalPlayers;
                 for (int k = 0; k < players.Count; k++)
@@ -294,8 +305,7 @@ namespace Disasters.Goo
             }
             Puff(Trucks[best]);
             Plugin.Write.LogInfo($"goo truck at {Trucks[best].Post} left: room for another, it was {farthest:F0} m from everyone");
-            Remove(best);
-            return true;
+            return Remove(best, "room for another");
         }
 
         // Every 2 s: a town truck whose player has gone on to other goo leaves, so that the next can come to them.
@@ -307,7 +317,7 @@ namespace Disasters.Goo
             for (int i = Count - 1; i >= 0; i--)
             {
                 var truck = Trucks[i];
-                if (truck.Plant || truck.For == CleanRules.NoPlayer) continue;
+                if (truck.Plant || truck.Theirs || truck.For == CleanRules.NoPlayer) continue;
                 var player = Of(truck.For);
                 float far = player != null && player.Position.HasValue
                     ? Vector3.Distance(player.Position.Value, truck.Object.transform.position) : 0f;
@@ -320,7 +330,7 @@ namespace Disasters.Goo
                 if (now - truck.FarSince < TruckRules.NearWait || Used(truck) || !GooSites.MayVanish(truck.Object.transform.position)) continue;
                 Puff(truck);
                 Plugin.Write.LogInfo($"goo truck at {truck.Post} left: player {truck.For} is {far:F0} m away among other goo");
-                Remove(i);
+                if (!Remove(i, "its player is far off among other goo")) continue;
                 _nextTown = Math.Min(_nextTown, now);
             }
         }
@@ -443,6 +453,7 @@ namespace Disasters.Goo
         internal static bool SpawnSite(Vector3 at, Quaternion turn, Vector3 up, Vector3 goo, GooSites.Camp site) =>
             Usable && Order(new Made
             {
+                FromSite = true,
                 Post = at, Turn = turn, Up = up, Side = SideTo(turn, goo - at), Leak = _leak, Site = site, CrewWanted = site.Workers,
             });
 
@@ -593,7 +604,8 @@ namespace Disasters.Goo
                     Watch(truck);
                     continue;
                 }
-                if (Used(truck))
+                // A player's is left as it is: never set back on its spot.
+                if (truck.Theirs || Used(truck))
                 {
                     Park(truck);
                     continue;
@@ -705,12 +717,12 @@ namespace Disasters.Goo
             Plugin.Write.LogInfo($"goo truck at {truck.Post}: parked {tilt:F0} degrees, " +
                                  $"{at.y - truck.Post.y:F2} m over its spot, righted {truck.Righted}");
             bool ours = truck.Plant || truck.Site != null;
-            if (ours && (tilt > TruckRules.Askew || off) && truck.Righted >= TruckRules.Rightings && !Used(truck) && GooSites.MayVanish(at))
+            if (ours && (tilt > TruckRules.Askew || off) && truck.Righted >= TruckRules.Rightings && !truck.Theirs && !Used(truck) && GooSites.MayVanish(at))
             {
                 Plugin.Write.LogInfo($"goo truck at {truck.Post}: would not stand, taken away");
                 TakenAway++;
                 if (truck.Site != null) GooSites.WithoutEngine(truck.Site);
-                Remove(truck);
+                Remove(truck, "it would not stand");
                 return false;
             }
             if (tilt > 8f || off)
@@ -784,6 +796,7 @@ namespace Disasters.Goo
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool InUse(Made truck)
         {
+            if (!truck.Object) return false;
             if (truck.Vehicle && Candidates.Occupied(truck.Vehicle)) return true;
             foreach (var hose in truck.Object.GetComponentsInChildren<FireTruckHose>())
                 if (hose.IsPlayersGrabbing()) return true;
@@ -801,20 +814,90 @@ namespace Disasters.Goo
             return CleanRules.MayRemove(used, near, seen) || !used && !Puddles.Ground(at);
         }
 
-        internal static void Remove(Made truck)
+        // Four times a second: whose each engine is, and how long a player's has stood alone.
+        private static void Claims()
         {
-            int i = Trucks.IndexOf(truck);
-            if (i >= 0) Remove(i);
+            float now = Time.time;
+            if (now < _nextClaim) return;
+            _nextClaim = now + 0.25f;
+            for (int i = Count - 1; i >= 0; i--)
+            {
+                var truck = Trucks[i];
+                if (Used(truck)) Claim(truck);
+                else if (truck.Theirs)
+                {
+                    if (NearestPlayer(truck.Object.transform.position) <= TruckRules.TheirsFar) truck.AloneSince = -1f;
+                    else if (truck.AloneSince < 0f) truck.AloneSince = now;
+                }
+            }
         }
 
-        private static void Remove(int index)
+        /// <summary>A player uses it: theirs from now on, and no site's any more.</summary>
+        internal static void Claim(Made truck)
         {
-            GooCrew.Leave(Trucks[index]);
-            Unpin(Trucks[index]);
-            Unpark(Trucks[index]);
-            Spawned.Remove(Trucks[index].Object);
+            truck.UsedAt = Time.time;
+            truck.AloneSince = -1f;
+            if (truck.Theirs) return;
+            truck.Theirs = true;
+            truck.NoCrew = true;
+            truck.For = CleanRules.NoPlayer;
+            Unpin(truck);
+            Plugin.Write.LogInfo($"goo engine made at {truck.Post}: a player uses it, theirs now");
+            var site = truck.Site;
+            if (site == null) return;
+            if (site.Truck == truck) GooSites.Detach(site);
+            truck.Site = null;
+        }
+
+        /// <summary>"Stop all": nobody's any more, so they go as the others do.</summary>
+        internal static void Release()
+        {
+            for (int i = 0; i < Trucks.Count; i++)
+            {
+                Trucks[i].Theirs = false;
+                Trucks[i].AloneSince = -1f;
+            }
+        }
+
+        private static float NearestPlayer(Vector3 at)
+        {
+            float near = float.MaxValue;
+            var players = Net.LocalPlayers;
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].Position.HasValue) near = Mathf.Min(near, Vector3.Distance(players[i].Position.Value, at));
+            return near;
+        }
+
+        private static string Said(Made truck, float now)
+        {
+            string near = "?";
+            if (truck.Object) near = NearestPlayer(truck.Object.transform.position).ToString("F0");
+            return $"{(truck.Plant ? "a plant" : truck.FromSite ? "a site's" : "a town")} engine made at {truck.Post}" +
+                   $"{(truck.Theirs ? ", a player's" : "")}, last used {(truck.UsedAt < 0f ? "never" : $"{now - truck.UsedAt:F0} s ago")}, nearest player {near} m";
+        }
+
+        /// <summary>Takes it away if <see cref="TruckRules.MayRemoveEngine"/> allows. False: it stays.</summary>
+        internal static bool Remove(Made truck, string why)
+        {
+            int i = Trucks.IndexOf(truck);
+            return i >= 0 && Remove(i, why);
+        }
+
+        private static bool Remove(int index, string why)
+        {
+            var truck = Trucks[index];
+            float now = Time.time;
+            bool used = Used(truck);
+            if (used) Claim(truck);
+            if (!TruckRules.MayRemoveEngine(used, truck.Theirs, truck.AloneSince < 0f ? 0f : now - truck.AloneSince)) return false;
+            Plugin.Write.LogInfo($"goo engine removed: {why}; in use {used}; {Said(truck, now)}");
+            GooCrew.Leave(truck);
+            Unpin(truck);
+            Unpark(truck);
+            Spawned.Remove(truck.Object);
             Trucks.RemoveAt(index);
             DropPark();
+            return true;
         }
 
         private static void Tidy()
@@ -824,8 +907,8 @@ namespace Disasters.Goo
             for (int i = Count - 1; i >= 0; i--)
             {
                 var truck = Trucks[i];
-                if (MayGo(truck, out bool used, out bool near, out bool seen)) Remove(i);
-                else if (Time.time >= truck.NextSaid)
+                if (MayGo(truck, out bool used, out bool near, out bool seen) && Remove(i, "tidied after the leak")) continue;
+                if (Time.time >= truck.NextSaid)
                 {
                     truck.NextSaid = Time.time + 10f;
                     Plugin.Write.LogInfo($"goo truck at {truck.Post} stays: used {used}, near {near}, seen {seen}");
@@ -843,7 +926,7 @@ namespace Disasters.Goo
             Coming.Clear();
             _search = null;
             _wantPlant = 0;
-            _nextPlant = _nextTown = _nextTidy = _nextFollow = _nextNoPlace = _nextSettle = 0f;
+            _nextPlant = _nextTown = _nextTidy = _nextFollow = _nextNoPlace = _nextSettle = _nextClaim = 0f;
             _broken = _toldNoRoom = _toldFull = false;
             _for = null;
             TruckPaint.Forget();

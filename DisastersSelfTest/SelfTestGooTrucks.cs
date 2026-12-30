@@ -75,7 +75,7 @@ namespace DisastersSelfTest
                 Check("gootrucks trucks and workers stand at save c", GtTrucks(true).Count == 2 && GooCrew.Count >= 2,
                       $"{GtTrucks(true).Count} plant trucks, {GooCrew.Count} workers");
                 yield return Snapshot("trucks c", copies);
-                yield return GtStep("T4", GtDriven(), 90f);
+                yield return GtStep("T4", GtDriven(), 180f);
                 TruckRules.TruckCap = cap;
                 yield return GtStep("T5", GtTown("T5", false), 110f);
                 yield return GtStep("T5b", GtFollow(), 140f);
@@ -430,9 +430,12 @@ namespace DisastersSelfTest
             yield return Wait(2f);
             yield return Teleport(new Vector3(-40f, 40f, -227f));
             float left = Time.time;
-            yield return Until(() => GooTrucks.Count == 0 && GooCrew.Count == 0, 8f);
-            Gt("T4", clean && driven >= 5f && kept && GooTrucks.Count == 0 && GooCrew.Count == 0 && TruckPaint.Green && GooCrew.Template,
-               $"{(moved.Ok ? "" : "the truck did not move: " + moved.Detail + "; ")}driven {driven:F0} m, all clean {clean}, kept while seated {kept}; away: {GooTrucks.Count} trucks, {GooCrew.Count} workers after " +
+            yield return Wait(8f);
+            // The one the player drove is theirs: it stands until nobody has been near it for a minute.
+            bool theirs = truck.Object && truck.Theirs;
+            yield return Until(() => GooTrucks.Count == 0 && GooCrew.Count == 0, 75f);
+            Gt("T4", clean && driven >= 5f && kept && theirs && GooTrucks.Count == 0 && GooCrew.Count == 0 && TruckPaint.Green && GooCrew.Template,
+               $"{(moved.Ok ? "" : "the truck did not move: " + moved.Detail + "; ")}driven {driven:F0} m, all clean {clean}, kept while seated {kept}, theirs after 8 s away {theirs}; away: {GooTrucks.Count} trucks, {GooCrew.Count} workers after " +
                $"{Time.time - left:F1} s, paint kept {(bool)TruckPaint.Green}, template kept {(bool)GooCrew.Template}");
         }
 
