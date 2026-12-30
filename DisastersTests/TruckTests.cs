@@ -77,23 +77,24 @@ namespace DisastersTests
         private static void Fetching(Action<string, bool, string> check)
         {
             TruckRules.Fetch F(bool template = false, bool live = true, bool held = false, bool there = false, bool spent = false,
-                               bool pinned = false, double heldFor = 0, double backFor = 1000, int asked = 0) =>
-                TruckRules.Fetching(template, live, held, there, spent, pinned, heldFor, backFor, asked);
+                               double heldFor = 0, double backFor = 1000, int asked = 0) =>
+                TruckRules.Fetching(template, live, held, there, spent, heldFor, backFor, asked);
             var idle = TruckRules.Fetch.Idle;
             var ask = TruckRules.Fetch.Ask;
             var wait = TruckRules.Fetch.Wait;
             var back = TruckRules.Fetch.Back;
             var failed = TruckRules.Fetch.Failed;
-            bool nothing = F(live: false) == idle && F(template: true) == idle && F(there: true) == idle;
+            bool nothing = F(live: false) == idle && F(template: true, live: false) == idle && F(there: true) == idle;
             bool far = F() == ask && F(held: true, asked: 1) == wait && F(held: true, heldFor: 19.9, asked: 1) == wait;
-            bool given = F(held: true, template: true, asked: 1) == back && F(held: true, heldFor: 20, asked: 1) == back
+            bool given = F(held: true, heldFor: 20, asked: 1) == back
                          && F(held: true, spent: true, asked: 1) == back && F(held: true, live: false, asked: 1) == back;
             bool again = F(asked: 1, backFor: 0) == idle && F(asked: 1, backFor: 9.9) == idle && F(asked: 1, backFor: 10) == ask;
             bool over = F(asked: 2, backFor: 0) == failed && F(there: true, spent: true, asked: 2) == failed;
-            bool pin = F(held: true, template: true, pinned: true, asked: 2) == wait
-                       && F(held: true, template: true, pinned: true, live: false, asked: 2) == back;
-            check("N122 the plant's chunk is asked for only when far and needed, held 20 s at most, twice at most",
-                  nothing && far && given && again && over && pin, $"nothing {nothing}, far {far}, given {given}, again {again}, over {over}, pinned {pin}");
+            var keep = TruckRules.Fetch.Keep;
+            bool kept = F(template: true, there: true) == keep && F(template: true) == keep && F(template: true, asked: 2) == keep
+                        && F(held: true, template: true, spent: true, heldFor: 1000, asked: 1) == wait && F(held: true, template: true, live: false, asked: 1) == back;
+            check("N122 the plant's chunk is asked for only when far and needed, 20 s at most and twice at most without a worker, and kept with one",
+                  nothing && far && given && again && over && kept, $"nothing {nothing}, far {far}, given {given}, again {again}, over {over}, kept {kept}");
 
             // A leak with no worker ever.
             int asks = 0, backs = 0, asked = 0;

@@ -38,18 +38,19 @@ namespace Disasters.Goo
             !crews || alone || template && have + many <= cap && places >= CrewLeast;
 
         /// <summary>The borrowing of the plant's chunk for the worker's copy.</summary>
-        internal enum Fetch { Idle, Ask, Wait, Back, Failed }
+        internal enum Fetch { Idle, Ask, Keep, Wait, Back, Failed }
 
         internal const double FetchMost = 20, FetchAgain = 10;
         internal const int FetchTries = 2;
 
-        /// <summary>The plant's chunk is borrowed for the worker. heldFor/backFor in seconds; spent: the copy's own tries
-        /// are used up.</summary>
-        internal static Fetch Fetching(bool template, bool live, bool held, bool there, bool spent, bool pinned, double heldFor,
-                                       double backFor, int asked)
+        /// <summary>The plant's chunk is borrowed for the worker, and kept for as long as its copies are needed: they are
+        /// drawn with the plant's own meshes and materials, which go with the chunk. heldFor/backFor in seconds; spent: the
+        /// copy's own tries are used up.</summary>
+        internal static Fetch Fetching(bool template, bool live, bool held, bool there, bool spent, double heldFor, double backFor, int asked)
         {
-            if (held) return !live ? Fetch.Back : template ? (pinned ? Fetch.Wait : Fetch.Back) : spent || heldFor >= FetchMost ? Fetch.Back : Fetch.Wait;
-            if (template || !live) return Fetch.Idle;
+            if (held) return !live || !template && (spent || heldFor >= FetchMost) ? Fetch.Back : Fetch.Wait;
+            if (!live) return Fetch.Idle;
+            if (template) return Fetch.Keep;
             if (there) return spent ? Fetch.Failed : Fetch.Idle;      // loaded by the game: today's path
             if (asked >= FetchTries) return Fetch.Failed;
             return asked > 0 && backFor < FetchAgain ? Fetch.Idle : Fetch.Ask;
