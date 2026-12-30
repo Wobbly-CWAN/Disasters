@@ -38,10 +38,10 @@ namespace DisastersTests
                 return hidden;
             });
             bool near = !Rule(10, false, true) && !Rule(14.9, false, true) && Rule(17, false, true) && !Rule(17, false, false);
-            bool middle = Rule(25, false, false) && !Rule(25, true, false) && Rule(25, true, true) && !Rule(69, true, false);
+            bool middle = Rule(25, false, false) && !Rule(25, true, false) && Rule(25, true, true) && !Rule(49, true, false);
             asked = 0;
-            bool far = Rule(70, true, false) && Rule(25, false, false) && asked == 0;
-            check("N-appear never under 15 m, hidden only to 20, behind or hidden to 70, anything from there; no ray where none is needed",
+            bool far = Rule(50, true, false) && Rule(25, false, false) && asked == 0;
+            check("N-appear never under 15 m, hidden only to 20, behind or hidden to 50, anything from there; no ray where none is needed",
                   near && middle && far, $"near {near}, middle {middle}, far {far}, {asked} asked");
             check("N-appear in front is 100 degrees to each side, flat",
                   SiteRules.InFront(10, 0, 1, 0) && SiteRules.InFront(-1, 10, 1, 0) && !SiteRules.InFront(-3, 10, 1, 0) && !SiteRules.InFront(-10, 0, 1, 0)
@@ -139,21 +139,25 @@ namespace DisastersTests
                   && new[] { 0.0, 250, 300, 350, 1000 }.Select(SiteRules.EnginesMost).SequenceEqual(new[] { 6, 6, 5, 4, 4 }) && falls,
                   $"{SiteRules.Most(0)} {SiteRules.Most(300)} {SiteRules.Most(400)}, {SiteRules.WorkersMost(0)} {SiteRules.WorkersMost(300)} {SiteRules.WorkersMost(400)}");
             check("N-way the near and the far slot",
-                  SiteRules.WaySlot(60, 0) == 0 && SiteRules.WaySlot(150, 10) == 1 && SiteRules.WaySlot(30, 0) == -1 && SiteRules.WaySlot(100, 45) == -1, "");
-            int far = 0, farIn = 0, near = 0, nearIn = 0;
-            while (SiteRules.WayTry(1, far, out var along, out _))
+                  SiteRules.WaySlot(60, 0) == 0 && SiteRules.WaySlot(150, 10) == 1 && SiteRules.WaySlot(30, 0) == -1 && SiteRules.WaySlot(100, 45) == -1
+                  && SiteRules.WaySlot(100, 0) == 1 && SiteRules.WaySlot(100, 0, 30) == 0, "");
+            int far = 0, farIn = 0, near = 0, nearIn = 0, led = 0;
+            while (SiteRules.WayTry(1, far, out var along, out var aside))
             {
-                if (along >= 145 && along <= 185) farIn++;
+                if (along >= 105 && along <= 135) farIn++;
+                if (SiteRules.WayTry(1, far, out var further, out var same, 30) && further == along + 30 && same == aside) led++;
                 far++;
             }
-            while (SiteRules.WayTry(0, near, out var along, out _))
+            while (SiteRules.WayTry(0, near, out var along, out var aside))
             {
-                if (along >= 60 && along <= 135) nearIn++;
+                if (along >= 54 && along <= 68) nearIn++;
+                if (SiteRules.WayTry(0, near, out var further, out var same, 30) && further == along + 30 && same == aside) led++;
                 near++;
             }
-            SiteRules.WayTry(0, 0, out var firstNear, out _);
-            check("N-way 12 places for the far slot and 24 for the near one, the near ones from 75 m",
-                  far == 12 && farIn == 12 && near == 24 && nearIn == 24 && firstNear == 75, $"{far} far ({farIn}), {near} near ({nearIn}), first {firstNear}");
+            SiteRules.WayTry(0, 0, out var firstNear, out var firstAside);
+            check("N-way 15 places for each slot, the near ones from 54 m straight ahead, all further by a driver's lead",
+                  far == 15 && farIn == 15 && near == 15 && nearIn == 15 && firstNear == 54 && firstAside == 0 && led == 30,
+                  $"{far} far ({farIn}), {near} near ({nearIn}), first {firstNear} and {firstAside} aside, {led} further");
             var rules = new CoverRules(1u, GooSize.Normal);
             string bad = null;
             int had = 0;
@@ -175,8 +179,8 @@ namespace DisastersTests
             check("N-way a walker has a crew within 110 m ahead at every metre from 100 m on, at least 3 made in 300 m",
                   four.Gaps == 0 && four.Made >= 3, $"{four.Gaps} metres without, {four.Made} made, {four.Far} of them for the far slot");
             var three = Walk(150);
-            check("N-way with chunk distance 3 no place of the far slot is ever loaded (the documented limit)",
-                  three.Far == 0, $"{three.Far} far of {three.Made} made");
+            check("N-way with chunk distance 3 places of the far slot are loaded too",
+                  three.Far > 0, $"{three.Far} far of {three.Made} made");
         }
 
         // Ground is loaded up to the chunk below the walker's place plus the streaming reach; a near place counts as hidden on
@@ -285,6 +289,8 @@ namespace DisastersTests
             Thinning(check);
             Chosen(check);
             Giving(check);
+            Leading(check);
+            Grid(check);
             Way(check);
             Patches(check);
             Parks(check);
@@ -407,15 +413,80 @@ namespace DisastersTests
                   $"{bare} of {lots}");
         }
 
+        private static void Leading(Action<string, bool, string> check)
+        {
+            var leads = new[] { 5.0, 8, 10, 15, 30 }.Select(SiteRules.DriveLead).ToArray();
+            check("N-lead a driver's places lie further ahead: nothing to 8 m/s, three seconds' way, 45 m at most",
+                  leads.SequenceEqual(new double[] { 0, 0, 30, 45, 45 }), string.Join(", ", leads));
+            check("N-clear mops keep 28 m from an engine and a site, a new engine 50 m from an engine",
+                  SiteRules.Clear(28, 100, false) && !SiteRules.Clear(27, 100, false) && SiteRules.Clear(50, 100, true)
+                  && !SiteRules.Clear(49, 100, true) && !SiteRules.Clear(100, 27, false) && !SiteRules.Clear(100, 27, true), "");
+        }
+
+        // A model, not the game (fix9-sim/dense.py): streets every 80 m, the player stands on one and looks along it, the town
+        // truck beside him; the two way sites first, then the lottery's nearest.
+        private static void Grid(Action<string, bool, string> check)
+        {
+            const double street = 80;
+            var points = new System.Collections.Generic.HashSet<(double X, double Z)>();
+            for (int g = -2; g <= 2; g++)
+                for (int k = -25; k <= 25; k++)
+                {
+                    points.Add((g * street, k * 8));
+                    points.Add((k * 8, g * street));
+                }
+            int city = SiteRules.Most(1000) - SiteRules.WaySites + 2;
+            bool ok = true;
+            var said = new System.Collections.Generic.List<string>();
+            for (int z0 = -40; z0 <= 40; z0 += 10)
+            {
+                var sites = new System.Collections.Generic.List<(double X, double Z, bool Engine)>();
+                double truckX = 3, truckZ = z0 - 10, row = Math.Round(z0 / street) * street;
+                double Away(double x, double z, double px, double pz) => Math.Sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
+                bool Put(double x, double z)
+                {
+                    bool engine = sites.Count % 2 == 1 && sites.Count(s => s.Engine) < SiteRules.EnginesMost(1000);
+                    double toEngine = Away(x, z, truckX, truckZ), toSite = double.MaxValue;
+                    foreach (var s in sites)
+                    {
+                        double d = Away(x, z, s.X, s.Z);
+                        toSite = Math.Min(toSite, d);
+                        if (s.Engine) toEngine = Math.Min(toEngine, d);
+                    }
+                    if (engine && !SiteRules.Clear(toEngine, toSite, true)) engine = false;
+                    // Hidden: off his own two streets.
+                    bool may = SiteRules.MayAppear(Away(x, z, 0, z0), SiteRules.InFront(x, z - z0, 0, 1),
+                                                   () => !(Math.Abs(x) < 6 || Math.Abs(z0 - row) < 6 && Math.Abs(z - row) < 6));
+                    if (!may || !SiteRules.Clear(toEngine, toSite, engine)) return false;
+                    sites.Add((x, z, engine));
+                    return true;
+                }
+                for (int slot = 1; slot >= 0; slot--)
+                    for (int k = 0; SiteRules.WayTry(slot, k, out var along, out var aside); k++)
+                        if (aside == 0 && Put(0, z0 + along)) break;
+                foreach (var p in points.OrderBy(p => Away(p.X, p.Z, 0, z0)).ThenBy(p => p.X).ThenBy(p => p.Z))
+                {
+                    if (sites.Count >= city) break;
+                    if (Away(p.X, p.Z, 0, z0) <= SiteRules.ShowReach) Put(p.X, p.Z);
+                }
+                int near = sites.Count(s => Away(s.X, s.Z, 0, z0) <= 80), round = sites.Count(s => Away(s.X, s.Z, 0, z0) <= 130);
+                bool ahead = sites.Any(s => Math.Abs(s.X) < 1 && s.Z - z0 >= SiteRules.AppearFar && s.Z - z0 <= SiteRules.AppearFar + 20);
+                ok &= near >= 5 && round >= 6 && ahead;
+                said.Add($"{near}/{round}{(ahead ? "" : " none ahead")}");
+            }
+            check("N-dense on a street grid 5 sites stand within 80 m, 6 within 130 m and one 50 to 70 m ahead", ok, string.Join(", ", said));
+        }
+
         private static void Giving(System.Action<string, bool, string> check)
         {
             // Walking east: what is west of the player is behind.
             bool behind = SiteRules.Behind(-100, 20, 1, 0) && !SiteRules.Behind(100, 20, 1, 0) && !SiteRules.Behind(-100, 0, 0, 0);
-            bool far = SiteRules.GivesUp(false, 181, 0) && !SiteRules.GivesUp(false, 179, 0) && !SiteRules.GivesUp(true, 400, 60);
-            bool back = SiteRules.GivesUp(false, 81, 3) && !SiteRules.GivesUp(false, 81, 2.9) && !SiteRules.GivesUp(false, 79, 60)
-                        && !SiteRules.GivesUp(true, 120, 60);
+            bool far = SiteRules.GivesUp(false, 181, 0, false) && !SiteRules.GivesUp(false, 179, 0, false) && !SiteRules.GivesUp(true, 400, 60, true)
+                       && SiteRules.GivesUp(false, 151, 0, true) && !SiteRules.GivesUp(false, 151, 0, false);
+            bool back = SiteRules.GivesUp(false, 81, 3, true) && !SiteRules.GivesUp(false, 81, 3, false) && !SiteRules.GivesUp(false, 81, 2.9, true)
+                        && !SiteRules.GivesUp(false, 79, 60, true) && !SiteRules.GivesUp(true, 120, 60, true);
             bool wanted = SiteRules.Wanted(130, false) && !SiteRules.Wanted(100, true) && !SiteRules.Wanted(181, false);
-            check("N103 crew sites: unseen ones give up past 180 m, or past 80 m once behind for 3 s; seen ones never, and none is taken behind a walker",
+            check("N103 crew sites: unseen ones give up past 180 m, and with the caps nearly full past 150 m or 80 m once behind for 3 s; seen ones never, and none is taken behind a walker",
                   behind && far && back && wanted, $"behind {behind}, far {far}, back {back}, wanted {wanted}");
             bool cone = SiteRules.Ahead(100, 0, 1, 0) && SiteRules.Ahead(52, 85, 1, 0) && !SiteRules.Ahead(48, 88, 1, 0) && !SiteRules.Ahead(-100, 0, 1, 0)
                         && !SiteRules.Ahead(59, 0, 1, 0) && !SiteRules.Ahead(141, 0, 1, 0) && !SiteRules.Ahead(100, 0, 0, 0);

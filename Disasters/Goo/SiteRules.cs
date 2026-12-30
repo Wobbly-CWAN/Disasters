@@ -19,7 +19,7 @@ namespace Disasters.Goo
 
         /// <summary>A site is made between these from the nearest camera; unseen past <see cref="ShowFar"/>; gone past
         /// <see cref="HideFar"/> from everyone.</summary>
-        internal static double ShowLeast = 20, ShowReach = 190, ShowFar = 140, HideFar = 260;
+        internal static double ShowLeast = 20, ShowReach = 130, ShowFar = 140, HideFar = 260;
         /// <summary>An unseen site gives up its place this far from every player, or this far behind them once they have moved
         /// away from it for so long; new ones are taken ahead of a walker first.</summary>
         internal static double GiveFar = 180, GiveBehind = 80, BehindSeconds = 3, AheadLeast = 60, AheadMost = 140;
@@ -29,8 +29,14 @@ namespace Disasters.Goo
         /// <summary>A look round the cells takes so many of them a frame at most, and this long.</summary>
         internal static double ScanMs = 0.15;
         internal static int ScanCells = 8;
-        /// <summary>No engine of ours this near a new site, and no other site this near.</summary>
-        internal static double EngineApart = 70, SiteApart = 28;
+        /// <summary>No engine of ours this near a new engine's site, and no site of any kind this near another or an engine.</summary>
+        internal static double EngineApart = 50, SiteApart = 28;
+        /// <summary>With the caps nearly full, an unseen site this far from every player makes room.</summary>
+        internal static double GiveFull = 150;
+        /// <summary>Seconds a place that stays in view holds up the one being placed.</summary>
+        internal static double ViewWait = 4;
+        /// <summary>Who moves faster than this, in m/s, gets the places that much further ahead, so far at most.</summary>
+        internal static double DriveFrom = 8, DriveMost = 45;
         /// <summary>For the whole PC.</summary>
         internal static int SiteEngines = 6, SiteMost = 14, SiteWorkers = 52;
         /// <summary>Road spots tried a frame.</summary>
@@ -42,7 +48,7 @@ namespace Disasters.Goo
 
         /// <summary>A walker's way: a crew of their own stands in the near slot and one in the far slot ahead, so far along
         /// the way.</summary>
-        internal static double WayNearFrom = 40, WayNearTo = 110, WayFarTo = 190;
+        internal static double WayNearFrom = 45, WayNearTo = 90, WayFarTo = 150;
         /// <summary>Of the caps, what the lottery's sites leave free for way sites.</summary>
         internal static int WaySites = 4, WayWorkers = 10;
 
@@ -50,7 +56,7 @@ namespace Disasters.Goo
         /// from <see cref="AppearFar"/> anything, in view or not; from <see cref="AppearNear"/> behind or hidden; from
         /// <see cref="AppearWall"/> only hidden; never nearer. In front is within <see cref="FrontHalf"/> degrees of a
         /// camera's way, flat.</summary>
-        internal static double AppearFar = 70, AppearNear = 20, AppearWall = 15, FrontHalf = 100;
+        internal static double AppearFar = 50, AppearNear = 20, AppearWall = 15, FrontHalf = 100;
 
         /// <summary><paramref name="hidden"/> is asked only when the distance and the way don't settle it.</summary>
         internal static bool MayAppear(double nearest, bool inFront, Func<bool> hidden)
@@ -79,30 +85,29 @@ namespace Disasters.Goo
         internal static int WorkersMost(double d) => (int)Math.Floor(SiteWorkers - 12 * CityShare(d) + 0.5);
         internal static int EnginesMost(double d) => (int)Math.Floor(SiteEngines - 2 * CityShare(d) + 0.5);
 
+        /// <summary>What a driver at <paramref name="pace"/> m/s covers while a site is made, m.</summary>
+        internal static double DriveLead(double pace) => pace > DriveFrom ? Math.Min(DriveMost, 3 * pace) : 0;
+
+        /// <summary>A new site so far from our nearest engine and site: only an engine's keeps the engines' distance.</summary>
+        internal static bool Clear(double toEngine, double toSite, bool engine) =>
+            toEngine >= (engine ? EngineApart : SiteApart) && toSite >= SiteApart;
+
         /// <summary>Which slot a site along and aside of the way fills: 0 near, 1 far, -1 neither.</summary>
-        internal static int WaySlot(double along, double aside)
+        internal static int WaySlot(double along, double aside, double lead = 0)
         {
-            if (Math.Abs(aside) > WayAside || along < WayNearFrom || along > WayFarTo) return -1;
-            return along <= WayNearTo ? 0 : 1;
+            if (Math.Abs(aside) > WayAside || along < WayNearFrom || along > WayFarTo + lead) return -1;
+            return along <= WayNearTo + lead ? 0 : 1;
         }
 
-        /// <summary>The <paramref name="k"/>-th place to try for a slot, as metres along the way and aside. False past the
-        /// last: the 12th of the far slot, the 24th of the near one, whose places only stand behind something.</summary>
-        internal static bool WayTry(int slot, int k, out double along, out double aside)
+        /// <summary>The <paramref name="k"/>-th place to try for a slot, as metres along the way and aside: three rows of five,
+        /// the way itself first. False past the last.</summary>
+        internal static bool WayTry(int slot, int k, out double along, out double aside, double lead = 0)
         {
             along = aside = 0;
-            if (k < 0 || k >= (slot == 1 ? 12 : 24)) return false;
-            int row = k / 4, side = k % 4;
-            if (slot == 1)
-            {
-                along = 150 + 15 * row;
-                aside = side == 0 ? 10 : side == 1 ? -10 : side == 2 ? 22 : -22;
-            }
-            else
-            {
-                along = row == 5 ? 60 : 75 + 15 * row;
-                aside = side == 0 ? 22 : side == 1 ? -22 : side == 2 ? 38 : -38;
-            }
+            if (k < 0 || k >= 15) return false;
+            int row = k / 5, side = k % 5;
+            along = lead + (slot == 1 ? row == 0 ? 105 : row == 1 ? 120 : 135 : row == 0 ? 54 : row == 1 ? 62 : 68);
+            aside = side == 0 ? 0 : side == 1 ? 15 : side == 2 ? -15 : side == 3 ? 30 : -30;
             return true;
         }
 
@@ -242,9 +247,11 @@ namespace Disasters.Goo
         }
 
         /// <summary><paramref name="nearest"/>: from the nearest player; <paramref name="behindFor"/>: seconds it has been behind
-        /// all who are within <see cref="GiveFar"/>. Never while a camera sees it.</summary>
-        internal static bool GivesUp(bool seen, double nearest, double behindFor) =>
-            !seen && (nearest > GiveFar || nearest > GiveBehind && behindFor >= BehindSeconds);
+        /// all who are within <see cref="GiveFar"/>; <paramref name="full"/>: the caps are nearly reached. While there is room, a
+        /// site goes only past <see cref="GiveFar"/>. Never while a camera sees it.</summary>
+        internal static bool GivesUp(bool seen, double nearest, double behindFor, bool full, double lead = 0) =>
+            !seen && (nearest > GiveFar + lead
+                      || full && (nearest > GiveFull + lead || nearest > GiveBehind && behindFor >= BehindSeconds));
 
         /// <summary>The order of a site's patches, least first: the nearer, but a big one before a small one near by.</summary>
         internal static double PatchKey(double away, double r) => away - 4 * Math.Min(r, 3);
