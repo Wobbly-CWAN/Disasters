@@ -20,8 +20,9 @@ namespace Disasters.Goo
         private static int _puffFrame, _puffs;
         // Something that moves under a landing near a camera gets a splat of its own; so many rays a frame for it.
         private const float CarNear = 60f, CarOver = 4f, CarRay = 6f;
-        private const int CarsAFrame = 4;
-        private static int _carFrame, _cars;
+        private const int CarsAFrame = 4, WallsAFrame = 4;
+        private const float WallNear = 40f, WallAheadTime = 0.4f;
+        private static int _carFrame, _cars, _wallFrame, _walls;
         private const int LanderBeads = 5;
         /// <summary>A thing with less than this left in the air does not pop up this near a camera.</summary>
         private const float TooLate = 2f, TooNear = 150f;
@@ -56,6 +57,11 @@ namespace Disasters.Goo
             internal bool Soon;
             /// <summary>Of a thing thrown for a site: the beads of its tail.</summary>
             internal byte Beads;
+            // Of a thing with a wall in its way: looked for once, and then where it hits.
+            internal bool Sought, Walled;
+            internal Vector3 Normal;
+            internal Rigidbody Body;
+            internal int Layer;
         }
 
         private struct Landing
@@ -72,7 +78,7 @@ namespace Disasters.Goo
         private static double _now;
 
         // For the log and the self-test: this leak's.
-        internal static int Reached, OnSite, InGoo, OnFar, OnSlick, Sprayed, Aged, Fell, Looked, Unsplatted;
+        internal static int Reached, OnSite, InGoo, OnFar, OnSlick, OnWall, Sprayed, Aged, Fell, Looked, Unsplatted;
         // Why things sprayed, and the far ones whose green comes late.
         internal static int NoneBare, NoneFar, NoneWater, NoneHigh, NoTile, FarSoon;
         // Things thrown for a site, those that arrived, and near sites that got none.
@@ -161,10 +167,10 @@ namespace Disasters.Goo
             _broken = _joltBroken = false;
             _governor = Governor = 1;
             Most = MostDrawn = Jolted = JetFills = _timed = _made = 0;
-            Reached = OnSite = InGoo = OnFar = OnSlick = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
+            Reached = OnSite = InGoo = OnFar = OnSlick = OnWall = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
             NoneBare = NoneFar = NoneWater = NoneHigh = NoTile = FarSoon = 0;
             Landers = LandersDown = Unseen = LandersMost = LandersNear = 0;
-            Pops = PopsUnseen = PopsMost = OnCar = _puffFrame = _puffs = _carFrame = _cars = 0;
+            Pops = PopsUnseen = PopsMost = OnCar = _puffFrame = _puffs = _carFrame = _cars = _wallFrame = _walls = 0;
             _lookFirst = _lookCount = _gooSeen = 0;
             _now = 0;
             _makeWorst = 0;
@@ -787,6 +793,11 @@ namespace Disasters.Goo
             bit.At = bit.To;
             Reached++;
             if (bit.Kind == Sent) LandersDown++;
+            if (bit.Walled)
+            {
+                Smack(bit);
+                return false;
+            }
             if (bit.Fate != Fate.Far) Car(bit);
             switch (bit.Fate)
             {
@@ -814,6 +825,41 @@ namespace Disasters.Goo
             return true;
         }
 
+        // Near a camera a lander or a comet looks once, just before it is down, for a wall in the rest of its way.
+        private static void WallAhead(ref Bit bit)
+        {
+            if (Near(bit.At) > WallNear) return;
+            if (_wallFrame != Time.frameCount)
+            {
+                _wallFrame = Time.frameCount;
+                _walls = 0;
+            }
+            if (_walls >= WallsAFrame) return;
+            _walls++;
+            bit.Sought = true;
+            float fast = bit.Speed.magnitude;
+            if (fast < 1f || !Physics.Raycast(bit.At, bit.Speed, out var hit, fast * WallAheadTime + 1f, GooEvent.Sticky,
+                                              QueryTriggerInteraction.Ignore)
+                || hit.normal.y >= 0.5f || GooEvent.Player(hit.collider)) return;
+            if (bit.Kind == Sent) GooPool.CoverUnpromise(bit.Tx, bit.Tz, bit.Site);
+            bit.Walled = true;
+            bit.To = hit.point;
+            bit.Normal = hit.normal;
+            bit.Body = hit.rigidbody;
+            bit.Layer = hit.collider.gameObject.layer;
+            bit.Lands = (float)(_now + hit.distance / fast);
+        }
+
+        // Its mark on the wall, a puff off it, and the wall's goo comes sooner.
+        private static void Smack(in Bit bit)
+        {
+            GooEvent.Splat(bit.To, bit.Normal, bit.Speed.normalized, 0.5f * bit.Size, bit.Body,
+                           CoverRules.Hash((uint)Reached, bit.Site, 43), bit.Layer, GooPlan.CarWeight);
+            OnWall++;
+            Puff(bit, bit.Normal);
+            if (!bit.Body) GooPool.WallHit(bit.To, bit.Normal);
+        }
+
         // A car or a loose thing where it comes down has its own mark; the ground's site lands as well.
         private static void Car(in Bit bit)
         {
@@ -833,7 +879,7 @@ namespace Disasters.Goo
         }
 
         // Mist up and out from where it hit, and its splat's sound.
-        private static void Puff(in Bit bit)
+        private static void Puff(in Bit bit, Vector3 off = default)
         {
             if (Near(bit.To) > PuffNear || Live[Mist] >= Caps[Mist] - PuffBits) return;
             if (_puffFrame != Time.frameCount)
@@ -847,9 +893,13 @@ namespace Disasters.Goo
             for (int i = 0; i < PuffBits; i++, round += Mathf.PI / 2f)
             {
                 float out_ = Range(2, 4);
+                var speed = new Vector3(Mathf.Cos(round) * out_, Range(3, 6), Mathf.Sin(round) * out_);
+                // Off a wall: what would go into it goes away from it instead.
+                float into = Vector3.Dot(speed, off);
+                if (into < 0f) speed -= 2f * into * off;
                 Keep(new Bit
                 {
-                    At = bit.To, Speed = new Vector3(Mathf.Cos(round) * out_, Range(3, 6), Mathf.Sin(round) * out_), Kind = Mist,
+                    At = bit.To, Speed = speed, Kind = Mist,
                     Size = 0.8f * bit.Size, Life = PuffLife,
                     // Seen down at the ground, as spray is not.
                     Shade = 1f,
@@ -930,7 +980,7 @@ namespace Disasters.Goo
 
         /// <summary>The log's line of the leak's landings.</summary>
         internal static string Landings() =>
-            $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, farSoon {FarSoon}, slick {OnSlick}; sprayed {Sprayed} " +
+            $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, farSoon {FarSoon}, slick {OnSlick}, wall {OnWall}; sprayed {Sprayed} " +
             $"({(Reached + Sprayed > 0 ? 100.0 * Sprayed / (Reached + Sprayed) : 0):F1} %: bare {NoneBare}, far {NoneFar}, water {NoneWater}, " +
             $"high {NoneHigh}, unsurveyed {NoTile}), landers {Landers} made, {LandersDown} down, {LandersFlying} flying, {LandersMost} most, " +
             $"{Unseen} near sites with none; balls {Pops} made, {PopsMost} most, {PopsUnseen} gone unseen; on cars {OnCar}; aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
@@ -970,6 +1020,8 @@ namespace Disasters.Goo
                         }
                         else
                         {
+                            if (!bit.Sought && (bit.Kind == Sent || bit.Kind == Comet) && bit.Lands - _now <= WallAheadTime)
+                                WallAhead(ref bit);
                             bit.At.x += bit.Speed.x * dt;
                             bit.At.z += bit.Speed.z * dt;
                             LandRules.Step(ref bit.At.y, ref bit.Speed.y, dt);

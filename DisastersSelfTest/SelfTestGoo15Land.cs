@@ -233,7 +233,7 @@ namespace DisastersSelfTest
             Info($"DATA goo15land {name} {GooErupt.Landings()}");
             Info($"DATA goo15land {name} {GooCover.Report()}");
             Info($"DATA goo15land {name} drawn green {green} of {known} points; {tiles} tiles, {unlanded} not wholly landed; governor {GooErupt.Governor:F2}");
-            int splats = GooErupt.OnSite + GooErupt.InGoo + GooErupt.OnFar + GooErupt.FarSoon + GooErupt.OnSlick;
+            int splats = GooErupt.OnSite + GooErupt.InGoo + GooErupt.OnFar + GooErupt.FarSoon + GooErupt.OnSlick + GooErupt.OnWall;
             Check($"goo15land {name} 1 everything that reached a surface made a splat", ended && GooErupt.Reached > 0 && GooErupt.Reached == splats
                   && GooErupt.Aged == 0 && GooErupt.Fell == 0, $"reached {GooErupt.Reached}, splats {splats}, aged {GooErupt.Aged}, fell {GooErupt.Fell}");
             Check($"goo15land {name} 2 the goo is there two frames after", GooErupt.Looked > 0 && GooErupt.Unsplatted == 0,
@@ -256,6 +256,8 @@ namespace DisastersSelfTest
                   $"{GooErupt.PopsUnseen} of {GooErupt.Pops} balls, {GooErupt.PopsMost} most at once");
             Info($"DATA goo15land {name} 9 unsurveyed near a camera: {GooErupt.NoTile} of {thrown} " +
                  $"({(thrown > 0 ? 100.0 * GooErupt.NoTile / thrown : 0):F1} %, a finding over 5); on cars {GooErupt.OnCar}");
+            Info($"DATA goo15land {name} on walls: {GooErupt.OnWall}");
+            if (name == "3-city") Check($"goo15land {name} 10 something thrown hit a wall", GooErupt.OnWall > 0, $"{GooErupt.OnWall}");
         }
     }
 }

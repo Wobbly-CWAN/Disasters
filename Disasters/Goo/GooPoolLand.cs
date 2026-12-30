@@ -325,6 +325,13 @@ namespace Disasters.Goo
             Show(t, 1 << site);
         }
 
+        /// <summary>The thing bound for a site ended on a wall: the site lands at its own moment, with nothing coming.</summary>
+        internal static void CoverUnpromise(int tx, int tz, int site)
+        {
+            var t = Looked(tx, tz);
+            if (t != null && !LandRules.Has(t.Landed, site)) t.Promised &= (ushort)~(1 << site);
+        }
+
         /// <summary>A site's pieces, each as its middle and radius; how many, 0 when its tile is not there.</summary>
         internal static int CoverPieces(int tx, int tz, int site, Vector4[] into)
         {

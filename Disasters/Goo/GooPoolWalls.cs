@@ -21,6 +21,8 @@ namespace Disasters.Goo
         {
             internal bool Used, Surveyed, Dirty, WipeDue;
             internal int Bin, Ix, Iz, Id, Faces, Next, DripAt, Count, Step, Detail, Look, Vertices;
+            // A step or two ahead of its distance's: something thrown hit this wall.
+            internal int EarlyStep;
             internal readonly double[] Depth = new double[FacesAPanel];
             internal double Far, Ms, WallBy;
             internal Vector3 Middle;
@@ -256,7 +258,7 @@ namespace Disasters.Goo
             p.Ix = ix;
             p.Iz = iz;
             p.Id = WallRules.Index(depth);
-            p.Faces = p.Next = p.DripAt = p.Count = p.Vertices = 0;
+            p.Faces = p.Next = p.DripAt = p.Count = p.Vertices = p.EarlyStep = 0;
             p.Ms = 0;
             BlobRules.Full(p.Left);
             Array.Clear(p.Curtains, 0, FacesAPanel);
@@ -272,6 +274,18 @@ namespace Disasters.Goo
             GooWalls.Panels++;
             GooWalls.MostSeen = Math.Max(GooWalls.MostSeen, GooWalls.Panels);
             return p;
+        }
+
+        /// <summary>Something thrown hit a wall: the panel there gets its goo sooner; which pieces show is its own order.</summary>
+        internal static void WallHit(Vector3 at, Vector3 normal)
+        {
+            if (!GooWalls.On || Mathf.Abs(normal.y) > WallSteep) return;
+            var n = new Vector3(normal.x, 0f, normal.z).normalized;
+            var p = Known(WallRules.Bin(n.x, n.z), at, out _);
+            if (p == null || !p.Surveyed || p.Step >= CoverRules.Steps) return;
+            p.EarlyStep = p.Step = Math.Min(CoverRules.Steps, p.Step + 2);
+            p.Dirty = true;
+            RedrawWall(p);
         }
 
         private static float PanelAway(Panel p)
@@ -291,7 +305,8 @@ namespace Disasters.Goo
             {
                 var p = Walls[i];
                 if (p == null || !p.Used) continue;
-                int step = GooCover.StepAt(p.Far + Corner);
+                // The early step fades with the clean-up as the rest of the goo does.
+                int step = Math.Max(GooCover.StepAt(p.Far + Corner), (int)(p.EarlyStep * CoverRules.Left(GooCover.Lying) + 0.5));
                 float away = PanelAway(p);
                 int look = away <= GooCover.WetWithin + (p.Look == 0 ? 4 : 0) ? 0 : away <= GooCover.MattBeyond + (p.Look <= 1 ? 4 : 0) ? 1 : 2;
                 if (look != p.Look && p.Object)

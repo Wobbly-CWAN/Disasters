@@ -472,7 +472,7 @@ namespace Disasters.Goo
         private static int _moving;
         /// <summary>The layers of the things that move: what a splat rides on.</summary>
         internal static int Moving => _moving != 0 ? _moving : _moving = LayerMask.GetMask("DynamicObject", "Vehicle");
-        private static int Sticky => Ground.Solid | Moving;
+        internal static int Sticky => Ground.Solid | Moving;
 
         private static Vector3 Point(V3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
         private static V3 Point(Vector3 v) => new V3(v.x, v.y, v.z);
