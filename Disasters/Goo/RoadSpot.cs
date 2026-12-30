@@ -28,7 +28,7 @@ namespace Disasters.Goo
             internal Func<Vector3, bool> Allowed;
             internal float[] Headings;
             /// <summary>How many candidates each test refused, in the order of <see cref="Tests"/>.</summary>
-            internal readonly int[] Refused = new int[9];
+            internal readonly int[] Refused = new int[10];
             private int _ring, _angle, _heading;
 
             /// <summary>The next candidate, or false when all have been tried.</summary>
@@ -56,7 +56,10 @@ namespace Disasters.Goo
             }
         }
 
-        private static readonly string[] Tests = { "ground", "road", "place", "corners", "overhead", "room", "water", "slope", "lean" };
+        /// <summary>Spots refused by a drop near them, all searches, for the self-test.</summary>
+        internal static int Edges;
+
+        private static readonly string[] Tests = { "ground", "road", "place", "corners", "overhead", "room", "water", "slope", "lean", "edge" };
 
         /// <summary>For the log: how many candidates each test refused.</summary>
         internal static string Why(Search s)
@@ -99,10 +102,15 @@ namespace Disasters.Goo
                     if (slide != 0 && Fits(from + right * slide, heading, true, s.CrewRoom, s.Allowed, out var kerb) < 0
                         && (!s.Level || Flat(kerb, heading))) ground = kerb;
                 }
-                if (s.Lie && !Lies(s, ground, turn))
+                if (s.Lie)
                 {
-                    s.Refused[8]++;
-                    continue;
+                    int lies = !Lies(s, ground, turn) ? 8 : AtEdge(s, ground, turn) ? 9 : -1;
+                    if (lies >= 0)
+                    {
+                        s.Refused[lies]++;
+                        if (lies == 9) Edges++;
+                        continue;
+                    }
                 }
                 at = ground;
                 return true;
@@ -129,6 +137,22 @@ namespace Disasters.Goo
         }
 
         private static readonly float[] Heights = new float[4];
+
+        private static readonly float[] Ring = new float[8];
+
+        // A drop near the engine: a bridge, a roof, a terrace.
+        private static bool AtEdge(Search s, Vector3 ground, Quaternion turn)
+        {
+            Vector3 forward = turn * Vector3.forward * (s.HalfLong + 2f), right = turn * Vector3.right * (s.HalfWide + 2f);
+            for (int i = 0; i < Ring.Length; i++)
+            {
+                float a = i * Mathf.PI / 4f;
+                var point = ground + forward * Mathf.Cos(a) + right * Mathf.Sin(a);
+                Ring[i] = Physics.Raycast(point + Vector3.up * 2f, Vector3.down, out var hit, 4f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                    ? hit.point.y - ground.y : float.NaN;
+            }
+            return TruckRules.Edge(Ring);
+        }
 
         private static bool Lies(Search s, Vector3 ground, Quaternion turn)
         {

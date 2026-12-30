@@ -16,6 +16,70 @@ namespace DisastersTests
             Places(check);
             Sites(check);
             Lean(check);
+            CrewAhead(check);
+        }
+
+        // The crew ahead of a walker (fix-leftovers3 1).
+        private static void CrewAhead(Action<string, bool, string> check)
+        {
+            bool falls = true;
+            for (double d = 10, was = SiteRules.WayEvery(0); d <= 2000; d += 10)
+            {
+                falls &= SiteRules.WayEvery(d) >= was;
+                was = SiteRules.WayEvery(d);
+            }
+            // Falling supply: the metres between them never get fewer farther out.
+            check("N-way crews ahead stand 70 m apart at the plant, 110 far out",
+                  SiteRules.WayEvery(0) == 70 && Math.Abs(SiteRules.WayEvery(2000) - 110) < 1 && falls,
+                  $"{SiteRules.WayEvery(0):F1}, {SiteRules.WayEvery(400):F1}, {SiteRules.WayEvery(2000):F1}");
+            check("N-way a new one is wanted as the last comes near",
+                  SiteRules.WayNeeds(0, 400) && !SiteRules.WayNeeds(120, 400) && SiteRules.WayNeeds(40, 0) && !SiteRules.WayNeeds(80, 0), "");
+            int places = 0, near = 0, far = 0, wide = 0;
+            while (SiteRules.WayTry(places, out var along, out var aside))
+            {
+                if (places < 6 && along < 140) near++;
+                if (places >= 6 && along >= 145 && along <= 185) far++;
+                if (Math.Abs(aside) > 22) wide++;
+                places++;
+            }
+            check("N-way 18 places are tried, the hidden near ones first", places == 18 && near == 6 && far == 12 && wide == 0,
+                  $"{places}: {near} near, {far} far, {wide} wide");
+            var rules = new CoverRules(1u, GooSize.Normal);
+            string bad = null;
+            int had = 0;
+            for (int cx = -30; cx < 0 && bad == null; cx++)
+                for (int cz = -15; cz < 0 && bad == null; cz++)
+                {
+                    if (!SiteRules.At(rules, 1u, cx, cz, out var site)) continue;
+                    had++;
+                    var on = SiteRules.AtPoint(1u, site.X, site.Z);
+                    if (on.Cx != cx || on.Cz != cz || on.Kind != site.Kind || on.Workers != site.Workers) bad = $"{cx},{cz}";
+                }
+            check("N-way a site at a point has its cell's kind and workers", had > 20 && bad == null, $"{had} cells, {bad}");
+            var into = new System.Collections.Generic.List<SiteRules.Site>();
+            SiteRules.Choose(new[] { Row(0, 9, SiteRules.Mops) }, 0, 0, 0, into, 5, 10);
+            check("N-way the lottery leaves a way site its room", into.Count <= 5 && into.Sum(s => s.Workers) <= 10,
+                  $"{into.Count} sites, {into.Sum(s => s.Workers)} workers");
+            // A walker 300 m on, a crew made at the first far place when wanted, gone 80 m behind.
+            var made = new System.Collections.Generic.List<(double Z, double Aside)>();
+            var gaps = 0;
+            for (int m = 0; m <= 300; m++)
+            {
+                double z = -171 + m;
+                made.RemoveAll(s => s.Z < z - 80);
+                double lead = 0;
+                foreach (var s in made)
+                    if (s.Z > z && Math.Abs(s.Aside) <= SiteRules.WayAside) lead = Math.Max(lead, s.Z - z);
+                if (SiteRules.WayNeeds(lead, CoverRules.Distance(-324, z)))
+                    for (int k = 0; SiteRules.WayTry(k, out var along, out var aside); k++)
+                        if (along >= SiteRules.WayFrom)
+                        {
+                            made.Add((z + along, aside));
+                            break;
+                        }
+                if (m >= 150 && !made.Any(s => s.Z >= z && s.Z - z <= 110 && Math.Abs(s.Aside) <= 22)) gaps++;
+            }
+            check("N-way a walker has a crew within 110 m ahead at every metre from 150 m on", gaps == 0, $"{gaps} metres without");
         }
 
         private static void Lean(Action<string, bool, string> check)
@@ -29,6 +93,13 @@ namespace DisastersTests
                   level == 0 && off0 == 0 && Math.Abs(pitch - 2.862) < 0.01 && Math.Abs(forward - 0.05) < 1e-9 && right == 0 && off1 < 1e-9
                   && roll > TruckRules.LeanMost && Math.Abs(across - 0.125) < 1e-9 && Math.Abs(twisted - 0.1) < 1e-9,
                   $"{level:F2}, {pitch:F2}, {roll:F2} degrees, twist {twisted:F2} m");
+            var ring = new float[] { 0f, -1f, 0.5f, 3f, -0.9f, 0f, 0f, 0f };
+            bool even = !TruckRules.Edge(ring);
+            ring[5] = -1.5f;
+            bool drop = TruckRules.Edge(ring);
+            ring[5] = float.NaN;
+            bool miss = TruckRules.Edge(ring);
+            check("N-edge a spot by a drop or by nothing is refused", even && drop && miss, $"even {even}, drop {drop}, miss {miss}");
         }
 
         // The crew sites (plan-goo-16 6).
@@ -113,7 +184,7 @@ namespace DisastersTests
             farthest.Rank = 1;
             row[0] = farthest;
             var into = new System.Collections.Generic.List<SiteRules.Site>();
-            SiteRules.Choose(new[] { row }, 0, 0, 0, into);
+            SiteRules.Choose(new[] { row }, 0, 0, 0, into, SiteRules.SiteMost, SiteRules.SiteWorkers);
             check("N104 crew sites: one within 60 degrees ahead, 60 to 140 m, is taken first",
                   cone && into.Count > 1 && into[0].Cx == 3 && into[1].Cx == 0, $"cone {cone}, first {(into.Count > 0 ? into[0].Cx : -1)}");
         }
@@ -127,7 +198,7 @@ namespace DisastersTests
             foreach (var (cx, rank, away) in new[] { (2, 2, 20.0), (1, 1, 70.0), (0, 0, 160.0) })
                 row.Add(new SiteRules.Candidate { Site = new SiteRules.Site { Cx = cx, Kind = SiteRules.Mops, Workers = 2 }, Rank = rank, Away = away });
             var into = new System.Collections.Generic.List<SiteRules.Site>();
-            SiteRules.Choose(new[] { row }, 0, 0, 0, into);
+            SiteRules.Choose(new[] { row }, 0, 0, 0, into, SiteRules.SiteMost, SiteRules.SiteWorkers);
             check("N105 crew sites: on the way before ahead before the rest", ranks && into.Select(s => s.Cx).SequenceEqual(new[] { 0, 1, 2 }),
                   $"ranks {ranks}, order {string.Join(" ", into.Select(s => s.Cx))}");
         }
@@ -138,6 +209,11 @@ namespace DisastersTests
             bool idle = !SiteRules.Idle(19.9, true) && SiteRules.Idle(20, true) && !SiteRules.Idle(60, false);
             check("N106 crew sites: a big patch before a small near one, and a site nobody works at for 20 s goes unseen",
                   big && near && idle, $"big {big}, near {near}, idle {idle}");
+            var away = new double[] { 9, 1, 4, 2 };
+            var reach = new[] { true, true, true, false };
+            int best = SiteRules.NearestDirty(away, new[] { false, true, false, false }, reach, 4),
+                none = SiteRules.NearestDirty(away, new[] { true, true, true, false }, reach, 4);
+            check("N106b crew sites: the hose takes the nearest dirty patch it reaches", best == 2 && none == -1, $"{best}, {none}");
         }
 
         private static void Parks(Action<string, bool, string> check)
@@ -146,6 +222,8 @@ namespace DisastersTests
             {
                 (0.5, 0.5, 0.0, 0, true, 0), (2.0, 0.2, 0.0, 0, true, 0), (2.0, 0.5, 2.0, 0, true, 2), (2.0, 0.5, 10.0, 0, true, 1),
                 (2.0, 0.5, 10.0, 2, true, 2), (2.0, 0.5, 10.0, 0, false, 2), (6.0, 0.0, 10.0, 0, true, 1), (6.0, 0.0, 1.0, 0, false, 2),
+                // Off its spot counts as 90 degrees askew.
+                (2.0, 1.0, 90.0, 0, true, 1), (2.0, 1.0, 90.0, 2, true, 2),
             };
             var got = cases.Select(c => TruckRules.Parking(c.Item1, c.Item2, c.Item3, c.Item4, c.Item5)).ToArray();
             check("N107 crew sites: an engine waits until it stands, is set upright twice at most and unseen only, else parks",
@@ -169,15 +247,15 @@ namespace DisastersTests
         private static void Chosen(Action<string, bool, string> check)
         {
             var into = new System.Collections.Generic.List<SiteRules.Site>();
-            SiteRules.Choose(new[] { Row(0, 9, SiteRules.Mops) }, 0, 0, 0, into);
+            SiteRules.Choose(new[] { Row(0, 9, SiteRules.Mops) }, 0, 0, 0, into, SiteRules.SiteMost, SiteRules.SiteWorkers);
             bool one = into.Count == 6 && into.Select(s => s.Cx).SequenceEqual(new[] { 0, 1, 2, 3, 4, 5 });
-            SiteRules.Choose(new[] { Row(0, 9, SiteRules.Mops), Row(100, 9, SiteRules.Mops) }, 0, 0, 0, into);
+            SiteRules.Choose(new[] { Row(0, 9, SiteRules.Mops), Row(100, 9, SiteRules.Mops) }, 0, 0, 0, into, SiteRules.SiteMost, SiteRules.SiteWorkers);
             bool two = into.Count(s => s.Cx < 100) == 3 && into.Count(s => s.Cx >= 100) == 3;
-            SiteRules.Choose(new[] { Row(0, 4, SiteRules.Mops), Row(0, 4, SiteRules.Mops) }, 0, 0, 0, into);
+            SiteRules.Choose(new[] { Row(0, 4, SiteRules.Mops), Row(0, 4, SiteRules.Mops) }, 0, 0, 0, into, SiteRules.SiteMost, SiteRules.SiteWorkers);
             bool shared = into.Count == 4 && into.Select(s => s.Cx).Distinct().Count() == 4;
-            SiteRules.Choose(new[] { Row(0, 12, SiteRules.Both, SiteRules.Engine, SiteRules.Mops) }, 0, 0, 0, into);
+            SiteRules.Choose(new[] { Row(0, 12, SiteRules.Both, SiteRules.Engine, SiteRules.Mops) }, 0, 0, 0, into, SiteRules.SiteMost, SiteRules.SiteWorkers);
             int engines = into.Count(s => s.Kind != SiteRules.Mops), workers = into.Sum(s => s.Workers);
-            SiteRules.Choose(new[] { Row(0, 9, SiteRules.Both) }, 1, 2, 12, into);
+            SiteRules.Choose(new[] { Row(0, 9, SiteRules.Both) }, 1, 2, 12, into, SiteRules.SiteMost, SiteRules.SiteWorkers);
             bool standing = into.Count == 1;
             check("N100 crew sites: dealt out nearest first in turn, a shared one once, within the caps",
                   one && two && shared && engines <= SiteRules.SiteEngines && workers <= SiteRules.SiteWorkers && standing,

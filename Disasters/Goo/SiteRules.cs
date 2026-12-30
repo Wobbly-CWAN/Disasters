@@ -34,11 +34,42 @@ namespace Disasters.Goo
         /// <summary>For the whole PC.</summary>
         internal static int SiteEngines = 3, SiteMost = 6, SiteWorkers = 14;
         /// <summary>Road spots tried a frame.</summary>
-        internal static int SiteChecks = 6;
+        internal static int SiteChecks = 2;
         /// <summary>Of a cover piece's byte, a half second: a worker's mop, and a crew's hose.</summary>
         internal static int MopAmount = 4, HoseAmount = 8;
         /// <summary>Wipes that draw the cover again, a second, for all crews.</summary>
         internal static int RedrawsASecond = 2;
+
+        /// <summary>A walker's way: a crew of their own stands ahead on it, so far apart at the plant and far out; the places
+        /// past the sight line are tried between these along the way, and no farther than so much to a side.</summary>
+        internal static double WayEveryNear = 70, WayEveryFar = 110, WayFrom = 145, WayTo = 185, WaySide = 22;
+        /// <summary>Of the caps, what the lottery's sites leave free for a way site while somebody walks.</summary>
+        internal static int WaySites = 1, WayWorkers = 4;
+
+        /// <summary>Metres between way sites, <paramref name="d"/> from the plant: the chance's own falloff.</summary>
+        internal static double WayEvery(double d) => WayEveryFar + (WayEveryNear - WayEveryFar) * (Chance(d) - Far) / (Near - Far);
+
+        /// <summary>The walker needs a new way site. <paramref name="lead"/>: how far along the way the farthest site within
+        /// <see cref="WayAside"/> of it stands (0: none ahead).</summary>
+        internal static bool WayNeeds(double lead, double d) => lead <= WayFrom - WayEvery(d);
+
+        /// <summary>The k-th place to try, as metres along the way and aside: near ones first, which only stand behind
+        /// something, then past the sight line. False past the 18th.</summary>
+        internal static bool WayTry(int k, out double along, out double aside)
+        {
+            along = aside = 0;
+            if (k < 0 || k >= 18) return false;
+            if (k < 6)
+            {
+                along = k / 2 == 0 ? 80 : k / 2 == 1 ? 105 : 130;
+                aside = k % 2 == 0 ? WaySide : -WaySide;
+                return true;
+            }
+            int row = (k - 6) / 4, side = (k - 6) % 4;
+            along = WayFrom + (row == 0 ? 5 : row == 1 ? 20 : 35);
+            aside = side == 0 ? 10 : side == 1 ? -10 : side == 2 ? WaySide : -WaySide;
+            return true;
+        }
 
         internal struct Site
         {
@@ -75,15 +106,24 @@ namespace Disasters.Goo
                 if (deep) break;
             }
             if (!found) return false;
+            site = Make(seed, cx, cz, x, z);
+            return true;
+        }
+
+        /// <summary>A site at a given point: the kind and workers its cell would have.</summary>
+        internal static Site AtPoint(uint seed, double x, double z) =>
+            Make(seed, (int)Math.Floor(x / Cell), (int)Math.Floor(z / Cell), x, z);
+
+        private static Site Make(uint seed, int cx, int cz, double x, double z)
+        {
             double what = Unit(seed, cx, cz, 1);
             int kind = what < 0.40 ? Mops : what < 0.70 ? Engine : Both;
-            site = new Site
+            return new Site
             {
                 Cx = cx, Cz = cz, X = x, Z = z, Far = CoverRules.Distance(x, z), Kind = kind,
                 // The first of an engine's holds its hose.
                 Workers = kind == Mops ? 2 + Math.Min(2, (int)(Unit(seed, cx, cz, 2) * 3)) : kind == Both ? 2 : 1,
             };
-            return true;
         }
 
         /// <summary>A site so far off (dx, dz) lies behind one who moves the way (wx, wz), a unit vector or none.</summary>
@@ -112,6 +152,15 @@ namespace Disasters.Goo
         /// <summary>The order of a site's patches, least first: the nearer, but a big one before a small one near by.</summary>
         internal static double PatchKey(double away, double r) => away - 4 * Math.Min(r, 3);
 
+        /// <summary>Of a site's <paramref name="n"/> patches, the one to hose next: dirty, in reach and the nearest; -1: none.</summary>
+        internal static int NearestDirty(double[] away, bool[] clean, bool[] inReach, int n)
+        {
+            int best = -1;
+            for (int i = 0; i < n; i++)
+                if (!clean[i] && inReach[i] && (best < 0 || away[i] < away[best])) best = i;
+            return best;
+        }
+
         /// <summary>A site none of whose workers has been at its goo for so long goes, unseen.</summary>
         internal static bool Idle(double noneFor, bool unseen) => unseen && noneFor >= 20;
 
@@ -131,20 +180,21 @@ namespace Disasters.Goo
 
         /// <summary>Which candidates to stand, in order: each player's nearest first, dealt out in turn, while the caps hold
         /// with what stands already. The lists are sorted in place.</summary>
-        internal static void Choose(IReadOnlyList<List<Candidate>> players, int standing, int engines, int workers, List<Site> into)
+        internal static void Choose(IReadOnlyList<List<Candidate>> players, int standing, int engines, int workers, List<Site> into,
+                                    int most, int workersMost)
         {
             into.Clear();
-            int most = 0;
+            int longest = 0;
             for (int p = 0; p < players.Count; p++)
             {
                 players[p].Sort(Nearest);
-                most = Math.Max(most, players[p].Count);
+                longest = Math.Max(longest, players[p].Count);
             }
             var at = new int[players.Count];
-            for (bool any = true; any && standing < SiteMost;)
+            for (bool any = true; any && standing < most;)
             {
                 any = false;
-                for (int p = 0; p < players.Count && standing < SiteMost; p++)
+                for (int p = 0; p < players.Count && standing < most; p++)
                     while (at[p] < players[p].Count)
                     {
                         var site = players[p][at[p]++].Site;
@@ -152,7 +202,7 @@ namespace Disasters.Goo
                         bool had = false;
                         for (int i = 0; i < into.Count && !had; i++) had = into[i].Cx == site.Cx && into[i].Cz == site.Cz;
                         bool engine = site.Kind != Mops;
-                        if (had || engine && engines >= SiteEngines || workers + site.Workers > SiteWorkers) continue;
+                        if (had || engine && engines >= SiteEngines || workers + site.Workers > workersMost) continue;
                         into.Add(site);
                         standing++;
                         if (engine) engines++;

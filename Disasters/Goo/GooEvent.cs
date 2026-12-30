@@ -697,6 +697,7 @@ namespace Disasters.Goo
             try
             {
                 GooView.Preload();
+                GooSites.Preload();
                 GooSlow.Mark(GooSlow.Part.Preload);
                 Puddles.Frame(Time.deltaTime);
                 GooSlow.Mark(GooSlow.Part.Puddles);

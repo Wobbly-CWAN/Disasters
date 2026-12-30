@@ -32,6 +32,15 @@ namespace Disasters.Goo
         /// many degrees, a corner is this far off that plane, or so far over or under the spot.</summary>
         internal const double LeanMost = 6, LeanOff = 0.25, LeanStep = 0.3;
 
+        /// <summary>The ground round a spot has a drop: one of its heights (against the spot's; NaN: nothing there) is so far
+        /// under it.</summary>
+        internal static bool Edge(float[] ringHeights, double drop = 1)
+        {
+            for (int i = 0; i < ringHeights.Length; i++)
+                if (!(ringHeights[i] >= -drop)) return true;
+            return false;
+        }
+
         /// <summary>The plane through four corners' heights (front right, front left, back right, back left): its slope up
         /// the way forward and to the right, its lean in degrees, and how far each corner is off it.</summary>
         internal static double Lean(double h0, double h1, double h2, double h3, double length, double width, out double forward,

@@ -447,8 +447,19 @@ namespace Disasters.Goo
             if (now >= w.NextBy)
             {
                 w.NextBy = now + 0.5f;
-                w.HasBy = By(w.Site, stream, out w.By);
+                bool had = w.HasBy;
+                w.HasBy = By(w.Site, stream, out var post);
                 if (!w.HasBy) SayNozzle(w, "no place");
+                // A place that is still good is kept: by the nozzle and not in front of it.
+                else if (!had || Flat(w.By - w.Site.Nozzle).magnitude > 1.6f || Vector3.Dot(Flat(w.By - w.Site.Nozzle), stream) > 0.2f) w.By = post;
+            }
+            // Far behind, and nobody sees either end: it is there.
+            if (w.HasBy && Flat(w.By - body.position).sqrMagnitude > 9f && GooSites.Unseen(w.By) && GooSites.Unseen(body.position))
+            {
+                body.position = w.By;
+                w.GroundY = w.By.y;
+                w.Detour = 0;
+                w.State = State.Rest;
             }
             if (w.HasBy && w.State == State.Rest && now >= w.NextTry && Flat(w.By - body.position).sqrMagnitude > 0.09f) Set(w, State.Walk);
             if (w.State == State.Walk)
