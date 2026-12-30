@@ -4,7 +4,8 @@ using UnityEngine;
 namespace Disasters.Goo
 {
     /// <summary>A mop or a hose's water on the cover, on the ground, the roofs and the walls: the pieces it touches lose part
-    /// of their byte (<see cref="BlobRules.Take"/>) and their sheets are drawn again. No weight in the bar.</summary>
+    /// of their byte (<see cref="BlobRules.Take"/>) and their sheets are drawn again. The callers count it in the
+    /// bar.</summary>
     internal static partial class GooPool
     {
         /// <summary>The shown, nearly level pieces of the cover within a flat radius of a place, the nearest first. For the
@@ -27,6 +28,49 @@ namespace Disasters.Goo
             }
             found.Sort((a, b) => (a - middle).sqrMagnitude.CompareTo((b - middle).sqrMagnitude));
             return found;
+        }
+
+        private static readonly List<(Vector3 At, float R)> Spot = new List<(Vector3, float)>(8);
+
+        /// <summary>Goo of either kind near a place: the nearest loaded puddle within reach, else cover within 40 m of it at
+        /// most.</summary>
+        internal static bool GooNear(Vector3 at, float within, out Vector3 spot)
+        {
+            var p = Puddles.Nearest(at, within);
+            if (p != null)
+            {
+                spot = p.Place.Point;
+                return true;
+            }
+            bool found = CoverPatches(at, Mathf.Min(within, 40f), Spot, 0.7f) > 0;
+            spot = found ? Spot[0].At : default;
+            return found;
+        }
+
+        /// <summary>Wiped pieces round a place are whole again: a green car drove over them. The units given back.</summary>
+        internal static double CoverSoil(Vector3 at, float radius)
+        {
+            double back = 0;
+            float reach = radius + Reaches;
+            int x1 = Mathf.FloorToInt((at.x + reach) / 16f), z1 = Mathf.FloorToInt((at.z + reach) / 16f);
+            for (int tx = Mathf.FloorToInt((at.x - reach) / 16f); tx <= x1; tx++)
+                for (int tz = Mathf.FloorToInt((at.z - reach) / 16f); tz <= z1; tz++)
+                {
+                    var t = Find(tx, tz);
+                    if (t == null || !t.Cover || !t.Surveyed) continue;
+                    bool soiled = false;
+                    for (int i = 0; i < t.PieceCount; i++)
+                    {
+                        ref readonly var p = ref t.Pieces[i];
+                        float dx = p.X - at.x, dz = p.Z - at.z, near = p.R + radius;
+                        if (t.Left[p.Slot] == 255 || dx * dx + dz * dz > near * near || Mathf.Abs(p.Y - at.y) > 1f) continue;
+                        back += (255 - t.Left[p.Slot]) / 255.0;
+                        t.Left[p.Slot] = 255;
+                        soiled = true;
+                    }
+                    if (soiled) DrawWiped(t);
+                }
+            return back;
         }
 
         /// <summary>Tiles and panels a wipe has had drawn again, ever.</summary>

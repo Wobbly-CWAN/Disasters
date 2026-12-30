@@ -1,0 +1,276 @@
+// Part "goo18one": one goo (scratch/disasters/nuclear/goocover/fix-5.md, Part A), one Normal leak, about 6 minutes. Pictures
+// one-street, one-mopped; "DATA goo18one" lines carry the numbers. Test only, never in the mod.
+#if !NET6_0_OR_GREATER
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Disasters;
+using Disasters.Goo;
+using HarmonyLib;
+using ModdingToolkit;
+using UnityEngine;
+
+namespace DisastersSelfTest
+{
+    public partial class SelfTest
+    {
+        private IEnumerator Goo18OneSection()
+        {
+            var ready = new Outcome();
+            yield return SkyReady(ready);
+            var looks = new Outcome();
+            yield return Until(() => LookAssets.Done, 120f, looks);
+            var w = ready.Ok ? ReadWeathers() : null;
+            Check("goo18one the weathers and the looks are there", w != null && looks.Ok);
+            if (w == null) yield break;
+            double rate = GooClean.Rate;
+            PatchGroup patch = null;
+            try
+            {
+                patch = ModPatches.Group(this, "test goo18one keys " + (++_groups), g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
+                    postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
+                Check("goo18one the input patch applies", patch.Active, patch.Error);
+                w.Set(w.Calm, 3000f);
+                yield return SetTimeAndWait(DayTime);
+                GooClean.Rate = 0;
+                GooEvent.Stop(false);
+                yield return Teleport(GooGate);
+                Puddles.Clear();
+                var player = Net.LocalPlayers[0];
+                yield return Until(() => !GooEvent.Live && GooEvent.Refusal(player) == null, 30f);
+                if (!GooEvent.Summon(player, GooSize.Normal, 4321u)) { Check("goo18one leak", false, GooEvent.LastRefusal); yield break; }
+                var tail = new Outcome();
+                yield return Until(() => GooEvent.Cleaning, 360f, tail);
+                yield return Wait(20f);
+                Check("goo18one leak", tail.Ok && GooCover.Rules != null, $"clean-up {tail.Ok}, phase {GooEvent.Phase}");
+                yield return Teleport(GooGate);
+                yield return Wait(4f);
+                int heard = GooSounds.MassesHeard(out int dry), playing = GooSounds.MassesPlaying();
+                Check("goo18one B1 the goo round the player bubbles from several places", heard >= 2 && dry == 0 && playing <= 4,
+                      $"{heard} heard within 45 m, {dry} on no goo, {playing} playing");
+
+                yield return Goo18Look();
+                yield return Goo18Feet();
+                Goo18Walls();
+                yield return Goo18Car();
+                yield return Goo18Bar(player);
+                yield return Goo18Memory();
+                yield return Goo18Pace();
+                yield return Wait(2f);
+                Check("goo18one B2 the bubbling is silent after the end", !GooEvent.Live && GooSounds.MassesPlaying() == 0,
+                      $"live {GooEvent.Live}, {GooSounds.MassesPlaying()} playing");
+                Goo18Cost();
+            }
+            finally
+            {
+                KeysOf(0).Stick = 0f;
+                Unpin();
+                GooClean.Rate = rate;
+                GooEvent.Stop(false);
+                patch?.Harmony.UnpatchSelf();
+                Goo23UnwatchPopups();
+            }
+        }
+
+        private static Vector3 Goo18Up(Vector3 at) => at + Vector3.up * 0.05f;
+
+        // A shown level spot of the cover near a place with this much goo on it (1 thin, 2 thick) and no puddle.
+        private static Vector3? Goo18Spot(Vector3 near, int goo, float puddleFree = 2f) =>
+            GooPool.CoverSpots(near, 80f).Where(p => GooPool.CoverUnder(Goo18Up(p), 0.6f) == goo && Puddles.Nearest(p, puddleFree) == null)
+                .Select(p => (Vector3?)p).FirstOrDefault();
+
+        // The heading with the most room round a spot, to walk or drive along.
+        private static Vector3 Goo18Way(Vector3 spot)
+        {
+            var best = Vector3.forward;
+            float most = -1f;
+            for (int a = 0; a < 360; a += 45)
+            {
+                var way = Quaternion.Euler(0f, a, 0f) * Vector3.forward;
+                float free = Physics.Raycast(spot + Vector3.up, way, out var hit, 30f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore) ? hit.distance : 30f;
+                free += Physics.Raycast(spot + Vector3.up, -way, out hit, 30f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore) ? hit.distance : 30f;
+                if (free > most) { most = free; best = way; }
+            }
+            return best;
+        }
+
+        private IEnumerator Goo18Look()
+        {
+            yield return Wait(3f);
+            var stays = GooView.Stays;
+            var names = new[] { "pool", "splat", "cover", "far", "wall" };
+            var all = stays ? stays.GetComponentsInChildren<MeshRenderer>().Where(r => names.Any(n => r.name.EndsWith(" " + n))).ToList() : new List<MeshRenderer>();
+            var other = all.Where(r => !GooPool.IsCoverLook(r.sharedMaterial)).Select(r => r.name).ToList();
+            Check("goo18one O1 one material for all goo on the ground", all.Count > 0 && other.Count == 0,
+                  $"{all.Count} drawn, {other.Count} with another material: {string.Join(", ", other.Distinct())}");
+            int pools = GooPool.PoolsOnCover(out int covered);
+            Check("goo18one O2 no pool mesh on the cover's tiles", covered > 0 && pools == 0 && Puddles.Count > 0,
+                  $"{pools} of {covered} cover tiles show one, {Puddles.Count} puddles");
+            var p = Puddles.List.Where(x => Puddles.Loaded(x) && x.Place.Normal.y > 0.95f)
+                .OrderBy(x => (x.Place.Point - GooGate).sqrMagnitude).FirstOrDefault();
+            if (p == null) yield break;
+            var eye = GooEye(p.Place.Point + Goo23Flat(GooGate - p.Place.Point).normalized * 9f + Vector3.up * 4f, null, p.Place.Point);
+            yield return GtShot("one-street", eye, p.Place.Point);
+            GooPool.CoverWipe(p.Place.Point + Vector3.right * 2f, 2f, 160);
+            yield return Wait(2f);
+            yield return GtShot("one-mopped", eye, p.Place.Point);
+            Unpin();
+        }
+
+        // Back and forth over a spot; the slips, tints and the fastest the hip went.
+        private IEnumerator Goo18Over(Vector3 spot, float stick, float seconds, float[] result)
+        {
+            var way = Goo18Way(spot);
+            Character().GetRagdollController().Wakeup(true);
+            GooPlace(spot - way * 6f + Vector3.up * 1.2f, GooHeading(way));
+            yield return Wait(2f);
+            int slips = GooTouch.Slipped, tints = GooHits.Tinted;
+            var keys = KeysOf(0);
+            float began = Time.time, fastest = 0f;
+            var hip = Character().GetHipRigidbody();
+            while (Time.time - began < seconds)
+            {
+                keys.Heading = GooHeading(Vector3.Dot(hip.position - spot, way) > 3f ? -way : Vector3.Dot(hip.position - spot, way) < -3f ? way
+                                          : Quaternion.Euler(0f, keys.Heading, 0f) * Vector3.forward);
+                keys.Stick = stick;
+                fastest = Mathf.Max(fastest, Goo23Flat(hip.velocity).magnitude);
+                yield return new WaitForFixedUpdate();
+            }
+            keys.Stick = 0f;
+            result[0] = GooTouch.Slipped - slips;
+            result[1] = GooHits.Tinted - tints;
+            result[2] = fastest;
+        }
+
+        private IEnumerator Goo18Feet()
+        {
+            var thin = Goo18Spot(GooGate, 1, 8f);
+            var thick = Goo18Spot(GooGate, 2, 8f);
+            if (thin == null || thick == null) { Check("goo18one O3 thin goo acts", false, $"thin spot {thin.HasValue}, thick {thick.HasValue}"); yield break; }
+            var walked = new float[3];
+            var ran = new float[3];
+            var deep = new float[3];
+            yield return Goo18Over(thin.Value, 0.4f, 2f, walked);
+            yield return Goo18Over(thin.Value, 1f, 12f, ran);
+            yield return Wait(6f);
+            yield return Goo18Over(thick.Value, 1f, 6f, deep);
+            Info($"DATA goo18one speeds: walking {walked[2]:F1}, sprinting {Mathf.Max(ran[2], deep[2]):F1} m/s");
+            Check("goo18one O3 thin goo tints and never trips a walker, a sprinter at most once in 12 s, thick goo does",
+                  walked[0] == 0 && walked[1] > 0 && ran[0] <= 1 && deep[0] >= 1,
+                  $"walking: {walked[0]} slips, {walked[1]} tints; sprinting 12 s: {ran[0]}; on thick: {deep[0]} slips in 6 s");
+        }
+
+        private void Goo18Walls()
+        {
+            var high = GooPool.WallSpots().Where(p => Ground.Terrain(p.x, p.z, out var h) && p.y > h + 2.5).Take(20).ToList();
+            int onWall = high.Count(p => GooPool.CoverUnder(p, 0.9f) != 0);
+            var roofs = GooPool.CoverSpots(GooGate, 150f).Where(p => Physics.Raycast(p + Vector3.up * 0.5f, Vector3.down, out var hit, 1f, Disasters.Ground.Solid,
+                QueryTriggerInteraction.Ignore) && hit.collider.gameObject.layer == LayerMask.NameToLayer("Building")).Take(20).ToList();
+            int onRoof = roofs.Count(p => GooPool.CoverUnder(Goo18Up(p), 0.9f) != 0);
+            // A panel's piece may hang over a ground piece far below, never within reach of it.
+            Check("goo18one O4 walls don't act, roofs do", high.Count > 0 && onWall == 0 && (roofs.Count == 0 || onRoof > 0),
+                  $"{onWall} of {high.Count} wall spots act, {onRoof} of {roofs.Count} roof spots");
+        }
+
+        private IEnumerator Goo18Car()
+        {
+            var thin = Goo18Spot(GooGate, 1, 30f);
+            if (thin == null) { Check("goo18one O5 cars", false, "no thin spot 30 m from any puddle"); yield break; }
+            var way = Goo18Way(thin.Value);
+            yield return Board(thin.Value - way * 10f, way);
+            if (!_driven) yield break;
+            var bodies = _driven.GetComponentsInChildren<Rigidbody>().Where(b => !b.isKinematic).ToList();
+            var go = Goo23Flat(_driven.transform.forward).normalized;
+            var wiped = thin.Value + go * 16f;
+            GooPool.CoverWipe(wiped, 1.5f, 255);
+            float cleared = GooPool.CoverLeft(wiped, 1f);
+            int greened = GooTouch.Greened, splats = GooTouch.CarSplats, percent = GooClean.Ledger.Percent;
+            double strength = 0, soiled = GooClean.Ledger.Soiled;
+            float began = Time.time;
+            while (Time.time - began < 4f && _driven)
+            {
+                foreach (var b in bodies) { b.WakeUp(); b.velocity = go * 12f + Vector3.up * b.velocity.y; }
+                strength = Math.Max(strength, GooTouch.Strength);
+                yield return new WaitForFixedUpdate();
+            }
+            float back = GooPool.CoverLeft(wiped, 1f);
+            Check("goo18one O5 thin goo doses a car a third as much, and a green car soils what was cleaned",
+                  GooTouch.Greened > greened && strength > 0 && back > cleared && percent - GooClean.Ledger.Percent <= 1,
+                  FormattableString.Invariant($"green {GooTouch.Greened - greened}, strength {strength:F2}, {GooTouch.CarSplats - splats} splats, cleaned spot {cleared:F2} -> {back:F2}, soiled {GooClean.Ledger.Soiled - soiled:F2}, bar {percent} -> {GooClean.Ledger.Percent} %"));
+            if (Presser.IsSeated == true && _driven) _driven.GetActionEnterExitInteract().RequestExit(LocalPc(0));
+            yield return Wait(2f);
+            _driven = null;
+        }
+
+        private IEnumerator Goo18Bar(ModPlayer player)
+        {
+            var spot = Goo18Spot(GooGate, 1, 30f) ?? Goo18Spot(GooGate, 2, 30f);
+            if (spot == null) { Check("goo18one O6 the bar counts the cover", false, "no spot 30 m from any puddle"); yield break; }
+            var way = Goo18Way(spot.Value);
+            var held = new Outcome();
+            GooMops.Made mop = null;
+            yield return Goo23Grab(spot.Value - way * 2f, way, held, m => mop = m);
+            double share = GooClean.Ledger.Share(player.NetworkId);
+            int percent = GooClean.Ledger.Percent;
+            Goo23WatchPopups();
+            _goo23Popups = _goo23Popped = 0;
+            KeysOf(0).Stick = 0.2f;
+            yield return Wait(4.5f);
+            KeysOf(0).Stick = 0f;
+            yield return Wait(3f);
+            Goo23UnwatchPopups();
+            double took = GooClean.Ledger.Share(player.NetworkId) - share;
+            Check("goo18one O6 the bar counts the cover", held.Ok && took >= 2.5 && took <= 3.6 && _goo23Popups > 0 && GooClean.Ledger.Percent > percent,
+                  FormattableString.Invariant($"held {held.Ok}, share +{took:F2} units in 4.5 s, {_goo23Popups} popups of {_goo23Popped} %, bar {percent} -> {GooClean.Ledger.Percent} %"));
+            var keys = KeysOf(0);
+            keys.Grab = keys.OneHand = false;
+        }
+
+        private IEnumerator Goo18Memory()
+        {
+            var spot = Goo18Spot(GooGate, 1) ?? Goo18Spot(GooGate, 2);
+            if (spot == null) { Check("goo18one O7 memory", false, "no spot"); yield break; }
+            GooPool.CoverWipe(spot.Value, 1f, 255);
+            yield return Wait(1f);
+            float before = GooPool.CoverLeft(spot.Value, 0.8f);
+            int percent = GooClean.Ledger.Percent;
+            var home = Character().GetPlayerPosition();
+            yield return Teleport(City);
+            yield return Wait(10f);
+            yield return Teleport(home);
+            yield return Wait(20f);
+            var spots = GooPool.CoverSpots(spot.Value, 5f);
+            float after = GooPool.CoverLeft(spot.Value, 0.8f);
+            Check("goo18one O7 a cleaned place stays cleaned when its tile has left and come back",
+                  before == 0f && after == 0f && spots.Count > 0 && GooClean.Ledger.Percent >= percent,
+                  FormattableString.Invariant($"left {before:F2} -> {after:F2}, {spots.Count} shown spots round it, bar {percent} -> {GooClean.Ledger.Percent} %"));
+        }
+
+        private IEnumerator Goo18Pace()
+        {
+            var ledger = GooClean.Ledger;
+            double expected = ledger.AllLeft / Math.Max(1, ledger.Laid + ledger.CoverLaid) * GooPlan.DryTakes / 15, ahead = 0;
+            GooClean.Rate = 15;
+            float began = Time.time;
+            while (GooEvent.Live && Time.time - began < 60f)
+            {
+                ahead = Math.Max(ahead, ledger.Ahead);
+                yield return null;
+            }
+            float took = Time.time - began;
+            GooClean.Rate = 0;
+            Check("goo18one O8 alone it dries in 450 s, the crews counted inside", !GooEvent.Live && Math.Abs(took - expected) <= 2 && ahead <= GooPlan.CrewAhead + 0.2,
+                  FormattableString.Invariant($"done in {took:F1} s at 15 times, {expected:F1} expected; {GooSites.Standing.Count} sites, ahead at most {ahead:F2}"));
+        }
+
+        private void Goo18Cost()
+        {
+            double us = GooPool.UnderLooks == 0 ? 0 : GooPool.UnderTicks * 1e6 / System.Diagnostics.Stopwatch.Frequency / GooPool.UnderLooks;
+            Info($"DATA goo18one emits: {GooCover.Emits}, mean {(GooCover.Emits > 0 ? GooCover.MsSum / GooCover.Emits : 0):F2} ms, worst {GooCover.MsWorst:F2} ms");
+            Timed("goo18one O9 the lookups are cheap", GooPool.UnderLooks > 0 && us < 10 && GooTouch.StepWorst < 0.3,
+                  FormattableString.Invariant($"{GooPool.UnderLooks} lookups, mean {us:F1} us; touch step worst {GooTouch.StepWorst:F2} ms"));
+        }
+    }
+}
+#endif

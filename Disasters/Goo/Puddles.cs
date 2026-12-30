@@ -143,16 +143,19 @@ namespace Disasters.Goo
             return p.Amount <= 0;
         }
 
-        /// <summary>Whether a place is in a puddle on the ground; <paramref name="notFromCars"/> leaves out the cars' splats.</summary>
-        internal static bool Under(Vector3 at, bool notFromCars)
+        /// <summary>The puddle on the ground this place is in, else null; <paramref name="notFromCars"/> leaves out the cars'
+        /// splats.</summary>
+        internal static Puddle At(Vector3 at, bool notFromCars)
         {
             for (int i = 0; i < All.Count; i++)
             {
                 var p = All[i];
-                if (!(notFromCars && p.FromCar) && Loaded(p) && p.Place.Normal.y >= 0.5f && p.Holds(at)) return true;
+                if (!(notFromCars && p.FromCar) && Loaded(p) && p.Place.Normal.y >= 0.5f && p.Holds(at)) return p;
             }
-            return false;
+            return null;
         }
+
+        internal static bool Under(Vector3 at, bool notFromCars) => At(at, notFromCars) != null;
 
         internal static Puddle Nearest(Vector3 at, float within)
         {

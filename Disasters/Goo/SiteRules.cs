@@ -36,7 +36,7 @@ namespace Disasters.Goo
         /// <summary>Road spots tried a frame.</summary>
         internal static int SiteChecks = 2;
         /// <summary>Of a cover piece's byte, a half second: a worker's mop, and a crew's hose.</summary>
-        internal static int MopAmount = 4, HoseAmount = 8;
+        internal static int MopAmount = 8, HoseAmount = 16;
         /// <summary>Wipes that draw the cover again, a second, for all crews.</summary>
         internal static int RedrawsASecond = 2;
 

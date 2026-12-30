@@ -1315,11 +1315,12 @@ namespace Disasters.Goo
                 var patch = camp.Patches[0];
                 float ring = (float)TruckRules.Rim(patch.R * 0.6) + 1.5f;
                 bool shown = false;
-                for (int k = 0; k < 3; k++)
+                // A post out of the cover first, else one out of the puddles only.
+                for (int k = 0; k < 6; k++)
                 {
-                    float angle = _tried * 360f / camp.Workers + (k == 0 ? 0f : k == 1 ? 40f : -40f);
+                    float angle = _tried * 360f / camp.Workers + (k % 3 == 0 ? 0f : k % 3 == 1 ? 40f : -40f);
                     var out_ = Quaternion.Euler(0f, angle, 0f) * Vector3.forward;
-                    if (!GooCrew.MakeAt(camp, _tried, patch.At + out_ * ring, -out_, out bool refused))
+                    if (!GooCrew.MakeAt(camp, _tried, patch.At + out_ * ring, -out_, out bool refused, k < 3))
                     {
                         shown |= refused;
                         continue;
@@ -1347,7 +1348,8 @@ namespace Disasters.Goo
             var facing = camp.Kerb != Vector3.zero ? -camp.Kerb : Vector3.forward;
             var row = Vector3.Cross(Vector3.up, facing);
             var over = camp.Point + camp.Kerb + row * ((_tried - (camp.Workers - 1) / 2f) * 1.5f);
-            bool made = GooCrew.MakeAt(camp, _tried, over, facing, out bool refused);
+            bool made = GooCrew.MakeAt(camp, _tried, over, facing, out bool refused)
+                || !refused && GooCrew.MakeAt(camp, _tried, over, facing, out refused, false);
             if (refused && now - _stepSince <= 20f) return;
             if (made) _made++;
             if (++_tried < camp.Workers) return;
@@ -2096,7 +2098,14 @@ namespace Disasters.Goo
                     amount = SiteRules.HoseAmount;
                 }
                 // Every wipe takes; only the drawing waits its turn.
-                if (GooPool.CoverWipe(at, radius, amount, false)) Wipes++;
+                if (GooPool.CoverWipe(at, radius, amount, false))
+                {
+                    Wipes++;
+                    // A crew's wipe counts inside the automatic rate: the drying pays it off.
+                    var ledger = GooClean.Ledger;
+                    if (GooEvent.Cleaning && ledger.Ahead < GooPlan.CrewAhead)
+                        ledger.Ahead += ledger.TookCover(CleanRules.NoPlayer, GooPlan.CrewWipe, now);
+                }
                 if (worker != null) Stepped(worker);
                 else Check(camp, camp.AimAt);
                 _wiper = i + 1;

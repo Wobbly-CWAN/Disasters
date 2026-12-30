@@ -2,11 +2,12 @@
 
 ## 0.4.0 (unreleased)
 
-- New: the power plant meltdown. Summoned from the menu: the power plant sounds its alarm and spits green goo over the island. It splats on roads, walls, roofs and cars, turns you green, and stays lying. Run into it and you slip, drive into it and your car turns green, slides and leaves more behind. It dries up in 15 minutes.
+- New: the power plant meltdown. Summoned from the menu: the power plant sounds its alarm and spits green goo over the island. It splats on roads, walls, roofs and cars, turns you green, and stays lying. Run into it and you slip, drive into it and your car turns green, slides and leaves more behind. It dries up in about 7 to 8 minutes by itself, 2 to 3 with help.
 - New: the plant really erupts. Its chimneys swell and shiver while the alarm sounds, then all six throw up fountains of goo and thick green smoke, goo wells over the cooling towers' rims and runs down their sides, and the ground shakes near the plant.
 - New: clean it up faster. When the leak is over, green mops lie near you; wipe the goo or hose it off. A small bar shows how far the clean-up is.
 - New: the power plant has its own green fire engines, "as if it knew this would happen", with workers who mop up with you. When the clean-up starts, one drives up wherever you are among the goo, and comes along when you move on.
 - New: the goo has its own sounds: it splats, splashes, squelches under your feet and bubbles where it lies, and you hear what comes down near you before it lands. New fine-tuning: `goosound`, how loud they are.
+- New: the goo lying round you bubbles from all sides, deep and low.
 - New: the goo that lands close together runs into one thick pool, with a wavy bright rim, bubbles and drops round it. There is about six times as much of it as before.
 - New: green vapour rises from the goo lying about, and a faint green fog hangs round the power plant.
 - New: crews are already at work wherever the goo lies, thickest round the plant: workers with mops and green fire engines with a hose laid out.

@@ -261,10 +261,16 @@ namespace Disasters.Goo
             foreach (var t in Slots) if (t != null && t.Used) t.Dirty = true;
         }
 
+        // Puddles are drawn in the cover's merged sheet where the cover has their tile.
+        private static bool Merged => GooCover.Rules != null && GooCover.On && GooCover.Merge;
+
         /// <summary>So much of it is drawn now.</summary>
         internal static void Changed(Puddle p, float drawn)
         {
-            if (p.Part == null || !PoolRules.Redraw(p.Part.Shown, drawn, Coarse)) return;
+            if (p.Part == null) return;
+            // The cover's pieces shrink in eighths.
+            if (Merged ? (int)(drawn * 8) == (int)(p.Part.Shown * 8) && !(drawn <= PoolRules.LeastShown && p.Part.Shown > PoolRules.LeastShown)
+                       : !PoolRules.Redraw(p.Part.Shown, drawn, Coarse)) return;
             p.Part.Shown = drawn;
             Mark(p);
         }
@@ -355,6 +361,13 @@ namespace Disasters.Goo
                     {
                         var t = Slots[i];
                         if (t == null || !t.Used || !t.Dirty) continue;
+                        // A tile the cover draws: its puddles are in that mesh.
+                        if (t.Cover && t.Surveyed && Merged)
+                        {
+                            ClearPool(t);
+                            t.CoverDirty = true;
+                            continue;
+                        }
                         if (t.Count == 0)
                         {
                             if (!t.Cover) Free(i);
@@ -399,7 +412,7 @@ namespace Disasters.Goo
             if (!t.Object)
             {
                 var stays = GooView.Stays;
-                var look = GooView.WetLook;
+                var look = GroundLook;
                 if (!stays || !look) return 0;
                 if (!t.Mesh) t.Mesh = new Mesh { name = "Disasters pool", hideFlags = HideFlags.DontUnloadUnusedAsset };
                 t.Object = GooView.Thing("pool", t.Mesh, look, stays.transform);

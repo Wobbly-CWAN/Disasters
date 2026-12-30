@@ -38,6 +38,40 @@ namespace DisastersTests
             Choices(check);
             Caps(check);
             Blow(check);
+            Masses(check);
+        }
+
+        // The sources on the goo masses: which places they take, and how loud.
+        private static void Masses(Action<string, bool, string> check)
+        {
+            BubbleSpot At(double x, double away, int player = 0) => new BubbleSpot { X = x, Y = 0, Z = 0, Away = away, Player = player };
+            string Held(BubbleSpot[] held) => string.Join(" ", held.Where(h => h.Used).Select(h => h.X + (h.Leaving ? "-" : "")));
+
+            var one = new BubbleSpot[GooSoundRules.MostMasses];
+            GooSoundRules.PickMasses(one, new List<BubbleSpot> { At(30, 30), At(5, 5), At(16, 16), At(11, 11), At(17, 17) }, 1);
+            check("N50 goo sound: the nearest places are taken, each 12 m from the others", Held(one) == "5 17 30", Held(one));
+
+            GooSoundRules.PickMasses(one, new List<BubbleSpot> { At(-8, 1), At(5, 1), At(-20, 2), At(-40, 3) }, 1);
+            check("N50 goo sound: held ones don't move, and 4 round one player are all", Held(one) == "5 17 30 -8", Held(one));
+
+            one[1].Leaving = true;
+            GooSoundRules.PickMasses(one, new List<BubbleSpot> { At(18, 1) }, 1);
+            check("N50 goo sound: a leaving one keeps its source and doesn't hold others off", Held(one) == "5 17- 30 -8 18", Held(one));
+
+            var two = new BubbleSpot[GooSoundRules.MostMasses];
+            var found = Enumerable.Range(0, 8).Select(i => At(20 * i, i)).Concat(Enumerable.Range(0, 8).Select(i => At(1000 + 20 * i, 10 + i, 1))).ToList();
+            GooSoundRules.PickMasses(two, found, 2);
+            check("N50 goo sound: split screen has 6, at most 4 of them round one player", Held(two) == "0 20 40 60 1000 1020", Held(two));
+            GooSoundRules.PickMasses(two, new List<BubbleSpot>(), 1);
+            check("N50 goo sound: over the cap the last are let go", Held(two) == "0 20 40 60 1000- 1020-", Held(two));
+
+            check("N50 goo sound: a source stays while there is goo and a player within 50 m", GooSoundRules.MassStays(true, 50)
+                && !GooSoundRules.MassStays(true, 50.1) && !GooSoundRules.MassStays(false, 1), "");
+            var volumes = Enumerable.Range(0, 9).Select(GooSoundRules.MassVolume).ToList();
+            check("N51 goo sound: more goo is a little louder, capped, from the rumble's level and under the splats",
+                Math.Abs(volumes[0] - GooSoundRules.RumbleLevel) < 1e-6 && volumes.Zip(volumes.Skip(1), (a, b) => b >= a).All(x => x)
+                && Math.Abs(volumes[8] - 0.18) < 1e-6 && volumes[8] < GooSoundRules.Splat(GooSize.Small).Level,
+                string.Join(" ", volumes.Select(v => v.ToString("F3"))));
         }
 
         private static void Files(Action<string, bool, string> check)
@@ -49,7 +83,7 @@ namespace DisastersTests
             var missing = named.Except(shipped).ToList();
             var unnamed = shipped.Except(named).ToList();
             check("N40 goo sound: every file named in code ships, and no other", missing.Count == 0 && unnamed.Count == 0
-                && named.Distinct().Count() == named.Length && named.Length == 40,
+                && named.Distinct().Count() == named.Length && named.Length == 42,
                 $"{named.Length} named, missing {string.Join(",", missing)}, unnamed {string.Join(",", unnamed)}");
 
             var bad = shipped.Where(n =>
@@ -66,8 +100,8 @@ namespace DisastersTests
                 check("N40 goo sound: the mod embeds them", project.ReadToEnd().Contains("Sounds/*.ogg"), "");
 
             var loops = string.Join(" ", Enumerable.Range(0, named.Length).Where(OwnSounds.Loops).Select(i => named[i]));
-            check("N40 goo sound: the loops are the sirens, the wind, the alarm, the goo's rumble and bubble",
-                loops == "siren-a.ogg siren-b.ogg siren-c.ogg rumble-a.ogg rumble-b.ogg alarm-a.ogg goo-rumble.ogg goo-bubble.ogg", loops);
+            check("N40 goo sound: the loops are the sirens, the wind, the alarm, the goo's rumble and bubbles",
+                loops == "siren-a.ogg siren-b.ogg siren-c.ogg rumble-a.ogg rumble-b.ogg alarm-a.ogg goo-rumble.ogg goo-bubble.ogg goo-bubbles.ogg goo-bubbles-low.ogg", loops);
 
             var groups = new (int First, int Count, string Name)[]
             {
@@ -75,7 +109,7 @@ namespace DisastersTests
                 (OwnSounds.Burst, 3, "burst"), (OwnSounds.GooRumble, 1, "rumble"), (OwnSounds.Fall, 1, "fall"),
                 (OwnSounds.SplatSmall, 3, "splat-s"), (OwnSounds.SplatMedium, 3, "splat-m"), (OwnSounds.SplatBig, 4, "splat-b"),
                 (OwnSounds.Splash, 2, "splash"), (OwnSounds.Step, 6, "step"), (OwnSounds.Car, 2, "car"), (OwnSounds.Mop, 3, "mop"),
-                (OwnSounds.Bubble, 1, "bubble"),
+                (OwnSounds.Bubble, 1, "bubble"), (OwnSounds.Bubbles, 1, "bubbles"), (OwnSounds.BubblesLow, 1, "bubbles-low"),
             };
             var wrong = groups.Where(g => Enumerable.Range(g.First, g.Count)
                 .Any(i => named[i] != "goo-" + g.Name + (g.Count > 1 ? "-" + (char)('a' + i - g.First) : "") + ".ogg")).Select(g => g.Name).ToList();

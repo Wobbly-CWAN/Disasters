@@ -355,7 +355,7 @@ namespace Disasters.Goo
         /// <summary>A new place to stand, if there is ground out of the goo there.</summary>
         internal static void Post(Worker w, Vector3 over, Vector3 facing)
         {
-            if (!Stand(over, out var post)) return;
+            if (!Stand(over, true, out var post) && !Stand(over, false, out post)) return;
             w.Post = post;
             facing.y = 0f;
             if (facing.sqrMagnitude > 0.01f) w.Facing = facing.normalized;
@@ -490,11 +490,12 @@ namespace Disasters.Goo
         {
             refused = false;
             var (side, along) = TruckRules.Post(index, many);
-            for (int k = 0; k < 6; k++)
+            // Out of the cover too; else out of the puddles.
+            for (int k = 0; k < 12; k++)
             {
-                var toward = k < 3 ? truck.Side : -truck.Side;
+                var toward = k % 6 < 3 ? truck.Side : -truck.Side;
                 float at = (float)along + (k % 3 == 0 ? 0f : k % 3 == 1 ? 1.8f : -1.8f);
-                if (!Stand(truck.Post + toward * (float)side + truck.Turn * Vector3.forward * at, out var post)) continue;
+                if (!Stand(truck.Post + toward * (float)side + truck.Turn * Vector3.forward * at, k < 6, out var post)) continue;
                 if (!withTruck && !GooSites.MayAppear(post))
                 {
                     refused = true;
@@ -510,14 +511,15 @@ namespace Disasters.Goo
         }
 
         /// <summary>A site's worker at a post over this place, facing so. False: no template, no ground or goo there, or
-        /// (<paramref name="refused"/>) it may not appear there now.</summary>
-        internal static bool MakeAt(GooSites.Camp site, int index, Vector3 over, Vector3 facing, out bool refused)
+        /// (<paramref name="refused"/>) it may not appear there now. Without <paramref name="clean"/> the cover's goo does
+        /// not count, only puddles.</summary>
+        internal static bool MakeAt(GooSites.Camp site, int index, Vector3 over, Vector3 facing, out bool refused, bool clean = true)
         {
             refused = false;
             if (_broken || !_template || !TruckRules.Crew) return false;
             try
             {
-                if (!Stand(over, out var post)) return false;
+                if (!Stand(over, clean, out var post)) return false;
                 if (!GooSites.MayAppear(post))
                 {
                     refused = true;
@@ -562,8 +564,8 @@ namespace Disasters.Goo
             return one;
         }
 
-        // On the ground and out of the goo.
-        private static bool Stand(Vector3 over, out Vector3 post)
+        // On the ground and out of the goo; with <c>clean</c> out of the cover's too.
+        private static bool Stand(Vector3 over, bool clean, out Vector3 post)
         {
             post = default;
             if (!Physics.Raycast(over + Vector3.up * 2f, Vector3.down, out var hit, 5f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
@@ -572,7 +574,7 @@ namespace Disasters.Goo
             var puddles = Puddles.List;
             for (int i = 0; i < puddles.Count; i++)
                 if (Puddles.Loaded(puddles[i]) && Vector3.Distance(puddles[i].Place.Point, post) <= puddles[i].Body + 1.5) return false;
-            return true;
+            return !clean || GooPool.CoverUnder(post, 0.6f) == 0;
         }
 
         // ------------------------------------------------------------------ a worker's day

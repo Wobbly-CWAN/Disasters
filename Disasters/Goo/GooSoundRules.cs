@@ -48,6 +48,15 @@ namespace Disasters.Goo
         internal void Fell(double ends) => _falls.Add(ends);
     }
 
+    /// <summary>A place that bubbles, or could: <see cref="Away"/> is from the nearest player, <see cref="Player"/>.</summary>
+    internal struct BubbleSpot
+    {
+        internal double X, Y, Z, Away;
+        internal int Player;
+        /// <summary>For one a source holds: it is one, and it is fading out to be free.</summary>
+        internal bool Used, Leaving;
+    }
+
     /// <summary>The choices behind the goo's sounds. No Unity types; every level is a first guess, to be tuned by ear.</summary>
     internal static class GooSoundRules
     {
@@ -94,6 +103,60 @@ namespace Disasters.Goo
         internal static float StepGap = 0.42f, SlipStepGap = 0.3f, StepSpeed = 1f, MopGap = 0.55f, MopSpeed = 0.5f;
         internal static float RumbleLevel = 0.12f, RumbleIn = 0.5f, RumbleOut = 4f, RumbleSpread = 120f;
         internal static float BubbleLevel = 0.18f, BubbleReach = 25f, BubbleLeast = 1.5f, BubbleSpread = 60f;
+
+        /// <summary>The sources on the goo masses: at most so many round one player, and in all with several.</summary>
+        internal const int MostMassesEach = 4, MostMasses = 6;
+
+        internal static float MassLevel = RumbleLevel, MassMost = BubbleLevel, MassStep = 0.012f, MassNear = 4f, MassFar = 45f,
+            MassGone = 50f, MassApart = 12f, MassFade = 0.5f, MassLook = 1f;
+
+        /// <summary>A mass's level by the pieces of goo at it, before distance and fade.</summary>
+        internal static double MassVolume(int pieces) => System.Math.Min(MassMost, MassLevel + MassStep * System.Math.Max(0, pieces));
+
+        /// <summary>A source stays where it is while there is goo and a player is near enough.</summary>
+        internal static bool MassStays(bool goo, double away) => goo && away <= MassGone;
+
+        internal static int MassCap(int players) => players > 1 ? MostMasses : players * MostMassesEach;
+
+        private static readonly System.Comparison<BubbleSpot> Nearer = (a, b) => a.Away.CompareTo(b.Away);
+
+        /// <summary>Gives the free sources the nearest places found that are apart from every held one. Held ones don't
+        /// move; over the cap the last are let go.</summary>
+        internal static void PickMasses(BubbleSpot[] held, List<BubbleSpot> found, int players)
+        {
+            int cap = MassCap(players), count = 0;
+            for (int i = 0; i < held.Length; i++)
+            {
+                if (!held[i].Used || held[i].Leaving) continue;
+                if (count < cap) count++;
+                else held[i].Leaving = true;
+            }
+            found.Sort(Nearer);
+            for (int k = 0; k < found.Count && count < cap; k++)
+            {
+                var spot = found[k];
+                int free = -1, own = 0;
+                bool apart = true;
+                for (int i = 0; i < held.Length; i++)
+                {
+                    if (!held[i].Used)
+                    {
+                        if (free < 0) free = i;
+                        continue;
+                    }
+                    if (held[i].Leaving) continue;
+                    double dx = held[i].X - spot.X, dy = held[i].Y - spot.Y, dz = held[i].Z - spot.Z;
+                    apart &= dx * dx + dy * dy + dz * dz >= MassApart * MassApart;
+                    if (held[i].Player == spot.Player) own++;
+                }
+                if (free < 0) return;
+                if (!apart || own >= MostMassesEach) continue;
+                spot.Used = true;
+                spot.Leaving = false;
+                held[free] = spot;
+                count++;
+            }
+        }
 
         /// <summary>The file of a group to play, never the one of last time. <paramref name="u"/> is in 0 to 1.</summary>
         internal static int Pick(int first, int count, ref int last, double u)

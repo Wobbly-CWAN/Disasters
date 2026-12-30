@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Disasters;
 using Disasters.Goo;
 
@@ -17,6 +18,7 @@ namespace DisastersTests
             Levels(check);
             Wipe(check);
             Holds(check);
+            Kept(check);
             Joined(check);
             Union(check);
             MergeTests.Run(check);
@@ -351,6 +353,22 @@ namespace DisastersTests
             }
             check("P7 a wipe empties the small piece under it and leaves the one further off",
                   left[0] == 0 && left[4] == 255 && redraws == 8, $"{left[0]} and {left[4]} left, {redraws} redraws");
+        }
+
+        // What the store keeps of a tile that leaves: its wiped bytes, copied out and back.
+        private static void Kept(Action<string, bool, string> check)
+        {
+            var pieces = new BlobRules.Piece[BlobRules.MostPieces];
+            for (int i = 0; i < pieces.Length; i++) pieces[i] = new BlobRules.Piece { X = i % 10 * 1.5f, Z = i / 10 * 1.5f, Ny = 1, R = 2, Slot = (byte)i };
+            var left = new byte[BlobRules.MostPieces];
+            BlobRules.Full(left);
+            BlobRules.Take(pieces, pieces.Length, left, 4, 0, 4, 3, 200, out _);
+            var kept = (byte[])left.Clone();
+            var back = new byte[BlobRules.MostPieces];
+            BlobRules.Full(back);
+            Array.Copy(kept, back, kept.Length);
+            check("P23 wiped pieces come back wiped, every slot at the size it had",
+                  left.Any(b => b < 255) && pieces.All(p => BlobRules.Scale(p, 1, left) == BlobRules.Scale(p, 1, back)), "");
         }
 
         private static void Holds(Action<string, bool, string> check)

@@ -122,6 +122,7 @@ namespace DisastersTests
             Necks(check);
             Area(check);
             Detail(check);
+            Puddle(check);
             var folder = Environment.GetEnvironmentVariable("MERGE_CSV");
             if (folder != null) Draw(folder);
         }
@@ -425,6 +426,45 @@ namespace DisastersTests
                 said += $" {(coarse ? "coarse" : "fine")}: lone{lone}; patches{patches};";
             }
             check("P20 the merged sheet covers no less than the pieces did (0.97)", least >= 0.97, said + FormattableString.Invariant($" least {least:F3}"));
+        }
+
+        // A puddle as the game hands it to the merge: a piece of its own with noise -1, its wiped byte its amount.
+        private static Mesh WithPuddle(BlobRules.Piece[] cover, BlobRules.Piece? puddle, byte left)
+        {
+            MergeRules.Start(MergeRules.Fine, false, 0, 0);
+            MergeRules.Add(cover, cover.Length, Rules, 1, null, 0, 0);
+            if (puddle.HasValue) MergeRules.Add(new[] { puddle.Value }, 1, Rules, 1, new[] { left }, 0, 0);
+            MergeRules.Cut(Points, Normals, Uv, Triangles, out int v, out int n);
+            var mesh = new Mesh { Points = new V[v], Triangles = new int[n] };
+            for (int i = 0; i < v; i++) mesh.Points[i] = new V { X = Points[3 * i], Y = Points[3 * i + 1], Z = Points[3 * i + 2], U = Uv[i] };
+            Array.Copy(Triangles, mesh.Triangles, n);
+            return mesh;
+        }
+
+        private static double Flat(Mesh mesh)
+        {
+            double sum = 0;
+            for (int t = 0; t < mesh.Triangles.Length; t += 3)
+            {
+                V a = mesh.Points[mesh.Triangles[t]], b = mesh.Points[mesh.Triangles[t + 1]], c = mesh.Points[mesh.Triangles[t + 2]];
+                sum += Math.Abs((b.X - a.X) * (c.Z - a.Z) - (b.Z - a.Z) * (c.X - a.X)) / 2;
+            }
+            return sum;
+        }
+
+        private static void Puddle(Action<string, bool, string> check)
+        {
+            var cover = new[] { Piece(6, 7, 3), Piece(9.5, 7, 3, bits: 2), Piece(8, 10, 3, bits: 3) };
+            var puddle = Piece(10, 9, 2, bits: 4);
+            puddle.Noise = -1;
+            var joined = WithPuddle(cover, puddle, 255);
+            var outline = joined.Outline();
+            int parts = joined.Parts().Count;
+            int rimNot = outline.Count(s => s.A.U != 1 || s.B.U != 1), far = joined.Points.Count(v => v.U > 0 && Away(v, outline) > MergeRules.BandBy * 1.8 + 0.5);
+            double without = Flat(WithPuddle(cover, null, 0)), nearlyGone = Flat(WithPuddle(cover, puddle, 1));
+            check("P22 a puddle is one outline with the cover it lies in, a nearly dry one adds under 5 %",
+                  parts == 1 && rimNot == 0 && far == 0 && nearlyGone <= without * 1.05 && Flat(joined) >= without,
+                  FormattableString.Invariant($"{parts} outlines, rim sides not light {rimNot}, light inside {far}; {without:F1}, {Flat(joined):F1}, {nearlyGone:F1} m2"));
         }
 
         // A tile of 3 x 3 at a detail, each tile's pieces added as the game does.

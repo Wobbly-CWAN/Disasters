@@ -125,6 +125,37 @@ namespace Disasters
             channel.setPaused(false);
         }
 
+        /// <summary>Keeps one loop playing at a place; FMOD does the distance, logarithmic: full inside
+        /// <paramref name="near"/> metres, no quieter beyond <paramref name="far"/>. <paramref name="start"/>, 0 to 1, is
+        /// where in the recording it starts.</summary>
+        internal static void Place(ref Channel channel, int sound, Vector3 at, float level, float pitch, double start, float near,
+                                   float far)
+        {
+            if (!Ready || level < 0.0002f) { Stop(ref channel); return; }
+            var place = new VECTOR { x = at.x, y = at.y, z = at.z };
+            var still = new VECTOR();
+            if (Playing(channel))
+            {
+                channel.set3DAttributes(ref place, ref still);
+                channel.setVolume(level * Loud);
+                return;
+            }
+            if (RuntimeManager.CoreSystem.playSound(Sounds[sound], _plain, true, out channel) != RESULT.OK)
+            {
+                channel.clearHandle();
+                return;
+            }
+            Sounds[sound].getLength(out uint length, TIMEUNIT.PCM);
+            channel.setPosition((uint)(start * (length - 1)), TIMEUNIT.PCM);
+            channel.set3DAttributes(ref place, ref still);
+            channel.setMode(MODE._3D_INVERSEROLLOFF);
+            channel.set3DMinMaxDistance(near, far);
+            channel.set3DSpread(25f);
+            channel.setVolume(level * Loud);
+            channel.setPitch(pitch);
+            channel.setPaused(false);
+        }
+
         /// <summary>Plays a recording once; FMOD does the distance: full inside <paramref name="near"/> metres, nothing at
         /// <paramref name="far"/>. The channel frees itself.</summary>
         internal static void Play(int sound, Vector3 at, float level, float pitch, float near, float far, bool dull = false)
