@@ -64,19 +64,19 @@ Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Dis
 - **Supertornado**
 - **Flood**
 - **Tsunami**
-- **Power plant meltdown**
+- **Plant meltdown**
 - **Stop all** ends every tornado over a few seconds, and a flood or tsunami over about half a minute (from the mountain's height, a bit over a minute). It also stops a meltdown and clears its goo.
 
 You can summon a new flood while the last one goes down, during **Stop all** too. It goes on from the water's level: a higher one rises again after 20 seconds of warning, a lower one goes down to its own height and stays.
 
-**Tornado**, **Supertornado**, **Flood**, **Tsunami** and **Power plant meltdown** each open a page. **Start** is its first row, so two presses summon one as before. The rows under it set up this one summon, with left and right:
+**Tornado**, **Supertornado**, **Flood**, **Tsunami** and **Plant meltdown** each open a page. **Start** is its first row, so two presses summon one as before. The rows under it set up this one summon, with left and right:
 
 | Page | Rows |
 |---|---|
 | Tornado, supertornado | Size; How many (up to "Most tornados at once"); Stays (at least how long) |
 | Flood | How high; Waves (Low, Normal, Huge); Water rises (Slow, Normal, Fast); Stays high (1.5 to 10 minutes) |
 | Tsunami | How high: Beach (small), City (medium) or Farm (big) |
-| Power plant meltdown | How much: A small one, A meltdown or A big meltdown |
+| Plant meltdown | How much: A small one, A meltdown or A big meltdown |
 
 A flood is named by the place it reaches:
 

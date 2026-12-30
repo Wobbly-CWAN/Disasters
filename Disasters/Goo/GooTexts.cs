@@ -2,7 +2,7 @@ namespace Disasters.Goo
 {
     internal static class GooTexts
     {
-        internal const string Button = "Power plant meltdown";
+        internal const string Button = "Plant meltdown";
         internal const string Help = "The power plant spits green goo over the island";
         internal const string StartHelp = "The alarm first, then it sputters";
         internal static string Warning(string from) => $"Power plant meltdown! Goo on a {from} wind!";
