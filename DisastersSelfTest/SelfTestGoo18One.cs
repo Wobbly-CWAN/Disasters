@@ -44,6 +44,11 @@ namespace DisastersSelfTest
                 yield return Until(() => GooEvent.Cleaning, 360f, tail);
                 yield return Wait(20f);
                 Check("goo18one leak", tail.Ok && GooCover.Rules != null, $"clean-up {tail.Ok}, phase {GooEvent.Phase}");
+                yield return Teleport(GooGate);
+                yield return Wait(4f);
+                int heard = GooSounds.MassesHeard(out int dry), playing = GooSounds.MassesPlaying();
+                Check("goo18one B1 the goo round the player bubbles from several places", heard >= 2 && dry == 0 && playing <= 4,
+                      $"{heard} heard within 45 m, {dry} on no goo, {playing} playing");
 
                 yield return Goo18Look();
                 yield return Goo18Feet();
@@ -52,6 +57,9 @@ namespace DisastersSelfTest
                 yield return Goo18Bar(player);
                 yield return Goo18Memory();
                 yield return Goo18Pace();
+                yield return Wait(2f);
+                Check("goo18one B2 the bubbling is silent after the end", !GooEvent.Live && GooSounds.MassesPlaying() == 0,
+                      $"live {GooEvent.Live}, {GooSounds.MassesPlaying()} playing");
                 Goo18Cost();
             }
             finally
