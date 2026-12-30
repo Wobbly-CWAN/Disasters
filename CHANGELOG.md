@@ -2,14 +2,13 @@
 
 ## 0.4.0 (unreleased)
 
-- New: the power plant meltdown. Summoned from the menu: the power plant sounds its alarm and spits green goo over the island. It splats on roads, walls, roofs and cars, turns you green, and stays lying. Run into it and you slip, drive into it and your car turns green, slides and leaves more behind. It dries up in 15 minutes.
-- New: the plant really erupts. Its chimneys swell and shiver while the alarm sounds, then all six throw up fountains of goo and thick green smoke, goo wells over the cooling towers' rims and runs down their sides, and the ground shakes near the plant.
-- New: clean it up faster. When the leak is over, green mops lie near you; wipe the goo or hose it off. A small bar shows how far the clean-up is.
-- New: the power plant has its own green fire engines, "as if it knew this would happen", with workers who mop up with you. When the clean-up starts, one drives up wherever you are among the goo, and comes along when you move on.
-- New: the goo has its own sounds: it splats, splashes, squelches under your feet and bubbles where it lies, and you hear what comes down near you before it lands. New fine-tuning: `goosound`, how loud they are.
-- New: the goo that lands close together runs into one thick pool, with a wavy bright rim, bubbles and drops round it. There is about six times as much of it as before.
-- New: green vapour rises from the goo lying about, and a faint green fog hangs round the power plant.
-- New: crews are already at work wherever the goo lies, thickest round the plant: workers with mops and green fire engines with a hose laid out.
+- New: the power plant meltdown. Summon it from the menu, in three sizes. The plant sounds its alarm from its own speakers, and the alarm carries across town. It never comes by itself.
+- New: the plant really erupts. Its chimneys clog, swell and shiver, then blow like a volcano: fountains of glowing green goo, thick green smoke, goo running down the cooling towers, and a shaking ground near the plant.
+- New: goo all over the island, thickest at the plant and thinner farther away. It runs together into big blobs on roads and roofs and drips down walls. Green vapour rises from it and a green fog hangs about.
+- New: the goo turns you and your car green. Run into it and you slip, drive into it and you slide and leave more behind.
+- New: clean it up with green mops or a fire engine's hose. A small bar shows how far you are. The goo dries up in about 15 minutes on its own, about 5 with your help.
+- New: the power plant has its own green fire engines, "as if it knew this would happen", with workers who help. More crews are already at work around the island, most near the plant.
+- New: the goo has its own sounds. It splats, splashes, squelches under your feet and bubbles. New fine-tuning: `goosound`, how loud they are.
 - Tsunamis now come by themselves, like tornados and floods. Rarely: about one disaster in fifteen. They always reach the city; the farm and the mountain stay dry. Never during a job.
 - New settings per world: Tsunamis (on) and Chance of a tsunami (0.1). Existing worlds get them switched on.
 - Once a tsunami's wave is through, the water drains as calmly as a flood's.
