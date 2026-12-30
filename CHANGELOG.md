@@ -8,7 +8,7 @@
 - New: a ring on the ground shows where a big blob is about to land, so you can run.
 - New: the goo turns you and your car green. Run into it and you slip, drive into it and you slide and leave more behind.
 - New: clean it up with green mops or a fire engine's hose. A small bar shows how far the clean-up is. The goo dries up in about 7 to 8 minutes on its own, and faster with your help.
-- New: the power plant has its own green fire engines, "as if it knew this would happen". One drives up to wherever you are, and more crews are at work around the island with mops and hoses, most of them near the plant.
+- New: the power plant has its own green fire engines, "as if it knew this would happen". They turn up once the chimneys have blown. One drives up to wherever you are, and more crews get to work where goo has landed with mops and hoses, most of them near the plant.
 - New: the goo has its own sounds. It splats, splashes, squelches under your feet, and quietly pops around you. New fine-tuning: `goosound`, how loud they are.
 - Tsunamis now come by themselves, like tornados and floods. Rarely: about one disaster in fifteen. They always reach the city; the farm and the mountain stay dry. Never during a job.
 - New settings per world: Tsunamis (on) and Chance of a tsunami (0.1). Existing worlds get them switched on.

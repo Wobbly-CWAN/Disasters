@@ -122,9 +122,9 @@ Walk into it and you turn green. Run into it and you slip. Drive into it and you
 
 ### Cleaning up
 
-When the plant stops spitting, green mops lie near you. Wipe the goo with a mop, or wash it off with a fire engine's hose. The power plant has its own green fire engines, as if it knew this would happen. They show up with workers who help.
+When the plant stops spitting, green mops lie near you. Wipe the goo with a mop, or wash it off with a fire engine's hose. The power plant has its own green fire engines, as if it knew this would happen. No engine or worker turns up before the chimneys blow. After that they come with workers who help.
 
-Other crews are already at work around the island, most of them near the plant.
+Other crews get to work around the island where goo has landed, most of them near the plant.
 
 A small **Cleanup progress** bar shows how far you are, and "+5% cleaned up!" pops up as you go. Left alone, the goo dries up in about 7 to 8 minutes. Help out and it goes faster.
 

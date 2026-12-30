@@ -11,7 +11,7 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
 namespace Disasters.Goo
 {
-    /// <summary>Crews already at work wherever goo lies (plan-goo-16): sites made where no camera can see them, a parked
+    /// <summary>Crews already at work wherever goo lies (plan-goo-16): sites made where goo has landed and no camera can see them appear, a parked
     /// engine with a hose laid out, workers mopping, or both, gone when everyone is far. They wipe the cover for the look only:
     /// the bar never hears of them. The host's. Nothing here may end a leak.</summary>
     internal static class GooSites
@@ -30,12 +30,8 @@ namespace Disasters.Goo
             internal float PackedAt, NextSurvey;
             /// <summary>Not before this time does a look that finds nothing pack it up.</summary>
             internal float Grace;
-            /// <summary>Its anchor is on a road, and then the way to the kerb from it.</summary>
+            /// <summary>Its anchor is on a road.</summary>
             internal bool OnRoad;
-            internal Vector3 Kerb;
-            /// <summary>Made before its goo came (fix-5 B4): stands by. Since when the goo is down there; negative: not yet.</summary>
-            internal bool Ready;
-            internal float LandedAt = -1f;
             /// <summary>The laid hose: where it is stowed in the engine's frame, where its nozzle is, which way it points.</summary>
             internal FireTruckHose Hose;
             internal Vector3 Home, Nozzle;
@@ -735,8 +731,6 @@ namespace Disasters.Goo
             _cz1 = (int)Math.Floor((eye.z + reach) / SiteRules.Cell);
         }
 
-        private static bool Reached(double far) => GooCover.Lands?.Level(GooCover.Since - 20, far) >= 0.5;
-
         private static void Look(float now, int e, int cx, int cz)
         {
             long key = SiteRules.Key(cx, cz);
@@ -765,8 +759,7 @@ namespace Disasters.Goo
                 Refused[8]++;
                 return;
             }
-            // Before the goo has been down 20 s a crew stands ready; after the leak none is coming any more.
-            if (GooEvent.Cleaning && !Reached(site.Far))
+            if (!(GooCover.Lands?.Level(GooCover.Since - 20, site.Far) >= 0.5))
             {
                 Refused[1]++;
                 return;
@@ -832,7 +825,7 @@ namespace Disasters.Goo
                     Refused[7]++;
                     continue;
                 }
-                _placing = new Camp { Def = site, Kind = site.Kind, Workers = site.Workers, Point = at, Ready = !Reached(site.Far) };
+                _placing = new Camp { Def = site, Kind = site.Kind, Workers = site.Workers, Point = at };
                 Next(Step.Patches, now);
                 _nextStep = 0f;
                 _tried = _made = 0;
@@ -888,11 +881,7 @@ namespace Disasters.Goo
                     toward = way;
                 }
             }
-            if (least <= 8 && OnRoad(camp.Point + toward * (least - 1), out var kerb))
-            {
-                camp.Point = kerb;
-                camp.Kerb = toward;
-            }
+            if (least <= 8 && OnRoad(camp.Point + toward * (least - 1), out var kerb)) camp.Point = kerb;
         }
 
         // The way the road runs by a place, in degrees: between the two road points nearest it.
@@ -1140,13 +1129,6 @@ namespace Disasters.Goo
                 long key = SiteRules.Key(camp.Def.Cx, camp.Def.Cz);
                 if (Cells.TryGetValue(key, out var cell)) Again(cell);
                 if (!camp.OnRoad) ToKerb(camp);
-                if (camp.Ready)
-                {
-                    camp.Patches.Clear();
-                    camp.Patches.Add(new GooCrew.Patch { At = camp.Point, R = 2f, Pending = true });
-                    Equip(camp, now);
-                    return;
-                }
                 int n = GooPool.CoverPatches(camp.Point, GooCrew.SiteReach, Pieces, 0.85f, true);
                 if (n < 0)
                 {
@@ -1166,7 +1148,13 @@ namespace Disasters.Goo
                         Cell(key).RetryAt = now + 300f;
                         _placing = null;
                     }
-                    else Equip(camp, now);
+                    else if (camp.Kind == SiteRules.Mops) Next(Step.Workers, now);
+                    else if (!Spawned.Usable || TruckPaint.Broken) Demote(now, "no engine can be made");
+                    else
+                    {
+                        _search = Road(camp, true);
+                        Next(Step.Spot, now);
+                    }
                 }
             }
             else if (_step == Step.Spot)
@@ -1221,34 +1209,9 @@ namespace Disasters.Goo
             else Staff(camp, now);
         }
 
-        // Its goo is settled: an engine's spot next, else its workers.
-        private static void Equip(Camp camp, float now)
-        {
-            if (camp.Kind == SiteRules.Mops) Next(Step.Workers, now);
-            else if (!Spawned.Usable || TruckPaint.Broken) Demote(now, "no engine can be made");
-            else
-            {
-                _search = Road(camp, true);
-                Next(Step.Spot, now);
-            }
-        }
-
-        // A ready site whose goo has been down 3 s goes to work; with nothing found for 30 s it packs up.
-        private static void Start(Camp camp, float now)
-        {
-            if (!(GooCover.Lands?.Level(GooCover.Since, camp.Def.Far) >= 0.5)) return;
-            if (camp.LandedAt < 0f) camp.LandedAt = now;
-            if (now - camp.LandedAt < 3f) return;
-            camp.Ready = false;
-            camp.Grace = camp.LandedAt + 30f;
-            camp.NextSurvey = 0f;
-            Resurvey(camp, camp.Point, now);
-        }
-
         // The engine may park out of the water's reach of the patches it came for: then those by it are its goo.
         private static void Retarget(Camp camp)
         {
-            if (camp.Ready) return;
             var post = camp.Truck.Post;
             float dx = camp.Patches[0].At.x - post.x, dz = camp.Patches[0].At.z - post.z, far = Mathf.Sqrt(dx * dx + dz * dz);
             if (far <= 9f) return;
@@ -1308,11 +1271,6 @@ namespace Disasters.Goo
             _spawning = true;
             if (mops)
             {
-                if (camp.Ready)
-                {
-                    StaffRow(camp, now);
-                    return;
-                }
                 // Round its first patch, a post each, a little to a side where one won't do.
                 var patch = camp.Patches[0];
                 float ring = (float)TruckRules.Rim(patch.R * 0.6) + 1.5f;
@@ -1342,21 +1300,6 @@ namespace Disasters.Goo
                 GooCrew.Staff(camp.Truck);
                 if (++_tried >= camp.Workers) Stand(camp);
             }
-        }
-
-        // 1.5 m apart along the road's edge, facing the road.
-        private static void StaffRow(Camp camp, float now)
-        {
-            var facing = camp.Kerb != Vector3.zero ? -camp.Kerb : Vector3.forward;
-            var row = Vector3.Cross(Vector3.up, facing);
-            var over = camp.Point + camp.Kerb + row * ((_tried - (camp.Workers - 1) / 2f) * 1.5f);
-            bool made = GooCrew.MakeAt(camp, _tried, over, facing, out bool refused)
-                || !refused && GooCrew.MakeAt(camp, _tried, over, facing, out refused, false);
-            if (refused && now - _stepSince <= 20f) return;
-            if (made) _made++;
-            if (++_tried < camp.Workers) return;
-            if (_made == 0) Drop(now, 30f, "goo or no ground at every post");
-            else Stand(camp);
         }
 
         private static void Stand(Camp camp)
@@ -1513,11 +1456,10 @@ namespace Disasters.Goo
                     return;
                 }
             }
-            if (camp.Ready) Start(camp, now);
             Check(camp);
             if (!camp.Finished)
             {
-                if (camp.Ready || camp.Workers == 0 || AtWork(camp)) camp.IdleSince = -1f;
+                if (camp.Workers == 0 || AtWork(camp)) camp.IdleSince = -1f;
                 else if (camp.IdleSince < 0f) camp.IdleSince = now;
                 else if (SiteRules.Idle(now - camp.IdleSince, true) && MayVanish(camp.Point))
                 {
@@ -1565,12 +1507,12 @@ namespace Disasters.Goo
         // Its clean patches, and when all are, the next ones within reach or none.
         private static void Check(Camp camp)
         {
-            if (camp.Finished || camp.Ready) return;
+            if (camp.Finished) return;
             bool left = false;
             for (int i = 0; i < camp.Patches.Count; i++)
             {
                 Check(camp, camp.Patches[i]);
-                left |= !camp.Patches[i].Clean && !camp.Patches[i].Pending;
+                left |= !camp.Patches[i].Clean;
             }
             if (!left) Resurvey(camp, Middle(camp), Time.time);
         }
@@ -1602,12 +1544,12 @@ namespace Disasters.Goo
         internal static void Resurvey(Camp camp, Vector3 from, float now)
         {
             if (_rules == null || camp.Gone || camp == _placing || camp.Packing || !SiteRules.On || now < camp.NextSurvey
-                || camp.Ready || Time.frameCount == _surveyed || !Standing.Contains(camp)) return;
+                || Time.frameCount == _surveyed || !Standing.Contains(camp)) return;
             _surveyed = Time.frameCount;
             camp.NextSurvey = now + 3f;
             Kept.Clear();
             for (int i = 0; i < camp.Patches.Count; i++)
-                if (!camp.Patches[i].Clean && !camp.Patches[i].Pending) Kept.Add(camp.Patches[i]);
+                if (!camp.Patches[i].Clean) Kept.Add(camp.Patches[i]);
             bool dirty = Kept.Count > 0;
             int near = NewGoo(camp, from, 25f, 1.5f, out bool puddle);
             if (near < 0) return;
@@ -1649,7 +1591,7 @@ namespace Disasters.Goo
                 var other = Standing[c];
                 float within = other == camp ? 0.5f : 3f;
                 for (int i = 0; i < other.Patches.Count; i++)
-                    if (!other.Patches[i].Clean && !other.Patches[i].Pending && (other.Patches[i].At - at).sqrMagnitude < within * within) return true;
+                    if (!other.Patches[i].Clean && (other.Patches[i].At - at).sqrMagnitude < within * within) return true;
             }
             return false;
         }
@@ -1762,7 +1704,7 @@ namespace Disasters.Goo
 
         private static void Check(Camp camp, GooCrew.Patch patch)
         {
-            if (patch.Clean || patch.Pending || !GooPool.CoverKnows(patch.At) || GooPool.CoverLeft(patch.At, patch.R) > 0f) return;
+            if (patch.Clean || !GooPool.CoverKnows(patch.At) || GooPool.CoverLeft(patch.At, patch.R) > 0f) return;
             patch.Clean = true;
             var places = Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).Places;
             if (places.Count >= 8) places.RemoveAt(0);
@@ -2033,7 +1975,7 @@ namespace Disasters.Goo
             {
                 var patch = camp.Patches[i];
                 float dx = patch.At.x - home.x, dz = patch.At.z - home.z, reach = HoseOut + Ahead;
-                _clean[i] = patch.Clean || patch.Pending;
+                _clean[i] = patch.Clean;
                 _reaches[i] = dx * dx + dz * dz <= reach * reach;
                 dx = patch.At.x - from.x;
                 dz = patch.At.z - from.z;
@@ -2240,7 +2182,7 @@ namespace Disasters.Goo
 
         internal static string Report()
         {
-            int mops = 0, engine = 0, both = 0, streams = 0, finished = 0, workers = 0, onRoad = 0, ready = 0;
+            int mops = 0, engine = 0, both = 0, streams = 0, finished = 0, workers = 0, onRoad = 0;
             foreach (var camp in Standing)
             {
                 if (camp.Kind == SiteRules.Mops) mops++;
@@ -2249,7 +2191,6 @@ namespace Disasters.Goo
                 if (camp.Laid) streams++;
                 if (camp.Finished) finished++;
                 if (camp.OnRoad) onRoad++;
-                if (camp.Ready) ready++;
             }
             foreach (var w in GooCrew.Workers)
                 if (w.Site != null) workers++;
@@ -2259,7 +2200,7 @@ namespace Disasters.Goo
                    FormattableString.Invariant($"; first tick {FirstMs:F2} ms, {Over03} of {_ticks} ticks over 0.3 ms, {Over1} over 1 ms; {CameInView} engines taken back; refused: ") +
                    string.Join(", ", RefusedSaid()) + "; over 0.3 ms by step: " + string.Join(", ", OverSaid()) +
                    "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; most rays in a tick {_raysMost}; way sites {WayMade}, refused: " + string.Join(", ", WaySaid()) +
-                   $"; way slots near {WayNear} far {WayFar}; road points near the players {(_walkers > 0 ? RoadCache.Near(At[0], 100f) : 0)}; {onRoad} on the road, {Standing.Count - onRoad} off it, {ready} standing by; " + GooCrew.Cost() +
+                   $"; way slots near {WayNear} far {WayFar}; road points near the players {(_walkers > 0 ? RoadCache.Near(At[0], 100f) : 0)}; {onRoad} on the road, {Standing.Count - onRoad} off it; " + GooCrew.Cost() +
                    FormattableString.Invariant($"; made {Appeared} things ({AppearedNear} at 20 to 70 m, {FrontOpen} in front and open), the nearest at ") +
                    FormattableString.Invariant($"{(Appeared == 0 ? -1f : LeastAppear):F0} m, {AppearRays} lines cast to hide them");
         }

@@ -73,6 +73,8 @@ namespace Disasters.Goo
         internal static bool Sputtering => _plan != null && Phase < GooPhase.CleanUp;
         /// <summary>For the self-test: the whole of it, the clean-up too.</summary>
         internal static bool Cleaning => Phase == GooPhase.CleanUp;
+        /// <summary>The chimneys have blown: the leak's first burst has left.</summary>
+        internal static bool Erupted => _plan != null && _nextBurst > 0;
         internal static GooPhase Phase =>
             _plan == null ? GooPhase.Over : !double.IsNaN(_cleanFrom) ? GooPhase.CleanUp : _age < _plan.Begins(GooPhase.Sputter) ? GooPhase.Warning
             : _age < _plan.Begins(GooPhase.Tail) ? GooPhase.Sputter : GooPhase.Tail;

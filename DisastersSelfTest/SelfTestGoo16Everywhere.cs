@@ -1,4 +1,4 @@
-// Part "goo16crews", the checks of fix-5 part B: crews ready before the blow, on the streets, never idle, and nothing made
+// Part "goo16crews", the checks of fix-5 part B: no crews before the blow, crews on the streets, never idle, and nothing made
 // near a player. Pictures crew-spot-1..6 and crew-playtest. Test only, never in the mod.
 #if !NET6_0_OR_GREATER
 using System;
@@ -20,41 +20,21 @@ namespace DisastersSelfTest
         // C19 and C20: from the summon until the tail. The player stands at the plant gate.
         private IEnumerator Goo16Ready(Outcome tail)
         {
-            float summoned = Time.time;
-            var landed = new Dictionary<GooSites.Camp, float>();
-            var started = new Dictionary<GooSites.Camp, float>();
-            var ready = new HashSet<GooSites.Camp>();
-            bool looked = false;
+            float summoned = Time.time, landed = -1f, came = -1f;
+            int early = 0;
             while (Time.time - summoned < 300f && !(GooEvent.Live && GooEvent.Phase >= GooPhase.Tail))
             {
-                foreach (var c in GooSites.Standing)
-                {
-                    if (c.Ready) ready.Add(c);
-                    if (!ready.Contains(c)) continue;
-                    if (!landed.ContainsKey(c) && GooCover.Lands?.Level(GooCover.Since, c.Def.Far) >= 0.5) landed[c] = Time.time;
-                    if (!c.Ready && !started.ContainsKey(c)) started[c] = Time.time;
-                }
-                if (!looked && Time.time - summoned >= 35f)
-                {
-                    looked = true;
-                    var there = GooSites.Standing.Where(c => Goo16Flat(c.Point, GooGate) <= 210f).ToList();
-                    int hands = GooCrew.Workers.Count(w => w.Site != null && there.Contains(w.Site)),
-                        working = GooCrew.Workers.Count(w => w.Site != null && w.Site.Ready && w.State == GooCrew.State.Work);
-                    Goo16Log("ready");
-                    Check("goo16crews C19 crews stand ready before the blow", there.Count >= 6 && hands >= 12 && working == 0,
-                          $"35 s after the summon {there.Count} sites and {hands} workers within 210 m, {working} of the ready ones at work");
-                }
+                if (!GooEvent.Erupted) early = Math.Max(early, GooTrucks.Count + GooCrew.Count + GooSites.Standing.Count);
+                if (landed < 0f && GooEvent.OnGround > 0) landed = Time.time;
+                if (came < 0f && GooCrew.Workers.Any(w => w.Site != null && Goo16Flat(w.Site.Point, GooGate) <= 210f)) came = Time.time;
                 yield return Wait(0.5f);
             }
             tail.Ok = GooEvent.Live && GooEvent.Phase >= GooPhase.Tail;
-            // Those whose goo came in the last seconds need their time too.
-            yield return Wait(15f);
-            foreach (var c in GooSites.Standing)
-                if (ready.Contains(c) && !c.Ready && !started.ContainsKey(c)) started[c] = Time.time;
-            var due = landed.Where(p => GooSites.Standing.Contains(p.Key) || started.ContainsKey(p.Key)).ToList();
-            var late = due.Where(p => !started.TryGetValue(p.Key, out var at) || at - p.Value > 15f).ToList();
-            Check("goo16crews C20 a ready crew starts within 15 s of its goo", due.Count > 0 && late.Count == 0,
-                  $"{ready.Count} stood ready, goo came to {due.Count} of them, {late.Count} started late or not at all");
+            Goo16Log("tail");
+            Check("goo16crews C19 no engine, worker or site before the chimneys blow", early == 0, $"{early} at most");
+            Check("goo16crews C20 the first crew within 60 s of goo landing", landed >= 0f && came >= 0f && came - landed <= 60f,
+                  $"goo down {(landed < 0f ? -1f : landed - summoned):F0} s after the summon, the first worker of a site within 210 m of the gate " +
+                  $"{(came < 0f || landed < 0f ? -1f : came - landed):F0} s later");
         }
 
         // C13: from three places, every second for two minutes.
@@ -86,7 +66,7 @@ namespace DisastersSelfTest
         private IEnumerator Goo16Wiped()
         {
             var here = Character().GetPlayerPosition();
-            var camp = GooSites.Standing.Where(c => !c.Finished && !c.Ready && c.Patches.Any(p => !p.Clean && !p.Pending))
+            var camp = GooSites.Standing.Where(c => !c.Finished && c.Patches.Any(p => !p.Clean))
                 .OrderBy(c => (c.Point - here).sqrMagnitude).FirstOrDefault();
             if (camp == null)
             {

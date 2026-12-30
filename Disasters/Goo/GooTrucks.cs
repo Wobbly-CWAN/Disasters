@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 
 namespace Disasters.Goo
 {
-    /// <summary>The power plant's own green fire engines (plan-goo-trucks 3.6): two at the plant from the alarm on, one with each player among goo in
+    /// <summary>The power plant's own green fire engines (plan-goo-trucks 3.6): two at the plant once its chimneys have blown, one with each player among goo in
     /// the clean-up. The host's. Nothing here may end a leak.</summary>
     internal static class GooTrucks
     {
@@ -96,7 +96,7 @@ namespace Disasters.Goo
             Plugin.Write.LogWarning("the goo leak goes on without the plant's trucks: " + e);
         }
 
-        /// <summary>A leak begins: the plant gets its pair.</summary>
+        /// <summary>A leak begins: the plant is to get its pair, once its chimneys blow.</summary>
         internal static void Alarm()
         {
             if (!Net.IsAuthority) return;
@@ -205,7 +205,7 @@ namespace Disasters.Goo
         private static void Begin()
         {
             float now = Time.time;
-            if (_wantPlant > 0 && now >= _nextPlant)
+            if (_wantPlant > 0 && now >= _nextPlant && GooEvent.Erupted)
             {
                 _nextPlant = now + 2f;
                 if (!Puddles.Ground(Forecourt)) return;

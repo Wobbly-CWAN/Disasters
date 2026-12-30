@@ -23,8 +23,6 @@ namespace Disasters.Goo
             internal Vector3 At;
             internal float R;
             internal bool Clean;
-            /// <summary>A ready site's place-holder before the goo is there: never picked, checked or wiped.</summary>
-            internal bool Pending;
             /// <summary>The quarters left when a puff was last made.</summary>
             internal int Quarters = 4;
         }
@@ -807,7 +805,7 @@ namespace Disasters.Goo
             for (int i = w.Barred.Count - 1; i >= 0; i--)
                 if (w.Barred[i].Until <= now) w.Barred.RemoveAt(i);
             var site = w.Site;
-            if (site != null && (site.Finished || site.Ready || site.Patches.Count == 0)) return null;
+            if (site != null && (site.Finished || site.Patches.Count == 0)) return null;
             bool dirty = false;
             if (site != null)
                 for (int i = 0; i < site.Patches.Count && !dirty; i++) dirty = !site.Patches[i].Clean;
@@ -857,7 +855,7 @@ namespace Disasters.Goo
             for (int i = 0; i < patches.Count; i++)
             {
                 var p = patches[i];
-                if (p.Clean || p.Pending) continue;
+                if (p.Clean) continue;
                 float away = (p.At - at).sqrMagnitude;
                 if (away >= least || On(p) >= SiteRules.Hands(p.R)) continue;
                 bool barred = false;

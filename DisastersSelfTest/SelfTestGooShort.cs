@@ -63,7 +63,13 @@ namespace DisastersSelfTest
                       $"{GooAlarm.Voices} channels, level {GooAlarm.Level:F3}, sirens wanted {Sirens.Wanted}, recordings {OwnSounds.Ready}");
 
                 var landed = new Outcome();
-                yield return Until(() => GooEvent.OnGround > 0 && Puddles.Count > 0, 90f, landed);
+                int early = 0;
+                yield return Until(() =>
+                {
+                    if (!GooEvent.Erupted) early = Math.Max(early, GooTrucks.Count + GooCrew.Count + GooSites.Standing.Count);
+                    return GooEvent.OnGround > 0 && Puddles.Count > 0;
+                }, 90f, landed);
+                Check($"{id} no crew or engine before the chimneys blow", early == 0, $"{early} at most");
                 Check($"{id} goo lands", landed.Ok, $"{GooEvent.Launched} launched, {GooEvent.OnGround} on the ground, {Puddles.Count} puddles");
                 yield return Wait(8f);
                 GsCount();

@@ -64,7 +64,7 @@ namespace DisastersSelfTest
                 yield return Snapshot("trucks a", copies);
                 yield return Wait(8f);
                 yield return Snapshot("trucks b", copies);
-                yield return GtStep("T1", GtPlant(), 80f);
+                yield return GtStep("T1", GtPlant(), 130f);
                 // No town truck comes to the forecourt.
                 TruckRules.TruckCap = 2;
                 yield return GtStep("T2", GtCrew(), 70f);
@@ -166,7 +166,7 @@ namespace DisastersSelfTest
                  $"worst {TruckPaint.WorstMs:F2} ms, swapped {TruckPaint.Swapped}");
         }
 
-        // ------------------------------------------------------------------ T1: at the alarm
+        // ------------------------------------------------------------------ T1: none before the blow, two once it has
 
         private IEnumerator GtPlant()
         {
@@ -176,8 +176,17 @@ namespace DisastersSelfTest
             yield return Until(() => GooEvent.Refusal(player) == null, 20f);
             float began = Time.time;
             if (!GooEvent.Summon(player, GooSize.Small, 1234)) { Gt("T1", false, "no leak: " + GooEvent.LastRefusal); yield break; }
+            int early = 0;
+            yield return Until(() =>
+            {
+                if (!GooEvent.Erupted) early = Math.Max(early, GooTrucks.Count + GooCrew.Count);
+                return GooEvent.Erupted;
+            }, 60f);
+            Check("gootrucks no engine or worker before the chimneys blow", GooEvent.Erupted && early == 0,
+                  $"{early} at most in {Time.time - began:F0} s, erupted {GooEvent.Erupted}");
+            float blew = Time.time;
             yield return Until(() => GtTrucks(true).Count == 2, 10f);
-            float took = Time.time - began;
+            float took = Time.time - blew;
             yield return Until(() => TruckPaint.Ready || TruckPaint.Broken, 5f);
             yield return Wait(0.5f);
             var trucks = GtTrucks(true);
@@ -206,7 +215,7 @@ namespace DisastersSelfTest
                 && !(t.Post.x >= -773f && t.Post.x <= -713f && t.Post.z >= -284f && t.Post.z <= -166f));
             Gt("T1", took <= 5f && placed && TruckPaint.Swapped >= 10 && trucks.All(t => GtSigns(t).Count == 2)
                      && !types.Any(t => t.StartsWith("UnlockWhen")),
-               $"2 trucks after {took:F1} s, placed {placed}, swapped {TruckPaint.Swapped}, plates {string.Join(",", trucks.Select(t => GtSigns(t).Count))}, " +
+               $"2 trucks {took:F1} s after the blow, placed {placed}, swapped {TruckPaint.Swapped}, plates {string.Join(",", trucks.Select(t => GtSigns(t).Count))}, " +
                $"paint worst {TruckPaint.WorstMs:F2} ms (only a number under load), async {TruckPaint.Async}");
         }
 
@@ -726,7 +735,7 @@ namespace DisastersSelfTest
             yield return Until(() => GooEvent.Refusal(player) == null, 20f);
             GooClean.Rate = 0;
             if (!GooEvent.Summon(player, GooSize.Small, 1234)) { Gt("T7", false, "no leak: " + GooEvent.LastRefusal); yield break; }
-            yield return Until(() => GtTrucks(true).Count == 2, 15f);
+            yield return Until(() => GtTrucks(true).Count == 2, 75f);
             // Shut off and two puddles laid in one frame: the clean-up, with its town trucks and mops.
             GooEvent.Plug();
             int laid = 0;

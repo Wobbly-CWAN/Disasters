@@ -118,7 +118,7 @@ namespace DisastersSelfTest
             // The release page's pictures (part "shots040"), about 20 minutes.
             all.Add("shots040", (Shots040Section, 2400f));
             // The plant's fire engines and workers (plan-goo-trucks), about 7 minutes; it quits the world and loads it again.
-            all.Add("gootrucks", (GooTrucksSection, 1250f));
+            all.Add("gootrucks", (GooTrucksSection, 1350f));
 #endif
             var parts = _parts.Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             var unknown = parts.Where(p => !all.ContainsKey(p)).ToList();
