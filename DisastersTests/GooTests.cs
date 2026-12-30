@@ -778,12 +778,12 @@ namespace DisastersTests
             foreach (int n in new[] { 1, 10, 24, 48 })
             {
                 var (half, all) = Dries(n, 0);
-                check($"N25 {n} puddles: half dry at 450 s, all at 900 to 901 s", Math.Abs(half - 0.5) <= 0.01 && all >= 899.9 && all <= 901, $"{half:F3} {all:F1}");
+                check($"N25 {n} puddles: half dry at 225 s, all at 450 to 451 s", Math.Abs(half - 0.5) <= 0.01 && all >= 449.9 && all <= 451, $"{half:F3} {all:F1}");
             }
             foreach (int n in new[] { 24, 48 })
             {
                 var (_, all) = Dries(n, 16);
-                check($"N25 {n} puddles and 16 car splats: dry by 1,050 s", all <= 1050, $"{all:F1}");
+                check($"N25 {n} puddles and 16 car splats: dry by 525 s", all <= 525, $"{all:F1}");
             }
             var nearly = new Ledger();
             nearly.Add(1, false);
@@ -799,7 +799,7 @@ namespace DisastersTests
 
         private static void Cleaning(Action<string, bool, string> check)
         {
-            foreach (var (kind, weight, wants) in new[] { (CleanKind.Mop, 1.0, 3.0), (CleanKind.Mop, 0.25, 0.75), (CleanKind.Water, 1.0, 1.5), (CleanKind.Water, 0.25, 0.375) })
+            foreach (var (kind, weight, wants) in new[] { (CleanKind.Mop, 1.0, 1.5), (CleanKind.Mop, 0.25, 0.375), (CleanKind.Water, 1.0, 0.75), (CleanKind.Water, 0.25, 0.1875) })
             {
                 double amount = 1, time = 0;
                 while (amount > 1e-9) { amount -= CleanRules.Take(kind, 0.02, weight); time += 0.02; }
@@ -808,7 +808,7 @@ namespace DisastersTests
 
             var helped = new Ledger();
             for (int i = 0; i < 24; i++) helped.Add(1, false);
-            double done = 0, next = 19;
+            double done = 0, next = 9.5;
             int left = 24;
             double dry = 0;
             while (helped.Left > 1e-6 && done < 1000)
@@ -819,12 +819,12 @@ namespace DisastersTests
                 dry += take;
                 if (done >= next && left > 0)
                 {
-                    next += 19;
+                    next += 9.5;
                     left--;
                     helped.Took(1, Math.Min(1, helped.Left), false, 0, done);
                 }
             }
-            check("N31 24 puddles, a helper every 19 s: all clear at 303 s", Math.Abs(done - 303) <= 303 * 0.02, $"{done:F1}");
+            check("N31 24 puddles, a helper every 9.5 s: all clear at 152 s", Math.Abs(done - 152) <= 152 * 0.02, $"{done:F1}");
 
             var random = new Random(7);
             var ledger = new Ledger();
@@ -927,7 +927,7 @@ namespace DisastersTests
                   && CleanRules.Rim(3.5, 0, 3) < CleanRules.Rim(1.5, 0, 0.9), "");
         }
 
-        // Drying alone, puddle by puddle, with car splats coming in at 100 s: how far at 450 s, and when it is done.
+        // Drying alone, puddle by puddle, with car splats coming in at 100 s: how far at 225 s, and when it is done.
         private static (double Half, double All) Dries(int puddles, int cars)
         {
             var ledger = new Ledger();
@@ -944,7 +944,7 @@ namespace DisastersTests
                 }
                 double take = CleanRules.Dry(0.02, ledger.Laid);
                 ledger.Take(take, false);
-                if (half == 0 && time >= 450) half = ledger.Progress;
+                if (half == 0 && time >= 225) half = ledger.Progress;
                 current += take;
             }
             return (half, time);

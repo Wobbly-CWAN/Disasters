@@ -392,7 +392,7 @@ namespace DisastersTests
                     time += 0.02;
                 }
                 // A step's rest is lost as each puddle goes.
-                check($"N62 truck crew: {count} puddles alone still take 900 s", Math.Abs(time - 900) <= 0.5 + 0.02 * count, $"{time:F1}");
+                check($"N62 truck crew: {count} puddles alone still take 450 s", Math.Abs(time - 450) <= 0.5 + 0.02 * count, $"{time:F1}");
             }
         }
 
