@@ -22,6 +22,8 @@ namespace DisastersSelfTest
 
         private readonly List<Vector3> _goo20Track = new List<Vector3>();
         private Vector3 _goo20From, _goo20Aim;
+        // How upright the car was at its worst since it was last put back: 1 on its wheels, 0 on its side.
+        private float _goo20Up = 1f;
 
         private IEnumerator Goo20DriveSection()
         {
@@ -39,21 +41,9 @@ namespace DisastersSelfTest
                 patch = ModPatches.Group(this, "test goo20drive keys " + (++_groups), g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
                     postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
                 Check("goo20drive the input patch applies", patch.Active, patch.Error);
-                w.Set(w.Calm, 3000f);
-                yield return SetTimeAndWait(DayTime);
-                GooClean.Rate = 0;
-                GooEvent.Stop(false);
-                yield return Teleport(GooGate);
-                Puddles.Clear();
-                var player = Net.LocalPlayers[0];
-                yield return Until(() => !GooEvent.Live && GooEvent.Refusal(player) == null, 30f);
-                if (!GooEvent.Summon(player, GooSize.Normal, 4321u)) { Check("goo20drive leak", false, GooEvent.LastRefusal); yield break; }
-                var tail = new Outcome();
-                yield return Until(() => GooEvent.Cleaning, 360f, tail);
-                Check("goo20drive leak", tail.Ok && GooCover.Rules != null, $"clean-up {tail.Ok}, phase {GooEvent.Phase}");
-                yield return Teleport(new Vector3(Goo20Start.x, City.y, Goo20Start.z));
-                yield return Wait(10f);
-                if (!RoadCache.Nearest(Goo20Start, 30f, out _goo20From)) { Check("goo20drive a street to drive", false, "no road point within 30 m"); yield break; }
+                var street = new Outcome();
+                yield return Goo20Leak(w, street);
+                if (!street.Ok) yield break;
                 yield return Goo20Far();
                 yield return Board(_goo20From, Vector3.forward);
                 if (!_driven) yield break;
@@ -91,7 +81,17 @@ namespace DisastersSelfTest
             car.SetPositionAndRotation(_goo20From + Vector3.up * 0.8f, Quaternion.identity);
             Physics.SyncTransforms();
             _goo20Aim = Vector3.forward;
-            yield return Wait(4f);
+            // The jump back can throw the three-wheeler over.
+            for (int i = 0; i < 3; i++)
+            {
+                yield return Wait(4f);
+                if (car.up.y > 0.9f) break;
+                Info(FormattableString.Invariant($"DATA goo20drive the car fell over when put back: upright {car.up.y:F2} at {car.position}"));
+                foreach (var b in Goo20Bodies()) { b.velocity = Vector3.zero; b.angularVelocity = Vector3.zero; }
+                car.SetPositionAndRotation(_goo20From + Vector3.up * 0.8f, Quaternion.identity);
+                Physics.SyncTransforms();
+            }
+            _goo20Up = car.up.y;
         }
 
         // One physics step of the drive: towards the lane point some 12 m ahead, at the pace. Engines parked in the way are
@@ -100,6 +100,7 @@ namespace DisastersSelfTest
         {
             var main = bodies[0];
             var at = main.position;
+            _goo20Up = Mathf.Min(_goo20Up, main.transform.up.y);
             roads.Clear();
             RoadCache.In(at.x - 8, at.z + 6, at.x + 8, at.z + 20, roads);
             var wanted = new Vector3(at.x, at.y, at.z + 12f);
@@ -156,15 +157,22 @@ namespace DisastersSelfTest
                 if (truck.Object) into.Add((truck, truck.Object, "engine"));
         }
 
-        private readonly Dictionary<GameObject, Renderer[]> _goo20Drawn = new Dictionary<GameObject, Renderer[]>();
-
-        private bool Goo20Visible(GameObject thing)
+        // The workers within 130 m the camera has a clear line to.
+        private static List<GooCrew.Worker> Goo20Clear(Goo20Twin twin)
         {
-            if (!thing.activeInHierarchy) return false;
-            if (!_goo20Drawn.TryGetValue(thing, out var parts) || parts.Length == 0) _goo20Drawn[thing] = parts = thing.GetComponentsInChildren<Renderer>(true);
-            foreach (var r in parts)
-                if (r && r.enabled && r.isVisible) return true;
-            return false;
+            twin.Follow();
+            var eye = twin.Cam.transform.position;
+            bool Open(GooCrew.Worker one, float up)
+            {
+                var to = one.Object.transform.position + Vector3.up * up;
+                return !Physics.Linecast(eye, to, out var hit, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || hit.transform.root == one.Object.transform;
+            }
+            return GooCrew.Workers.Where(x =>
+            {
+                if (!x.Object || x.Hidden || x.FlungAt > 0f || x.GrowFrom > 0f || Vector3.Distance(eye, x.Object.transform.position) > 130f) return false;
+                var box = twin.Box(x.Object.transform.position);
+                return box.width > 0 && box.height > 0 && box.xMin > 0 && box.xMax < twin.W && box.yMin > 0 && box.yMax < twin.H && Open(x, 0.5f) && Open(x, 1.6f);
+            }).ToList();
         }
 
         private static string Goo20Place(Vector3 at, Vector3 from, Vector3 way, float pace, out bool cone, out bool ahead, out bool line)
@@ -178,27 +186,24 @@ namespace DisastersSelfTest
             return FormattableString.Invariant($"{far:F0} m ({along:F0} along, {aside:F0} aside), car {pace:F1} m/s{(cone ? ", IN THE CONE" : "")}");
         }
 
-        // D1, D2: two drives of the street, watching for what is made and what is first drawn.
+        // D1, D2: two drives of the street, watching for what is made, and whether the workers in the clear are in the picture.
         private IEnumerator Goo20Measured()
         {
             var roads = new List<Vector3>();
             var things = new List<(object Key, GameObject Object, string What)>();
             var driven = new float[2];
-            int made = 0, madeInCone = 0, madeOnLine = 0, drawn = 0, drawnInCone = 0;
-            float nearestMade = float.MaxValue, nearestDrawn = float.MaxValue;
+            int made = 0, madeInCone = 0, madeOnLine = 0, looked = 0, there = 0, missing = 0;
+            float nearestMade = float.MaxValue, nextLook = 0f;
+            var misses = new Dictionary<object, int>();
+            var twin = new Goo20Twin(1280, 960);
             for (int run = 0; run < 2; run++)
             {
                 yield return Goo20Back();
                 var bodies = Goo20Bodies();
                 var known = new HashSet<object>();
-                var seen = new HashSet<object>();
                 Goo20Things(things);
-                foreach (var t in things)
-                {
-                    known.Add(t.Key);
-                    if (Goo20Visible(t.Object)) seen.Add(t.Key);
-                }
-                Info($"DATA goo20drive run {run + 1}: {things.Count} things there, {seen.Count} drawn as it starts");
+                foreach (var t in things) known.Add(t.Key);
+                Info($"DATA goo20drive run {run + 1}: {things.Count} things there as it starts");
                 float began = Time.time, say = 0f, moved = Time.time;
                 var last = bodies[0].position;
                 var from = last;
@@ -220,40 +225,44 @@ namespace DisastersSelfTest
                     Goo20Things(things);
                     foreach (var t in things)
                     {
-                        bool visible = Goo20Visible(t.Object);
-                        // Gone from the world and back again counts as new.
-                        if (!t.Object.activeInHierarchy) seen.Remove(t.Key);
-                        bool fresh = known.Add(t.Key), first = visible && seen.Add(t.Key);
-                        if (!fresh && !first) continue;
+                        if (!known.Add(t.Key)) continue;
                         var said = Goo20Place(t.Object.transform.position, at, way, pace, out bool cone, out bool ahead, out bool line);
                         if (Time.time - began < 0.5f) cone = line = false;
                         float far = Goo23Flat(t.Object.transform.position - at).magnitude;
-                        if (fresh)
-                        {
-                            made++;
-                            if (cone) madeInCone++;
-                            if (line) madeOnLine++;
-                            if (ahead) nearestMade = Mathf.Min(nearestMade, far);
-                            Info($"DATA goo20drive run {run + 1} made: {t.What} at {said}");
-                        }
-                        if (first)
-                        {
-                            drawn++;
-                            if (cone) drawnInCone++;
-                            if (ahead) nearestDrawn = Mathf.Min(nearestDrawn, far);
-                            Info($"DATA goo20drive run {run + 1} first drawn: {t.What} at {said}");
-                        }
+                        made++;
+                        if (cone) madeInCone++;
+                        if (line) madeOnLine++;
+                        if (ahead) nearestMade = Mathf.Min(nearestMade, far);
+                        Info($"DATA goo20drive run {run + 1} made: {t.What} at {said}");
                     }
+                    if (Time.time < nextLook) continue;
+                    nextLook = Time.time + 0.5f;
+                    var clear = Goo20Clear(twin);
+                    var shares = Goo20Shares(twin, clear);
+                    var eye = twin.Cam.transform.position;
+                    for (int i = 0; i < clear.Count; i++)
+                    {
+                        looked++;
+                        if (shares[i] >= Goo20There) there++;
+                        misses[clear[i]] = shares[i] >= Goo20There ? 0 : (misses.TryGetValue(clear[i], out int n) ? n : 0) + 1;
+                        if (misses[clear[i]] != 3) continue;
+                        missing++;
+                        Goo20Shares(twin, clear, "goo20drive-missing-" + missing);
+                        Info($"DATA goo20drive missing {missing}: {twin.Box(clear[i].Object.transform.position)} from below, {clear[i].State} at {clear[i].Object.transform.position}, whole {GooCrew.Whole()}, scale {clear[i].Object.transform.lossyScale}");
+                    }
+                    Info($"DATA goo20drive run {run + 1} in the clear, metres:percent " + string.Join(" ", clear.Select((x, i) => FormattableString.Invariant($"{Vector3.Distance(eye, x.Object.transform.position):F0}:{shares[i] * 100f:F0}"))));
                 }
-                Info(FormattableString.Invariant($"DATA goo20drive run {run + 1} ended at {bodies[0].position} from {from} after {Time.time - began:F1} s, {driven[run]:F0} m"));
+                Info(FormattableString.Invariant($"DATA goo20drive run {run + 1} ended at {bodies[0].position} from {from} after {Time.time - began:F1} s, {driven[run]:F0} m, upright {_goo20Up:F2} at worst"));
             }
+            twin.Dispose();
             bool far60 = driven[0] >= 60f && driven[1] >= 60f;
             string runs = FormattableString.Invariant($"driven {driven[0]:F0} and {driven[1]:F0} m");
             Check("goo20drive D1 nothing is made in the cone ahead of the car", far60 && madeInCone == 0,
                   FormattableString.Invariant($"{runs}; {made} made, {madeInCone} in the cone, the nearest made ahead at {(nearestMade == float.MaxValue ? -1f : nearestMade):F0} m"));
             Check("goo20drive D2 nothing new near the car's line within 50 m", far60 && madeOnLine == 0, $"{runs}; {madeOnLine} of {made}");
-            Check("goo20drive D1b nothing is first drawn in the cone ahead of the car", far60 && drawnInCone == 0,
-                  FormattableString.Invariant($"{runs}; {drawn} first drawn, {drawnInCone} in the cone, the nearest ahead at {(nearestDrawn == float.MaxValue ? -1f : nearestDrawn):F0} m"));
+            // Not all: hedges have no colliders, so some behind one count as in the clear. With no meshes it is none.
+            Check("goo20drive D1b the workers in the clear are in the picture", far60 && looked >= 20 && there >= looked * 0.7f,
+                  $"{runs}; {there} of {looked} looks at {misses.Count} workers, {missing} missing three times running");
         }
 
         // A live worker with a collider, not the one at a nozzle.
@@ -310,12 +319,42 @@ namespace DisastersSelfTest
             yield return Goo20Run(bodies, roads, 1f);
         }
 
+        // The same drive as the hits', rolling at the same places, with nobody put there: how far the three-wheeler leans by itself.
+        private IEnumerator Goo20Alone(Action<float> least)
+        {
+            var roads = new List<Vector3>();
+            GooCrew.NoDodge = false;
+            yield return Goo20Back();
+            var bodies = Goo20Bodies();
+            yield return Goo20Run(bodies, roads, 1.5f);
+            _goo20Up = 1f;
+            int flung = GooCrew.Flung;
+            float began = Time.time, gone = 0f;
+            var last = bodies[0].position;
+            var said = new List<string>();
+            while (Time.time - began < 12f && gone < 105f && _driven)
+            {
+                var at = bodies[0].position;
+                gone += Goo23Flat(at - last).magnitude;
+                last = at;
+                if (gone >= said.Count * 5f) said.Add(FormattableString.Invariant($"{gone:F0}:{bodies[0].transform.up.y:F2}"));
+                Goo20Steer(bodies, roads, new[] { 30f, 45f, 60f }.Any(m => Mathf.Abs(gone - m) <= 5f));
+                yield return new WaitForFixedUpdate();
+            }
+            Info($"DATA goo20drive alone, metres:upright {string.Join(" ", said)}; {GooCrew.Flung - flung} hit");
+            least(_goo20Up);
+        }
+
         private IEnumerator Goo20Hits()
         {
             var roads = new List<Vector3>();
+            float alone = 1f;
+            yield return Goo20Alone(x => alone = x);
             GooCrew.NoDodge = true;
             yield return Goo20Back();
             var bodies = Goo20Bodies();
+            var main = bodies[0];
+            bool ready = _goo20Up > 0.9f;
             yield return Goo20Run(bodies, roads, 1.5f);
             var three = Goo20Pick(3);
             if (three.Count < 3) { Check("goo20drive D4 a hit never stops the car", false, $"{three.Count} workers to move"); yield break; }
@@ -329,12 +368,15 @@ namespace DisastersSelfTest
             var after = new float[] { -1f, -1f, -1f };
             float began = Time.time, gone = 0f;
             var last = from;
+            var leans = new List<string>();
+            _goo20Up = 1f;
             while (Time.time - began < 12f && gone < 105f && _driven)
             {
                 var at = bodies[0].position;
                 gone += Goo23Flat(at - last).magnitude;
                 last = at;
                 float pace = Goo23Flat(bodies[0].velocity).magnitude;
+                if (gone >= leans.Count * 5f) leans.Add(FormattableString.Invariant($"{gone:F0}:{main.transform.up.y:F2}"));
                 bool coast = false;
                 for (int i = 0; i < 3; i++)
                 {
@@ -350,6 +392,8 @@ namespace DisastersSelfTest
                 Goo20Steer(bodies, roads, coast);
                 yield return new WaitForFixedUpdate();
             }
+            float upright = _goo20Up;
+            Info($"DATA goo20drive hits, metres:upright {string.Join(" ", leans)}");
             // Coasting alone over 10 m, for what the hits are measured against.
             float free = Goo23Flat(bodies[0].velocity).magnitude, rolled = 0f;
             last = bodies[0].position;
@@ -384,6 +428,8 @@ namespace DisastersSelfTest
             Info(FormattableString.Invariant($"DATA goo20drive coasting alone over {rolled:F0} m: {free:F1} -> {freeAfter:F1} m/s"));
             Check("goo20drive D4 a hit never stops the car", kept && up && thrown.All(x => x),
                   $"{thrown.Count(x => x)} of its 3 flung, {GooCrew.Flung - flung} in all; " + string.Join("; ", said) + FormattableString.Invariant($"; coasting alone {free:F1} -> {freeAfter:F1}"));
+            Check("goo20drive D5 hits don't tip the car", ready && upright >= Mathf.Min(0.9f, alone - 0.1f) && thrown.All(x => x),
+                  FormattableString.Invariant($"on its wheels at the start {ready}, upright {upright:F2} at worst, {alone:F2} on the same drive with nobody hit, {main.transform.up.y:F2} at the end, {GooCrew.Flung - flung} hit"));
             GooCrew.NoDodge = false;
         }
 

@@ -111,6 +111,8 @@ namespace DisastersSelfTest
             all.Add("goo18one", (Goo18OneSection, 900f));
             // The workers and the cars (fix-10): a street driven, a worker stepping aside and one hit.
             all.Add("goo20drive", (Goo20DriveSection, 800f));
+            // Its first half alone: far workers in the picture.
+            all.Add("goo20far", (Goo20FarSection, 800f));
             // The crews already at work round the island (plan-goo-16); about 9 minutes.
             all.Add("goo16crews", (Goo16CrewsSection, 1200f));
             // Their second half (fix-6 F5a): idle and wiped sites, costs, the end and what was made; about 14 minutes.
@@ -147,11 +149,11 @@ namespace DisastersSelfTest
                 float began = Time.realtimeSinceStartup;
 #if !NET6_0_OR_GREATER
                 // The other goo parts run without the trucks: they would stand on their road and add mops.
-                Disasters.Goo.GooTrucks.Off = name != "gootrucks" && name != "goo16crews" && name != "goo16b" && name != "goo19far" && name != "goo20drive" && name.StartsWith("goo");
+                Disasters.Goo.GooTrucks.Off = name != "gootrucks" && name != "goo16crews" && name != "goo16b" && name != "goo19far" && name != "goo20drive" && name != "goo20far" && name.StartsWith("goo");
                 // The trucks' part counts its trucks and workers: no crew sites beside them.
                 Disasters.Goo.SiteRules.On = name != "gootrucks";
                 // The older leak parts count and walk their own puddles: no cover under them.
-                Disasters.Goo.GooCover.On = name == "goo9cover" || name == "goo14walls" || name == "goo15land" || name == "goo17fog" || name == "goo16crews" || name == "goo16b" || name == "goo19far" || name == "goo18one" || name == "goo20drive" || name == "gooplant" || !name.StartsWith("goo");
+                Disasters.Goo.GooCover.On = name == "goo9cover" || name == "goo14walls" || name == "goo15land" || name == "goo17fog" || name == "goo16crews" || name == "goo16b" || name == "goo19far" || name == "goo18one" || name == "goo20drive" || name == "goo20far" || name == "gooplant" || !name.StartsWith("goo");
 #endif
                 Info($"DATA round {name} start at {DateTime.Now:HH:mm:ss}, {began:F0} s");
                 yield return Guard(name, part.Run(), part.Limit);

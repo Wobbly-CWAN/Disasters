@@ -97,7 +97,7 @@ namespace DisastersSelfTest
                 float asked = -1f, sceneIn = -1f, copied = -1f, released = -1f, gone = -1f, worst = 0f, worstAt = 0f;
                 string marks = "", worstMoment = "";
                 int frames = 0, over50 = 0, early = 0;
-                while (Time.time - summoned < 80f && !(gone >= 0f && Time.time - gone >= 1f))
+                while (Time.time - summoned < 80f && !(copied >= 0f && Time.time - summoned - copied >= 10f))
                 {
                     yield return null;
                     float ms = Goo19Ms(), now = Time.time - summoned;
@@ -138,15 +138,12 @@ namespace DisastersSelfTest
                 Info($"DATA goo19far copy: {copy}");
                 Check("goo19far F2 the worker is copied within 20 s of the summon", asked >= 0f && copied >= 0f && copied <= 20f,
                       FormattableString.Invariant($"asked at {asked:F1} s, copied at {copied:F1} s"));
-                Check("goo19far F2 the plant's chunk is gone again within 10 s of the copy", gone >= 0f && copied >= 0f && gone - copied <= 10f,
-                      FormattableString.Invariant($"copied at {copied:F1} s, gone at {gone:F1} s"));
-                string after = Goo19Kept();
-                Check("goo19far F2 the game's kept chunks are as before the summon", after == kept, $"before '{kept}', after '{after}'");
-                Timed("goo19far F5 no long frame from the ask to the unload",
+                Check("goo19far F2 the plant's chunk stays with the copy", GooFetch.Held && !Goo19Gone() && released < 0f, $"held {GooFetch.Held}, released at {released:F1} s, gone {Goo19Gone()}");
+                Timed("goo19far F5 no long frame from the ask to 10 s after the copy",
                       asked >= 0f && !(worst > 50f && worst > 1.5f * baseWorst),
                       FormattableString.Invariant($"worst {worst:F1} ms at {worstAt:F1} s after the summon ({worstMoment.Trim()}), baseline worst {baseWorst:F1} ms; {copy.Substring(Math.Max(0, copy.LastIndexOf(" in ", StringComparison.Ordinal) + 1))}"));
                 yield return Wait(10f);
-                Check("goo19far F2 the copy is whole 10 s after the chunk is gone", GooCrew.Whole(), GooCrew.Debug());
+                Check("goo19far F2 the copy is whole 20 s after it was made", GooCrew.Whole(), GooCrew.Debug());
 
                 // Until the blow, and the first goo down.
                 float landed = -1f;
@@ -199,7 +196,7 @@ namespace DisastersSelfTest
                 var again = new Outcome();
                 yield return Until(() => GooCrew.Template, 30f, again);
                 int asks = lines.Skip(said).Count(l => l.Contains("chunk is asked for"));
-                Check("goo19far F6 by the plant the worker is copied by today's path", there.Ok && again.Ok && asks == 0 && !GooFetch.Held,
+                Check("goo19far F6 by the plant the worker is copied by today's path", there.Ok && again.Ok && asks == 0,
                       $"chunk there {there.Ok}, template {again.Ok} after {again.Seconds:F1} s, {asks} asks");
                 var crew = new Outcome();
                 yield return Until(() => GooCrew.Workers.Any(x => x.Object && !x.Hidden && Vector3.Distance(x.Object.transform.position, GooGate) <= 150f), 60f, crew);
@@ -243,7 +240,7 @@ namespace DisastersSelfTest
                     yield return Wait(0.5f);
                 }
                 asks = lines.Skip(said).Count(l => l.Contains("chunk is asked for"));
-                after = Goo19Kept();
+                string after = Goo19Kept();
                 Check("goo19far F7 with nobody to copy the fetch fails within 60 s", failed.Ok,
                       FormattableString.Invariant($"failed {failed.Ok} at {gaveUp:F1} s, {asks} asks"));
                 Check("goo19far F7 the engines then come alone", came >= 0f && landed >= 0f && came - landed <= 120f && workers == 0,
