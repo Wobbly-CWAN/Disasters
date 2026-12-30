@@ -683,7 +683,7 @@ namespace Disasters.Goo
             {
                 if (now < _nextSeek) return;
                 _nextSeek = now + 1f;
-                if (Away() || GooEvent.Cleaning && !(GooCover.Lying > 0.1)) return;
+                if (Away() || GooEvent.Cleaning && !(GooCover.Lying > 0.05)) return;
                 if (Standing.Count >= SiteRules.SiteMost || Eyes.Count == 0) return;
                 ScanEyes.Clear();
                 ScanEyes.AddRange(Eyes);
@@ -940,7 +940,7 @@ namespace Disasters.Goo
         // ground, past the sight line or behind something. True: this tick was spent on it.
         private static bool AheadSite(float now)
         {
-            if (now < _nextWay || _placing != null || Away() || GooEvent.Cleaning && !(GooCover.Lying > 0.1)) return false;
+            if (now < _nextWay || _placing != null || Away() || GooEvent.Cleaning && !(GooCover.Lying > 0.05)) return false;
             int walker = -1;
             var way = Vector3.zero;
             for (int n = 1; n <= _walkers && walker < 0; n++)
@@ -2071,8 +2071,8 @@ namespace Disasters.Goo
                     Wipes++;
                     // A crew's wipe counts inside the automatic rate: the drying pays it off.
                     var ledger = GooClean.Ledger;
-                    if (GooEvent.Cleaning && ledger.Ahead < GooPlan.CrewAhead)
-                        ledger.Ahead += ledger.TookCover(CleanRules.NoPlayer, GooPlan.CrewWipe, now);
+                    if (GooEvent.Cleaning && ledger.CrewMay)
+                        ledger.Ahead += ledger.TookCrew(GooPlan.CrewWipe);
                 }
                 if (worker != null) Stepped(worker);
                 else Check(camp, camp.AimAt);

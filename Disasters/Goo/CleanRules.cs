@@ -70,11 +70,37 @@ namespace Disasters.Goo
 
         internal void AddCover(double units) => CoverLaid = CoverLeft = units;
 
-        /// <summary>Cover a player (<see cref="CleanRules.NoPlayer"/>: nobody) took off. What it took.</summary>
+        /// <summary>Takes so much weight off the puddles themselves and says how much it found. The ledger's own count is
+        /// taken down here, not by it.</summary>
+        internal Func<double, double> FromPuddles;
+
+        // Off the cover, and off the puddles what the cover's purse no longer has.
+        private double Purse(double cover, double units)
+        {
+            double took = Math.Max(0, Math.Min(cover, CoverLeft));
+            CoverLeft -= took;
+            double rest = Math.Min(units - took, Left);
+            if (rest > 0 && FromPuddles != null)
+            {
+                double found = FromPuddles(rest);
+                Left = Math.Max(0, Left - found);
+                took += found;
+            }
+            // What the puddles had not: the cover again.
+            double last = Math.Min(units - took, CoverLeft);
+            if (last > 0)
+            {
+                CoverLeft -= last;
+                took += last;
+            }
+            return took;
+        }
+
+        /// <summary>Cover a player (<see cref="CleanRules.NoPlayer"/>: nobody) took off: counted in full while anything is
+        /// left, off the puddles where the cover's units are gone. What it took.</summary>
         internal double TookCover(uint player, double units, double now)
         {
-            double took = Math.Min(units, CoverLeft);
-            CoverLeft -= took;
+            double took = Purse(units, units);
             if (player == CleanRules.NoPlayer) Nobody += took;
             else
             {
@@ -82,6 +108,19 @@ namespace Disasters.Goo
                 one.LastStep = now;
                 one.Share += took;
             }
+            return took;
+        }
+
+        /// <summary>May a crew's wipe count now? Their lead on the drying shrinks with the goo, so that left alone it still
+        /// takes the drying's time.</summary>
+        internal bool CrewMay => Ahead < GooPlan.CrewAhead * Math.Min(1, AllLeft / Math.Max(1, Laid + CoverLaid));
+
+        /// <summary>A crew's wipe: off the cover and the puddles by what each has left, as the drying takes it. What it
+        /// took.</summary>
+        internal double TookCrew(double units)
+        {
+            double took = Purse(AllLeft > 0 ? units * CoverLeft / AllLeft : 0, units);
+            Nobody += took;
             return took;
         }
 
@@ -100,6 +139,13 @@ namespace Disasters.Goo
             Ahead -= pay;
             units -= pay;
             double cover = !drying ? units : CoverLeft <= 0 ? 0 : units * CoverLeft / AllLeft;
+            // With no puddle to dry and the cover gone, what is still counted goes too: the bar must be able to end.
+            if (!drying && units > CoverLeft)
+            {
+                double more = Math.Min(units - CoverLeft, Left);
+                Left -= more;
+                Dried += more;
+            }
             DryCover(cover);
             return drying ? units - cover : 0;
         }
@@ -192,7 +238,7 @@ namespace Disasters.Goo
         }
 
         internal double Progress => Laid + Spread + CoverLaid <= 0 ? 1 : 1 - AllLeft / (Laid + Spread + CoverLaid);
-        internal int Percent => AllLeft <= 1e-6 ? 100 : Math.Min(99, (int)Math.Floor(100 * Progress));
+        internal int Percent => AllLeft <= 1e-6 ? 100 : Math.Max(0, Math.Min(99, (int)Math.Floor(100 * Progress)));
 
         internal void Clear()
         {

@@ -28,6 +28,7 @@ namespace Disasters.Goo
             _pick = 0f;
             _puffs = 0f;
             Gone.Clear();
+            Ledger.FromPuddles = TakeFromPuddles;
             Ledger.AddCover(GooCover.Rules != null && GooCover.On ? Math.Max(GooPlan.CoverLeast, GooPlan.WholeUnits - Ledger.Laid) : 0);
             GooMops.Lay();
             GooTrucks.CleanUp();
@@ -55,6 +56,39 @@ namespace Disasters.Goo
             }
             Dry(seconds);
         }
+
+        // Weight a cleaner took that the cover's units no longer cover, as the drying takes it: a parked puddle first,
+        // else the farthest, and none that a player is looking at from near by, unless there is no other.
+        private static double TakeFromPuddles(double weight)
+        {
+            double got = 0;
+            for (int pass = 0; pass < 2 && weight - got > 1e-9; pass++)
+                while (weight - got > 1e-9)
+                {
+                    Puddle best = null;
+                    double farthest = -1;
+                    foreach (var p in Puddles.List)
+                    {
+                        if (p.Fading > 0 || p.Amount <= 0) continue;
+                        if (!p.Parked && pass == 0 && GooSites.InPicture(p.Place.Point, LookedAt)) continue;
+                        double near = p.Parked ? double.MaxValue : double.MaxValue / 2;
+                        if (!p.Parked)
+                            foreach (var player in Net.LocalPlayers)
+                                if (player.Position.HasValue) near = Math.Min(near, Vector3.Distance(player.Position.Value, p.Place.Point));
+                        if (near <= farthest) continue;
+                        farthest = near;
+                        best = p;
+                    }
+                    if (best == null) break;
+                    double amount = Math.Min(best.Amount, (weight - got) / best.Weight);
+                    best.Amount -= amount;
+                    if (best.Amount < 1e-9) best.Amount = 0;
+                    got += amount * best.Weight;
+                }
+            return got;
+        }
+
+        private const float LookedAt = 40f;
 
         private static void Dry(float seconds)
         {

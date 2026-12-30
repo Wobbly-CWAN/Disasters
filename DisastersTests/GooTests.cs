@@ -830,6 +830,7 @@ namespace DisastersTests
                   && CleanRules.NextToDry(new bool[0], new double[0], 0) == -1, "");
             Cleaning(check);
             OneGoo(check);
+            OnePurse(check);
         }
 
         // A Normal leak's bar: 47 units of puddles (a weight each here) and 50 of cover.
@@ -883,16 +884,16 @@ namespace DisastersTests
             }
             check("N112 with a steady mopper it is done in about two and a half minutes", time >= 140 && time <= 160, $"{time:F1}");
 
-            var crews = Whole();
+            var crews = Purses();
             double credited = 0, at10 = 0;
             time = 0;
             while (crews.Percent < 100 && time < 1000)
             {
                 DryOn(crews, 0.02);
                 // Eight crew wipes a second, as the sites do it.
-                if ((int)(time * 8) != (int)((time + 0.02) * 8) && crews.Ahead < GooPlan.CrewAhead)
+                if ((int)(time * 8) != (int)((time + 0.02) * 8) && crews.CrewMay)
                 {
-                    double took = crews.TookCover(CleanRules.NoPlayer, GooPlan.CrewWipe, time);
+                    double took = crews.TookCrew(GooPlan.CrewWipe);
                     crews.Ahead += took;
                     credited += took;
                 }
@@ -928,6 +929,60 @@ namespace DisastersTests
             check("N115 popups: +3 about every 4 s of mopping, the gathered 1 or 2 after a pause",
                   seen.Count == 2 && seen.All(x => x.N == 3) && seen[0].At >= 3.5 && seen[0].At <= 4.7 && seen[1].At - seen[0].At >= GooPlan.PopupGap
                   && early == 0 && later == 1, $"{string.Join(", ", seen.Select(x => $"{x.N} at {x.At:F1}"))}; {early} {later}");
+        }
+
+        // A whole leak whose puddles can be taken from, as GooClean does it.
+        private static Ledger Purses()
+        {
+            var ledger = Whole();
+            ledger.FromPuddles = weight => Math.Min(weight, ledger.Left);
+            return ledger;
+        }
+
+        private static void OnePurse(Action<string, bool, string> check)
+        {
+            bool all = true;
+            var said = new List<string>();
+            foreach (double from in new[] { 0.0, 100, 214, 400 })
+            foreach (bool cover in new[] { true, false })
+            {
+                var ledger = Purses();
+                for (double t = 0; t < from; t += 0.02) DryOn(ledger, 0.02);
+                double time = from, share = 0;
+                int zero = 0, over = 0, steps = 0;
+                while (ledger.Percent < 100 && steps++ < 100000)
+                {
+                    double before = ledger.Share(1) + ledger.Share(2), left = ledger.AllLeft;
+                    // Split screen, both on the goo, crews ahead of the drying.
+                    for (uint player = 1; player <= 2; player++)
+                        if (cover) ledger.TookCover(player, 0.02 / GooPlan.MopTakes, time);
+                        else ledger.Took(player, Math.Min(0.02 / GooPlan.MopTakes, ledger.Left), false, 0, time);
+                    share = ledger.Share(1) + ledger.Share(2);
+                    // Only puddles: the cover they never touch goes by the crews and the drying.
+                    if ((cover ? left > 1e-6 : ledger.Left > 1e-6) && share - before <= 0) zero++;
+                    if (ledger.CrewMay && steps % 6 == 0) ledger.Ahead += ledger.TookCrew(GooPlan.CrewWipe);
+                    DryOn(ledger, 0.02);
+                    if (ledger.Progress > 1 + 1e-9 || ledger.AllLeft < -1e-9 || ledger.Percent > 100) over++;
+                    time += 0.02;
+                }
+                all &= ledger.Percent == 100 && zero == 0 && over == 0 && share <= ledger.Laid + ledger.CoverLaid + 1e-6;
+                said.Add($"{(cover ? "cover" : "puddles")} from {from:F0}: {ledger.Percent}% in {time - from:F0} s, {zero} uncounted, {over} over");
+            }
+            check("N116 one purse: wiping only cover or only puddles reaches 100 % from anywhere, every step counted", all, string.Join("; ", said));
+
+            var short_ = Purses();
+            short_.TookCover(1, short_.CoverLeft, 0);
+            double left0 = short_.Left, had = short_.Share(1);
+            short_.TookCover(1, 2, 1);
+            check("N117 with the cover's units gone a wipe comes off the puddles and counts",
+                  short_.CoverLeft == 0 && Math.Abs(left0 - short_.Left - 2) < 1e-9 && Math.Abs(short_.Share(1) - had - 2) < 1e-9,
+                  $"{short_.CoverLeft} {left0 - short_.Left} {short_.Share(1) - had}");
+
+            var split = Purses();
+            double c = split.CoverLeft, p = split.Left;
+            split.TookCrew(9.7);
+            check("N118 a crew's wipe takes both down in proportion",
+                  Math.Abs((c - split.CoverLeft) / c - 0.1) < 1e-9 && Math.Abs((p - split.Left) / p - 0.1) < 1e-9, $"{c - split.CoverLeft} {p - split.Left}");
         }
 
         private static void Cleaning(Action<string, bool, string> check)
