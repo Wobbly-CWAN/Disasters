@@ -24,6 +24,7 @@ namespace DisastersTests
             Oldest();
             Landers();
             Balls();
+            Flat();
         }
 
         private static void Thrown()
@@ -297,9 +298,68 @@ namespace DisastersTests
             int n = LandRules.Oldest(since, urgent, since.Length, into);
             var few = new int[8];
             int m = LandRules.Oldest(since, urgent, 2, few);
-            _check("L12 the urgent tiles are drawn first, then the oldest",
-                   n == 4 && into[0] == 4 && into[1] == 2 && into[2] == 3 && into[3] == 5 && m == 2 && few[0] == 1 && few[1] == 0,
-                   $"{n}: {string.Join(" ", into)}; {m}: {few[0]} {few[1]}");
+            var led = new int[2];
+            LandRules.Oldest(new float[] { 1f, 1.3f }, new[] { false, true }, 2, led);
+            int near = led[0];
+            LandRules.Oldest(new float[] { 1f, 1.5f }, new[] { false, true }, 2, led);
+            _check("L12 the oldest are drawn first, an urgent one as if 0.4 s older",
+                   n == 4 && into[0] == 3 && into[1] == 5 && into[2] == 1 && into[3] == 0 && m == 2 && few[0] == 1 && few[1] == 0
+                   && near == 1 && led[0] == 0, $"{n}: {string.Join(" ", into)}; {m}: {few[0]} {few[1]}; lead {near} {led[0]}");
+            var due = new[]
+            {
+                LandRules.EmitsDue(0, 0, 0.066), LandRules.EmitsDue(50, 0.3, 0.066), LandRules.EmitsDue(50, 0.3, 0.0167),
+                LandRules.EmitsDue(50, 0.95, 0.066), LandRules.EmitsDue(3, 2.0, 0.066), LandRules.EmitsDue(1, 0, 0.001),
+            };
+            _check("L12b emits due keep the oldest near tile within its second",
+                   due[0] == 0 && due[1] == 5 && due[2] == 2 && due[3] == 12 && due[4] == 3 && due[5] == 1, string.Join(" ", due));
+            double ruled = Queue(true), old = Queue(false);
+            // The plan expected the old rule over 2 s; its own model of it gives about 1.2 s.
+            _check("L12c 50 near tiles hit over and over at 15 fps wait under 1.5 s, and less than by the old rule",
+                   ruled < 1.5 && old > ruled + 0.2, $"worst {ruled:F2} s, old {old:F2} s");
+        }
+
+        /// The worst wait of 50 tiles at 15 fps, each landed on again 0.3 s after its draw, over 20 s.
+        private static double Queue(bool ruled)
+        {
+            const double dt = 0.066;
+            var since = new double[50];
+            double worst = 0;
+            for (int frame = 0; frame * dt < 20; frame++)
+            {
+                double now = frame * dt, longest = 0;
+                int waiting = 0;
+                foreach (var s in since)
+                    if (now - s >= 0.3)
+                    {
+                        waiting++;
+                        longest = Math.Max(longest, now - s);
+                    }
+                // 6 ms at 0.6 ms each; the old rule had 4, one in three of them the far round's.
+                int draw = ruled ? Math.Min(LandRules.EmitsDue(waiting, longest, dt), 10) : frame % 3 == 0 ? 3 : 4;
+                for (; draw > 0; draw--)
+                {
+                    int oldest = 0;
+                    for (int i = 1; i < since.Length; i++)
+                        if (since[i] < since[oldest]) oldest = i;
+                    if (now - since[oldest] < 0.3) break;
+                    worst = Math.Max(worst, now - since[oldest]);
+                    // Drawn: its next landing is at once, so its wait starts now.
+                    since[oldest] = now;
+                }
+            }
+            return worst;
+        }
+
+        private static void Flat()
+        {
+            var sizes = new[] { LandRules.BallSize(9, 5), LandRules.BallSize(9, 100), LandRules.BallSize(9, 1), LandRules.BallSize(0.3, 1) };
+            _check("L15b a ball is held to 2.2 m and to its share of the view from near",
+                   Math.Abs(sizes[0] - 0.8) < 1e-9 && sizes[1] == 2.2 && sizes[2] == 0.5 && sizes[3] == 0.3, string.Join(" ", sizes));
+            bool rising = true;
+            for (int i = 1; i <= 100; i++) rising &= LandRules.Squash(i / 100.0) >= LandRules.Squash((i - 1) / 100.0);
+            _check("L15c it goes flat from 0.6 of its way to the end",
+                   rising && LandRules.Squash(0) == 0 && LandRules.Squash(0.6) == 0 && Math.Abs(LandRules.Squash(1) - 1) < 1e-9,
+                   $"{LandRules.Squash(0.8):F2} at 0.8");
         }
 
         private static void Landers()

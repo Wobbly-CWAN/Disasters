@@ -120,7 +120,11 @@ namespace Disasters.Goo
         private static Rng _rng;
         private static double _governor = 1, _frameSum, _frameSeconds, _msSum;
         private static Transform _holder;
-        private static Puffs _gobs, _strings, _mists, _billows, _cores, _comets, _edges;
+        private static Puffs _gobs, _strings, _mists, _billows, _cores, _comets, _edges, _pats;
+        // The light on a landing's ball; the first camera's up and right this frame; the widest ball drawn, in degrees.
+        private static readonly Color BallLight = Color.Lerp(GobGreen, Color.white, 0.45f);
+        private static Vector3 _up = Vector3.up, _right = Vector3.right;
+        internal static float BallWidest;
         private static Texture2D _picture;
         private static Material _gobLook;
         private static bool _broken, _joltBroken;
@@ -170,6 +174,7 @@ namespace Disasters.Goo
             Reached = OnSite = InGoo = OnFar = OnSlick = OnWall = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
             NoneBare = NoneFar = NoneWater = NoneHigh = NoTile = FarSoon = 0;
             Landers = LandersDown = Unseen = LandersMost = LandersNear = 0;
+            BallWidest = 0f;
             Pops = PopsUnseen = PopsMost = OnCar = _puffFrame = _puffs = _carFrame = _cars = _wallFrame = _walls = 0;
             _lookFirst = _lookCount = _gooSeen = 0;
             _now = 0;
@@ -221,11 +226,12 @@ namespace Disasters.Goo
                 _strings?.Flush();
                 _mists?.Flush();
                 _edges?.Flush();
+                _pats?.Flush();
                 _billows.Flush();
                 _cores?.Flush();
                 _comets?.Flush();
                 int shown = (_gobs?.Shown ?? 0) + (_strings?.Shown ?? 0) + (_mists?.Shown ?? 0) + _billows.Shown + (_cores?.Shown ?? 0)
-                    + (_comets?.Shown ?? 0) + (_edges?.Shown ?? 0);
+                    + (_comets?.Shown ?? 0) + (_edges?.Shown ?? 0) + (_pats?.Shown ?? 0);
                 MostDrawn = Math.Max(MostDrawn, shown);
                 return shown;
             }
@@ -250,6 +256,7 @@ namespace Disasters.Goo
                 _mists?.Hide();
                 _billows?.Hide();
                 _edges?.Hide();
+                _pats?.Hide();
                 _cores?.Hide();
                 _comets?.Hide();
             }
@@ -310,7 +317,11 @@ namespace Disasters.Goo
                 case 2:
                     if (_gobLook != null)
                         _gobs = new Puffs(_holder, "goo gobs", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard },
-                                          Caps[Gob] + Caps[Popped]);
+                                          Caps[Gob] + 2 * Caps[Popped]);
+                    // A landing's balls flattened on the ground.
+                    if (_gobLook != null)
+                        _pats = new Puffs(_holder, "goo pats", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.HorizontalBillboard },
+                                          Caps[Popped]);
                     break;
                 case 3:
                     if (_gobLook != null)
@@ -336,6 +347,7 @@ namespace Disasters.Goo
                     {
                         if (_gobs != null) Puffs.Set(_gobs.System.GetComponent<ParticleSystemRenderer>(), "sortingFudge", -120f);
                         if (_comets != null) Puffs.Set(_comets.System.GetComponent<ParticleSystemRenderer>(), "sortingFudge", -120f);
+                        if (_pats != null) Puffs.Set(_pats.System.GetComponent<ParticleSystemRenderer>(), "sortingFudge", -120f);
                     }
                     catch (Exception e) { Plugin.Write.LogWarning("the goo's jets may hide behind its smoke: " + e.Message); }
                     break;
@@ -343,7 +355,8 @@ namespace Disasters.Goo
                     // A dark disc behind each of a rope's gobs: all of them are drawn before any gob, so a rope gets one
                     // dark outline and stands apart from the rope behind it.
                     if (_gobLook == null) break;
-                    _edges = new Puffs(_holder, "goo rope edges", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard }, Caps[Gob]);
+                    _edges = new Puffs(_holder, "goo rope edges", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard },
+                                       Caps[Gob] + Caps[Popped]);
                     try { Puffs.Set(_edges.System.GetComponent<ParticleSystemRenderer>(), "sortingFudge", -110f); }
                     catch (Exception e) { Plugin.Write.LogWarning("the goo's ropes have their edges in front: " + e.Message); }
                     break;
@@ -399,6 +412,7 @@ namespace Disasters.Goo
             Step(default, 0.001f, 0.01f);
             var puffs = kind == Gob || kind == Popped ? _gobs : kind == Drop ? _strings : kind == Mist ? _mists : kind == Smoke ? _billows : kind == Core ? _cores : _comets;
             puffs?.Add(mouth, 0.01, 0.01, GobGreen, 0);
+            if (kind == Popped) _pats?.Add(mouth, 0.01, 0.01, GobGreen, 0);
             if (kind == Gob) _edges?.Add(mouth, 0.01, 0.01, RopeEdge, 0);
             _count = 0;
             Array.Clear(Live, 0, Live.Length);
@@ -544,7 +558,16 @@ namespace Disasters.Goo
             _eyes = 0;
             var cameras = ModCameras.All;
             for (int i = 0; i < cameras.Count && _eyes < Cameras; i++)
-                if (cameras[i].IsValid && cameras[i].Camera.isActiveAndEnabled) Eyes[_eyes++] = cameras[i].Camera.transform.position;
+                if (cameras[i].IsValid && cameras[i].Camera.isActiveAndEnabled)
+                {
+                    var eye = cameras[i].Camera.transform;
+                    if (_eyes == 0)
+                    {
+                        _up = eye.up;
+                        _right = eye.right;
+                    }
+                    Eyes[_eyes++] = eye.position;
+                }
         }
 
         private static float Near(Vector3 at)
@@ -983,9 +1006,9 @@ namespace Disasters.Goo
             $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, farSoon {FarSoon}, slick {OnSlick}, wall {OnWall}; sprayed {Sprayed} " +
             $"({(Reached + Sprayed > 0 ? 100.0 * Sprayed / (Reached + Sprayed) : 0):F1} %: bare {NoneBare}, far {NoneFar}, water {NoneWater}, " +
             $"high {NoneHigh}, unsurveyed {NoTile}), landers {Landers} made, {LandersDown} down, {LandersFlying} flying, {LandersMost} most, " +
-            $"{Unseen} near sites with none; balls {Pops} made, {PopsMost} most, {PopsUnseen} gone unseen; on cars {OnCar}; aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
+            $"{Unseen} near sites with none; balls {Pops} made, {PopsMost} most, {PopsUnseen} gone unseen, widest {BallWidest:F1} degrees; on cars {OnCar}; aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
             $"blobs {GooEvent.Landed} landed, {GooEvent.Marked} left goo; sites landed {GooPool.LandedSites}, redraws {GooPool.LandRedraws}, " +
-            $"worst wait to a redraw near a camera {GooPool.LandWaitWorst:F2} s; eruption {MsMean:F2} ms mean, {MsWorst:F2} worst; " +
+            $"worst wait to a redraw near a camera {GooPool.LandWaitWorst:F2} s (most due a frame {GooPool.NearDueMost}, {GooPool.NearLateFrames} frames out of time); eruption {MsMean:F2} ms mean, {MsWorst:F2} worst; " +
             $"cover emit {(GooCover.Emits > 0 ? GooCover.MsSum / GooCover.Emits : 0):F2} ms mean over {GooCover.Emits}";
 
         // Each bit moved on and drawn; a dead one is overwritten by the last.
@@ -1087,9 +1110,20 @@ namespace Disasters.Goo
             }
             if (bit.Kind == Popped)
             {
-                // At its size however near: it is what a near landing shows.
+                // Never faded near: it is what a near landing shows. But held small in the view, with a dark edge and a
+                // light on it, and it sinks into a flat pat as wide as its piece: what the cover then draws.
                 LandRules.Pop(Out(bit), out var e, out _);
-                _gobs?.Add(bit.At, bit.Size * (float)LandRules.PopSize(e) * left, left, GobGreen, 0);
+                double s = LandRules.Squash(e);
+                float away = Near(bit.At);
+                float wide = (float)LandRules.BallSize(bit.Size * LandRules.PopSize(e), away) * left * (float)(1 - 0.75 * s);
+                if (s > 0)
+                    _pats?.Add(new Vector3(bit.To.x, bit.To.y - 0.15f * bit.Size + 0.06f, bit.To.z), bit.Size * (0.4 + 0.6 * s), left * s,
+                               GobGreen, bit.Turn);
+                var ball = bit.At + Vector3.down * (float)(0.5 * wide * s);
+                _edges?.Add(ball, wide * 1.18f, left, RopeEdge, 0);
+                _gobs?.Add(ball, wide, left, GobGreen, 0);
+                _gobs?.Add(ball + (_up * 0.22f - _right * 0.18f) * wide, wide * 0.30f, 0.55f * left, BallLight, 0);
+                if (away > 0.1f) BallWidest = Mathf.Max(BallWidest, 2f * Mathf.Atan(wide * 0.5f / away) * Mathf.Rad2Deg);
                 return;
             }
             float d = Near(bit.At), close = (float)LifeCurve.S(8, 25, d);
@@ -1219,7 +1253,7 @@ namespace Disasters.Goo
             LastJolt.Clear();
             ForgetJets();
             // The puffs' systems go with the holder.
-            _gobs = _strings = _mists = _billows = _cores = _comets = _edges = null;
+            _gobs = _strings = _mists = _billows = _cores = _comets = _edges = _pats = null;
             if (_gobLook) Object.Destroy(_gobLook);
             if (_picture) Object.Destroy(_picture);
             _gobLook = null;

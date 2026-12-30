@@ -692,9 +692,10 @@ namespace Disasters.Goo
         }
 
         // The panels after the tiles, with what is left of their number and time.
-        private static void DrawWalls(int done, long began)
+        private static int DrawWalls(int done, long began)
         {
-            if (!GooWalls.On) return;
+            if (!GooWalls.On) return 0;
+            int had = done;
             for (int n = 0; n < MostPanels && done < EmitsAFrame; n++)
             {
                 if ((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency >= GooCover.EmitBudgetMs) break;
@@ -704,6 +705,7 @@ namespace Disasters.Goo
                 EmitWall(p);
                 done++;
             }
+            return done - had;
         }
 
         private static void EmitWall(Panel p)

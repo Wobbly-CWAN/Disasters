@@ -273,11 +273,35 @@ namespace Disasters.Goo
         /// <summary>A ball's size against its end size.</summary>
         internal static double PopSize(double e) => 0.35 + 0.65 * e;
 
+        /// <summary>A ball is at most this wide, and seen from near at most this share of its distance (about 9 degrees),
+        /// but never under the least.</summary>
+        internal const double BallMost = 2.2, BallLeast = 0.5, BallShare = 0.16;
+
+        internal static double BallSize(double wide, double away) =>
+            Math.Min(Math.Min(wide, BallMost), Math.Max(BallLeast, BallShare * away));
+
+        /// <summary>How far a ball has gone flat into its pat: from 0.6 of its way out to all of it.</summary>
+        internal static double Squash(double e) => e <= 0.6 ? 0 : Math.Min(1, (e - 0.6) / 0.4);
+
         // ------------------------------------------------------------------ the redraws
 
+        /// <summary>Emits this frame so that <paramref name="waiting"/> near tiles, the oldest <paramref name="longest"/>
+        /// seconds after its landing, are all drawn by <paramref name="target"/>: at least 1 when any waits, at most
+        /// <paramref name="most"/>.</summary>
+        internal static int EmitsDue(int waiting, double longest, double dt, double target = 1.0, int most = 12)
+        {
+            if (waiting <= 0) return 0;
+            double left = Math.Max(dt, target - longest);
+            return Math.Max(1, Math.Min(most, (int)Math.Ceiling(waiting * dt / left)));
+        }
+
+        /// <summary>An urgent tile is drawn as if it had waited this much longer.</summary>
+        internal const double UrgentLead = 0.4;
+
         /// <summary>Of <paramref name="n"/> tiles waiting to be drawn, those to draw first, as indices into
-        /// <paramref name="into"/>: the urgent ones, then the rest, each lot by the oldest <paramref name="since"/>. Returns
-        /// how many, at most the length of <paramref name="into"/>.</summary>
+        /// <paramref name="into"/>: by the oldest <paramref name="since"/>, an urgent one as if <see cref="UrgentLead"/>
+        /// older, so nothing is passed over for more than that. Returns how many, at most the length of
+        /// <paramref name="into"/>.</summary>
         internal static int Oldest(float[] since, bool[] urgent, int n, int[] into)
         {
             int count = 0;
@@ -294,7 +318,7 @@ namespace Disasters.Goo
         }
 
         private static bool Before(float[] since, bool[] urgent, int a, int b) =>
-            urgent[a] != urgent[b] ? urgent[a] : since[a] < since[b];
+            since[a] - (urgent[a] ? UrgentLead : 0) < since[b] - (urgent[b] ? UrgentLead : 0);
 
         // ------------------------------------------------------------------ the flight
 

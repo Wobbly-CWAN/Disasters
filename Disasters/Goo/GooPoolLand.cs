@@ -43,6 +43,7 @@ namespace Disasters.Goo
             Early.Clear();
             _fates = LandedSites = LandRedraws = 0;
             LandWaitWorst = 0;
+            NearDueMost = NearLateFrames = 0;
         }
 
         private static void LandSurveyed(Tile t)

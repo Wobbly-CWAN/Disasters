@@ -520,11 +520,40 @@ namespace Disasters.Goo
         // ------------------------------------------------------------------ drawing
 
         // The tiles that don't wait for the round, this frame's pick of them. Nothing is made per frame.
-        private const int FirstMost = 8;
+        private const int FirstMost = 12;
         private static readonly int[] FirstSlots = new int[MostSlots], FirstPick = new int[FirstMost];
         private static readonly float[] FirstSince = new float[MostSlots];
         private static readonly bool[] FirstUrgent = new bool[MostSlots];
         private static int _draws;
+
+        // For the log: the most emits a frame's near tiles asked for, and the frames whose time ran out before them.
+        internal static int NearDueMost, NearLateFrames;
+        // The near tiles' waiting over the frames of the last second, said when one waited too long.
+        private static float _saidAt, _oldest;
+        private static int _frames, _urgentMost, _landedMost, _dueMost, _lates, _drawn, _wallsDrawn;
+
+        private static void NearSay(float now, int urgent, int landed, float longest, int due, int done, bool late)
+        {
+            if (late) NearLateFrames++;
+            NearDueMost = Math.Max(NearDueMost, due);
+            if (landed > 0 || urgent > 0)
+            {
+                _frames++;
+                _urgentMost = Math.Max(_urgentMost, urgent);
+                _landedMost = Math.Max(_landedMost, landed);
+                _oldest = Mathf.Max(_oldest, longest);
+                _dueMost = Math.Max(_dueMost, due);
+                _drawn += done;
+                if (late) _lates++;
+            }
+            if (now - _saidAt < 1f) return;
+            if (_oldest > GooCover.NearAfter)
+                Plugin.Write.LogInfo(FormattableString.Invariant(
+                    $"cover near, {now - _saidAt:F1} s: {_frames} frames with tiles waiting, up to {_urgentMost} urgent and {_landedMost} landed on, oldest {_oldest:F2} s, due up to {_dueMost}, {_drawn} tiles and {_wallsDrawn} wall panels drawn, {_lates} frames out of time"));
+            _saidAt = now;
+            _oldest = 0f;
+            _frames = _urgentMost = _landedMost = _dueMost = _lates = _drawn = _wallsDrawn = 0;
+        }
 
         // Up to a few tiles whose pieces changed within the frame's time for it: first the near ones something has just
         // landed on, oldest first, then the next in the slots' order. No rays.
@@ -532,7 +561,7 @@ namespace Disasters.Goo
         {
             int done = 0;
             long began = Stopwatch.GetTimestamp();
-            int waiting = 0;
+            int waiting = 0, landedWaiting = 0, urgentWaiting = 0;
             float now = Time.time, longest = 0;
             for (int i = 0; i < MostSlots; i++)
             {
@@ -541,25 +570,34 @@ namespace Disasters.Goo
                 bool landed = t.Detail == MergeRules.Fine && t.LandedAt > 0;
                 float age = landed ? now - t.LandedAt : 0;
                 // Landings close together share a redraw: a tile holds from its first.
-                if (landed ? age < LandWaits[MergeRules.Fine] : !t.Urgent) continue;
+                if (landed ? age < (t.Urgent ? 0.1f : LandWaits[MergeRules.Fine]) : !t.Urgent) continue;
                 longest = Mathf.Max(longest, age);
+                if (landed) landedWaiting++;
+                if (t.Urgent) urgentWaiting++;
                 FirstSlots[waiting] = i;
                 FirstSince[waiting] = landed ? t.LandedAt : t.DirtySince;
                 FirstUrgent[waiting++] = t.Urgent;
             }
-            double budget = longest > GooCover.NearAfter ? GooCover.NearBudgetMs : GooCover.EmitBudgetMs;
-            // Every third frame the round has one first, so that the far ones go on.
-            if (++_draws % 3 == 0) DrawRound(ref done, 1, began, budget);
+            // As many this frame as keeps the oldest near one within its second, whatever the frame rate.
+            int due = LandRules.EmitsDue(landedWaiting, longest, Time.unscaledDeltaTime);
+            double budget = due > EmitsAFrame ? GooCover.NearHardMs : longest > GooCover.NearAfter ? GooCover.NearBudgetMs : GooCover.EmitBudgetMs;
+            // Every third frame the round has one first, so that the far ones go on, unless the near ones are behind.
+            if (due <= EmitsAFrame && ++_draws % 3 == 0) DrawRound(ref done, 1, began, budget);
             int picked = LandRules.Oldest(FirstSince, FirstUrgent, waiting, FirstPick);
-            for (int k = 0; k < picked && done < EmitsAFrame && (done == 0 || Spent(began) < budget); k++)
+            int near = 0, k = 0;
+            for (; k < picked && done < Math.Max(EmitsAFrame, due) && (done == 0 || Spent(began) < budget); k++)
             {
                 var t = Slots[FirstSlots[FirstPick[k]]];
                 if (!t.CoverDirty) continue;
                 Emit(t);
                 done++;
+                near++;
             }
+            bool late = k < picked && done < due;
             DrawRound(ref done, EmitsAFrame, began, budget);
-            DrawWalls(done, began);
+            // The walls' panels have only what the tiles leave of the same number and time.
+            _wallsDrawn += DrawWalls(done, began);
+            NearSay(now, urgentWaiting, landedWaiting, longest, due, near, late);
         }
 
         private static double Spent(long began) => (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
