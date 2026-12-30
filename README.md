@@ -194,7 +194,7 @@ These are for all your worlds on this PC. Each one for tornados is a multiplier,
 | `rumble` | 0 to 2 | The deep rumble under the wind |
 | `goosound` | 0 to 2 | How loud the goo's own sounds are (not the alarm). 0: silent |
 | `shake` | 0 to 3 | Camera shake. 0: none |
-| `size`, `supersize` | 0.3 to 2, 0.3 to 1.5 | How tall tornados are |
+| `size`, `supersize` | 0.3 to 2, 0.3 to 1.5 | How tall tornados are. In the console write `global:size`, because the flood has a Size setting too |
 | `strength` | 0.2 to 3 | How hard they drag and lift |
 | `aircraft` | 0 to 2 | How rough they are on planes and helicopters. 0 leaves them alone |
 | `speed` | 0.3 to 3 | How fast they travel |
