@@ -1056,7 +1056,7 @@ namespace DisastersSelfTest
             string shown = string.Join(" | ", rows.Select(r => $"{r.Kind}:{r.Label}"));
             yield return Shot("bigger-menu");
             // B241: every entry has an icon that loaded, and no label is cut short beside it.
-            var icons = new[] { Icons.Root, Icons.Tornado, Icons.Supertornado, Icons.Flood, Icons.Tsunami, Icons.Stop };
+            var icons = new[] { Icons.Root, Icons.Tornado, Icons.Supertornado, Icons.Flood, Icons.Tsunami, Icons.Goo, Icons.Stop };
             Check("B241 every row has an icon and its whole label", rows.Count > 0 && rows.All(r => r.HasIcon && r.LabelFits),
                 string.Join(" | ", rows.Select(r => $"{r.Label}: icon={r.HasIcon} {r.LabelWidth:F0} of {r.LabelRoom:F0}")));
             Check("B241 the icons' pictures load", icons.All(i => i.Sprite != null), string.Join(" | ", icons.Where(i => i.Sprite == null).Select(i => i.Error)));
@@ -1066,8 +1066,8 @@ namespace DisastersSelfTest
             Check("B241 the Disasters entry has an icon", entry != null && entry.HasIcon);
             yield return Shot("bigger-menu-root");
             ModMenu.Close(Presser);
-            Check("B138 the mods menu has the five actions and nothing else",
-                string.Join("|", rows.Select(r => r.Label)) == $"{SummonPages.NormalName}|{SummonPages.SuperName}|{Disasters.Flood.FloodTexts.Button}|{Disasters.Tsunami.TsunamiTexts.Button}|Stop all", shown);
+            Check("B138 the mods menu has the six actions and nothing else",
+                string.Join("|", rows.Select(r => r.Label)) == $"{SummonPages.NormalName}|{SummonPages.SuperName}|{Disasters.Flood.FloodTexts.Button}|{Disasters.Tsunami.TsunamiTexts.Button}|{Disasters.Goo.GooTexts.Button}|Stop all", shown);
 
             var pause = UnitySingleton<UIPauseMenuCanvas>.Instance;
             var pc = LocalPcs().First();

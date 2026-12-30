@@ -728,7 +728,7 @@ namespace DisastersSelfTest
             var opened = new Outcome();
             yield return SummonOpen(null, opened);
             var root = PageRows();
-            Check("tsunami the menu's five rows, each with an icon", opened.Ok && root.Count == 5 && root.All(r => r.HasIcon && r.LabelFits),
+            Check("tsunami the menu's six rows, each with an icon", opened.Ok && root.Count == 6 && root.All(r => r.HasIcon && r.LabelFits),
                   string.Join(" | ", root.Select(r => $"{r.Label}: icon={r.HasIcon} fits={r.LabelFits}")));
             yield return Shot("tsunami-menu");
             yield return SummonOpen(TsunamiTexts.Button, opened);

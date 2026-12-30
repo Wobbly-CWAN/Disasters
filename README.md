@@ -42,7 +42,7 @@ Nothing but the water moves a boat: its height, slope and speed. Big boats feel 
 
 **Big waves on land:** the storm's big waves now run in over flooded land. The deeper the water the higher they are, houses hold them back until the crest goes over the roof, and in a big flood the streets get the full sea.
 
-**People float** in these waves, on this PC's players. You ride them, breakers dunk you, and in a disaster's sea one can now and then drown you. The stick swims at less than half walking speed, someone knocked out wakes after a few seconds in the water or on a deck (longer while holding on to something), and a swimmer at a hull gets "Climb aboard" from any side, on the game's interact key. In calm water you sink as in the game, and `waveswim 0` makes that so in waves too. Loose things that float near you ride along.
+**People float** in these waves, on this PC's players. You ride them, breakers dunk you, and in a disaster's sea one can now and then drown you. The stick swims at less than half walking speed, someone knocked out wakes after a few seconds in the water or on a deck (longer while holding on to something), and a swimmer at a hull gets "Climb aboard" from any side, on the game's interact key. In calm water you sink as in the game, and with the fine-tuning setting `waveswim` at 0 you do in waves too. Loose things that float near you ride along.
 
 **Climbing out:** a swimmer gets onto a ledge up to about 1.25 m over the water. Face it and jump or grab; holding the button or pressing a moment early works too, and a fixed ledge offers "Climb out". Tired swimmers can as well. `climbreach` sets the height, `waveclimb 0` turns it off.
 
