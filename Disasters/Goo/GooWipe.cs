@@ -1,11 +1,12 @@
 using System;
 using System.Runtime.CompilerServices;
+using ModdingToolkit;
 using UnityEngine;
 
 namespace Disasters.Goo
 {
-    /// <summary>The mops and hoses in players' hands against the cover. Looks only, and each machine its own: nothing is
-    /// synced, and a machine sees the mops it laid (the host's).</summary>
+    /// <summary>The mops and hoses in players' hands against the cover, each machine its own: nothing is synced, and a
+    /// machine sees the mops it laid (the host's). The host's count in the bar; a guest's only look.</summary>
     internal static class GooWipe
     {
         /// <summary>How far round a mop's head and a hose's water the cover is wiped, and how far the water flies.</summary>
@@ -46,17 +47,21 @@ namespace Disasters.Goo
 
         private static int Amount(float span, double takes) => Math.Max(1, (int)(255 * span / takes));
 
+        /// <summary>A head held over the ground counts on the ground under it.</summary>
+        internal static Vector3 HeadOn(Vector3 at) =>
+            Physics.Raycast(at, Vector3.down, out var under, (float)GooPlan.MopOver, Ground.Solid, QueryTriggerInteraction.Ignore)
+            && under.distance > 0.7f ? under.point : at;
+
+        // The host's mops wipe and count in GooClean.
         private static void Mops(float span)
         {
+            if (Net.IsAuthority) return;
             var mops = GooMops.Mops;
             for (int i = 0; i < mops.Count; i++)
             {
                 var mop = mops[i];
                 if (!mop.Object || GooMops.Holder(mop.Object) == null) continue;
-                var at = GooMops.HeadAt(mop);
-                // A head held over the ground counts on the ground under it.
-                if (Physics.Raycast(at, Vector3.down, out var under, (float)GooPlan.MopOver, Ground.Solid, QueryTriggerInteraction.Ignore)
-                    && under.distance > 0.7f) at = under.point;
+                var at = HeadOn(GooMops.HeadAt(mop));
                 if (GooPool.CoverWipe(at, MopRadius, Amount(span, GooPlan.MopTakes))) Mopped++;
             }
         }
@@ -81,7 +86,10 @@ namespace Disasters.Goo
                     // Past its reach the water falls.
                     && !Physics.Raycast(from + way * HoseReach, Vector3.down, out hit, 15f, Ground.Solid, QueryTriggerInteraction.Ignore))
                     continue;
-                if (GooPool.CoverWipe(hit.point, HoseRadius, Amount(span, GooPlan.WashTakes))) Hosed++;
+                if (!GooPool.CoverWipe(hit.point, HoseRadius, Amount(span, GooPlan.WashTakes))) continue;
+                Hosed++;
+                if (Net.IsAuthority && GooEvent.Cleaning)
+                    GooClean.Ledger.TookCover(GooClean.GrabberOf(hose), span / GooPlan.WashTakes, Time.time);
             }
         }
 

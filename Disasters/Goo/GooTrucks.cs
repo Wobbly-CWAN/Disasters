@@ -36,6 +36,10 @@ namespace Disasters.Goo
             /// <summary>When it came, since when it is still (negative: it isn't), and whether the game may pin it again.</summary>
             internal float Born, StillSince = -1f;
             internal bool Parked;
+            /// <summary>A parked engine of ours held where it stands, what its body was held by before, and whether the log
+            /// said it tilted all the same.</summary>
+            internal bool Pinned, SaidTilted;
+            internal RigidbodyConstraints Free;
             /// <summary>When the log may say again why it stays.</summary>
             internal float NextSaid;
             internal int CrewWanted;
@@ -231,7 +235,7 @@ namespace Disasters.Goo
             for (int i = 0; i < players.Count && among < 2; i++)
             {
                 var position = players[i].Position;
-                if (!position.HasValue || Puddles.Nearest(position.Value, (float)TruckRules.NearGoo) == null) continue;
+                if (!position.HasValue || !GooPool.GooNear(position.Value, (float)TruckRules.NearGoo, out _)) continue;
                 among++;
                 if (Served(position.Value)) continue;
                 who = players[i];
@@ -277,7 +281,7 @@ namespace Disasters.Goo
                 for (int k = 0; k < players.Count; k++)
                     if (players[k].Position.HasValue)
                         near = Mathf.Min(near, Vector3.Distance(players[k].Position.Value, Trucks[i].Object.transform.position));
-                if (near <= farthest || Used(Trucks[i])) continue;
+                if (near <= farthest || Used(Trucks[i]) || !GooSites.MayVanish(Trucks[i].Object.transform.position)) continue;
                 farthest = near;
                 best = i;
             }
@@ -307,13 +311,13 @@ namespace Disasters.Goo
                 var player = Of(truck.For);
                 float far = player != null && player.Position.HasValue
                     ? Vector3.Distance(player.Position.Value, truck.Object.transform.position) : 0f;
-                if (far <= TruckRules.NearFar || Puddles.Nearest(player.Position.Value, (float)TruckRules.NearGoo) == null)
+                if (far <= TruckRules.NearFar || !GooPool.GooNear(player.Position.Value, (float)TruckRules.NearGoo, out _))
                 {
                     truck.FarSince = -1f;
                     continue;
                 }
                 if (truck.FarSince < 0f) truck.FarSince = now;
-                if (now - truck.FarSince < TruckRules.NearWait || Used(truck)) continue;
+                if (now - truck.FarSince < TruckRules.NearWait || Used(truck) || !GooSites.MayVanish(truck.Object.transform.position)) continue;
                 Puff(truck);
                 Plugin.Write.LogInfo($"goo truck at {truck.Post} left: player {truck.For} is {far:F0} m away among other goo");
                 Remove(i);
@@ -357,15 +361,23 @@ namespace Disasters.Goo
             Allowed = AtPlant, CrewRoom = crewRoom,
         };
 
-        private static RoadSpot.Search Town(bool road) => new RoadSpot.Search
+        private static RoadSpot.Search Town(bool road)
         {
-            Near = _anchor, Least = (float)TruckRules.TruckFromPlayer, Most = (float)TruckRules.NearMost, Road = road, Start = _view,
-            Headings = new[] { 0f, 45f, 90f, 135f }, Allowed = InTown,
-        };
+            var search = new RoadSpot.Search
+            {
+                Near = _anchor, Least = (float)TruckRules.TruckFromPlayer, Most = (float)TruckRules.NearMost, Road = road, Start = _view,
+                Headings = new[] { 0f, 45f, 90f, 135f }, Allowed = InTownUnmade,
+            };
+            // Along the street where one is near (fix-6 F2.3).
+            if (road && RoadCache.Nearest(_anchor, 45f, out var by) && GooSites.Along(by, out var bearing)) search.Headings = new[] { bearing, bearing + 180f };
+            return search;
+        }
 
         private static bool AtPlant(Vector3 ground) =>
             ground.y >= 70f && ground.y <= 71.5f && !(ground.x >= -773f && ground.x <= -713f && ground.z >= -284f && ground.z <= -166f)
-            && Free(ground);
+            && Free(ground) && GooSites.MayAppear(ground);
+
+        private static readonly Func<Vector3, bool> InTownUnmade = ground => InTown(ground) && GooSites.MayAppear(ground);
 
         internal static bool InTown(Vector3 ground)
         {
@@ -421,7 +433,7 @@ namespace Disasters.Goo
         {
             if (plant) _wantPlant--;
             var goo = plant ? new Vector3((float)GooPlan.PlantX, at.y, (float)GooPlan.PlantZ)
-                : Puddles.Nearest(at, float.MaxValue)?.Place.Point ?? _anchor;
+                : GooPool.GooNear(at, float.MaxValue, out var near) ? near : _anchor;
             var truck = new Made { Plant = plant, Post = at, Turn = turn, Side = SideTo(turn, goo - at), Leak = _leak };
             if (!plant) truck.For = _for.NetworkId;
             if (!Order(truck)) _wantPlant = 0;
@@ -480,6 +492,9 @@ namespace Disasters.Goo
                     GooSites.Came(truck);
                     return;
                 }
+                // Asked again here: it came some frames after its spot was chosen.
+                GooSites.MayAppear(engine.transform.position);
+                GooSites.NoteMade(truck.Plant ? "plant truck" : "town truck");
                 Puff(truck);
                 if (!truck.Plant)
                 {
@@ -489,7 +504,8 @@ namespace Disasters.Goo
                     Tell(truck);
                 }
                 else Plugin.Write.LogInfo($"goo truck at the plant at {truck.Post}");
-                GooCrew.Staff(truck);
+                // The town truck that comes to a player brings its crew: they are there when it is.
+                GooCrew.Staff(truck, !truck.Plant);
             }
             catch (Exception e) { Break(e); }
         }
@@ -498,13 +514,30 @@ namespace Disasters.Goo
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Loose(Made truck)
         {
+            Wake(truck);
+            truck.Born = Time.time;
+            Plugin.Write.LogInfo($"goo truck at {truck.Post}: came, pinned {truck.Vehicle.IsLockedMovement()}, {Tilt(truck):F0} degrees");
+        }
+
+        // Awake and not the game's to pin, until it is parked.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Wake(Made truck)
+        {
             var vehicle = truck.Vehicle;
             ObjectCatch.WakeUp(vehicle);
             if (!_park) _park = new GameObject("Disasters goo park handle");
             vehicle.AddNotAllowedOptimizationHandle(_park);
             vehicle.SetIsOptimized(false);
-            truck.Born = Time.time;
-            Plugin.Write.LogInfo($"goo truck at {truck.Post}: came, pinned {vehicle.IsLockedMovement()}, {Tilt(truck):F0} degrees");
+        }
+
+        // The handle goes with the last engine that still needs it.
+        private static void DropPark()
+        {
+            if (!_park) return;
+            for (int i = 0; i < Trucks.Count; i++)
+                if (Trucks[i].Object && !Trucks[i].Parked) return;
+            Object.Destroy(_park);
+            _park = null;
         }
 
         /// <summary>From an engine's middle to its end and to its side, from the first one's colliders.</summary>
@@ -516,6 +549,7 @@ namespace Disasters.Goo
         {
             _measured = true;
             float along = 0f, across = 0f;
+            var longest = "";
             foreach (var one in engine.GetComponentsInChildren<Collider>())
             {
                 if (one.isTrigger) continue;
@@ -529,18 +563,22 @@ namespace Disasters.Goo
                 {
                     var corner = box.center + Vector3.Scale(box.extents, new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
                     var at = engine.transform.InverseTransformPoint(one.transform.TransformPoint(corner));
-                    along = Mathf.Max(along, Mathf.Abs(at.z));
+                    if (Mathf.Abs(at.z) > along)
+                    {
+                        along = Mathf.Abs(at.z);
+                        longest = one.name;
+                    }
                     across = Mathf.Max(across, Mathf.Abs(at.x));
                 }
             }
             if (along > 0f) HalfLong = Mathf.Clamp(along, 3f, 5f);
             if (across > 0f) HalfWide = Mathf.Clamp(across, 1.1f, 2f);
-            Plugin.Write.LogInfo($"goo truck: its colliders reach {along:F1} m along and {across:F1} m across; corners taken {HalfLong:F1} by {HalfWide:F1}");
+            Plugin.Write.LogInfo($"goo truck: its colliders reach {along:F1} m along ({longest}) and {across:F1} m across; corners taken {HalfLong:F1} by {HalfWide:F1}");
         }
 
         internal static float Tilt(Made truck) => Vector3.Angle(truck.Object.transform.up, truck.Up);
 
-        // Each new engine until it stands: upright again out of sight if need be, then the game's to pin.
+        // Each new engine until it stands: upright and on its spot again out of sight if need be, then held there.
         private static void Settle()
         {
             float now = Time.time;
@@ -549,7 +587,12 @@ namespace Disasters.Goo
             for (int i = 0; i < Trucks.Count; i++)
             {
                 var truck = Trucks[i];
-                if (!truck.Object || !truck.Vehicle || truck.Parked) continue;
+                if (!truck.Object || !truck.Vehicle) continue;
+                if (truck.Parked)
+                {
+                    Watch(truck);
+                    continue;
+                }
                 if (Used(truck))
                 {
                     Park(truck);
@@ -561,32 +604,126 @@ namespace Disasters.Goo
                 else if (truck.StillSince < 0f) truck.StillSince = now;
                 var frame = truck.Object.transform;
                 float tilt = Tilt(truck);
-                bool mayRight = (truck.Plant || truck.Site != null) && tilt > TruckRules.Askew && GooSites.Unseen(frame.position);
-                int what = TruckRules.Parking(now - truck.Born, truck.StillSince < 0f ? 0 : now - truck.StillSince, tilt, truck.Righted, mayRight);
-                if (what == 2) Park(truck);
-                if (what != 1) continue;
-                truck.Righted++;
-                var at = truck.Post + Vector3.up * 0.3f;
-                var upright = Quaternion.FromToRotation(Vector3.up, truck.Up) * truck.Turn;
-                if (body)
-                {
-                    body.velocity = body.angularVelocity = Vector3.zero;
-                    body.position = at;
-                    body.rotation = upright;
-                }
-                frame.SetPositionAndRotation(at, upright);
-                truck.Born = now - 1f;
-                truck.StillSince = -1f;
+                bool off = OffSpot(truck);
+                bool mayRight = (truck.Plant || truck.Site != null) && (tilt > TruckRules.Askew || off) && GooSites.Unseen(frame.position);
+                int what = TruckRules.Parking(now - truck.Born, truck.StillSince < 0f ? 0 : now - truck.StillSince, Math.Max(tilt, off ? 90f : 0f),
+                                              truck.Righted, mayRight);
+                if (what == 1) PutBack(truck);
+                // It may be taken away as it is parked.
+                else if (what == 2 && !Park(truck)) i--;
             }
+            // Also for one the game took.
+            DropPark();
         }
 
-        private static void Park(Made truck)
+        // Not on its spot: fallen off a deck, or pushed away.
+        private static bool OffSpot(Made truck)
+        {
+            var at = truck.Object.transform.position;
+            return Mathf.Abs(at.y - truck.Post.y) > 0.6f || Flat(at, truck.Post) > 2f;
+        }
+
+        /// <summary>Upright on its spot, to be watched until it stands. False: it has been too often.</summary>
+        internal static bool PutBack(Made truck)
+        {
+            if (truck.Righted >= TruckRules.Rightings + 1) return false;
+            Unpin(truck);
+            truck.Righted++;
+            var at = truck.Post + Vector3.up * 0.3f;
+            var upright = Quaternion.FromToRotation(Vector3.up, truck.Up) * truck.Turn;
+            var body = truck.Object.GetComponent<Rigidbody>();
+            if (body)
+            {
+                body.velocity = body.angularVelocity = Vector3.zero;
+                body.position = at;
+                body.rotation = upright;
+            }
+            truck.Object.transform.SetPositionAndRotation(at, upright);
+            truck.Born = Time.time - 1f;
+            truck.StillSince = -1f;
+            if (truck.Parked && truck.Vehicle)
+            {
+                truck.Parked = false;
+                Wake(truck);
+            }
+            return true;
+        }
+
+        // A parked engine of ours: let go once it is somebody's, and said once if it leans all the same.
+        private static void Watch(Made truck)
+        {
+            if (!truck.Plant && (truck.Site == null || truck.Site.Gone))
+            {
+                Unpin(truck);
+                return;
+            }
+            if (truck.Pinned && Used(truck)) Unpin(truck);
+            float tilt = Tilt(truck);
+            if (tilt <= 8f || truck.SaidTilted || Used(truck)) return;
+            truck.SaidTilted = true;
+            var body = truck.Object.GetComponent<Rigidbody>();
+            var at = truck.Object.transform.position;
+            float worker = float.MaxValue, near = float.MaxValue;
+            foreach (var w in GooCrew.Workers)
+                if (w.Object) worker = Mathf.Min(worker, Vector3.Distance(w.Object.transform.position, at));
+            foreach (var player in Net.LocalPlayers)
+                if (player.Position.HasValue) near = Mathf.Min(near, Vector3.Distance(player.Position.Value, at));
+            Plugin.Write.LogInfo($"goo truck at {truck.Post}: parked and now {tilt:F0} degrees: speed {(body ? body.velocity.magnitude : 0f):F1}, " +
+                                 $"locked {truck.Vehicle.IsLockedMovement()}, pinned {truck.Pinned}, hose laid {(truck.Site != null && truck.Site.Laid)}, " +
+                                 $"nearest worker {worker:F0} m, nearest player {near:F0} m");
+        }
+
+        private static void Pin(Made truck)
+        {
+            if (truck.Pinned || !truck.Plant && truck.Site == null || Used(truck)) return;
+            var body = truck.Object.GetComponent<Rigidbody>();
+            if (!body) return;
+            truck.Free = body.constraints;
+            body.constraints = RigidbodyConstraints.FreezeAll;
+            truck.Pinned = true;
+        }
+
+        internal static void Unpin(Made truck)
+        {
+            if (!truck.Pinned) return;
+            truck.Pinned = false;
+            if (!truck.Object) return;
+            var body = truck.Object.GetComponent<Rigidbody>();
+            if (body) body.constraints = truck.Free;
+        }
+
+        /// <summary>Plant and site engines taken away because they would not stand, for the log.</summary>
+        internal static int TakenAway { get; private set; }
+
+        // False: it would not stand and nobody saw it go.
+        private static bool Park(Made truck)
         {
             Unpark(truck);
             float tilt = Tilt(truck);
+            bool off = OffSpot(truck);
+            var at = truck.Object.transform.position;
             Plugin.Write.LogInfo($"goo truck at {truck.Post}: parked {tilt:F0} degrees, " +
-                                 $"{truck.Object.transform.position.y - truck.Post.y:F2} m over its spot, righted {truck.Righted}");
-            if (tilt > 8f) Plugin.Write.LogWarning($"goo truck at {truck.Post}: stays {tilt:F0} degrees askew");
+                                 $"{at.y - truck.Post.y:F2} m over its spot, righted {truck.Righted}");
+            bool ours = truck.Plant || truck.Site != null;
+            if (ours && (tilt > TruckRules.Askew || off) && truck.Righted >= TruckRules.Rightings && !Used(truck) && GooSites.MayVanish(at))
+            {
+                Plugin.Write.LogInfo($"goo truck at {truck.Post}: would not stand, taken away");
+                TakenAway++;
+                if (truck.Site != null) GooSites.WithoutEngine(truck.Site);
+                Remove(truck);
+                return false;
+            }
+            if (tilt > 8f || off)
+            {
+                var body = truck.Object.GetComponent<Rigidbody>();
+                var on = Physics.Raycast(at + Vector3.up, Vector3.down, out var hit, 4f, Disasters.Ground.Solid & ~(1 << truck.Object.layer),
+                                         QueryTriggerInteraction.Ignore) ? hit.collider.name : "nothing";
+                Plugin.Write.LogWarning($"goo truck at {truck.Post}: stays {tilt:F0} degrees askew, speed {(body ? body.velocity.magnitude : 0f):F1}, " +
+                                        $"{Flat(at, truck.Post):F1} m from its spot, on {on}, hose laid {(truck.Site != null && truck.Site.Laid)}, " +
+                                        $"locked {truck.Vehicle && truck.Vehicle.IsLockedMovement()}");
+            }
+            else Pin(truck);
+            return true;
         }
 
         private static void Unpark(Made truck)
@@ -594,6 +731,7 @@ namespace Disasters.Goo
             if (truck.Parked) return;
             truck.Parked = true;
             if (truck.Vehicle && _park) truck.Vehicle.RemoveNotAllowedOptimizationHandle(_park);
+            DropPark();
         }
 
         // Where it is, said to the player it came for.
@@ -611,9 +749,9 @@ namespace Disasters.Goo
             double bearing = (Math.Atan2(to.x, to.z) * 180 / Math.PI + 360) % 360;
             GooEvent.Tell(player, GooTexts.TruckAt((int)Math.Round(metres / 5) * 5, TsunamiTexts.Side(bearing)));
             Headlines++;
-            var goo = Puddles.Nearest(truck.Post, float.MaxValue);
+            bool any = GooPool.GooNear(truck.Post, float.MaxValue, out var goo);
             Plugin.Write.LogInfo($"goo truck in town at {truck.Post} for player {truck.For}: {metres:F0} m from them at {from.Value}, " +
-                                 $"in view {Spawned.Seen(truck.Object)}, nearest goo {(goo == null ? "none" : $"{Vector3.Distance(goo.Place.Point, truck.Post):F0} m")}");
+                                 $"in view {Spawned.Seen(truck.Object)}, nearest goo {(any ? $"{Vector3.Distance(goo, truck.Post):F0} m" : "none")}");
         }
 
         // No engine of today has it; one of a later game version must not unlock anything.
@@ -659,8 +797,7 @@ namespace Disasters.Goo
             foreach (var player in Net.LocalPlayers)
                 near |= player.Position.HasValue && Vector3.Distance(player.Position.Value, at) <= 40f;
             used = Used(truck);
-            // A site's goes as its workers do: a hill or a wall between counts.
-            seen = truck.Site != null ? !GooSites.Unseen(at) : Spawned.Seen(truck.Object);
+            seen = !GooSites.MayVanish(at);
             return CleanRules.MayRemove(used, near, seen) || !used && !Puddles.Ground(at);
         }
 
@@ -673,9 +810,11 @@ namespace Disasters.Goo
         private static void Remove(int index)
         {
             GooCrew.Leave(Trucks[index]);
+            Unpin(Trucks[index]);
             Unpark(Trucks[index]);
             Spawned.Remove(Trucks[index].Object);
             Trucks.RemoveAt(index);
+            DropPark();
         }
 
         private static void Tidy()
@@ -699,6 +838,8 @@ namespace Disasters.Goo
         {
             _world++;
             Trucks.Clear();
+            DropPark();
+            TakenAway = 0;
             Coming.Clear();
             _search = null;
             _wantPlant = 0;

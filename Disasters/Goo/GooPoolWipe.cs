@@ -4,7 +4,8 @@ using UnityEngine;
 namespace Disasters.Goo
 {
     /// <summary>A mop or a hose's water on the cover, on the ground, the roofs and the walls: the pieces it touches lose part
-    /// of their byte (<see cref="BlobRules.Take"/>) and their sheets are drawn again. No weight in the bar.</summary>
+    /// of their byte (<see cref="BlobRules.Take"/>) and their sheets are drawn again. The callers count it in the
+    /// bar.</summary>
     internal static partial class GooPool
     {
         /// <summary>The shown, nearly level pieces of the cover within a flat radius of a place, the nearest first. For the
@@ -29,6 +30,49 @@ namespace Disasters.Goo
             return found;
         }
 
+        private static readonly List<(Vector3 At, float R)> Spot = new List<(Vector3, float)>(8);
+
+        /// <summary>Goo of either kind near a place: the nearest loaded puddle within reach, else cover within 40 m of it at
+        /// most.</summary>
+        internal static bool GooNear(Vector3 at, float within, out Vector3 spot)
+        {
+            var p = Puddles.Nearest(at, within);
+            if (p != null)
+            {
+                spot = p.Place.Point;
+                return true;
+            }
+            bool found = CoverPatches(at, Mathf.Min(within, 40f), Spot, 0.7f) > 0;
+            spot = found ? Spot[0].At : default;
+            return found;
+        }
+
+        /// <summary>Wiped pieces round a place are whole again: a green car drove over them. The units given back.</summary>
+        internal static double CoverSoil(Vector3 at, float radius)
+        {
+            double back = 0;
+            float reach = radius + Reaches;
+            int x1 = Mathf.FloorToInt((at.x + reach) / 16f), z1 = Mathf.FloorToInt((at.z + reach) / 16f);
+            for (int tx = Mathf.FloorToInt((at.x - reach) / 16f); tx <= x1; tx++)
+                for (int tz = Mathf.FloorToInt((at.z - reach) / 16f); tz <= z1; tz++)
+                {
+                    var t = Find(tx, tz);
+                    if (t == null || !t.Cover || !t.Surveyed) continue;
+                    bool soiled = false;
+                    for (int i = 0; i < t.PieceCount; i++)
+                    {
+                        ref readonly var p = ref t.Pieces[i];
+                        float dx = p.X - at.x, dz = p.Z - at.z, near = p.R + radius;
+                        if (t.Left[p.Slot] == 255 || dx * dx + dz * dz > near * near || Mathf.Abs(p.Y - at.y) > 1f) continue;
+                        back += (255 - t.Left[p.Slot]) / 255.0;
+                        t.Left[p.Slot] = 255;
+                        soiled = true;
+                    }
+                    if (soiled) DrawWiped(t);
+                }
+            return back;
+        }
+
         /// <summary>Tiles and panels a wipe has had drawn again, ever.</summary>
         internal static int CoverRedraws;
 
@@ -36,9 +80,10 @@ namespace Disasters.Goo
 
         /// <summary>The shown, not yet wiped away pieces within a flat radius and 1 m up or down whose normal's height is at
         /// least <paramref name="leastUp"/>, the nearest five of them at most; with <paramref name="big"/> a bigger one before
-        /// a nearer. -1: the tile under the middle is not looked at yet.</summary>
+        /// a nearer. <paramref name="dy"/> instead of 1 m and <paramref name="most"/> instead of five.
+        /// -1: the tile under the middle is not looked at yet.</summary>
         internal static int CoverPatches(Vector3 middle, float radius, List<(Vector3 At, float R)> into, float leastUp = 0.7f,
-                                         bool big = false)
+                                         bool big = false, float dy = 1f, int most = 5)
         {
             into.Clear();
             Keys.Clear();
@@ -55,17 +100,17 @@ namespace Disasters.Goo
                     {
                         ref readonly var p = ref t.Pieces[i];
                         float dx = p.X - middle.x, dz = p.Z - middle.z, away = dx * dx + dz * dz;
-                        if (away > radius * radius || p.Ny < leastUp || Mathf.Abs(p.Y - middle.y) > 1f || t.Left[p.Slot] == 0
+                        if (away > radius * radius || p.Ny < leastUp || Mathf.Abs(p.Y - middle.y) > dy || t.Left[p.Slot] == 0
                             || !LandRules.Has(t.Landed, LandRules.SiteOf(p)) || !BlobRules.Shown(p, rules, Level(t))) continue;
                         double key = big ? SiteRules.PatchKey(Mathf.Sqrt(away), p.R) : away;
                         int k = into.Count;
                         while (k > 0 && Keys[k - 1] > key) k--;
-                        if (k >= 5) continue;
+                        if (k >= most) continue;
                         into.Insert(k, (new Vector3(p.X, p.Y, p.Z), p.R));
                         Keys.Insert(k, key);
-                        if (into.Count <= 5) continue;
-                        into.RemoveAt(5);
-                        Keys.RemoveAt(5);
+                        if (into.Count <= most) continue;
+                        into.RemoveAt(most);
+                        Keys.RemoveAt(most);
                     }
                 }
             return into.Count;

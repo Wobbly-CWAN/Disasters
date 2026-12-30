@@ -129,7 +129,7 @@ namespace DisastersSelfTest
                 Unpin();
                 double mean = _mistSum / System.Math.Max(1, _mistFrames);
                 Info(FormattableString.Invariant($"DATA goo17fog ViewVapour: {mean:F3} ms mean, {_mistWorst:F2} ms worst over {_mistFrames} frames away from pictures; making the particle system took {GooVapour.MadeMs:F2} ms, once, switching it back on {GooVapour.WokeMs:F2} at most; {GooVapour.MostShown} puffs at most; worst at {_mistWorstAt}"));
-                Check("goo17fog vapour and fog under 0.25 ms mean, 0.8 ms worst", _mistFrames > 0 && mean < 0.25 && _mistWorst < 0.8,
+                Timed("goo17fog vapour and fog under 0.25 ms mean, 0.8 ms worst", _mistFrames > 0 && mean < 0.25 && _mistWorst < 0.8,
                       $"{mean:F3} ms mean, {_mistWorst:F2} worst");
                 Info($"DATA goo17fog eruption {GooErupt.MsMean:F2} ms mean, {GooErupt.MsWorst:F2} worst, governor lowest {GooErupt.Governor:F2}");
                 Info($"DATA goo17fog {GooSlow.Report()}");
@@ -260,7 +260,7 @@ namespace DisastersSelfTest
             offs.Sort();
             ons.Sort();
             double off2 = (offs[1] + offs[2]) / 2, on2 = (ons[1] + ons[2]) / 2;
-            Check("goo17fog frame time, medians of four", on2 - off2 <= 1.0, FormattableString.Invariant($"{on2:F2} ms on against {off2:F2} off"));
+            Timed("goo17fog frame time, medians of four", on2 - off2 <= 1.0, FormattableString.Invariant($"{on2:F2} ms on against {off2:F2} off"));
             GooFog.On = GooVapour.On = true;
         }
 

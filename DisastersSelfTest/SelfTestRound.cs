@@ -107,10 +107,16 @@ namespace DisastersSelfTest
             all.Add("goo14walls", (Goo14WallsSection, 1200f));
             // The green fog and the ground vapour (plan-goo-17), twelve pictures; about 9 minutes.
             all.Add("goo17fog", (Goo17FogSection, 1300f));
+            // One goo (fix-5, Part A): its look, what it does and its bar; about 9 minutes.
+            all.Add("goo18one", (Goo18OneSection, 900f));
             // The crews already at work round the island (plan-goo-16); about 9 minutes.
             all.Add("goo16crews", (Goo16CrewsSection, 1200f));
+            // Their second half (fix-6 F5a): idle and wiped sites, costs, the end and what was made; about 14 minutes.
+            all.Add("goo16b", (Goo16bSection, 1200f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
             all.Add("goo23", (Goo23Section, 1200f));
+            // The release page's pictures (part "shots040"), about 20 minutes.
+            all.Add("shots040", (Shots040Section, 2400f));
             // The plant's fire engines and workers (plan-goo-trucks), about 7 minutes; it quits the world and loads it again.
             all.Add("gootrucks", (GooTrucksSection, 1250f));
 #endif
@@ -134,11 +140,11 @@ namespace DisastersSelfTest
                 float began = Time.realtimeSinceStartup;
 #if !NET6_0_OR_GREATER
                 // The other goo parts run without the trucks: they would stand on their road and add mops.
-                Disasters.Goo.GooTrucks.Off = name != "gootrucks" && name != "goo16crews" && name.StartsWith("goo");
+                Disasters.Goo.GooTrucks.Off = name != "gootrucks" && name != "goo16crews" && name != "goo16b" && name.StartsWith("goo");
                 // The trucks' part counts its trucks and workers: no crew sites beside them.
                 Disasters.Goo.SiteRules.On = name != "gootrucks";
                 // The older leak parts count and walk their own puddles: no cover under them.
-                Disasters.Goo.GooCover.On = name == "goo9cover" || name == "goo14walls" || name == "goo15land" || name == "goo17fog" || name == "goo16crews" || name == "gooplant" || !name.StartsWith("goo");
+                Disasters.Goo.GooCover.On = name == "goo9cover" || name == "goo14walls" || name == "goo15land" || name == "goo17fog" || name == "goo16crews" || name == "goo16b" || name == "goo18one" || name == "gooplant" || !name.StartsWith("goo");
 #endif
                 Info($"DATA round {name} start at {DateTime.Now:HH:mm:ss}, {began:F0} s");
                 yield return Guard(name, part.Run(), part.Limit);

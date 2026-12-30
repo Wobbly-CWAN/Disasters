@@ -63,6 +63,8 @@ namespace Disasters.Goo
         /// <summary>And this long while a near tile has waited more than <see cref="NearAfter"/> seconds since something
         /// landed on it.</summary>
         internal static double NearBudgetMs = 3, NearAfter = 0.7;
+        /// <summary>The most a frame's meshes take when near tiles would otherwise be late (<see cref="LandRules.EmitsDue"/>).</summary>
+        internal static double NearHardMs = 6;
 
         private const int MostEyes = 8;
 
@@ -209,6 +211,7 @@ namespace Disasters.Goo
             Rules = null;
             Lands = null;
             GooPool.DropCover();
+            GooPool.ForgetWiped();
             GooPool.LandReset();
             GooWipe.Forget();
         }

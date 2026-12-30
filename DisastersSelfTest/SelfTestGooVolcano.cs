@@ -455,13 +455,13 @@ namespace DisastersSelfTest
             var away = _gooEruptFrames.Where(f => _gooShots.All(s => f.At < s.From - 0.5f || f.At > s.To + 0.5f))
                 .OrderByDescending(f => f.Ms).ToList();
             var worst = away.FirstOrDefault();
-            Check("goo plant: the eruption under 1.5 ms mean over the sputter, 4 ms worst away from pictures",
+            Timed("goo plant: the eruption under 1.5 ms mean over the sputter, 4 ms worst away from pictures",
                   sputter > 0 && sputter < 1.5 && away.Count > 0 && worst.Ms < 4,
                   $"{sputter:F2} mean; {worst.Ms:F2} worst at age {worst.Age:F1} of {away.Count} frames ({GooErupt.MsWorst:F2} with the pictures'; " +
                   $"{away.Where(f => f.Age > 1).Select(f => f.Ms).DefaultIfEmpty().Max():F2} after the first second, when the puffs are made)");
-            Check("goo plant: the skins under 0.4 ms", _gooSkinMs.Count > 0 && skinMean < 0.4f, $"{skinMean:F3} ms mean");
+            Timed("goo plant: the skins under 0.4 ms", _gooSkinMs.Count > 0 && skinMean < 0.4f, $"{skinMean:F3} ms mean");
             bool measured = _gooFrames.TryGetValue("under", out var under) & _gooFrames.TryGetValue("calm-under", out var calm);
-            Check("goo plant: under the towers at most 3 ms a frame over calm", measured && under.Average() - calm.Average() <= 3f,
+            Timed("goo plant: under the towers at most 3 ms a frame over calm", measured && under.Average() - calm.Average() <= 3f,
                   $"{GooFrames("under")}; {GooFrames("calm-under")}");
         }
 

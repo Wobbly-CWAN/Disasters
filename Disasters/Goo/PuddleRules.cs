@@ -13,11 +13,19 @@ namespace Disasters.Goo
             return terrainKnown && overTerrain <= GooPlan.HighMost;
         }
 
+        /// <summary>A puddle drawn in the cover's merge is no wider than a big cover piece (fix-6 F1.1), and acts as far.</summary>
+        internal const double DrawnMost = 2.2;
+
+        internal static double Acting(double radius, bool onCover) => onCover ? Math.Min(radius, DrawnMost) : radius;
+
         internal static bool Inside(double along, double across, double off, double body) =>
             along * along + across * across <= body * body && Math.Abs(off) <= GooPlan.OffPlane;
 
         internal static bool Slips(double speed, double sinceLast, bool seated, bool down) =>
-            speed > GooPlan.SlipSpeed && sinceLast >= GooPlan.SlipGap && !seated && !down;
+            Slips(speed, sinceLast, seated, down, GooPlan.SlipSpeed, GooPlan.SlipGap);
+
+        internal static bool Slips(double speed, double sinceLast, bool seated, bool down, double least, double gap) =>
+            speed > least && sinceLast >= gap && !seated && !down;
     }
 
     /// <summary>One car that drove through goo.</summary>
@@ -25,9 +33,13 @@ namespace Disasters.Goo
     {
         internal double LastDose = double.NegativeInfinity, SlickUntil, GreenUntil, TrailFrom;
         internal int Dropped;
+        /// <summary>How strongly it slides: 1 for thick goo, <see cref="GooPlan.ThinSlick"/> for thin.</summary>
+        internal double Strength = 1;
 
-        internal bool Dose(double now, double travelled)
+        internal bool Dose(double now, double travelled, double strength = 1)
         {
+            // Thicker goo while it still slides makes it slide as that does.
+            Strength = SlickUntil > now ? Math.Max(strength, Strength) : now - LastDose < GooPlan.CarGap ? Strength : strength;
             if (now - LastDose < GooPlan.CarGap) return false;
             LastDose = now;
             SlickUntil = now + GooPlan.CarSlick;
@@ -48,7 +60,7 @@ namespace Disasters.Goo
 
         /// <summary>1, then down to 0 over the last two seconds.</summary>
         internal double Slick(double now) =>
-            double.IsNegativeInfinity(LastDose) ? 0 : Math.Max(0, Math.Min(1, (SlickUntil - now) / 2));
+            double.IsNegativeInfinity(LastDose) ? 0 : Strength * Math.Max(0, Math.Min(1, (SlickUntil - now) / 2));
     }
 
     /// <summary>The car splats one leak may still lay.</summary>

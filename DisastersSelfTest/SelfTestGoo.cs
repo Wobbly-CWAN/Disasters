@@ -120,6 +120,7 @@ namespace DisastersSelfTest
             GooWatchStart();
             GooSlow.Reset();
             yield return GooSummon(GooSize.Normal, "plant", seed);
+            var leakPlan = GooEvent.Plan;
             yield return GooUntil(() => GooAlarm.Voices > 0, 2f);
             Check("goo plant: the alarm plays within 2 s", GooAlarm.Voices > 0, $"{GooAlarm.Voices} channels");
             yield return GooTimeline();
@@ -131,7 +132,8 @@ namespace DisastersSelfTest
             Check("goo plant: warning, sputter, tail, and the clean-up by 140 s",
                   _gooPhases == "Warning Sputter Tail CleanUp " && GooEvent.Cleaning && _gooCleanAt > 0 && _gooCleanAt <= 140,
                   $"{_gooPhases}clean-up from age {_gooCleanAt:F0}");
-            Check("goo plant: 126 blobs left", GooEvent.Launched == 126, $"{GooEvent.Launched}");
+            int planned = leakPlan == null ? 0 : leakPlan.Blobs.Count(leakPlan.Launches);
+            Check("goo plant: every planned blob left", GooEvent.Launched == planned && planned > 0, $"{GooEvent.Launched} of {planned}");
             Check("goo plant: green at least 3 times", GooHits.Tinted >= 3, $"{GooHits.Tinted}");
             Check("goo plant: the town sirens stayed silent", !_gooSirens);
             GooWatchStop();

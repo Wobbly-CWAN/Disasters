@@ -17,6 +17,9 @@ namespace Disasters
 
         private static readonly Sound[] Sounds = new Sound[Files.Length];
         private static ChannelGroup _plain, _dull;
+        // One group for each pop that can sound, each with a low-pass of its own, so every pop has its own tone.
+        private static readonly ChannelGroup[] PopGroups = new ChannelGroup[Goo.GooSoundRules.MostPops];
+        private static readonly DSP[] PopTones = new DSP[Goo.GooSoundRules.MostPops];
         private static int _loaded;
         private static bool _broken;
 
@@ -71,6 +74,13 @@ namespace Disasters
             Must(core.createChannelGroup("Disasters far", out _dull), "far group");
             Must(sfx.addGroup(_plain), "group in SFX");
             Must(sfx.addGroup(_dull), "far group in SFX");
+            for (int i = 0; i < PopGroups.Length; i++)
+            {
+                Must(core.createChannelGroup("Disasters pop " + i, out PopGroups[i]), "pop group");
+                Must(sfx.addGroup(PopGroups[i]), "pop group in SFX");
+                // Without it the pops only keep one tone.
+                if (core.createDSPByType(DSP_TYPE.LOWPASS_SIMPLE, out PopTones[i]) == RESULT.OK) PopGroups[i].addDSP(0, PopTones[i]);
+            }
             // Without them the far sirens are only too clear.
             if (core.createDSPByType(DSP_TYPE.LOWPASS_SIMPLE, out var dull) == RESULT.OK)
             {
@@ -125,6 +135,37 @@ namespace Disasters
             channel.setPaused(false);
         }
 
+        /// <summary>Keeps one loop playing at a place; FMOD does the distance, logarithmic: full inside
+        /// <paramref name="near"/> metres, no quieter beyond <paramref name="far"/>. <paramref name="start"/>, 0 to 1, is
+        /// where in the recording it starts.</summary>
+        internal static void Place(ref Channel channel, int sound, Vector3 at, float level, float pitch, double start, float near,
+                                   float far)
+        {
+            if (!Ready || level < 0.0002f) { Stop(ref channel); return; }
+            var place = new VECTOR { x = at.x, y = at.y, z = at.z };
+            var still = new VECTOR();
+            if (Playing(channel))
+            {
+                channel.set3DAttributes(ref place, ref still);
+                channel.setVolume(level * Loud);
+                return;
+            }
+            if (RuntimeManager.CoreSystem.playSound(Sounds[sound], _plain, true, out channel) != RESULT.OK)
+            {
+                channel.clearHandle();
+                return;
+            }
+            Sounds[sound].getLength(out uint length, TIMEUNIT.PCM);
+            channel.setPosition((uint)(start * (length - 1)), TIMEUNIT.PCM);
+            channel.set3DAttributes(ref place, ref still);
+            channel.setMode(MODE._3D_INVERSEROLLOFF);
+            channel.set3DMinMaxDistance(near, far);
+            channel.set3DSpread(25f);
+            channel.setVolume(level * Loud);
+            channel.setPitch(pitch);
+            channel.setPaused(false);
+        }
+
         /// <summary>Plays a recording once; FMOD does the distance: full inside <paramref name="near"/> metres, nothing at
         /// <paramref name="far"/>. The channel frees itself.</summary>
         internal static void Play(int sound, Vector3 at, float level, float pitch, float near, float far, bool dull = false)
@@ -141,6 +182,33 @@ namespace Disasters
             channel.setPitch(pitch);
             channel.setPaused(false);
         }
+
+        /// <summary>Plays a short recording once from a place, with <see cref="Place"/>'s distances, low-passed at
+        /// <paramref name="cutoff"/> Hz. <paramref name="slot"/> is one no other sounding pop has.</summary>
+        internal static void PlayPop(out Channel channel, int slot, int sound, Vector3 at, float level, float pitch, float cutoff,
+                                 float near, float far)
+        {
+            channel = default;
+            if (!Ready || level < 0.0002f) return;
+            if (RuntimeManager.CoreSystem.playSound(Sounds[sound], PopGroups[slot], true, out channel) != RESULT.OK)
+            {
+                channel.clearHandle();
+                return;
+            }
+            if (PopTones[slot].hasHandle()) PopTones[slot].setParameterFloat((int)DSP_LOWPASS_SIMPLE.CUTOFF, cutoff);
+            var place = new VECTOR { x = at.x, y = at.y, z = at.z };
+            var still = new VECTOR();
+            channel.set3DAttributes(ref place, ref still);
+            channel.setMode(MODE._3D_INVERSEROLLOFF);
+            channel.set3DMinMaxDistance(near, far);
+            channel.set3DSpread(25f);
+            channel.setVolume(level * Loud);
+            channel.setPitch(pitch);
+            channel.setPaused(false);
+        }
+
+        /// <summary>A sounding recording's level from now on.</summary>
+        internal static void Level(Channel channel, float level) => channel.setVolume(level * Loud);
 
         /// <summary>How long a recording is at its own pitch.</summary>
         internal static float Seconds(int sound)

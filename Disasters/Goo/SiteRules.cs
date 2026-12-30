@@ -15,35 +15,103 @@ namespace Disasters.Goo
         internal const int Mops = 0, Engine = 1, Both = 2;
 
         /// <summary>The chance of a site in a cell at the plant and far out; in between it falls as the goo does.</summary>
-        internal static double Near = 0.85, Far = 0.30;
+        internal static double Near = 1.0, Far = 0.7;
 
         /// <summary>A site is made between these from the nearest camera; unseen past <see cref="ShowFar"/>; gone past
         /// <see cref="HideFar"/> from everyone.</summary>
-        internal static double ShowLeast = 60, ShowReach = 190, ShowFar = 140, HideFar = 260;
+        internal static double ShowLeast = 20, ShowReach = 190, ShowFar = 140, HideFar = 260;
         /// <summary>An unseen site gives up its place this far from every player, or this far behind them once they have moved
         /// away from it for so long; new ones are taken ahead of a walker first.</summary>
         internal static double GiveFar = 180, GiveBehind = 80, BehindSeconds = 3, AheadLeast = 60, AheadMost = 140;
         /// <summary>A walker's way: sites this far along it and no more than so far to a side come first; a site is kept out
         /// of the view from so far ahead of them too; standing this long, they have no way.</summary>
-        internal static double WayLeast = 50, WayMost = 170, WayAside = 30, Lead = 10, StillSeconds = 3;
+        internal static double WayLeast = 50, WayMost = 170, WayAside = 40, Lead = 10, StillSeconds = 3;
         /// <summary>A look round the cells takes so many of them a frame at most, and this long.</summary>
         internal static double ScanMs = 0.15;
         internal static int ScanCells = 8;
         /// <summary>No engine of ours this near a new site, and no other site this near.</summary>
-        internal static double EngineApart = 60, SiteApart = 40;
+        internal static double EngineApart = 70, SiteApart = 28;
         /// <summary>For the whole PC.</summary>
-        internal static int SiteEngines = 3, SiteMost = 6, SiteWorkers = 14;
+        internal static int SiteEngines = 6, SiteMost = 14, SiteWorkers = 40;
         /// <summary>Road spots tried a frame.</summary>
-        internal static int SiteChecks = 6;
+        internal static int SiteChecks = 2;
         /// <summary>Of a cover piece's byte, a half second: a worker's mop, and a crew's hose.</summary>
-        internal static int MopAmount = 4, HoseAmount = 8;
+        internal static int MopAmount = 8, HoseAmount = 16;
         /// <summary>Wipes that draw the cover again, a second, for all crews.</summary>
         internal static int RedrawsASecond = 2;
+
+        /// <summary>A walker's way: a crew of their own stands in the near slot and one in the far slot ahead, so far along
+        /// the way.</summary>
+        internal static double WayNearFrom = 40, WayNearTo = 110, WayFarTo = 190;
+        /// <summary>Of the caps, what the lottery's sites leave free for way sites.</summary>
+        internal static int WaySites = 4, WayWorkers = 10;
+
+        /// <summary>The one rule for making and removing things (fix-5 B0), in metres from the nearest player or camera:
+        /// from <see cref="AppearFar"/> anything, in view or not; from <see cref="AppearNear"/> behind or hidden; from
+        /// <see cref="AppearWall"/> only hidden; never nearer. In front is within <see cref="FrontHalf"/> degrees of a
+        /// camera's way, flat.</summary>
+        internal static double AppearFar = 70, AppearNear = 20, AppearWall = 15, FrontHalf = 100;
+
+        /// <summary><paramref name="hidden"/> is asked only when the distance and the way don't settle it.</summary>
+        internal static bool MayAppear(double nearest, bool inFront, Func<bool> hidden)
+        {
+            if (nearest < AppearWall) return false;
+            if (nearest >= AppearFar) return true;
+            if (nearest < AppearNear) return hidden();
+            return !inFront || hidden();
+        }
+
+        /// <summary>A place (dx, dz) from an eye that looks the way (fx, fz), flat, lies in front of it.</summary>
+        internal static bool InFront(double dx, double dz, double fx, double fz)
+        {
+            double d = Math.Sqrt(dx * dx + dz * dz), f = Math.Sqrt(fx * fx + fz * fz);
+            // Right above or below, or an eye that looks straight down: in front.
+            if (d < 0.01 || f < 0.01) return true;
+            return (dx * fx + dz * fz) / (d * f) > Math.Cos(FrontHalf * Math.PI / 180);
+        }
+
+        // How far on the way from the plant's caps to the city's, d metres from the plant.
+        private static double CityShare(double d) => Math.Max(0, Math.Min(1, (d - 250) / 100));
+
+        /// <summary>Total sites, workers and engines allowed, <paramref name="d"/> metres from the plant: 14, 40 and 6 to
+        /// 250 m, 10, 28 and 4 from 350 m, linear between.</summary>
+        internal static int Most(double d) => (int)Math.Floor(SiteMost - 4 * CityShare(d) + 0.5);
+        internal static int WorkersMost(double d) => (int)Math.Floor(SiteWorkers - 12 * CityShare(d) + 0.5);
+        internal static int EnginesMost(double d) => (int)Math.Floor(SiteEngines - 2 * CityShare(d) + 0.5);
+
+        /// <summary>Which slot a site along and aside of the way fills: 0 near, 1 far, -1 neither.</summary>
+        internal static int WaySlot(double along, double aside)
+        {
+            if (Math.Abs(aside) > WayAside || along < WayNearFrom || along > WayFarTo) return -1;
+            return along <= WayNearTo ? 0 : 1;
+        }
+
+        /// <summary>The <paramref name="k"/>-th place to try for a slot, as metres along the way and aside. False past the
+        /// last: the 12th of the far slot, the 24th of the near one, whose places only stand behind something.</summary>
+        internal static bool WayTry(int slot, int k, out double along, out double aside)
+        {
+            along = aside = 0;
+            if (k < 0 || k >= (slot == 1 ? 12 : 24)) return false;
+            int row = k / 4, side = k % 4;
+            if (slot == 1)
+            {
+                along = 150 + 15 * row;
+                aside = side == 0 ? 10 : side == 1 ? -10 : side == 2 ? 22 : -22;
+            }
+            else
+            {
+                along = row == 5 ? 60 : 75 + 15 * row;
+                aside = side == 0 ? 22 : side == 1 ? -22 : side == 2 ? 38 : -38;
+            }
+            return true;
+        }
 
         internal struct Site
         {
             internal int Cx, Cz, Kind, Workers;
             internal double X, Z, Far;
+            /// <summary>Away from any road: a valley's or a hillside's.</summary>
+            internal bool OffRoad;
         }
 
         internal static long Key(int cx, int cz) => (long)cx << 32 | (uint)cz;
@@ -54,12 +122,15 @@ namespace Disasters.Goo
         private static double Unit(uint seed, int cx, int cz, int salt) =>
             CoverRules.Hash(unchecked(seed + (uint)(salt + 1) * 0x5851F42Du), cx, cz) / 4294967296.0;
 
+        /// <summary>The cell's lot for a site, goo or none.</summary>
+        internal static bool Rolls(uint seed, int cx, int cz) =>
+            Unit(seed, cx, cz, 0) < Chance(CoverRules.Distance((cx + 0.5) * Cell, (cz + 0.5) * Cell));
+
         /// <summary>The cell's site under this leak, if it has one.</summary>
         internal static bool At(CoverRules rules, uint seed, int cx, int cz, out Site site)
         {
             site = default;
-            double far = CoverRules.Distance((cx + 0.5) * Cell, (cz + 0.5) * Cell);
-            if (Unit(seed, cx, cz, 0) >= Chance(far)) return false;
+            if (!Rolls(seed, cx, cz)) return false;
             bool found = false;
             double x = 0, z = 0;
             // The first of eight points on the goo; a deep one before any.
@@ -75,15 +146,81 @@ namespace Disasters.Goo
                 if (deep) break;
             }
             if (!found) return false;
+            site = Make(seed, cx, cz, x, z);
+            return true;
+        }
+
+        /// <summary>Of the cells with a lot but no goo on a road, the share that still get their site off it.</summary>
+        internal static double OffRoadShare = 1.0 / 6;
+
+        /// <summary>The cell's site, from its road points (x, z, x, z, ...): at one with goo on or 6 m beside it, a deep one
+        /// first. With none, off the road for <see cref="OffRoadShare"/> of the lots, as <see cref="At"/>.</summary>
+        internal static bool AtRoad(CoverRules rules, uint seed, int cx, int cz, double[] roadXZ, int n, out Site site, out bool onRoad)
+        {
+            site = default;
+            onRoad = false;
+            if (!Rolls(seed, cx, cz)) return false;
+            int best = -1;
+            bool bestDeep = false;
+            double bestLot = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double x = roadXZ[2 * i], z = roadXZ[2 * i + 1];
+                if (!(rules.Field(x, z, 1) >= 0.5 || rules.Field(x + 6, z, 1) >= 0.5 || rules.Field(x - 6, z, 1) >= 0.5
+                      || rules.Field(x, z + 6, 1) >= 0.5 || rules.Field(x, z - 6, 1) >= 0.5)) continue;
+                bool deep = rules.Deep(x, z, 1);
+                double lot = Unit(seed, cx, cz, 20 + i);
+                if (best >= 0 && (bestDeep && !deep || bestDeep == deep && lot >= bestLot)) continue;
+                best = i;
+                bestDeep = deep;
+                bestLot = lot;
+            }
+            if (best >= 0)
+            {
+                site = Make(seed, cx, cz, roadXZ[2 * best], roadXZ[2 * best + 1]);
+                onRoad = true;
+                return true;
+            }
+            if (Unit(seed, cx, cz, 5) >= OffRoadShare || !At(rules, seed, cx, cz, out site)) return false;
+            site.OffRoad = true;
+            return true;
+        }
+
+        /// <summary>A road point (fix-6 F2).</summary>
+        internal struct RoadPoint
+        {
+            internal double X, Y, Z;
+        }
+
+        /// <summary>A road point kept within this, flat, and this much in height, stands for another.</summary>
+        internal const double RoadApart = 6, RoadHigh = 3;
+
+        internal static bool TooNear(double x, double y, double z, double px, double py, double pz) =>
+            (x - px) * (x - px) + (z - pz) * (z - pz) < RoadApart * RoadApart && Math.Abs(y - py) < RoadHigh;
+
+        /// <summary>Keeps the point unless a kept one stands for it: two lanes of a street come to about one line.</summary>
+        internal static bool Thin(List<RoadPoint> kept, double x, double y, double z)
+        {
+            for (int i = 0; i < kept.Count; i++)
+                if (TooNear(kept[i].X, kept[i].Y, kept[i].Z, x, y, z)) return false;
+            kept.Add(new RoadPoint { X = x, Y = y, Z = z });
+            return true;
+        }
+
+        /// <summary>A site at a given point: the kind and workers its cell would have.</summary>
+        internal static Site AtPoint(uint seed, double x, double z) =>
+            Make(seed, (int)Math.Floor(x / Cell), (int)Math.Floor(z / Cell), x, z);
+
+        private static Site Make(uint seed, int cx, int cz, double x, double z)
+        {
             double what = Unit(seed, cx, cz, 1);
-            int kind = what < 0.40 ? Mops : what < 0.70 ? Engine : Both;
-            site = new Site
+            int kind = what < 0.55 ? Mops : what < 0.75 ? Engine : Both;
+            return new Site
             {
                 Cx = cx, Cz = cz, X = x, Z = z, Far = CoverRules.Distance(x, z), Kind = kind,
                 // The first of an engine's holds its hose.
-                Workers = kind == Mops ? 2 + Math.Min(2, (int)(Unit(seed, cx, cz, 2) * 3)) : kind == Both ? 2 : 1,
+                Workers = kind == Mops ? 2 + (Unit(seed, cx, cz, 2) < 0.5 ? 1 : 0) : kind == Both ? 3 : 2,
             };
-            return true;
         }
 
         /// <summary>A site so far off (dx, dz) lies behind one who moves the way (wx, wz), a unit vector or none.</summary>
@@ -112,6 +249,23 @@ namespace Disasters.Goo
         /// <summary>The order of a site's patches, least first: the nearer, but a big one before a small one near by.</summary>
         internal static double PatchKey(double away, double r) => away - 4 * Math.Min(r, 3);
 
+        /// <summary>Of a site's <paramref name="n"/> patches, the one to hose next: dirty, in reach and the nearest; -1: none.</summary>
+        internal static int NearestDirty(double[] away, bool[] clean, bool[] inReach, int n)
+        {
+            int best = -1;
+            for (int i = 0; i < n; i++)
+                if (!clean[i] && inReach[i] && (best < 0 || away[i] < away[best])) best = i;
+            return best;
+        }
+
+        /// <summary>How many work one patch or puddle at most: three on a big one.</summary>
+        internal static int Hands(double r) => r >= 3 ? 3 : 2;
+
+        /// <summary>What a crew does after a look round: 0 works on what it has, 1 takes what lies within 25 m, 2 what
+        /// lies within 60 m (cover or puddles), 3 packs up.</summary>
+        internal static int Next(bool dirty, int found25, int found60, int puddles60) =>
+            dirty ? 0 : found25 > 0 ? 1 : found60 > 0 || puddles60 > 0 ? 2 : 3;
+
         /// <summary>A site none of whose workers has been at its goo for so long goes, unseen.</summary>
         internal static bool Idle(double noneFor, bool unseen) => unseen && noneFor >= 20;
 
@@ -131,20 +285,21 @@ namespace Disasters.Goo
 
         /// <summary>Which candidates to stand, in order: each player's nearest first, dealt out in turn, while the caps hold
         /// with what stands already. The lists are sorted in place.</summary>
-        internal static void Choose(IReadOnlyList<List<Candidate>> players, int standing, int engines, int workers, List<Site> into)
+        internal static void Choose(IReadOnlyList<List<Candidate>> players, int standing, int engines, int workers, List<Site> into,
+                                    int most, int workersMost, int enginesMost)
         {
             into.Clear();
-            int most = 0;
+            int longest = 0;
             for (int p = 0; p < players.Count; p++)
             {
                 players[p].Sort(Nearest);
-                most = Math.Max(most, players[p].Count);
+                longest = Math.Max(longest, players[p].Count);
             }
             var at = new int[players.Count];
-            for (bool any = true; any && standing < SiteMost;)
+            for (bool any = true; any && standing < most;)
             {
                 any = false;
-                for (int p = 0; p < players.Count && standing < SiteMost; p++)
+                for (int p = 0; p < players.Count && standing < most; p++)
                     while (at[p] < players[p].Count)
                     {
                         var site = players[p][at[p]++].Site;
@@ -152,7 +307,7 @@ namespace Disasters.Goo
                         bool had = false;
                         for (int i = 0; i < into.Count && !had; i++) had = into[i].Cx == site.Cx && into[i].Cz == site.Cz;
                         bool engine = site.Kind != Mops;
-                        if (had || engine && engines >= SiteEngines || workers + site.Workers > SiteWorkers) continue;
+                        if (had || engine && engines >= enginesMost || workers + site.Workers > workersMost) continue;
                         into.Add(site);
                         standing++;
                         if (engine) engines++;

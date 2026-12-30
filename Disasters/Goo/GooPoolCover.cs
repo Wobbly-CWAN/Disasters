@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using UnityEngine;
 
@@ -37,6 +38,46 @@ namespace Disasters.Goo
             CoverUv = new float[MeshVertices];
         private static readonly int[] CoverTriangles = new int[MeshIndices];
         private static readonly double[] Hits = new double[3 * (1 + BlobRules.MostRim)];
+
+        // The wiped bytes of tiles that have left, by the tile's key: a wiped piece comes back wiped. Each machine's own.
+        private static readonly Dictionary<long, byte[]> Wiped = new Dictionary<long, byte[]>();
+        private static readonly Stack<byte[]> WipedSpare = new Stack<byte[]>();
+        internal const int MostWiped = 1500;
+        private static bool _wipedTold;
+
+        private static void Remember(Tile t)
+        {
+            if (!t.Surveyed) return;
+            long key = PoolRules.Key(t.Tx, t.Tz);
+            bool wiped = false;
+            for (int i = 0; i < t.Left.Length && !wiped; i++) wiped = t.Left[i] < 255;
+            if (!Wiped.TryGetValue(key, out var kept))
+            {
+                if (!wiped) return;
+                if (Wiped.Count >= MostWiped)
+                {
+                    if (!_wipedTold) Plugin.Write.LogInfo($"goo: over {MostWiped} cleaned tiles, the rest are forgotten");
+                    _wipedTold = true;
+                    return;
+                }
+                Wiped[key] = kept = WipedSpare.Count > 0 ? WipedSpare.Pop() : new byte[BlobRules.MostPieces];
+            }
+            else if (!wiped)
+            {
+                Wiped.Remove(key);
+                WipedSpare.Push(kept);
+                return;
+            }
+            Array.Copy(t.Left, kept, kept.Length);
+        }
+
+        /// <summary>A new leak or the end of one: nothing is remembered.</summary>
+        internal static void ForgetWiped()
+        {
+            foreach (var kept in Wiped.Values) WipedSpare.Push(kept);
+            Wiped.Clear();
+            _wipedTold = false;
+        }
 
         /// <summary>Tiles under the cover.</summary>
         internal static int CoverTiles { get; private set; }
@@ -114,6 +155,9 @@ namespace Disasters.Goo
                 if (detail == MergeRules.Fine && t.Detail != MergeRules.Fine && t.Surveyed && t.WallMark != GooWalls.Evicted) t.Reprobe = true;
                 // Its pieces' size changes: so does the outline its neighbours see.
                 if (step != t.Step && t.Surveyed) Redraw(t);
+                // No longer a near wait; or a landing not yet drawn comes near and starts its near clock now.
+                if (t.Detail == MergeRules.Fine && detail != MergeRules.Fine) { t.LandedAt = 0; t.NearFrames = 0; }
+                else if (detail == MergeRules.Fine && t.CoverDirty && t.DirtySince > 0 && t.LandedAt <= 0) t.LandedAt = Time.time;
                 t.Step = step;
                 t.Detail = detail;
                 t.CoverDirty = true;
@@ -196,6 +240,7 @@ namespace Disasters.Goo
                 if (t.Ends == null) t.Ends = new byte[BlobRules.Sites * 5];
                 if (t.Left == null) t.Left = new byte[BlobRules.MostPieces];
                 BlobRules.Full(t.Left);
+                if (Wiped.TryGetValue(PoolRules.Key(tx, tz), out var kept)) Array.Copy(kept, t.Left, kept.Length);
                 // A tile with no puddle has no pool to rebuild.
                 if (t.Count == 0 && !t.Object) t.Dirty = false;
                 t.Far = far;
@@ -229,13 +274,20 @@ namespace Disasters.Goo
             t.Surveyed = t.CoverDirty = true;
             LandSurveyed(t);
             Redraw(t);
+            // Its pool mesh steps aside.
+            if (t.Count > 0) t.Dirty = true;
         }
 
         /// <summary>Every looked-at tile is to be drawn again.</summary>
         internal static void CoverAllDirty()
         {
             foreach (var t in Slots)
-                if (t != null && t.Used && t.Cover && t.Surveyed) t.CoverDirty = true;
+            {
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed) continue;
+                t.CoverDirty = true;
+                // Its puddles may move between the pool mesh and the cover's.
+                if (t.Count > 0) t.Dirty = true;
+            }
         }
 
         // The tiles round one whose pieces came, went or changed size: their light outline may run through it.
@@ -520,11 +572,40 @@ namespace Disasters.Goo
         // ------------------------------------------------------------------ drawing
 
         // The tiles that don't wait for the round, this frame's pick of them. Nothing is made per frame.
-        private const int FirstMost = 8;
+        private const int FirstMost = 12;
         private static readonly int[] FirstSlots = new int[MostSlots], FirstPick = new int[FirstMost];
         private static readonly float[] FirstSince = new float[MostSlots];
         private static readonly bool[] FirstUrgent = new bool[MostSlots];
         private static int _draws;
+
+        // For the log: the most emits a frame's near tiles asked for, and the frames whose time ran out before them.
+        internal static int NearDueMost, NearLateFrames;
+        // The near tiles' waiting over the frames of the last second, said when one waited too long.
+        private static float _saidAt, _oldest;
+        private static int _frames, _urgentMost, _landedMost, _dueMost, _lates, _drawn, _wallsDrawn;
+
+        private static void NearSay(float now, int urgent, int landed, float longest, int due, int done, bool late)
+        {
+            if (late) NearLateFrames++;
+            NearDueMost = Math.Max(NearDueMost, due);
+            if (landed > 0 || urgent > 0)
+            {
+                _frames++;
+                _urgentMost = Math.Max(_urgentMost, urgent);
+                _landedMost = Math.Max(_landedMost, landed);
+                _oldest = Mathf.Max(_oldest, longest);
+                _dueMost = Math.Max(_dueMost, due);
+                _drawn += done;
+                if (late) _lates++;
+            }
+            if (now - _saidAt < 1f) return;
+            if (_oldest > GooCover.NearAfter)
+                Plugin.Write.LogInfo(FormattableString.Invariant(
+                    $"cover near, {now - _saidAt:F1} s: {_frames} frames with tiles waiting, up to {_urgentMost} urgent and {_landedMost} landed on, oldest {_oldest:F2} s, due up to {_dueMost}, {_drawn} tiles and {_wallsDrawn} wall panels drawn, {_lates} frames out of time"));
+            _saidAt = now;
+            _oldest = 0f;
+            _frames = _urgentMost = _landedMost = _dueMost = _lates = _drawn = _wallsDrawn = 0;
+        }
 
         // Up to a few tiles whose pieces changed within the frame's time for it: first the near ones something has just
         // landed on, oldest first, then the next in the slots' order. No rays.
@@ -532,7 +613,7 @@ namespace Disasters.Goo
         {
             int done = 0;
             long began = Stopwatch.GetTimestamp();
-            int waiting = 0;
+            int waiting = 0, landedWaiting = 0, urgentWaiting = 0;
             float now = Time.time, longest = 0;
             for (int i = 0; i < MostSlots; i++)
             {
@@ -541,25 +622,35 @@ namespace Disasters.Goo
                 bool landed = t.Detail == MergeRules.Fine && t.LandedAt > 0;
                 float age = landed ? now - t.LandedAt : 0;
                 // Landings close together share a redraw: a tile holds from its first.
-                if (landed ? age < LandWaits[MergeRules.Fine] : !t.Urgent) continue;
+                if (landed ? age < (t.Urgent ? 0.1f : LandWaits[MergeRules.Fine]) : !t.Urgent) continue;
                 longest = Mathf.Max(longest, age);
+                if (landed) landedWaiting++;
+                if (t.Urgent) urgentWaiting++;
+                if (t.NearFrames < ushort.MaxValue) t.NearFrames++;
                 FirstSlots[waiting] = i;
                 FirstSince[waiting] = landed ? t.LandedAt : t.DirtySince;
                 FirstUrgent[waiting++] = t.Urgent;
             }
-            double budget = longest > GooCover.NearAfter ? GooCover.NearBudgetMs : GooCover.EmitBudgetMs;
-            // Every third frame the round has one first, so that the far ones go on.
-            if (++_draws % 3 == 0) DrawRound(ref done, 1, began, budget);
+            // As many this frame as keeps the oldest near one within its second, whatever the frame rate.
+            int due = LandRules.EmitsDue(landedWaiting, longest, Time.unscaledDeltaTime);
+            double budget = due > EmitsAFrame ? GooCover.NearHardMs : longest > GooCover.NearAfter ? GooCover.NearBudgetMs : GooCover.EmitBudgetMs;
+            // Every third frame the round has one first, so that the far ones go on, unless the near ones are behind.
+            if (due <= EmitsAFrame && ++_draws % 3 == 0) DrawRound(ref done, 1, began, budget);
             int picked = LandRules.Oldest(FirstSince, FirstUrgent, waiting, FirstPick);
-            for (int k = 0; k < picked && done < EmitsAFrame && (done == 0 || Spent(began) < budget); k++)
+            int near = 0, k = 0;
+            for (; k < picked && done < Math.Max(EmitsAFrame, due) && (done == 0 || Spent(began) < budget); k++)
             {
                 var t = Slots[FirstSlots[FirstPick[k]]];
                 if (!t.CoverDirty) continue;
                 Emit(t);
                 done++;
+                near++;
             }
+            bool late = k < picked && done < due;
             DrawRound(ref done, EmitsAFrame, began, budget);
-            DrawWalls(done, began);
+            // The walls' panels have only what the tiles leave of the same number and time.
+            _wallsDrawn += DrawWalls(done, began);
+            NearSay(now, urgentWaiting, landedWaiting, longest, due, near, late);
         }
 
         private static double Spent(long began) => (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
@@ -579,6 +670,73 @@ namespace Disasters.Goo
 
         private static double Level(Tile t) => (double)t.Step / CoverRules.Steps;
 
+        /// <summary>The one material of goo on the ground: the cover's near look.</summary>
+        internal static Material GroundLook
+        {
+            get
+            {
+                var look = CoverLook(0);
+                return look ? look : GooView.WetLook;
+            }
+        }
+
+        // For the self-test.
+        internal static bool IsCoverLook(Material material) => material && Array.IndexOf(CoverLooks, material) >= 0;
+
+        /// <summary>Tiles the cover draws that still show a pool mesh.</summary>
+        internal static int PoolsOnCover(out int covered)
+        {
+            int n = covered = 0;
+            foreach (var t in Slots)
+            {
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed) continue;
+                covered++;
+                if (t.Object && t.Object.activeSelf) n++;
+            }
+            return n;
+        }
+
+        // A tile's puddles as pieces, for its place in the merged sheet.
+        private static readonly BlobRules.Piece[] ExtraPieces = new BlobRules.Piece[PoolRules.MostInTile];
+        private static readonly byte[] ExtraLeft = new byte[PoolRules.MostInTile];
+        // For the self-test: the widest puddle drawn so far, and how many.
+        internal static float WidestExtra;
+        internal static int ExtrasMade;
+
+        private static int Extras(Tile t)
+        {
+            int n = 0;
+            for (int i = 0; i < t.Count; i++)
+            {
+                var p = t.In[i];
+                var at = p.Place.Point;
+                // A disc is listed in up to nine tiles: its own draws it.
+                if (Mathf.FloorToInt(at.x / 16f) != t.Tx || Mathf.FloorToInt(at.z / 16f) != t.Tz) continue;
+                if (!(Puddles.Loaded(p) || p.Drawn > 0.02) || p.Place.Normal.y < 0.5f) continue;
+                int left = Mathf.Clamp(Mathf.RoundToInt(255 * (float)p.Drawn), 0, 255);
+                // Where goo of the cover lies already, its pieces are the look.
+                if (left == 0 || CoverUnder(at, 0.6f) != 0) continue;
+                float wide = Mathf.Min(p.Place.Radius, (float)PuddleRules.DrawnMost);
+                WidestExtra = Mathf.Max(WidestExtra, wide);
+                ExtrasMade++;
+                ExtraPieces[n] = new BlobRules.Piece
+                {
+                    X = at.x, Y = at.y, Z = at.z, Nx = p.Place.Normal.x, Ny = p.Place.Normal.y, Nz = p.Place.Normal.z,
+                    R = wide, Noise = -1, Bits = p.Place.Seed, Kind = BlobRules.Small, Slot = (byte)n,
+                    Deep = p.Weight >= 0.5,
+                };
+                ExtraLeft[n] = (byte)left;
+                n++;
+            }
+            return n;
+        }
+
+        private static void AddExtras(Tile t)
+        {
+            int n = Extras(t);
+            if (n > 0) MergeRules.Add(ExtraPieces, n, GooCover.Rules, 1, ExtraLeft, t.Tx * 16.0, t.Tz * 16.0);
+        }
+
         private static void Emit(Tile t)
         {
             long began = Stopwatch.GetTimestamp();
@@ -588,6 +746,7 @@ namespace Disasters.Goo
             {
                 MergeRules.Start(GooCover.Combine ? t.Detail : Math.Min(t.Detail, MergeRules.Middle), GooCover.Combine, ox, oz);
                 MergeRules.Add(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), t.Left, ox, oz, t.Landed);
+                AddExtras(t);
             }
             for (int dx = -1; dx <= 1; dx++)
                 for (int dz = -1; dz <= 1; dz++)
@@ -595,7 +754,11 @@ namespace Disasters.Goo
                     if (dx == 0 && dz == 0) continue;
                     var beside = Find(t.Tx + dx, t.Tz + dz);
                     if (beside == null || !beside.Cover || !beside.Surveyed) continue;
-                    if (merge) MergeRules.Add(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), beside.Left, beside.Tx * 16.0, beside.Tz * 16.0, beside.Landed);
+                    if (merge)
+                    {
+                        MergeRules.Add(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), beside.Left, beside.Tx * 16.0, beside.Tz * 16.0, beside.Landed);
+                        AddExtras(beside);
+                    }
                     else BlobRules.Beside(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), ox, oz, beside.Landed);
                 }
             int vertices, indices;
@@ -677,6 +840,7 @@ namespace Disasters.Goo
             if (_surveying == t) _surveying = null;
             if (_reprobe == t) _reprobe = null;
             t.Reprobe = t.WipeDue = false;
+            Remember(t);
             if (t.Surveyed) Redraw(t);
             t.Cover = t.Surveyed = t.CoverDirty = false;
             t.PieceCount = 0;
@@ -748,6 +912,56 @@ namespace Disasters.Goo
             return false;
         }
 
+        // For the self-test: the piece that answered last, its normal's upward and the point's height over it.
+        internal static float UnderNy, UnderDy;
+
+        /// <summary>For the self-test's log: the tile holding a place.</summary>
+        internal static string TileState(Vector3 at)
+        {
+            var t = Find(Mathf.FloorToInt(at.x / 16f), Mathf.FloorToInt(at.z / 16f));
+            return t == null ? "no tile" : FormattableString.Invariant($"cover {t.Cover}, surveyed {t.Surveyed}, landed {t.Landed}, level {(t.Cover && t.Surveyed ? Level(t) : -1):F2}, {t.PieceCount} pieces");
+        }
+
+        // For the self-test: how often and how long feet and wheels have asked.
+        internal static long UnderLooks, UnderTicks;
+
+        /// <summary>What goo of the cover lies on this point, at most <paramref name="off"/> over or under a piece's
+        /// plane: 0 none, 1 thin, 2 thick. Cheapest tests first: it is asked for every walker and wheel.</summary>
+        internal static int CoverUnder(Vector3 at, float off)
+        {
+            var rules = GooCover.Rules;
+            if (rules == null) return 0;
+            long began = Stopwatch.GetTimestamp();
+            int found = 0;
+            int x1 = Mathf.FloorToInt((at.x + Reaches) / 16f), z1 = Mathf.FloorToInt((at.z + Reaches) / 16f);
+            for (int tx = Mathf.FloorToInt((at.x - Reaches) / 16f); tx <= x1 && found < 2; tx++)
+                for (int tz = Mathf.FloorToInt((at.z - Reaches) / 16f); tz <= z1 && found < 2; tz++)
+                {
+                    var t = Find(tx, tz);
+                    if (t == null || !t.Cover || !t.Surveyed) continue;
+                    double level = Level(t);
+                    for (int i = 0; i < t.PieceCount; i++)
+                    {
+                        ref readonly var p = ref t.Pieces[i];
+                        if (p.Ny < 0.7f) continue;
+                        float dx = at.x - p.X, dz = at.z - p.Z;
+                        if (dx > p.R || dx < -p.R || dz > p.R || dz < -p.R || t.Left[p.Slot] == 0) continue;
+                        if (!LandRules.Has(t.Landed, LandRules.SiteOf(p))) continue;
+                        float dy = at.y - p.Y, plane = dx * p.Nx + dy * p.Ny + dz * p.Nz;
+                        if (plane > off || plane < -off) continue;
+                        double reach = 0.85 * p.R * BlobRules.Scale(p, level, t.Left);
+                        if (dx * dx + dy * dy + dz * dz - plane * plane > reach * reach || !BlobRules.Shown(p, rules, level)) continue;
+                        found = p.Deep ? 2 : 1;
+                        UnderNy = p.Ny;
+                        UnderDy = dy;
+                        if (found == 2) break;
+                    }
+                }
+            UnderLooks++;
+            UnderTicks += Stopwatch.GetTimestamp() - began;
+            return found;
+        }
+
         /// <summary>The pieces within a radius of a place, 40 at most: for the self-test's log.</summary>
         internal static string PiecesNear(Vector3 middle, float radius)
         {
@@ -761,7 +975,7 @@ namespace Disasters.Goo
                     ref readonly var p = ref t.Pieces[i];
                     float dx = p.X - middle.x, dz = p.Z - middle.z;
                     if (dx * dx + dz * dz > radius * radius) continue;
-                    if (++n <= 40) said.Append(FormattableString.Invariant($" k{p.Kind} r{p.R:F1} ({dx:F1},{p.Y - middle.y:F1},{dz:F1}) up{p.Ny:F2} lift{p.Lift:F2};"));
+                    if (++n <= 40) said.Append(FormattableString.Invariant($" k{p.Kind} r{p.R:F1} ({dx:F1},{p.Y - middle.y:F1},{dz:F1}) up{p.Ny:F2} lift{p.Lift:F2} left{t.Left[p.Slot]};"));
                 }
             }
             return n + " pieces:" + said;

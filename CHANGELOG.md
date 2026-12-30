@@ -5,10 +5,11 @@
 - New: the power plant meltdown. Summon it from the menu, in three sizes. The plant sounds its alarm from its own speakers, and the alarm carries across town. It never comes by itself.
 - New: the plant really erupts. Its chimneys clog, swell and shiver, then blow like a volcano: fountains of glowing green goo, thick green smoke, goo running down the cooling towers, and a shaking ground near the plant.
 - New: goo all over the island, thickest at the plant and thinner farther away. It runs together into big blobs on roads and roofs and drips down walls. Green vapour rises from it and a green fog hangs about.
+- New: a ring on the ground shows where a big blob is about to land, so you can run.
 - New: the goo turns you and your car green. Run into it and you slip, drive into it and you slide and leave more behind.
-- New: clean it up with green mops or a fire engine's hose. A small bar shows how far you are. The goo dries up in about 15 minutes on its own, about 5 with your help.
-- New: the power plant has its own green fire engines, "as if it knew this would happen", with workers who help. More crews are already at work around the island, most near the plant.
-- New: the goo has its own sounds. It splats, splashes, squelches under your feet and bubbles. New fine-tuning: `goosound`, how loud they are.
+- New: clean it up with green mops or a fire engine's hose. A small bar shows how far the clean-up is. The goo dries up in about 7 to 8 minutes on its own, and faster with your help.
+- New: the power plant has its own green fire engines, "as if it knew this would happen". One drives up to wherever you are, and more crews are at work around the island with mops and hoses, most of them near the plant.
+- New: the goo has its own sounds. It splats, splashes, squelches under your feet, and quietly pops around you. New fine-tuning: `goosound`, how loud they are.
 - Tsunamis now come by themselves, like tornados and floods. Rarely: about one disaster in fifteen. They always reach the city; the farm and the mountain stay dry. Never during a job.
 - New settings per world: Tsunamis (on) and Chance of a tsunami (0.1). Existing worlds get them switched on.
 - Once a tsunami's wave is through, the water drains as calmly as a flood's.

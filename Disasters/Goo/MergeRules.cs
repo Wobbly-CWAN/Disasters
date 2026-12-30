@@ -53,7 +53,8 @@ namespace Disasters.Goo
         /// <summary>Samples of a third layer, left out, and tiles cut short; for the log.</summary>
         internal static int Dropped, Overruns;
 
-        private const int MostHeld = BlobRules.MostPieces * 9;
+        // A tile's pieces and its puddles, and those of the tiles round it.
+        private const int MostOfATile = BlobRules.MostPieces + PoolRules.MostInTile, MostHeld = MostOfATile * 9;
 
         // The held pieces, in the order they are summed in.
         private static readonly BlobRules.Piece[] Held = new BlobRules.Piece[MostHeld];
@@ -61,7 +62,7 @@ namespace Disasters.Goo
         private static readonly double[] Radius = new double[MostHeld], High = new double[MostHeld], Long = new double[MostHeld],
             WayC = new double[MostHeld], WayS = new double[MostHeld];
         // One tile's shown pieces before they are combined, and their groups.
-        private const int MostStaged = WallRules.MostPieces;
+        private const int MostStaged = WallRules.MostPieces > MostOfATile ? WallRules.MostPieces : MostOfATile;
         private static readonly int[] Staged = new int[MostStaged], StagedGroup = new int[MostStaged], GroupBucket = new int[MostStaged],
             GroupSeed = new int[MostStaged], GroupCount = new int[MostStaged];
         private static readonly double[] StagedR = new double[MostStaged], StagedHigh = new double[MostStaged];

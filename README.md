@@ -126,7 +126,7 @@ When the plant stops spitting, green mops lie near you. Wipe the goo with a mop,
 
 Other crews are already at work around the island, most of them near the plant.
 
-A small **Cleanup progress** bar shows how far you are, and "+5% cleaned up!" pops up as you go. Left alone, the goo dries up in about 15 minutes. Help out and it takes about 5.
+A small **Cleanup progress** bar shows how far you are, and "+5% cleaned up!" pops up as you go. Left alone, the goo dries up in about 7 to 8 minutes. Help out and it goes faster.
 
 ### Meltdown settings
 
@@ -254,6 +254,8 @@ The sirens, the plant's alarm, the deep wind and the goo's sounds come from reco
 - [Slime Jump 1](https://freesound.org/people/qubodup/sounds/751341/), [Slime Jump 2](https://freesound.org/people/qubodup/sounds/751342/), [Meat Slime Hit Layer 3](https://freesound.org/people/qubodup/sounds/877027/) and [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) by qubodup
 - [boiling eggs water bubbling slime slime-sound venom monster alien creature liquid squish foley horror zoom-h5 xy-microphone](https://freesound.org/people/dimapain/sounds/865644/) by dimapain
 - [gretzos2](https://freesound.org/people/ady_vornicu/sounds/200288/) by ady_vornicu
+- [Bubbles 001](https://freesound.org/people/ristooooo1/sounds/539823/) by ristooooo1
+- [Bubble bursting, popping](https://freesound.org/people/ianslattery/sounds/168861/) by ianslattery
 
 ## License
 

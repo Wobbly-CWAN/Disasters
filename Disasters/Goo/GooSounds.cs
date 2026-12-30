@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FMOD;
+using ModdingToolkit;
 using UnityEngine;
 
 namespace Disasters.Goo
@@ -27,13 +28,26 @@ namespace Disasters.Goo
         private static float _fade;
         private static bool _rumbling, _broken;
 
-        private static readonly Channel[] Bubbles = new Channel[GooSoundRules.MostBubbles];
-        private static readonly int[] Bubbling = new int[GooSoundRules.MostBubbles];
-        private static readonly List<(float Away, Puddle Puddle)> Near = new List<(float, Puddle)>();
+        // The sources on the goo masses.
+        private static readonly BubbleSpot[] Masses = new BubbleSpot[GooSoundRules.MostMasses];
+        private static readonly int[] MassPieces = new int[GooSoundRules.MostMasses];
+        private static readonly PopClock Clock = new PopClock();
+        private static readonly Channel[] Pops = new Channel[GooSoundRules.MostPops];
+        private static readonly float[] PopLevels = new float[GooSoundRules.MostPops];
+        private static float _popFade;
+        private static readonly List<BubbleSpot> Found = new List<BubbleSpot>(128);
+        private static readonly List<Vector3> Players = new List<Vector3>(4);
+        private static readonly List<(Vector3 At, float R)> Patches = new List<(Vector3, float)>(8);
+        private static float _look;
+        private static uint _massSeed;
+        private static bool _massSeeded;
 
         // For the self-test.
         private static readonly int[] Played = new int[OwnSounds.Files.Length];
-        private static int _most, _rumbles, _bubbles;
+        private static int _most, _rumbles, _pops;
+        /// <summary>The pops since the last <see cref="ResetCounts"/>, at most as many as it holds: for the self-test.</summary>
+        internal static readonly List<(float At, Vector3 Spot, int Source, int File, int Sounding, bool Dry)> Popped =
+            new List<(float, Vector3, int, int, int, bool)>(256);
         /// <summary>How often each cue came this leak, and after them how often the rumble started.</summary>
         internal static readonly int[] Cued = new int[6];
         /// <summary>Game events played because there were no own sounds.</summary>
@@ -47,6 +61,8 @@ namespace Disasters.Goo
             _broken = false;
             Waiting.Clear();
             _rumbling = false;
+            _massSeeded = false;
+            _look = 0f;
             Array.Clear(Cued, 0, Cued.Length);
         }
 
@@ -145,8 +161,125 @@ namespace Disasters.Goo
             }
             if (flying != null) Whistle(flying, age, seed);
             Roll(seconds);
-            Bubble();
+            // They end with the leak, and with a clean-up that is done.
+            Mass(flying != null && !(GooEvent.Cleaning && GooClean.Ledger.Percent >= 100), seed, seconds);
         }
+
+        // ------------------------------------------------------------------ the goo masses
+
+        // Single pops from the nearest separate masses round the players, so goo is heard from all round.
+        private static void Mass(bool alive, uint seed, float seconds)
+        {
+            if (!alive)
+            {
+                for (int i = 0; i < Masses.Length; i++) Masses[i] = default;
+                _popFade = Mathf.MoveTowards(_popFade, 0f, seconds / GooSoundRules.MassFade);
+            }
+            else
+            {
+                _popFade = 1f;
+                if (!_massSeeded || seed != _massSeed)
+                {
+                    _massSeed = seed;
+                    _massSeeded = true;
+                    Clock.Seed(seed);
+                }
+                _look -= seconds;
+                if (_look <= 0f)
+                {
+                    _look = GooSoundRules.MassLook;
+                    Look();
+                }
+                for (int i = 0; i < Masses.Length; i++)
+                    if (Masses[i].Leaving) Masses[i] = default;
+            }
+            int sounding = 0, free = -1;
+            for (int i = 0; i < Pops.Length; i++)
+            {
+                if (OwnSounds.Playing(Pops[i]) && _popFade > 0f)
+                {
+                    sounding++;
+                    OwnSounds.Level(Pops[i], (float)(PopLevels[i] * _popFade * Tuning.GooSound));
+                }
+                else
+                {
+                    OwnSounds.Stop(ref Pops[i]);
+                    free = i;
+                }
+            }
+            if (!alive || !Clock.Next(seconds, sounding, Masses, GooSoundRules.LittleGoo(Masses, MassPieces), out var pop)) return;
+            var one = Masses[pop.Source];
+            var at = new Vector3((float)one.X, (float)one.Y, (float)one.Z);
+            PopLevels[free] = (float)GooSoundRules.PopLevel(MassPieces[pop.Source], pop.Gain);
+            OwnSounds.PlayPop(out Pops[free], free, OwnSounds.Pop + pop.File, at, (float)(PopLevels[free] * Tuning.GooSound), pop.Pitch,
+                          pop.Cutoff, GooSoundRules.MassNear, GooSoundRules.MassFar);
+            if (!OwnSounds.Playing(Pops[free])) return;
+            _pops++;
+            if (Popped.Count < Popped.Capacity)
+                Popped.Add((Time.time, at, pop.Source, pop.File, sounding + 1, !HasGoo(at)));
+        }
+
+        private static void Look()
+        {
+            Players.Clear();
+            foreach (var player in Net.LocalPlayers)
+            {
+                var at = player.Position;
+                if (at.HasValue) Players.Add(at.Value);
+            }
+            for (int i = 0; i < Masses.Length; i++)
+            {
+                ref var one = ref Masses[i];
+                if (!one.Used || one.Leaving) continue;
+                var at = new Vector3((float)one.X, (float)one.Y, (float)one.Z);
+                one.Away = Away(at, out one.Player);
+                if (!GooSoundRules.MassStays(HasGoo(at), one.Away)) one.Leaving = true;
+            }
+            Found.Clear();
+            foreach (var player in Players)
+                for (int way = 0; way < 12; way++)
+                {
+                    float turn = way * Mathf.PI / 6f;
+                    var along = new Vector3(Mathf.Sin(turn), 0f, Mathf.Cos(turn));
+                    Probe(player + along * 8f);
+                    Probe(player + along * 18f);
+                    Probe(player + along * 32f);
+                }
+            GooSoundRules.PickMasses(Masses, Found, Players.Count);
+            // The newly given ones.
+            for (int i = 0; i < Masses.Length; i++)
+                if (Masses[i].Used && !Masses[i].Leaving) MassPieces[i] = Pieces(new Vector3((float)Masses[i].X, (float)Masses[i].Y, (float)Masses[i].Z));
+        }
+
+        // The goo near the ground (or roof) under a point round a player.
+        private static void Probe(Vector3 at)
+        {
+            if (!Physics.Raycast(at + Vector3.up * 12f, Vector3.down, out var hit, 40f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                || !GooPool.GooNear(hit.point, 8f, out var spot)) return;
+            double away = Away(spot, out int player);
+            Found.Add(new BubbleSpot { X = spot.x, Y = spot.y, Z = spot.z, Away = away, Player = player });
+        }
+
+        private static float Away(Vector3 at, out int player)
+        {
+            float least = float.MaxValue;
+            player = 0;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                float d = Vector3.Distance(Players[i], at);
+                if (d < least) { least = d; player = i; }
+            }
+            return least;
+        }
+
+        private static bool HasGoo(Vector3 spot) => GooPool.GooNear(spot, 1.5f, out _);
+
+        // How much goo is at a mass: the cover's pieces (5 at most are counted); a puddle counts as 3.
+        private static int Pieces(Vector3 at) =>
+            Math.Min(5, Math.Max(0, GooPool.CoverPatches(at, 6f, Patches, 0.7f)) + (Puddles.Nearest(at, 6f) != null ? 3 : 0));
+
+        /// <summary>For the self-test: the pops sounding now.</summary>
+        internal static int PopsSounding() => Pops.Count(OwnSounds.Playing);
 
         // Each blob's whistle is timed to end as it lands.
         private static void Whistle(IReadOnlyList<Flying> flying, double age, uint seed)
@@ -189,48 +322,6 @@ namespace Disasters.Goo
             if (!was && OwnSounds.Playing(_rumble)) _rumbles++;
         }
 
-        // The nearest big enough puddles on the ground bubble.
-        private static void Bubble()
-        {
-            if (Puddles.Count == 0)
-            {
-                bool any = false;
-                for (int i = 0; i < Bubbling.Length; i++) any |= Bubbling[i] != 0;
-                if (!any) return;
-            }
-            Near.Clear();
-            var puddles = Puddles.List;
-            for (int k = 0; k < puddles.Count; k++)
-            {
-                var p = puddles[k];
-                if (!Puddles.Loaded(p) || p.Place.Normal.y < 0.5f || p.Body < GooSoundRules.BubbleLeast) continue;
-                float away = GooView.CameraDistance(p.Place.Point);
-                if (away < GooSoundRules.BubbleReach) Near.Add((away, p));
-            }
-            Near.Sort((a, b) => a.Away.CompareTo(b.Away));
-            if (Near.Count > Bubbles.Length) Near.RemoveRange(Bubbles.Length, Near.Count - Bubbles.Length);
-            // A puddle keeps its channel while it is among them.
-            for (int i = 0; i < Bubbles.Length; i++)
-            {
-                bool kept = false;
-                for (int k = 0; k < Near.Count; k++) kept |= Near[k].Puddle.Id == Bubbling[i];
-                if (kept) continue;
-                OwnSounds.Stop(ref Bubbles[i]);
-                Bubbling[i] = 0;
-            }
-            foreach (var (away, p) in Near)
-            {
-                int i = Array.IndexOf(Bubbling, p.Id);
-                if (i < 0) i = Array.IndexOf(Bubbling, 0);
-                Bubbling[i] = p.Id;
-                bool was = OwnSounds.Playing(Bubbles[i]);
-                OwnSounds.Set(ref Bubbles[i], OwnSounds.Bubble, false, p.Place.Point,
-                              (float)(GooSoundRules.Bubble(away, p.Amount) * Tuning.GooSound), GooSoundRules.BubblePitch(p.Id),
-                              GooSoundRules.BubbleSpread);
-                if (!was && OwnSounds.Playing(Bubbles[i])) _bubbles++;
-            }
-        }
-
         // ------------------------------------------------------------------ one-shots
 
         private static bool Shot(GooShotSpec spec, Vector3 at, float? level = null, float? pitch = null, bool dull = false,
@@ -262,7 +353,7 @@ namespace Disasters.Goo
             Clear();
         }
 
-        /// <summary>The loops stop; what plays once ends by itself.</summary>
+        /// <summary>The loops and the pops stop; what else plays once ends by itself.</summary>
         internal static void Clear()
         {
             Waiting.Clear();
@@ -271,11 +362,9 @@ namespace Disasters.Goo
             try
             {
                 OwnSounds.Stop(ref _rumble);
-                for (int i = 0; i < Bubbles.Length; i++)
-                {
-                    OwnSounds.Stop(ref Bubbles[i]);
-                    Bubbling[i] = 0;
-                }
+                for (int i = 0; i < Pops.Length; i++) OwnSounds.Stop(ref Pops[i]);
+                Array.Clear(Masses, 0, Masses.Length);
+                _popFade = 0f;
             }
             catch (Exception e) { Plugin.Write.LogWarning("the goo's loops don't stop: " + e.Message); }
         }
@@ -285,7 +374,8 @@ namespace Disasters.Goo
         internal static void ResetCounts()
         {
             Array.Clear(Played, 0, Played.Length);
-            _most = _rumbles = _bubbles = Fallbacks = 0;
+            _most = _rumbles = _pops = Fallbacks = 0;
+            Popped.Clear();
         }
 
         /// <summary>How often each group played since the last reset.</summary>
@@ -294,7 +384,7 @@ namespace Disasters.Goo
             var groups = Enumerable.Range(0, Played.Length).Where(i => Played[i] > 0)
                 .GroupBy(i => Group(OwnSounds.Files[i])).Select(g => $"{g.Key} {g.Sum(i => Played[i])}");
             return $"{(OwnSounds.Ready ? OwnSounds.Files.Length : 0)} files, one-shots: {string.Join(", ", groups.DefaultIfEmpty("none"))}; " +
-                   $"{_most} at once at most; loop starts: rumble {_rumbles}, bubble {_bubbles}; game events {Fallbacks}{(_broken ? "; BROKEN" : "")}";
+                   $"{_most} at once at most; loop starts: rumble {_rumbles}; mass pops {_pops}; game events {Fallbacks}{(_broken ? "; BROKEN" : "")}";
         }
 
         private static string Group(string file)

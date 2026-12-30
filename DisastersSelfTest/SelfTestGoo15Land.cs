@@ -1,8 +1,9 @@
 // Part "goo15land": everything thrown lands as goo (scratch/disasters/nuclear/goocover/plan-land2.md 6), three Normal
-// leaks of one seed, about 10 minutes. Pictures goo15land-1-plant-{03,08,burst,20}, -2-close-{gob,hit,out,mesh},
+// leaks of one seed, about 10 minutes. Pictures goo15land-1-plant-{03,08,burst,20}, -2-close-{gob,hit,spread,out,mesh},
 // -3-city-{12,30,60,end}, -3-street-{1,2,3}, -3-car, -4-out300-{12,30,60,end}, -5-shore. Per leak one "DATA goo15land
 // <leak>" line with the landings and checks 1 to 9. Landings on walls are not in it.
 #if !NET6_0_OR_GREATER
+using System;
 using System.Collections;
 using System.Linq;
 using Disasters;
@@ -35,6 +36,7 @@ namespace DisastersSelfTest
                 var out_ = Goo23Flat(City - Goo9Plant).normalized;
                 var high = Vector3.up * 180f;
                 var away = Goo9Plant + out_ * 300f;
+                yield return Goo15Rings(out_);
                 yield return Goo15Leak("1-plant", GooGate, Goo9Plant + out_ * 104f + high, Goo9Plant, Goo9Plant, new[] { 3, 8, 20 }, true);
                 yield return Goo15Leak("3-city", City, City - out_ * 104f + high, City, City, new[] { 12, 30, 60 }, false);
                 yield return Goo15Leak("4-out300", OnGround(away + out_ * 104f), away + high, away + out_ * 104f, away + out_ * 40f, new[] { 12, 30, 60 }, false);
@@ -52,6 +54,44 @@ namespace DisastersSelfTest
                 RestoreSky();
                 Teleport(Character(), home);
             }
+        }
+
+        // fix-6 F7: 40 m from the chimneys, the things coming down near the player have their rings.
+        private IEnumerator Goo15Rings(Vector3 out_)
+        {
+            GooEvent.Stop(false);
+            Unpin();
+            yield return Teleport(GooFire);
+            Puddles.Clear();
+            var player = Net.LocalPlayers[0];
+            yield return Until(() => !GooEvent.Live && GooEvent.Refusal(player) == null, 40f);
+            if (!GooEvent.Summon(player, GooSize.Normal, 4321u)) { Check("goo15land rings leak", false, GooEvent.LastRefusal); yield break; }
+            var stand = OnGround(Goo9Plant + out_ * 40f);
+            GooPlace(stand + Vector3.up * 1.5f, GooHeading(-out_));
+            yield return Wait(4f);
+            GooView.LanderRings = GooView.MostRingsShown = 0;
+            var shown = new Outcome();
+            yield return Until(() => GooView.LanderRings > 0, 90f, shown);
+            float left = GooView.FirstLanderLeft, away = 0f;
+            if (shown.Ok)
+            {
+                var at = GooView.FirstLanderAt;
+                away = Goo16Flat(at, Character().GetPlayerPosition());
+                var back = Goo23Flat(Character().GetPlayerPosition() - at).normalized;
+                if (back == Vector3.zero) back = out_;
+                yield return Pin(at + back * 9f + Vector3.up * 6f, at);
+                yield return PinnedShot("ring-lander");
+                Unpin();
+                GooPlace(stand + Vector3.up * 1.5f, GooHeading(-out_));
+            }
+            float blow = Time.time;
+            yield return Until(() => Time.time - blow > 20f, 30f);
+            Check("goo15land F7 things coming down near a player have rings, 8 at most",
+                  shown.Ok && left <= 3.2f && away <= 27f && GooView.MostRingsShown <= 8,
+                  FormattableString.Invariant($"{GooView.LanderRings} ring frames, the first {away:F0} m from the player with {left:F1} s to go, {GooView.MostRingsShown} rings at once at most"));
+            Engine.StopAll();
+            var cleared = new Outcome();
+            yield return Until(() => !GooEvent.Live && GooPool.Tiles == 0 && GooPool.FarTiles == 0, 10f, cleared);
         }
 
         // One leak seen from one camera: the pictures at so many seconds after the blow, then the end and its checks.
@@ -161,14 +201,21 @@ namespace DisastersSelfTest
             int pops = GooErupt.Pops;
             Info($"DATA goo15land close-up of {at}, lands at blow + {arrive:F1} s, pinned at {GooCover.Since:F1}");
             yield return Until(() => GooCover.Since >= arrive - 0.4, 12f);
+            Info($"DATA goo15land close-up gob at landing + {GooCover.Since - arrive:F2} s");
             yield return Shot("goo15land-2-close-gob");
             yield return Until(() => GooCover.Since >= arrive + 0.05, 10f);
+            Info($"DATA goo15land close-up hit at landing + {GooCover.Since - arrive:F2} s");
             yield return Shot("goo15land-2-close-hit");
+            yield return Until(() => GooCover.Since >= arrive + 0.25, 10f);
+            Info($"DATA goo15land close-up spread at landing + {GooCover.Since - arrive:F2} s");
+            yield return Shot("goo15land-2-close-spread");
             yield return Until(() => GooCover.Since >= arrive + 0.2, 10f);
+            Info($"DATA goo15land close-up out at landing + {GooCover.Since - arrive:F2} s");
             yield return Shot("goo15land-2-close-out");
             yield return Until(() => GooCover.Since >= arrive + 1.2, 10f);
+            Info($"DATA goo15land close-up mesh at landing + {GooCover.Since - arrive:F2} s");
             yield return Shot("goo15land-2-close-mesh");
-            Info($"DATA goo15land close-up: {GooErupt.Pops - pops} balls made meanwhile, {GooErupt.PopsUnseen} gone unseen in all");
+            Info($"DATA goo15land close-up: {GooErupt.Pops - pops} balls made meanwhile (fewest a landing {GooErupt.PopFewest}, widest {GooErupt.BallMetres:F2} m, {GooErupt.BallWidest:F1} degrees), {GooErupt.PopsUnseen} gone unseen in all");
         }
 
         // The city at eye level as the first things come down.
@@ -246,7 +293,8 @@ namespace DisastersSelfTest
             Check($"goo15land {name} 5 under a tenth sprayed", sprayed < 0.10,
                   $"{100 * sprayed:F1} %: bare {GooErupt.NoneBare}, far {GooErupt.NoneFar}, water {GooErupt.NoneWater}, high {GooErupt.NoneHigh}, " +
                   $"unsurveyed {GooErupt.NoTile} of {thrown}");
-            Check($"goo15land {name} 6 a near landing is drawn within 1.5 s", GooPool.LandWaitWorst < 1.5f, $"worst {GooPool.LandWaitWorst:F2} s");
+            Check($"goo15land {name} 6 a near landing is drawn within 1.5 s", GooPool.LandWaitWorst < 1.5f,
+                  $"worst {GooPool.LandWaitWorst:F2} s; DATA near redraws: most due a frame {GooPool.NearDueMost}, {GooPool.NearLateFrames} frames out of time; widest ball {GooErupt.BallWidest:F1} degrees; {GooPool.LandWaitWhere}");
             Check($"goo15land {name} 7 every thing thrown for a site comes down", GooErupt.Landers > 0
                   && GooErupt.Landers == GooErupt.LandersDown + GooErupt.LandersFlying,
                   $"{GooErupt.Landers} made, {GooErupt.LandersDown} down, {GooErupt.LandersFlying} flying, {GooErupt.LandersMost} most at once");

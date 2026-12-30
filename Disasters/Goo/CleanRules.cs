@@ -62,6 +62,57 @@ namespace Disasters.Goo
             internal int Announced;
         }
 
+        /// <summary>The cover's units: the bar's and what of it still lies; what cars have given back; what the crews are
+        /// ahead of the drying.</summary>
+        internal double CoverLaid, CoverLeft, Soiled, Ahead;
+
+        internal double AllLeft => Left + CoverLeft;
+
+        internal void AddCover(double units) => CoverLaid = CoverLeft = units;
+
+        /// <summary>Cover a player (<see cref="CleanRules.NoPlayer"/>: nobody) took off. What it took.</summary>
+        internal double TookCover(uint player, double units, double now)
+        {
+            double took = Math.Min(units, CoverLeft);
+            CoverLeft -= took;
+            if (player == CleanRules.NoPlayer) Nobody += took;
+            else
+            {
+                var one = Of(player);
+                one.LastStep = now;
+                one.Share += took;
+            }
+            return took;
+        }
+
+        internal void DryCover(double units)
+        {
+            double went = Math.Min(units, CoverLeft);
+            CoverLeft = Math.Max(0, CoverLeft - went);
+            Dried += went;
+        }
+
+        /// <summary>So much dries: what the crews are ahead is paid off first, the rest comes off the cover and, with a
+        /// puddle <paramref name="drying"/>, the puddles, by what each has left. The weight the puddle is to lose.</summary>
+        internal double DryStep(double units, bool drying)
+        {
+            double pay = Math.Min(units, Ahead);
+            Ahead -= pay;
+            units -= pay;
+            double cover = !drying ? units : CoverLeft <= 0 ? 0 : units * CoverLeft / AllLeft;
+            DryCover(cover);
+            return drying ? units - cover : 0;
+        }
+
+        /// <summary>Cleaned cover a car has made dirty again: <see cref="GooPlan.SoilCap"/> units a leak at most.</summary>
+        internal void Soil(double units)
+        {
+            double give = Math.Min(units, Math.Min(GooPlan.SoilCap - Soiled, CoverLaid - CoverLeft));
+            if (give <= 0) return;
+            CoverLeft += give;
+            Soiled += give;
+        }
+
         private readonly Dictionary<uint, Cleaner> _cleaners = new Dictionary<uint, Cleaner>();
         internal double Nobody, CarCreditUsed;
 
@@ -91,13 +142,15 @@ namespace Disasters.Goo
             one.Share += share;
         }
 
-        private int Percentage(double share) => (int)Math.Round(100 * share / (Laid + GooPlan.CarCredit));
+        private int Percentage(double share) => (int)Math.Round(100 * share / (Laid + CoverLaid + GooPlan.CarCredit));
 
-        /// <summary>The percent to flash for a player now, 0 for none: when they pause, or a puddle is gone.</summary>
+        /// <summary>The percent to flash for a player now, 0 for none: when they pause, a puddle is gone or
+        /// <see cref="GooPlan.PopupStep"/> percent have gathered.</summary>
         internal int Popup(uint player, double now, bool puddleGone)
         {
             if (!_cleaners.TryGetValue(player, out var one)) return 0;
-            if (!puddleGone && now - one.LastStep < GooPlan.PopupGap || now - one.LastPopup < GooPlan.PopupGap) return 0;
+            bool big = Percentage(one.Share) - one.Announced >= GooPlan.PopupStep;
+            if (!puddleGone && !big && now - one.LastStep < GooPlan.PopupGap || now - one.LastPopup < GooPlan.PopupGap) return 0;
             int n = Percentage(one.Share) - one.Announced;
             if (n < 1) return 0;
             one.Announced += n;
@@ -121,7 +174,7 @@ namespace Disasters.Goo
             foreach (var one in _cleaners)
                 each.Add(FormattableString.Invariant($"player {one.Key} {Percentage(one.Value.Share)}% (weight {one.Value.Share:F2})"));
             return (each.Count == 0 ? "no player credited" : "credited " + string.Join(", ", each))
-                   + FormattableString.Invariant($"; nobody {Nobody:F2}, dried {Dried:F2}, sea {Sea:F2}");
+                   + FormattableString.Invariant($"; nobody {Nobody:F2}, dried {Dried:F2}, sea {Sea:F2}, cover {CoverLeft:F1}/{CoverLaid:F1}, soiled {Soiled:F1}");
         }
 
         internal void Add(double weight, bool fromCar)
@@ -138,12 +191,13 @@ namespace Disasters.Goo
             else Dried += weight;
         }
 
-        internal double Progress => Laid + Spread <= 0 ? 1 : 1 - Left / (Laid + Spread);
-        internal int Percent => Left <= 1e-6 ? 100 : Math.Min(99, (int)Math.Floor(100 * Progress));
+        internal double Progress => Laid + Spread + CoverLaid <= 0 ? 1 : 1 - AllLeft / (Laid + Spread + CoverLaid);
+        internal int Percent => AllLeft <= 1e-6 ? 100 : Math.Min(99, (int)Math.Floor(100 * Progress));
 
         internal void Clear()
         {
             Laid = Spread = Left = Dried = Sea = Nobody = CarCreditUsed = 0;
+            CoverLaid = CoverLeft = Soiled = Ahead = 0;
             _cleaners.Clear();
         }
     }

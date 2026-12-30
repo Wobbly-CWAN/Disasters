@@ -28,6 +28,7 @@ namespace Disasters.Goo
             _pick = 0f;
             _puffs = 0f;
             Gone.Clear();
+            Ledger.AddCover(GooCover.Rules != null && GooCover.On ? Math.Max(GooPlan.CoverLeast, GooPlan.WholeUnits - Ledger.Laid) : 0);
             GooMops.Lay();
             GooTrucks.CleanUp();
             GooBar.Show();
@@ -52,10 +53,15 @@ namespace Disasters.Goo
                 _pick = 0.5f;
                 _drying = Next();
             }
-            if (_drying == null) return;
+            Dry(seconds);
+        }
+
+        private static void Dry(float seconds)
+        {
             // Only car splats left: they dry as one of them would.
-            double laid = Math.Max(Ledger.Laid, GooPlan.CarWeight);
-            Puddles.Take(_drying, CleanRules.Dry(seconds * Rate, laid) / _drying.Weight, false);
+            double laid = Math.Max(Ledger.Laid + Ledger.CoverLaid, GooPlan.CarWeight);
+            double share = Ledger.DryStep(CleanRules.Dry(seconds * Rate, laid), _drying != null);
+            if (_drying != null) Puddles.Take(_drying, share / _drying.Weight, false);
         }
 
         /// <summary>Before the clean-up, a mop from an earlier leak wipes too; no bar and no popups yet.</summary>
@@ -113,14 +119,10 @@ namespace Disasters.Goo
                 if (best == null) best = Under(holder, head);
                 if (best == null)
                 {
-                    Quiet(mop, holder, head);
+                    WipeCover(mop, holder, head, seconds, moving, puff);
                     continue;
                 }
-                if (moving && Time.time >= mop.NextStroke)
-                {
-                    mop.NextStroke = Time.time + GooSoundRules.MopGap;
-                    GooSounds.Mop(head, ref mop.Stroke);
-                }
+                Stroke(mop, head, moving);
                 double take = CleanRules.Take(CleanKind.Mop, seconds, best.Weight);
                 if (take > 0)
                 {
@@ -131,6 +133,37 @@ namespace Disasters.Goo
                 // Six puffs every 1.5 s: four a second.
                 if (puff) GooView.Few(head);
             }
+        }
+
+        // On no puddle: the cover under the head, ten times a second. It counts in the clean-up.
+        private static void WipeCover(GooMops.Made mop, ModPlayer holder, Vector3 head, float seconds, bool moving, bool puff)
+        {
+            mop.CoverOwed += seconds;
+            if (mop.CoverOwed < 0.1f)
+            {
+                if (puff && Time.time - mop.LastTook < 0.2f) GooView.Few(head);
+                return;
+            }
+            double units = mop.CoverOwed / GooPlan.MopTakes;
+            mop.CoverOwed = 0f;
+            if (!GooPool.CoverWipe(GooWipe.HeadOn(head), GooWipe.MopRadius, Math.Max(1, (int)(255 * units))))
+            {
+                Quiet(mop, holder, head);
+                return;
+            }
+            if (GooEvent.Cleaning) Ledger.TookCover(holder.NetworkId, units, Time.time);
+            mop.Wiped += units;
+            mop.LastTook = Time.time;
+            GooWipe.Mopped++;
+            Stroke(mop, head, moving);
+            if (puff) GooView.Few(head);
+        }
+
+        private static void Stroke(GooMops.Made mop, Vector3 head, bool moving)
+        {
+            if (!moving || Time.time < mop.NextStroke) return;
+            mop.NextStroke = Time.time + GooSoundRules.MopGap;
+            GooSounds.Mop(head, ref mop.Stroke);
         }
 
         // The goo the holder stands at, with the head close by: a mop dragged far behind, past a wall, doesn't count.
@@ -278,9 +311,12 @@ namespace Disasters.Goo
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static uint Grabber(GameObject water)
+        private static uint Grabber(GameObject water) => GrabberOf(water ? water.GetComponentInParent<FireTruckHose>() : null);
+
+        /// <summary>The local player who last held this hose, else nobody.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static uint GrabberOf(FireTruckHose hose)
         {
-            var hose = water ? water.GetComponentInParent<FireTruckHose>() : null;
             var character = hose ? hose.GetLastGrabber() : null;
             if (!character) return CleanRules.NoPlayer;
             foreach (var player in Net.LocalPlayers)

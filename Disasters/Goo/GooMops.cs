@@ -28,6 +28,8 @@ namespace Disasters.Goo
             internal uint Held = CleanRules.NoPlayer;
             internal float HeldSince, LastTook, NextQuiet;
             internal double Wiped;
+            /// <summary>Time on the cover not yet wiped.</summary>
+            internal float CoverOwed;
         }
 
         /// <summary>A mop with no part named "Head" still wipes, from its own place.</summary>
@@ -94,8 +96,9 @@ namespace Disasters.Goo
         // Flat open ground 3 to 6 m away, towards their nearest puddle first, clear of all puddles.
         private static Vector3 Spot(ModPlayer player, Vector3 at)
         {
-            var near = Puddles.Nearest(at, float.MaxValue);
-            var first = near != null ? Vector3.ProjectOnPlane(near.Place.Point - at, Vector3.up) : Vector3.forward;
+            var first = GooPool.GooNear(at, float.MaxValue, out var goo) ? Vector3.ProjectOnPlane(goo - at, Vector3.up) : Vector3.forward;
+            // Out of the cover too; else the first place clear of the puddles.
+            Vector3? covered = null;
             first = first.sqrMagnitude < 0.01f ? Vector3.forward : first.normalized;
             for (int r = 3; r <= 6; r++)
                 for (int a = 0; a < 360; a += 45)
@@ -104,8 +107,10 @@ namespace Disasters.Goo
                     if (!Physics.Raycast(over, Vector3.down, out var hit, 6f, Ground.Solid, QueryTriggerInteraction.Ignore) || hit.normal.y <= 0.95f) continue;
                     if (Touch.Sphere(hit.point + Vector3.up * 0.6f, 0.4f, Found, Ground.Solid, QueryTriggerInteraction.Ignore) > 0) continue;
                     if (Puddles.List.Any(p => Puddles.Loaded(p) && Vector3.Distance(p.Place.Point, hit.point) <= p.Body + 1.5)) continue;
-                    return hit.point;
+                    if (GooPool.CoverUnder(hit.point, 0.6f) == 0) return hit.point;
+                    if (!covered.HasValue) covered = hit.point;
                 }
+            if (covered.HasValue) return covered.Value;
             var controller = ModInterop.As<PlayerController>(player.GameController);
             var character = controller != null ? controller.GetPlayerCharacter() : null;
             return at + (character ? character.GetPlayerRotation() * Vector3.forward : first) * 2f;
@@ -161,7 +166,7 @@ namespace Disasters.Goo
                 if (!at.HasValue) continue;
                 if (!Given.TryGetValue(player.NetworkId, out var last)) { Give(player, (int)GooPlan.MopsEach); continue; }
                 if (Time.time - last < GooPlan.MopAgain || have >= (int)GooPlan.MopCap) continue;
-                if (Puddles.Nearest(at.Value, (float)GooPlan.MopNeed) == null) continue;
+                if (!GooPool.GooNear(at.Value, (float)GooPlan.MopNeed, out _)) continue;
                 if (Mops.Any(m => Holder(m.Object) == null && Vector3.Distance(m.Object.transform.position, at.Value) <= GooPlan.MopFar)) continue;
                 Give(player, 1);
             }
@@ -228,7 +233,7 @@ namespace Disasters.Goo
                 var mop = Mops[i].Object;
                 var at = mop.transform.position;
                 bool near = Net.LocalPlayers.Any(p => p.Position.HasValue && Vector3.Distance(p.Position.Value, at) <= 40f);
-                if (!CleanRules.MayRemove(Holder(mop) != null, near, Spawned.Seen(mop))) continue;
+                if (!CleanRules.MayRemove(Holder(mop) != null, near, !GooSites.MayVanish(at))) continue;
                 Spawned.Remove(mop);
                 Mops.RemoveAt(i);
             }

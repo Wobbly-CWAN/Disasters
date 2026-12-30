@@ -76,6 +76,20 @@ namespace Disasters.Goo
         private static Vector3 ToLocal(Vector3 n, Vector3 world) =>
             new Vector3(-n.z * world.x + n.x * world.z, n.x * world.x + n.z * world.z, world.y);
 
+        /// <summary>Where the walls' pieces are: for the self-test.</summary>
+        internal static List<Vector3> WallSpots()
+        {
+            var found = new List<Vector3>();
+            for (int i = 0; i < MostPanels; i++)
+            {
+                var p = Walls[i];
+                if (p == null || !p.Used || !p.Surveyed) continue;
+                for (int k = 0; k < p.Count; k++)
+                    if (p.Left[p.Pieces[k].Slot] > 0) found.Add(ToWorld(WallN(p.Bin), new Vector3(p.Pieces[k].X, p.Pieces[k].Y, p.Pieces[k].Z)));
+            }
+            return found;
+        }
+
         // ------------------------------------------------------------------ finding
 
         private static void WallLayers()
@@ -692,9 +706,10 @@ namespace Disasters.Goo
         }
 
         // The panels after the tiles, with what is left of their number and time.
-        private static void DrawWalls(int done, long began)
+        private static int DrawWalls(int done, long began)
         {
-            if (!GooWalls.On) return;
+            if (!GooWalls.On) return 0;
+            int had = done;
             for (int n = 0; n < MostPanels && done < EmitsAFrame; n++)
             {
                 if ((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency >= GooCover.EmitBudgetMs) break;
@@ -704,6 +719,7 @@ namespace Disasters.Goo
                 EmitWall(p);
                 done++;
             }
+            return done - had;
         }
 
         private static void EmitWall(Panel p)

@@ -5,6 +5,20 @@ namespace Disasters.Goo
     /// <summary>How hard each chimney erupts and how much comes out. From the plan alone. No Unity types.</summary>
     internal static class EruptRules
     {
+        /// <summary>Where a landing so far off and so soon goes among the nearest ones taken, its distance written there;
+        /// -1: it gets no warning ring (too far, landed, too long to go, or the others are all nearer).</summary>
+        internal static int RingPlace(double[] taken, ref int count, double left, double soon, double away, double within, int most)
+        {
+            if (!(left >= 0 && left <= soon) || away > within || most <= 0) return -1;
+            int at = count < most ? count : most;
+            while (at > 0 && taken[at - 1] > away) at--;
+            if (at >= most) return -1;
+            if (count < most) count++;
+            for (int i = count - 1; i > at; i--) taken[i] = taken[i - 1];
+            taken[at] = away;
+            return at;
+        }
+
         // By ChimneyShape.Kind: tower, tall stack, thin stack. Rates are a second at power 1.
         internal static readonly double[] Gobs = { 110, 45, 22 }, Drops = { 90, 36, 16 }, Mists = { 70, 30, 14 },
             SmokeBase = { 4, 2, 1.2 }, SmokeExtra = { 6, 3, 2 }, Disc = { 13, 2.2, 1.1 }, GobSlow = { 38, 40, 30 },

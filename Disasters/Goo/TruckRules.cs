@@ -9,13 +9,13 @@ namespace Disasters.Goo
         internal static bool Crew = true;
 
         /// <summary>Not const: the self-test can set them.</summary>
-        internal static double TruckCap = 4, TruckLong = 9, TruckWide = 3.2, TruckFromPlayer = 12, TruckFromGoo = 1, TruckApart = 11,
+        internal static double TruckCap = 4, TruckLong = 9, TruckWide = 3.2, TruckFromPlayer = 20, TruckFromGoo = 1, TruckApart = 11,
             TruckMops = 3, SpotChecks = 40, SignWide = 1.6, SignHigh = 0.8, SignUp = 0.72, SignAlong = 0, CrewEach = 2, CrewCap = 8,
-            CrewReach = 40, CrewPace = 1.2, CrewSolid = 1;
+            CrewReach = 40, CrewPace = 1.2, CrewSolid = 1, CrewJog = 2.4;
 
         /// <summary>A player with goo this near wants an engine; it parks at most this far from them; one farther off than
         /// <see cref="NearFar"/> isn't theirs any more, and after this many seconds of that it leaves (plan-goo-6-bugs 2).</summary>
-        internal static double NearGoo = 45, NearMost = 36, NearFar = 50, NearWait = 5;
+        internal static double NearGoo = 45, NearMost = 45, NearFar = 50, NearWait = 5;
 
         /// <summary>A new engine is set upright if it stands more askew than this, so many times at most, once it has been
         /// still so long, or has been there <see cref="SettleLongest"/>.</summary>
@@ -31,6 +31,15 @@ namespace Disasters.Goo
         /// <summary>A site's spot is refused when the plane through the ground under the engine's corners leans more than this
         /// many degrees, a corner is this far off that plane, or so far over or under the spot.</summary>
         internal const double LeanMost = 6, LeanOff = 0.25, LeanStep = 0.3;
+
+        /// <summary>The ground round a spot has a drop: one of its heights (against the spot's; NaN: nothing there) is so far
+        /// under it.</summary>
+        internal static bool Edge(float[] ringHeights, double drop = 1)
+        {
+            for (int i = 0; i < ringHeights.Length; i++)
+                if (!(ringHeights[i] >= -drop)) return true;
+            return false;
+        }
 
         /// <summary>The plane through four corners' heights (front right, front left, back right, back left): its slope up
         /// the way forward and to the right, its lean in degrees, and how far each corner is off it.</summary>
