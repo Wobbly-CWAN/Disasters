@@ -138,8 +138,8 @@ namespace DisastersSelfTest
                 Info($"DATA goo16crews {GooCover.Report()}");
                 Info($"DATA goo16crews ticks: first {GooSites.FirstMs:F2} ms, {GooSites.Over03} of {GooSites.Ticks} over 0.3 ms, {GooSites.Over1} over 1 ms, " +
                      $"worst {GooSites.WorstMs:F2} ms");
-                Check("goo16crews C11 the sites' ticks", GooSites.Over1 <= 5 && !lines.Any(l => l.Contains("without crew sites")),
-                      $"{GooSites.Over1} of {GooSites.Ticks} ticks over 1 ms");
+                Check("goo16crews C11 the sites' ticks", GooSites.Over1 <= 5 && GooSites.FirstMs < 3 && !lines.Any(l => l.Contains("without crew sites")),
+                      $"{GooSites.Over1} of {GooSites.Ticks} ticks over 1 ms, the first {GooSites.FirstMs:F2} ms");
                 int inView = GooSites.MadeInView;
                 Engine.StopAll();
                 yield return Wait(1f);
@@ -195,7 +195,8 @@ namespace DisastersSelfTest
             foreach (var t in GooTrucks.Trucks)
             {
                 if (!t.Object) continue;
-                float tilt = Vector3.Angle(t.Object.transform.up, Vector3.up);
+                // Against the ground it was put on.
+                float tilt = GooTrucks.Tilt(t);
                 Info($"DATA goo16crews {what} truck at {t.Post}: {(t.Plant ? "plant" : t.Site != null ? "site" : "follower")}, tilt {tilt:F0}, " +
                      $"parked {t.Parked}, righted {t.Righted}");
                 if (!counted || !t.Parked || !t.Plant && t.Site == null) continue;
@@ -218,7 +219,7 @@ namespace DisastersSelfTest
             var at = truck.Object.transform.position;
             var eye = GooEye(at + Goo23Flat(truck.Object.transform.right).normalized * 9f + Vector3.up * 2.5f, null, at + Vector3.up);
             yield return GtShot("crew-engine-level", eye, at + Vector3.up);
-            Info($"DATA goo16crews crew-engine-level: engine at {at}, tilt {Vector3.Angle(truck.Object.transform.up, Vector3.up):F0}, stream {truck.Site.Laid}");
+            Info($"DATA goo16crews crew-engine-level: engine at {at}, tilt {GooTrucks.Tilt(truck):F0}, stream {truck.Site.Laid}");
             Unpin();
         }
 

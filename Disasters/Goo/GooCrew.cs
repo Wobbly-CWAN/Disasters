@@ -51,6 +51,11 @@ namespace Disasters.Goo
             internal Vector3 By;
             internal float NextBy, NextTry;
             internal bool HasBy;
+            /// <summary>Round what was in its way there: 0 no, 1 walking aside, 2 on to the place again; aside to where.</summary>
+            internal byte Detour;
+            internal Vector3 Aside;
+            /// <summary>What last stood in its way; null: no ground to step on.</summary>
+            internal Collider BlockedBy;
             internal Patch Patch;
             internal float NextWipe, NextSound;
             internal int Stroke;
@@ -442,41 +447,82 @@ namespace Disasters.Goo
             if (now >= w.NextBy)
             {
                 w.NextBy = now + 0.5f;
-                w.HasBy = By(w.Site.Nozzle, stream, out w.By);
+                w.HasBy = By(w.Site, stream, out w.By);
+                if (!w.HasBy) SayNozzle(w, "no place");
             }
             if (w.HasBy && w.State == State.Rest && now >= w.NextTry && Flat(w.By - body.position).sqrMagnitude > 0.09f) Set(w, State.Walk);
             if (w.State == State.Walk)
             {
-                var way = w.HasBy ? Advance(w, w.By, now, seconds) : Way.Arrived;
+                var way = w.HasBy ? Advance(w, w.Detour == 1 ? w.Aside : w.By, now, seconds) : Way.Arrived;
                 if (way == Way.Going) return;
-                // No way round: put there if nobody sees it, else again in a while.
+                if (w.HasBy && w.Detour == 1)
+                {
+                    // Aside, or as far as it got: the place again.
+                    w.Detour = 2;
+                    Set(w, State.Walk);
+                    return;
+                }
+                // No way there: put there if nobody sees it; else once round by a step to the side, then again in a while.
                 if (way == Way.Stuck)
                 {
+                    SayNozzle(w, $"stuck at {Flat(w.By - body.position).magnitude:F1} m by {(w.BlockedBy ? w.BlockedBy.name : "no ground")}");
                     if (GooSites.Unseen(w.By))
                     {
                         body.position = w.By;
                         w.GroundY = w.By.y;
                     }
+                    else if (w.Detour == 0)
+                    {
+                        w.Aside = Sidestep(w, body.position);
+                        w.Detour = 1;
+                        Set(w, State.Walk);
+                        return;
+                    }
                     else w.NextTry = now + 5f;
                 }
+                w.Detour = 0;
                 w.State = State.Rest;
             }
             body.rotation = Quaternion.LookRotation(stream);
         }
 
-        // Behind the nozzle, else to either side of it: ground to stand on, and nothing solid there.
-        private static bool By(Vector3 nozzle, Vector3 stream, out Vector3 post)
+        private static void SayNozzle(Worker w, string what)
+        {
+            if (w.Site.SaidNozzle) return;
+            w.Site.SaidNozzle = true;
+            Plugin.Write.LogInfo($"goo site at {w.Site.Point}: nozzle worker {what}");
+        }
+
+        // 2 m to the side of the straight line to its place, away from the engine.
+        private static Vector3 Sidestep(Worker w, Vector3 at)
+        {
+            var aside = Vector3.Cross(Vector3.up, Flat(w.By - at).normalized);
+            var truck = w.Site.Truck;
+            if (truck != null && truck.Object && Vector3.Dot(aside, at - truck.Object.transform.position) < 0f) aside = -aside;
+            return at + aside * 2f;
+        }
+
+        // Behind the nozzle, else to either side of it, near and then a little farther: ground to stand on, and nothing solid
+        // there but the site's own hose and engine.
+        private static bool By(GooSites.Camp site, Vector3 stream, out Vector3 post)
         {
             post = default;
             var side = Vector3.Cross(Vector3.up, stream);
-            for (int k = 0; k < 3; k++)
+            var hose = site.Hose ? site.Hose.transform : null;
+            var engine = site.Truck != null && site.Truck.Object ? site.Truck.Object.transform : null;
+            for (int k = 0; k < 6; k++)
             {
-                var over = nozzle - (k == 0 ? stream : k == 1 ? side : -side) * 0.7f;
+                var over = site.Nozzle - (k % 3 == 0 ? stream : k % 3 == 1 ? side : -side) * (k < 3 ? 0.7f : 1.3f);
                 if (!Physics.Raycast(over + Vector3.up * 1.5f, Vector3.down, out var hit, 3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                     || hit.normal.y < 0.8f) continue;
                 int n = Touch.Sphere(hit.point + Vector3.up, 0.35f, Found, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                 bool free = true;
-                for (int i = 0; i < n && free; i++) free = !Found[i] || OfAWorker(Found[i].transform);
+                for (int i = 0; i < n && free; i++)
+                {
+                    if (!Found[i]) continue;
+                    var part = Found[i].transform;
+                    free = OfAWorker(part) || hose && part.IsChildOf(hose) || engine && part.IsChildOf(engine);
+                }
                 if (!free) continue;
                 post = hit.point;
                 return true;
@@ -665,10 +711,18 @@ namespace Disasters.Goo
         private static bool Clear(Worker w, Vector3 at, Vector3 next)
         {
             if (!Physics.Raycast(next + Vector3.up * 1.5f, Vector3.down, out var hit, 2.5f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
-                || !TruckRules.StepOk(at.y, hit.point.y) || hit.normal.y < 0.8f) return false;
+                || !TruckRules.StepOk(at.y, hit.point.y) || hit.normal.y < 0.8f)
+            {
+                w.BlockedBy = null;
+                return false;
+            }
             int n = Touch.Sphere(new Vector3(next.x, hit.point.y + 1f, next.z), 0.35f, Found, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
-                if (Found[i] && !OfAWorker(Found[i].transform)) return false;
+                if (Found[i] && !OfAWorker(Found[i].transform))
+                {
+                    w.BlockedBy = Found[i];
+                    return false;
+                }
             w.GroundY = hit.point.y;
             return true;
         }
@@ -763,7 +817,7 @@ namespace Disasters.Goo
                 if (w.Site != site || !w.Object) continue;
                 if (Holds(w))
                 {
-                    parts.Add($"{w.State} nozzle {Flat(site.Nozzle - w.Object.transform.position).magnitude:F1}");
+                    parts.Add($"{w.State} nozzle {Flat(site.Nozzle - w.Object.transform.position).magnitude:F1}, HasBy {w.HasBy}");
                     continue;
                 }
                 string on = w.Patch != null ? site.Patches.IndexOf(w.Patch).ToString() : w.Target != null ? "puddle" : "-";

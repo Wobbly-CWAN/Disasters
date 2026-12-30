@@ -15,6 +15,20 @@ namespace DisastersTests
             Dry(check);
             Places(check);
             Sites(check);
+            Lean(check);
+        }
+
+        private static void Lean(Action<string, bool, string> check)
+        {
+            double level = TruckRules.Lean(0.1, 0.1, 0.1, 0.1, 9, 3.2, out _, out _, out var off0);
+            // Up 0.45 m from back to front: nearly 3 degrees.
+            double pitch = TruckRules.Lean(0.225, 0.225, -0.225, -0.225, 9, 3.2, out var forward, out var right, out var off1);
+            double roll = TruckRules.Lean(0.2, -0.2, 0.2, -0.2, 9, 3.2, out _, out var across, out _);
+            TruckRules.Lean(0.2, 0, 0, 0.2, 9, 3.2, out _, out _, out var twisted);
+            check("N-lean an engine's corners: flat, pitched, rolled and twisted ground",
+                  level == 0 && off0 == 0 && Math.Abs(pitch - 2.862) < 0.01 && Math.Abs(forward - 0.05) < 1e-9 && right == 0 && off1 < 1e-9
+                  && roll > TruckRules.LeanMost && Math.Abs(across - 0.125) < 1e-9 && Math.Abs(twisted - 0.1) < 1e-9,
+                  $"{level:F2}, {pitch:F2}, {roll:F2} degrees, twist {twisted:F2} m");
         }
 
         // The crew sites (plan-goo-16 6).

@@ -21,6 +21,8 @@ namespace Disasters.Goo
             internal bool Plant;
             internal Vector3 Post, Side;
             internal Quaternion Turn;
+            /// <summary>Upward of the ground it is to stand on.</summary>
+            internal Vector3 Up = Vector3.up;
             internal int Leak;
             /// <summary>The player a town truck came for, since when they have been far off among other goo, and how many
             /// workers the log last heard of.</summary>
@@ -426,10 +428,10 @@ namespace Disasters.Goo
         }
 
         /// <summary>A crew site's engine at a spot, its goo there. False: it can't be made.</summary>
-        internal static bool SpawnSite(Vector3 at, Quaternion turn, Vector3 goo, GooSites.Camp site) =>
+        internal static bool SpawnSite(Vector3 at, Quaternion turn, Vector3 up, Vector3 goo, GooSites.Camp site) =>
             Usable && Order(new Made
             {
-                Post = at, Turn = turn, Side = SideTo(turn, goo - at), Leak = _leak, Site = site, CrewWanted = site.Workers,
+                Post = at, Turn = turn, Up = up, Side = SideTo(turn, goo - at), Leak = _leak, Site = site, CrewWanted = site.Workers,
             });
 
         private static Vector3 SideTo(Quaternion turn, Vector3 toGoo)
@@ -467,6 +469,7 @@ namespace Disasters.Goo
                     return;
                 }
                 truck.Object = engine;
+                if (!_measured) Measure(engine);
                 truck.Vehicle = engine.GetComponent<PlayerVehicle>();
                 if (truck.Vehicle) Loose(truck);
                 Trucks.Add(truck);
@@ -504,7 +507,38 @@ namespace Disasters.Goo
             Plugin.Write.LogInfo($"goo truck at {truck.Post}: came, pinned {vehicle.IsLockedMovement()}, {Tilt(truck):F0} degrees");
         }
 
-        private static float Tilt(Made truck) => Vector3.Angle(truck.Object.transform.up, Vector3.up);
+        /// <summary>From an engine's middle to its end and to its side, from the first one's colliders.</summary>
+        internal static float HalfLong = (float)TruckRules.TruckLong / 2f, HalfWide = (float)TruckRules.TruckWide / 2f;
+        private static bool _measured;
+
+        // Once: the corners of its solid colliders' own boxes, in its frame. Held near what an engine is known to be.
+        private static void Measure(GameObject engine)
+        {
+            _measured = true;
+            float along = 0f, across = 0f;
+            foreach (var one in engine.GetComponentsInChildren<Collider>())
+            {
+                if (one.isTrigger) continue;
+                Bounds box;
+                var sized = one.GetComponent<BoxCollider>();
+                var shaped = one.GetComponent<MeshCollider>();
+                if (sized) box = new Bounds(sized.center, sized.size);
+                else if (shaped && shaped.sharedMesh) box = shaped.sharedMesh.bounds;
+                else continue;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = box.center + Vector3.Scale(box.extents, new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
+                    var at = engine.transform.InverseTransformPoint(one.transform.TransformPoint(corner));
+                    along = Mathf.Max(along, Mathf.Abs(at.z));
+                    across = Mathf.Max(across, Mathf.Abs(at.x));
+                }
+            }
+            if (along > 0f) HalfLong = Mathf.Clamp(along, 3f, 5f);
+            if (across > 0f) HalfWide = Mathf.Clamp(across, 1.1f, 2f);
+            Plugin.Write.LogInfo($"goo truck: its colliders reach {along:F1} m along and {across:F1} m across; corners taken {HalfLong:F1} by {HalfWide:F1}");
+        }
+
+        internal static float Tilt(Made truck) => Vector3.Angle(truck.Object.transform.up, truck.Up);
 
         // Each new engine until it stands: upright again out of sight if need be, then the game's to pin.
         private static void Settle()
@@ -533,13 +567,14 @@ namespace Disasters.Goo
                 if (what != 1) continue;
                 truck.Righted++;
                 var at = truck.Post + Vector3.up * 0.3f;
+                var upright = Quaternion.FromToRotation(Vector3.up, truck.Up) * truck.Turn;
                 if (body)
                 {
                     body.velocity = body.angularVelocity = Vector3.zero;
                     body.position = at;
-                    body.rotation = truck.Turn;
+                    body.rotation = upright;
                 }
-                frame.SetPositionAndRotation(at, truck.Turn);
+                frame.SetPositionAndRotation(at, upright);
                 truck.Born = now - 1f;
                 truck.StillSince = -1f;
             }

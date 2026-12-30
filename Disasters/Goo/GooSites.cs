@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using ModdingToolkit;
 using UnityEngine;
@@ -35,6 +36,8 @@ namespace Disasters.Goo
             internal bool Withdrawn;
             /// <summary>Since when none of its workers has been at its goo; negative: one is.</summary>
             internal float IdleSince = -1f;
+            /// <summary>The log said why its nozzle's worker isn't by it.</summary>
+            internal bool SaidNozzle;
         }
 
         // The players' places and the way each last moved (none: zero), looked at once a second.
@@ -84,6 +87,7 @@ namespace Disasters.Goo
         private static RoadSpot.Search _search;
         private static Vector3 _spot;
         private static Quaternion _turn;
+        private static Vector3 _up;
         private static float _stepSince, _nextStep, _nextMake, _nextGo, _nextSeek, _nextSound, _nextFlash, _window;
         private static int _tried, _made, _drawn, _wiper, _ground;
         private static bool _broken, _phase, _saidLights, _spawning;
@@ -94,6 +98,14 @@ namespace Disasters.Goo
         /// spawn, those over 0.3 and 1 ms.</summary>
         internal static double FirstMs;
         internal static int Over03, Over1;
+        /// <summary>Those over 0.3 ms by what the tick did: the placing step, else the scan, else neither.</summary>
+        private static readonly string[] Did = { "Patches", "Spot", "Spawn", "Coming", "Workers", "Scan", "none" };
+        private static readonly int[] Over03By = new int[7];
+        // The first ticks of a leak only get ready: the cells nearest the first camera, so many a tick, and a method of
+        // the tick compiled each.
+        private const int WarmSide = 7, WarmTicks = 10, CellsATick = 7;
+        private static readonly string[] Callees = { "Look", "Walk", "Going", "Again", "Place", "Scan", "Hose", "Wipe", "Sounds", "Lights" };
+        private static int _warm, _warmed, _warmX, _warmZ;
         internal static int Ticks => _ticks;
         /// <summary>Why cells were passed over, in the scan's order; the last: picks that were in view.</summary>
         internal static readonly int[] Refused = new int[8];
@@ -138,44 +150,54 @@ namespace Disasters.Goo
                     Slowest = "";
                     _nextGo = _nextSeek = _nextSound = _nextFlash = _window = _nextMake = _nextWalk = 0f;
                     _walkers = 0;
+                    _warm = _warmed = 0;
+                    Array.Clear(Over03By, 0, Over03By.Length);
                 }
                 float now = Time.time;
                 var step = _placing != null ? _step : (Step?)null;
                 Array.Clear(Laps, 0, Laps.Length);
                 _mark = began;
                 Look();
-                if (now >= _nextWalk)
+                if (_warm < WarmTicks || _warmed < WarmSide * WarmSide)
                 {
-                    _nextWalk = now + 1f;
-                    Walk();
-                }
-                Lap(0);
-                if (now >= _nextGo)
-                {
-                    _nextGo = now + 2f;
-                    Going(now);
-                    Again();
-                }
-                Lap(1);
-                if (_placing != null)
-                {
-                    Place(now);
-                    Lap(2);
-                }
-                else if (_scanning || now >= _nextSeek)
-                {
-                    Scan(now);
+                    Warm();
                     Lap(3);
                 }
-                for (int i = 0; i < Standing.Count; i++)
-                    if (Standing[i].Truck != null) Hose(Standing[i], now, Time.deltaTime);
-                Lap(4);
-                Wipe(now);
-                Lap(5);
-                if (now >= _nextSound) Sounds(now);
-                Lap(6);
-                if (now >= _nextFlash) Lights(now);
-                Lap(7);
+                else
+                {
+                    if (now >= _nextWalk)
+                    {
+                        _nextWalk = now + 1f;
+                        Walk();
+                    }
+                    Lap(0);
+                    if (now >= _nextGo)
+                    {
+                        _nextGo = now + 2f;
+                        Going(now);
+                        Again();
+                    }
+                    Lap(1);
+                    if (_placing != null)
+                    {
+                        Place(now);
+                        Lap(2);
+                    }
+                    else if (_scanning || now >= _nextSeek)
+                    {
+                        Scan(now);
+                        Lap(3);
+                    }
+                    for (int i = 0; i < Standing.Count; i++)
+                        if (Standing[i].Truck != null) Hose(Standing[i], now, Time.deltaTime);
+                    Lap(4);
+                    Wipe(now);
+                    Lap(5);
+                    if (now >= _nextSound) Sounds(now);
+                    Lap(6);
+                    if (now >= _nextFlash) Lights(now);
+                    Lap(7);
+                }
                 double ms = (_mark - began) * 1000.0 / Stopwatch.Frequency;
                 // The first pays the compiling of everything: kept apart.
                 if (++_ticks == 1)
@@ -183,7 +205,11 @@ namespace Disasters.Goo
                     FirstMs = ms;
                     return;
                 }
-                if (!_spawning && ms > 0.3) Over03++;
+                if (!_spawning && ms > 0.3)
+                {
+                    Over03++;
+                    Over03By[step.HasValue ? (int)step.Value : Laps[3] > 0 ? 5 : 6]++;
+                }
                 if (!_spawning && ms > 1) Over1++;
                 // Said only as a tick is the slowest yet.
                 if (ms > 2 && ms > _slowest)
@@ -202,6 +228,53 @@ namespace Disasters.Goo
                 _broken = true;
                 Plugin.Write.LogWarning("the goo leak goes on without crew sites: " + e);
             }
+        }
+
+        // Nothing is scanned or made until this is done. With no camera the cells wait.
+        private static void Warm()
+        {
+            if (_warm < Callees.Length) Prepare(Callees[_warm]);
+            _warm++;
+            if (Eyes.Count == 0) return;
+            if (_warmed == 0)
+            {
+                _warmX = (int)Math.Floor(Eyes[0].x / SiteRules.Cell) - WarmSide / 2;
+                _warmZ = (int)Math.Floor(Eyes[0].z / SiteRules.Cell) - WarmSide / 2;
+            }
+            for (int n = 0; n < CellsATick && _warmed < WarmSide * WarmSide; n++, _warmed++)
+            {
+                int cx = _warmX + _warmed % WarmSide, cz = _warmZ + _warmed / WarmSide;
+                long key = SiteRules.Key(cx, cz);
+                if (!Known.TryGetValue(key, out var known)) Known[key] = known = Fresh(cx, cz);
+                if (known.Has) Grounded(key, ref known);
+            }
+        }
+
+        private static void Prepare(string name)
+        {
+            try
+            {
+                var methods = typeof(GooSites).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                foreach (var method in methods)
+                    if (method.Name == name) RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            }
+            catch (Exception e) { Plugin.Write.LogWarning($"goo sites: {name} isn't prepared: {e.Message}"); }
+        }
+
+        private static (bool, SiteRules.Site, byte, Vector3) Fresh(int cx, int cz)
+        {
+            bool has = SiteRules.At(_rules, GooCover.Seed, cx, cz, out var made);
+            return (has, made, 0, default);
+        }
+
+        // Whether the site has ground to stand on, asked once it can be.
+        private static void Grounded(long key, ref (bool Has, SiteRules.Site Site, byte Ground, Vector3 At) known)
+        {
+            var site = known.Site;
+            if (known.Ground != 0 || !Puddles.Ground(new Vector3((float)site.X, 0f, (float)site.Z))) return;
+            known.Ground = GroundAt(site.X, site.Z, out var found) && Puddles.Ground(found) ? (byte)1 : (byte)2;
+            known.At = found;
+            Known[key] = known;
         }
 
         // The cameras' places, this frame.
@@ -409,11 +482,7 @@ namespace Disasters.Goo
         {
             long key = SiteRules.Key(cx, cz);
             if (Cells.TryGetValue(key, out var cell) && (cell.Finished || now < cell.RetryAt) || Of(key) != null) return;
-            if (!Known.TryGetValue(key, out var known))
-            {
-                bool has = SiteRules.At(_rules, GooCover.Seed, cx, cz, out var made);
-                Known[key] = known = (has, made, 0, default);
-            }
+            if (!Known.TryGetValue(key, out var known)) Known[key] = known = Fresh(cx, cz);
             if (!known.Has)
             {
                 Refused[0]++;
@@ -428,12 +497,7 @@ namespace Disasters.Goo
                 Refused[1]++;
                 return;
             }
-            if (known.Ground == 0 && Puddles.Ground(new Vector3((float)site.X, 0f, (float)site.Z)))
-            {
-                known.Ground = GroundAt(site.X, site.Z, out var found) && Puddles.Ground(found) ? (byte)1 : (byte)2;
-                known.At = found;
-                Known[key] = known;
-            }
+            Grounded(key, ref known);
             if (known.Ground != 1)
             {
                 Refused[2]++;
@@ -568,6 +632,7 @@ namespace Disasters.Goo
                 {
                     _spot = at;
                     _turn = turn;
+                    _up = _search.Up;
                     Next(Step.Spawn, now);
                 }
                 else if (_search.Road) _search = Road(camp, false);
@@ -585,7 +650,7 @@ namespace Disasters.Goo
                 _spawning = true;
                 Standing.Add(camp);
                 Next(Step.Coming, now);
-                if (!GooTrucks.SpawnSite(_spot, _turn, camp.Patches[0].At, camp))
+                if (!GooTrucks.SpawnSite(_spot, _turn, _up, camp.Patches[0].At, camp))
                 {
                     Standing.Remove(camp);
                     Demote(now, "no engine can be made");
@@ -711,6 +776,7 @@ namespace Disasters.Goo
         private static RoadSpot.Search Road(Camp camp, bool road) => new RoadSpot.Search
         {
             Near = camp.Patches[0].At, Least = 5f, Most = 30f, Road = road, Level = true, Slopes = 6, Headings = new[] { 0f, 45f, 90f, 135f }, Allowed = Allowed,
+            Lie = true, HalfLong = GooTrucks.HalfLong, HalfWide = GooTrucks.HalfWide,
         };
 
         private static void Take(Camp camp)
@@ -1309,7 +1375,14 @@ namespace Disasters.Goo
                    FormattableString.Invariant($"{engine + both} engines, {streams} streaming, {workers} workers; {Made} made, {MadeInView} in view; ") +
                    FormattableString.Invariant($"{Wipes} wipes, {Redraws} redraws asked; worst tick {WorstMs:F2} ms, with a spawn {WorstSpawnMs:F2} ms") +
                    FormattableString.Invariant($"; first tick {FirstMs:F2} ms, {Over03} of {_ticks} ticks over 0.3 ms, {Over1} over 1 ms; {CameInView} engines taken back; refused: ") +
-                   string.Join(", ", RefusedSaid());
+                   string.Join(", ", RefusedSaid()) + "; over 0.3 ms by step: " + string.Join(", ", OverSaid());
+        }
+
+        private static string[] OverSaid()
+        {
+            var said = new string[Over03By.Length];
+            for (int i = 0; i < said.Length; i++) said[i] = $"{Did[i]} {Over03By[i]}";
+            return said;
         }
 
         private static string[] RefusedSaid()

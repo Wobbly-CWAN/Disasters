@@ -28,6 +28,21 @@ namespace Disasters.Goo
             return tilt > Askew && righted < Rightings && mayRight ? 1 : 2;
         }
 
+        /// <summary>A site's spot is refused when the plane through the ground under the engine's corners leans more than this
+        /// many degrees, a corner is this far off that plane, or so far over or under the spot.</summary>
+        internal const double LeanMost = 6, LeanOff = 0.25, LeanStep = 0.3;
+
+        /// <summary>The plane through four corners' heights (front right, front left, back right, back left): its slope up
+        /// the way forward and to the right, its lean in degrees, and how far each corner is off it.</summary>
+        internal static double Lean(double h0, double h1, double h2, double h3, double length, double width, out double forward,
+                                    out double right, out double off)
+        {
+            forward = (h0 + h1 - h2 - h3) / 2 / length;
+            right = (h0 - h1 + h2 - h3) / 2 / width;
+            off = Math.Abs(h0 - h1 - h2 + h3) / 4;
+            return Math.Atan(Math.Sqrt(forward * forward + right * right)) * 180 / Math.PI;
+        }
+
         /// <summary>The k-th angle of a search from its first way: 0, 30, -30, 60, -60, ... 180 degrees.</summary>
         internal static float Offset(int k) => ((k + 1) / 2) * 30f * (k % 2 == 1 ? 1 : -1);
 

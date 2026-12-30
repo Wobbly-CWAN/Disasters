@@ -15,6 +15,12 @@ namespace Disasters.Goo
             internal bool Level;
             /// <summary>With <see cref="Level"/>: give up after this many spots that only the slope refused; 0: never.</summary>
             internal int Slopes;
+            /// <summary>Also the four corners of an engine must lie on one gentle plane, whose upward is left in
+            /// <see cref="Up"/>.</summary>
+            internal bool Lie;
+            internal Vector3 Up = Vector3.up;
+            /// <summary>With <see cref="Lie"/>: from an engine's middle to its end and to its side.</summary>
+            internal float HalfLong, HalfWide;
             /// <summary>Room to each side for those who get out.</summary>
             internal float CrewRoom;
             /// <summary>The way, in degrees, tried first: the others fan out from it, left and right.</summary>
@@ -22,7 +28,7 @@ namespace Disasters.Goo
             internal Func<Vector3, bool> Allowed;
             internal float[] Headings;
             /// <summary>How many candidates each test refused, in the order of <see cref="Tests"/>.</summary>
-            internal readonly int[] Refused = new int[8];
+            internal readonly int[] Refused = new int[9];
             private int _ring, _angle, _heading;
 
             /// <summary>The next candidate, or false when all have been tried.</summary>
@@ -50,7 +56,7 @@ namespace Disasters.Goo
             }
         }
 
-        private static readonly string[] Tests = { "ground", "road", "place", "corners", "overhead", "room", "water", "slope" };
+        private static readonly string[] Tests = { "ground", "road", "place", "corners", "overhead", "room", "water", "slope", "lean" };
 
         /// <summary>For the log: how many candidates each test refused.</summary>
         internal static string Why(Search s)
@@ -93,6 +99,11 @@ namespace Disasters.Goo
                     if (slide != 0 && Fits(from + right * slide, heading, true, s.CrewRoom, s.Allowed, out var kerb) < 0
                         && (!s.Level || Flat(kerb, heading))) ground = kerb;
                 }
+                if (s.Lie && !Lies(s, ground, turn))
+                {
+                    s.Refused[8]++;
+                    continue;
+                }
                 at = ground;
                 return true;
             }
@@ -114,6 +125,26 @@ namespace Disasters.Goo
                 var wheel = ground + (i < 2 ? forward : -forward) + (i % 2 == 0 ? right : -right);
                 if (!Down(wheel, out var there) || there.normal.y <= LevelNormal || Mathf.Abs(there.point.y - ground.y) > 0.25f) return false;
             }
+            return true;
+        }
+
+        private static readonly float[] Heights = new float[4];
+
+        private static bool Lies(Search s, Vector3 ground, Quaternion turn)
+        {
+            Vector3 forward = turn * Vector3.forward, right = turn * Vector3.right;
+            for (int i = 0; i < 4; i++)
+            {
+                var corner = ground + forward * (i < 2 ? s.HalfLong : -s.HalfLong) + right * (i % 2 == 0 ? s.HalfWide : -s.HalfWide);
+                if (!Physics.Raycast(corner + Vector3.up * 2f, Vector3.down, out var hit, 4f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                    return false;
+                Heights[i] = hit.point.y - ground.y;
+                if (Mathf.Abs(Heights[i]) > TruckRules.LeanStep) return false;
+            }
+            double lean = TruckRules.Lean(Heights[0], Heights[1], Heights[2], Heights[3], 2 * s.HalfLong, 2 * s.HalfWide, out var along,
+                                          out var across, out var off);
+            if (lean > TruckRules.LeanMost || off > TruckRules.LeanOff) return false;
+            s.Up = (Vector3.up - forward * (float)along - right * (float)across).normalized;
             return true;
         }
 
