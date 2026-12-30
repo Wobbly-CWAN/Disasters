@@ -76,8 +76,18 @@ namespace Disasters.Goo
         // Why things sprayed, and the far ones whose green comes late.
         internal static int NoneBare, NoneFar, NoneWater, NoneHigh, NoTile, FarSoon;
         // Things thrown for a site, those that arrived, and near sites that got none.
-        internal static int Landers, LandersDown, Unseen;
-        internal static int LandersFlying => Live[Sent];
+        internal static int Landers, LandersDown, Unseen, LandersNear;
+        /// <summary>Still in the air: walks the bits, not for every frame.</summary>
+        internal static int LandersFlying
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _count; i++)
+                    if (Bits[i].Kind == Sent && Bits[i].Sat <= 0f) n++;
+                return n;
+            }
+        }
         internal static int LandersMost { get; private set; }
         // Balls made, the most at once, and those that left with their site not yet drawn.
         internal static int Pops, PopsUnseen;
@@ -153,7 +163,7 @@ namespace Disasters.Goo
             Most = MostDrawn = Jolted = JetFills = _timed = _made = 0;
             Reached = OnSite = InGoo = OnFar = OnSlick = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
             NoneBare = NoneFar = NoneWater = NoneHigh = NoTile = FarSoon = 0;
-            Landers = LandersDown = Unseen = LandersMost = 0;
+            Landers = LandersDown = Unseen = LandersMost = LandersNear = 0;
             Pops = PopsUnseen = PopsMost = OnCar = _puffFrame = _puffs = _carFrame = _cars = 0;
             _lookFirst = _lookCount = _gooSeen = 0;
             _now = 0;
@@ -762,6 +772,8 @@ namespace Disasters.Goo
             Live[bit.Kind]--;
             Live[Mist]++;
             bit.Kind = Mist;
+            // Not a puff at the ground (a jet's gob has a shade of its own).
+            bit.Shade = 0f;
             bit.Size *= 1.5f;
             bit.Speed *= 0.5f;
             bit.Age = 0f;

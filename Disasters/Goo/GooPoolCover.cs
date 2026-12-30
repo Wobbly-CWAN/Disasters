@@ -549,7 +549,7 @@ namespace Disasters.Goo
             }
             double budget = longest > GooCover.NearAfter ? GooCover.NearBudgetMs : GooCover.EmitBudgetMs;
             // Every third frame the round has one first, so that the far ones go on.
-            if (++_draws % 3 == 0) Round(ref done, 1, began, budget);
+            if (++_draws % 3 == 0) DrawRound(ref done, 1, began, budget);
             int picked = LandRules.Oldest(FirstSince, FirstUrgent, waiting, FirstPick);
             for (int k = 0; k < picked && done < EmitsAFrame && (done == 0 || Spent(began) < budget); k++)
             {
@@ -558,14 +558,14 @@ namespace Disasters.Goo
                 Emit(t);
                 done++;
             }
-            Round(ref done, EmitsAFrame, began, budget);
+            DrawRound(ref done, EmitsAFrame, began, budget);
             DrawWalls(done, began);
         }
 
         private static double Spent(long began) => (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
 
         // The next dirty tiles in the slots' order, until so many are done this frame; one a frame whatever the time.
-        private static void Round(ref int done, int most, long began, double budget)
+        private static void DrawRound(ref int done, int most, long began, double budget)
         {
             for (int n = 0; n < MostSlots && done < most && (done == 0 || Spent(began) < budget); n++)
             {

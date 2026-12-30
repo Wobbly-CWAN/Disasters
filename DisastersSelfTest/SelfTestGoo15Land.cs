@@ -1,6 +1,7 @@
-// Part "goo15land": everything thrown lands as goo (scratch/disasters/nuclear/plan-goo-15-landings.md 5.2), three Normal
-// leaks of one seed, about 10 minutes. Pictures goo15land-1-plant-{03,08,20}, -2-close-{before,sit,after}, -3-city-{12,30,60,end},
-// -4-out300-{12,30,60,end}, -5-shore. Per leak one "DATA goo15land <leak>" line with the landings and the four checks.
+// Part "goo15land": everything thrown lands as goo (scratch/disasters/nuclear/goocover/plan-land2.md 6), three Normal
+// leaks of one seed, about 10 minutes. Pictures goo15land-1-plant-{03,08,burst,20}, -2-close-{gob,hit,out,mesh},
+// -3-city-{12,30,60,end}, -3-street-{1,2,3}, -3-car, -4-out300-{12,30,60,end}, -5-shore. Per leak one "DATA goo15land
+// <leak>" line with the landings and checks 1 to 9. Landings on walls are not in it.
 #if !NET6_0_OR_GREATER
 using System.Collections;
 using System.Linq;
@@ -63,15 +64,28 @@ namespace DisastersSelfTest
             var player = Net.LocalPlayers[0];
             yield return Until(() => !GooEvent.Live && GooEvent.Refusal(player) == null, 40f);
             Disasters.Cost.Reset();
+            bool city = name == "3-city";
+            var plan = new GooPlan(4321u, GooSize.Normal);
             if (!GooEvent.Summon(player, GooSize.Normal, 4321u)) { Check($"goo15land {name} leak", false, GooEvent.LastRefusal); yield break; }
             GooPlace(stand + Vector3.up * 1.5f, GooHeading(Goo23Flat(look - eye).normalized));
             yield return Wait(4f);
             yield return Pin(eye, look);
+            if (city)
+            {
+                yield return Goo15Street(stand, look);
+                yield return Pin(eye, look);
+            }
             for (int i = 0; i < moments.Length; i++)
             {
                 if (plant && i == 2)
                 {
-                    yield return Goo15Close(Goo9Plant);
+                    yield return Goo15Burst(plan);
+                    yield return Goo15Close(stand);
+                    yield return Pin(eye, look);
+                }
+                if (city && i == 1)
+                {
+                    yield return Goo15Car(stand);
                     yield return Pin(eye, look);
                 }
                 int at = moments[i];
@@ -107,27 +121,109 @@ namespace DisastersSelfTest
             yield return Until(() => !GooEvent.Live && GooPool.Tiles == 0 && GooPool.FarTiles == 0, 10f, cleared);
         }
 
-        // A rope's gob coming down near the camera, on a site it has claimed: before, sitting, and the cluster it left.
-        private IEnumerator Goo15Close(Vector3 yard)
+        // Half a second after the kick of the first later burst of four blobs or more, from where the camera is.
+        private IEnumerator Goo15Burst(GooPlan plan)
         {
+            var bursts = plan.Bursts;
+            int first = 1;
+            while (first < bursts.Count && bursts[first].Blobs < 4) first++;
+            if (first >= bursts.Count)
+            {
+                Info("DATA goo15land picture 1-plant-burst skipped: no later burst of four");
+                yield break;
+            }
+            double at = bursts[first].Time - bursts[0].Time + 0.5;
+            if (GooCover.Since > at + 0.5) Info($"DATA goo15land picture 1-plant-burst is late: the burst was at {at - 0.5:F1}");
+            var there = new Outcome();
+            yield return Until(() => GooCover.Since >= at, 60f, there);
+            Info($"DATA goo15land burst {first} of {bursts[first].Blobs} blobs, picture at blow + {GooCover.Since:F1} s: {GooErupt.Landings()}");
+            yield return Shot("goo15land-1-plant-burst");
+        }
+
+        // One thing from the plant coming down on bare ground near the camera's stand, from 8 m: the gob, the hit, the balls
+        // going out, the cluster.
+        private IEnumerator Goo15Close(Vector3 stand)
+        {
+            yield return Pin(stand + Vector3.up * 2f, Goo9Plant);
+            yield return Wait(2f);
             Vector3 at = default;
             double arrive = 0;
             var met = new Outcome();
-            yield return Until(() => GooPool.CoverComing(yard, 70f, 2.5, 6, out at, out arrive), 20f, met);
+            yield return Until(() => GooPool.CoverComingBare(stand, 20f, 60f, 3, 8, true, out at, out arrive), 20f, met);
             if (!met.Ok)
             {
-                Info("DATA goo15land picture 2-close skipped: no promised site was met near the plant");
+                Info("DATA goo15land picture 2-close skipped: no thing coming down on bare ground was met near the stand");
                 yield break;
             }
-            var eye = GooEye(at + new Vector3(9f, 8f, -9f), null, at + Vector3.up * 0.4f);
-            yield return Pin(eye, at + Vector3.up * 1.5f);
+            var back = Goo23Flat(stand - at).normalized;
+            var eye = GooEye(at + back * 7f + Vector3.up * 4f, null, at + Vector3.up * 0.4f);
+            yield return Pin(eye, at + Vector3.up * 1f);
+            int pops = GooErupt.Pops;
             Info($"DATA goo15land close-up of {at}, lands at blow + {arrive:F1} s, pinned at {GooCover.Since:F1}");
-            yield return Until(() => GooCover.Since >= arrive - 0.5, 10f);
-            yield return Shot("goo15land-2-close-before");
-            yield return Until(() => GooCover.Since >= arrive + 0.1, 10f);
-            yield return Shot("goo15land-2-close-sit");
-            yield return Until(() => GooCover.Since >= arrive + 1, 10f);
-            yield return Shot("goo15land-2-close-after");
+            yield return Until(() => GooCover.Since >= arrive - 0.4, 12f);
+            yield return Shot("goo15land-2-close-gob");
+            yield return Until(() => GooCover.Since >= arrive + 0.05, 10f);
+            yield return Shot("goo15land-2-close-hit");
+            yield return Until(() => GooCover.Since >= arrive + 0.2, 10f);
+            yield return Shot("goo15land-2-close-out");
+            yield return Until(() => GooCover.Since >= arrive + 1.2, 10f);
+            yield return Shot("goo15land-2-close-mesh");
+            Info($"DATA goo15land close-up: {GooErupt.Pops - pops} balls made meanwhile, {GooErupt.PopsUnseen} gone unseen in all");
+        }
+
+        // The city at eye level as the first things come down.
+        private IEnumerator Goo15Street(Vector3 stand, Vector3 look)
+        {
+            var eye = OnGround(stand) + Vector3.up * 1.7f;
+            var toward = eye + Goo23Flat(Goo9Plant - eye).normalized * 20f + Vector3.up * 3f;
+            yield return Pin(eye, toward);
+            Vector3 at = default;
+            double arrive = 0;
+            var met = new Outcome();
+            yield return Until(() => GooPool.CoverComingBare(eye, 0f, 40f, 0.2, 3, false, out at, out arrive), 90f, met);
+            if (!met.Ok)
+            {
+                Info("DATA goo15land pictures 3-street skipped: nothing was met coming down within 40 m");
+                yield break;
+            }
+            yield return Pin(eye, at + Vector3.up * 2f);
+            Info($"DATA goo15land street at {eye}: first thing at {at}, lands at blow + {arrive:F1} s");
+            for (int i = 1; i <= 3; i++)
+            {
+                double when = arrive + 0.5 * (i - 1);
+                yield return Until(() => GooCover.Since >= when, 10f);
+                yield return Shot($"goo15land-3-street-{i}");
+            }
+        }
+
+        // Something parked where a thing is due, seen from beside it.
+        private IEnumerator Goo15Car(Vector3 stand)
+        {
+            var eye = OnGround(stand) + Vector3.up * 1.7f;
+            yield return Pin(eye, eye + Goo23Flat(Goo9Plant - eye).normalized * 20f);
+            yield return Wait(1f);
+            Vector3 at = default;
+            double arrive = 0;
+            var due = new Outcome();
+            yield return Until(() => GooPool.CoverComingBare(eye, 8f, 40f, 4, 10, false, out at, out arrive), 15f, due);
+            if (!due.Ok)
+            {
+                Info("DATA goo15land picture 3-car skipped: no site due in 4 to 10 s was met within 40 m");
+                yield break;
+            }
+            GameObject engine = null;
+            if (!Spawned.Make("c5c0efc7cfbdb8445bec8e1c3195b4a7", at + Vector3.up * 0.6f, Quaternion.LookRotation(Goo23Flat(at - eye).normalized),
+                              made => engine = made))
+            {
+                Info("DATA goo15land picture 3-car skipped: no engine can be made");
+                yield break;
+            }
+            int before = GooErupt.OnCar;
+            yield return Pin(GooEye(at + Goo23Flat(eye - at).normalized * 10f + Vector3.up * 5f, null, at + Vector3.up * 3f), at + Vector3.up * 2f);
+            yield return Until(() => GooCover.Since >= arrive + 1, 20f);
+            yield return Shot("goo15land-3-car");
+            Info($"DATA goo15land car at {at}: engine there {engine != null}, {GooErupt.OnCar - before} splats on cars since it was made");
+            if (engine) Spawned.Remove(engine);
         }
 
         private void Goo15Judge(string name, Vector3 middle, bool ended)
@@ -137,7 +233,7 @@ namespace DisastersSelfTest
             Info($"DATA goo15land {name} {GooErupt.Landings()}");
             Info($"DATA goo15land {name} {GooCover.Report()}");
             Info($"DATA goo15land {name} drawn green {green} of {known} points; {tiles} tiles, {unlanded} not wholly landed; governor {GooErupt.Governor:F2}");
-            int splats = GooErupt.OnSite + GooErupt.InGoo + GooErupt.OnFar + GooErupt.OnSlick;
+            int splats = GooErupt.OnSite + GooErupt.InGoo + GooErupt.OnFar + GooErupt.FarSoon + GooErupt.OnSlick;
             Check($"goo15land {name} 1 everything that reached a surface made a splat", ended && GooErupt.Reached > 0 && GooErupt.Reached == splats
                   && GooErupt.Aged == 0 && GooErupt.Fell == 0, $"reached {GooErupt.Reached}, splats {splats}, aged {GooErupt.Aged}, fell {GooErupt.Fell}");
             Check($"goo15land {name} 2 the goo is there two frames after", GooErupt.Looked > 0 && GooErupt.Unsplatted == 0,
@@ -145,6 +241,21 @@ namespace DisastersSelfTest
             Check($"goo15land {name} 3 every blob left goo", GooEvent.Landed > 0 && GooEvent.Landed == GooEvent.Marked,
                   $"{GooEvent.Marked} of {GooEvent.Landed}");
             Check($"goo15land {name} 4 at the end every site with pieces has landed", tiles > 0 && unlanded == 0, $"{unlanded} of {tiles} tiles");
+            int thrown = GooErupt.Reached + GooErupt.Sprayed;
+            double sprayed = thrown > 0 ? (double)GooErupt.Sprayed / thrown : 1;
+            Check($"goo15land {name} 5 under a tenth sprayed", sprayed < 0.10,
+                  $"{100 * sprayed:F1} %: bare {GooErupt.NoneBare}, far {GooErupt.NoneFar}, water {GooErupt.NoneWater}, high {GooErupt.NoneHigh}, " +
+                  $"unsurveyed {GooErupt.NoTile} of {thrown}");
+            Check($"goo15land {name} 6 a near landing is drawn within 1.5 s", GooPool.LandWaitWorst < 1.5f, $"worst {GooPool.LandWaitWorst:F2} s");
+            Check($"goo15land {name} 7 every thing thrown for a site comes down", GooErupt.Landers > 0
+                  && GooErupt.Landers == GooErupt.LandersDown + GooErupt.LandersFlying,
+                  $"{GooErupt.Landers} made, {GooErupt.LandersDown} down, {GooErupt.LandersFlying} flying, {GooErupt.LandersMost} most at once");
+            int near = GooErupt.LandersNear + GooErupt.Unseen;
+            Info($"DATA goo15land {name} near sites with no thing: {GooErupt.Unseen} of {near} ({(near > 0 ? 100.0 * GooErupt.Unseen / near : 0):F0} %, a finding over 30)");
+            Check($"goo15land {name} 8 no balls left before their site was drawn", GooErupt.PopsUnseen == 0,
+                  $"{GooErupt.PopsUnseen} of {GooErupt.Pops} balls, {GooErupt.PopsMost} most at once");
+            Info($"DATA goo15land {name} 9 unsurveyed near a camera: {GooErupt.NoTile} of {thrown} " +
+                 $"({(thrown > 0 ? 100.0 * GooErupt.NoTile / thrown : 0):F1} %, a finding over 5); on cars {GooErupt.OnCar}");
         }
     }
 }

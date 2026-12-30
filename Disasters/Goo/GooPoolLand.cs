@@ -18,7 +18,7 @@ namespace Disasters.Goo
             // Its thing in the air: when it leaves, by which burst, whether that has been seen to, and the next to leave.
             internal readonly float[] ThrownAt = new float[BlobRules.Sites];
             internal readonly byte[] Burst = new byte[BlobRules.Sites];
-            internal ushort Thrown;
+            internal ushort Thrown, Sent;
             internal float NextThrow;
         }
 
@@ -50,7 +50,7 @@ namespace Disasters.Goo
             GooCover.Lands.Moments(t.Pieces, t.PieceCount, GooCover.Rules, t.Tx, t.Tz, t.LandAt, t.ThrownAt, t.Burst);
             Early.TryGetValue(PoolRules.Key(t.Tx, t.Tz), out var early);
             t.Landed = (ushort)(early & LandRules.Held(t.Pieces, t.PieceCount));
-            t.Promised = t.Seen = t.Thrown = 0;
+            t.Promised = t.Seen = t.Thrown = t.Sent = 0;
             t.NextThrow = 0;
             t.DirtySince = t.LandedAt = 0;
             t.Urgent = false;
@@ -74,7 +74,8 @@ namespace Disasters.Goo
             {
                 if (!LandRules.Has(due, site)) continue;
                 int first = 0;
-                while (LandRules.SiteOf(t.Pieces[first]) != site) first++;
+                while (first < t.PieceCount && LandRules.SiteOf(t.Pieces[first]) != site) first++;
+                if (first >= t.PieceCount) continue;
                 ref readonly var p = ref t.Pieces[first];
                 float away = Nearest(new Vector3(p.X, p.Y, p.Z));
                 uint seen = CoverRules.Hash(p.Bits, 0, 37);
@@ -84,7 +85,11 @@ namespace Disasters.Goo
                 bool tailed = away <= SeenNear || (seen >> 8) % 3 == 0;
                 if (GooErupt.Lander(GooClog.Mouth(GooCover.Lands.Chimney(t.Burst[site])), to, t.ThrownAt[site], t.LandAt[site], size, tailed,
                                     t.Tx, t.Tz, site))
+                {
                     LandRules.Promise(t.LandAt, ref t.Promised, ref t.NextLand, site, t.LandAt[site]);
+                    t.Sent |= (ushort)(1 << site);
+                    if (away <= SeenNear) GooErupt.LandersNear++;
+                }
                 else if (away <= SeenNear) GooErupt.Unseen++;
             }
         }
@@ -367,30 +372,49 @@ namespace Disasters.Goo
             }
         }
 
-        /// <summary>For the self-test's close-up: a promised site near a place that lands in so many seconds.</summary>
-        internal static bool CoverComing(Vector3 near, float within, double least, double most, out Vector3 at, out double arrive)
+        /// <summary>For the self-test's pictures: a site with a thing from the plant in the air, on a near tile, so far from a
+        /// place (flat), that lands in so many seconds, the nearest such; with <paramref name="bare"/> one with no landed
+        /// goo within 6 m.</summary>
+        internal static bool CoverComingBare(Vector3 near, float nearest, float within, double least, double most, bool bare,
+                                             out Vector3 at, out double arrive)
         {
             at = default;
             arrive = 0;
             float best = within * within;
             foreach (var t in Slots)
             {
-                if (t == null || !t.Used || !t.Cover || !t.Surveyed) continue;
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed || t.Detail != MergeRules.Fine) continue;
                 for (int i = 0; i < t.PieceCount; i++)
                 {
                     ref readonly var p = ref t.Pieces[i];
                     int s = LandRules.SiteOf(p);
-                    if (!LandRules.Has(t.Promised, s) || LandRules.Has(t.Landed, s)) continue;
+                    if (!LandRules.Has(t.Sent, s) || LandRules.Has(t.Landed, s)) continue;
                     double left = t.LandAt[s] - GooCover.Since;
+                    float dx = p.X - near.x, dz = p.Z - near.z, away = dx * dx + dz * dz;
+                    if (left < least || left > most || away > best || away < nearest * nearest) continue;
                     var here = new Vector3(p.X, p.Y, p.Z);
-                    float away = (here - near).sqrMagnitude;
-                    if (left < least || left > most || away > best) continue;
+                    if (bare && LandedBy(here, 6f)) continue;
                     best = away;
                     at = here;
                     arrive = t.LandAt[s];
                 }
             }
             return arrive > 0;
+        }
+
+        private static bool LandedBy(Vector3 at, float within)
+        {
+            foreach (var t in Slots)
+            {
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed) continue;
+                for (int i = 0; i < t.PieceCount; i++)
+                {
+                    ref readonly var p = ref t.Pieces[i];
+                    float dx = p.X - at.x, dz = p.Z - at.z;
+                    if (dx * dx + dz * dz <= within * within && LandRules.Has(t.Landed, LandRules.SiteOf(p))) return true;
+                }
+            }
+            return false;
         }
     }
 }
