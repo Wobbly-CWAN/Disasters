@@ -12,7 +12,12 @@ namespace Disasters.Goo
     /// <see cref="Puffs"/>. Drawn only, every PC by itself; broken once, it stops and the leak goes on.</summary>
     internal static class GooErupt
     {
-        private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3, Core = 4, Comet = 5, Sent = 6, Kinds = 7;
+        private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3, Core = 4, Comet = 5, Sent = 6, Popped = 7, Kinds = 8;
+        // A landing near a camera: how long its balls go out, how near its puff is made and how many get one a frame.
+        private const float PopTime = 0.25f, PuffNear = 80f, PuffLife = 0.6f;
+        private const int PuffBits = 4, PuffsAFrame = 6, BallsMost = 6;
+        private static readonly Vector4[] Balls = new Vector4[BallsMost];
+        private static int _puffFrame, _puffs;
         private const int LanderBeads = 5;
         /// <summary>A thing with less than this left in the air does not pop up this near a camera.</summary>
         private const float TooLate = 2f, TooNear = 150f;
@@ -24,7 +29,7 @@ namespace Disasters.Goo
         private const int Ring = 64;
         private const float Gravity = 19.62f, Ground = 71f, BitLife = 12f, CometLife = 16f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
-        private static readonly int[] Caps = { 2300, 1300, 700, 720, 160, 110, 600 };
+        private static readonly int[] Caps = { 2300, 1300, 700, 720, 160, 110, 600, 240 };
         private static readonly Color GobGreen = new Color(0.32f, 1f, 0.18f), MistGreen = new Color(0.45f, 0.95f, 0.30f),
             SmokeDark = new Color(0.04f, 0.20f, 0.05f), SmokeMid = new Color(0.10f, 0.40f, 0.08f),
             SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f),
@@ -70,6 +75,9 @@ namespace Disasters.Goo
         internal static int Landers, LandersDown, Unseen;
         internal static int LandersFlying => Live[Sent];
         internal static int LandersMost { get; private set; }
+        // Balls made, the most at once, and those that left with their site not yet drawn.
+        internal static int Pops, PopsUnseen;
+        internal static int PopsMost { get; private set; }
 
         private static readonly Bit[] Bits = new Bit[Capacity];
         private static readonly int[] Live = new int[Kinds];
@@ -140,6 +148,7 @@ namespace Disasters.Goo
             Reached = OnSite = InGoo = OnFar = OnSlick = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
             NoneBare = NoneFar = NoneWater = NoneHigh = NoTile = FarSoon = 0;
             Landers = LandersDown = Unseen = LandersMost = 0;
+            Pops = PopsUnseen = PopsMost = _puffFrame = _puffs = 0;
             _lookFirst = _lookCount = _gooSeen = 0;
             _now = 0;
             _makeWorst = 0;
@@ -278,7 +287,8 @@ namespace Disasters.Goo
                     break;
                 case 2:
                     if (_gobLook != null)
-                        _gobs = new Puffs(_holder, "goo gobs", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard }, Caps[Gob]);
+                        _gobs = new Puffs(_holder, "goo gobs", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard },
+                                          Caps[Gob] + Caps[Popped]);
                     break;
                 case 3:
                     if (_gobLook != null)
@@ -362,9 +372,10 @@ namespace Disasters.Goo
             bit.Size = 1f;
             bit.Shade = 1f;
             bit.Fate = Fate.Warm;
+            if (kind == Popped) bit.Speed = bit.To = mouth;
             Keep(bit);
             Step(default, 0.001f, 0.01f);
-            var puffs = kind == Gob ? _gobs : kind == Drop ? _strings : kind == Mist ? _mists : kind == Smoke ? _billows : kind == Core ? _cores : _comets;
+            var puffs = kind == Gob || kind == Popped ? _gobs : kind == Drop ? _strings : kind == Mist ? _mists : kind == Smoke ? _billows : kind == Core ? _cores : _comets;
             puffs?.Add(mouth, 0.01, 0.01, GobGreen, 0);
             if (kind == Gob) _edges?.Add(mouth, 0.01, 0.01, RopeEdge, 0);
             _count = 0;
@@ -762,10 +773,14 @@ namespace Disasters.Goo
                     GooPool.CoverArrived(bit.Tx, bit.Tz, bit.Site);
                     OnSite++;
                     Note(bit, true);
+                    Puff(bit);
+                    // The thing is its site's balls from here on.
+                    if (Pop(bit)) return false;
                     break;
                 case Fate.Goo:
                     InGoo++;
                     if (_gooSeen++ % 8 == 0) Note(bit, false);
+                    Puff(bit);
                     break;
                 case Fate.Far:
                     if (bit.Soon) FarSoon++;
@@ -775,6 +790,69 @@ namespace Disasters.Goo
                     if (GooView.Splashed(bit.To, Mathf.Clamp(0.6f * bit.Size, 1.5f, 5f))) OnSlick++;
                     break;
             }
+            return true;
+        }
+
+        // Mist up and out from where it hit, and its splat's sound.
+        private static void Puff(in Bit bit)
+        {
+            if (Near(bit.To) > PuffNear || Live[Mist] >= Caps[Mist] - PuffBits) return;
+            if (_puffFrame != Time.frameCount)
+            {
+                _puffFrame = Time.frameCount;
+                _puffs = 0;
+            }
+            if (_puffs >= PuffsAFrame) return;
+            _puffs++;
+            float round = Range(0, 2 * Math.PI);
+            for (int i = 0; i < PuffBits; i++, round += Mathf.PI / 2f)
+            {
+                float out_ = Range(2, 4);
+                Keep(new Bit
+                {
+                    At = bit.To, Speed = new Vector3(Mathf.Cos(round) * out_, Range(3, 6), Mathf.Sin(round) * out_), Kind = Mist,
+                    Size = 0.8f * bit.Size, Life = PuffLife,
+                    // Seen down at the ground, as spray is not.
+                    Shade = 1f,
+                });
+            }
+            GooSounds.Fell(bit.To);
+        }
+
+        // A ball for each of the site's pieces, all from where the thing hit. False: none, the thing sits there as it was.
+        private static bool Pop(in Bit bit)
+        {
+            if (Near(bit.To) > SitNear) return false;
+            int n = GooPool.CoverPieces(bit.Tx, bit.Tz, bit.Site, Balls);
+            if (n == 0 || Live[Popped] + n > Caps[Popped] || _count + n > Bits.Length) return false;
+            for (int i = 0; i < n; i++)
+            {
+                var piece = Balls[i];
+                // As wide as its piece.
+                Keep(new Bit
+                {
+                    At = bit.To, Speed = bit.To, To = new Vector3(piece.x, piece.y + 0.3f * piece.w, piece.z), Kind = Popped,
+                    Size = 2f * piece.w, Life = BitLife, Fate = Fate.Claim, Lands = (float)_now + PopTime, Tx = bit.Tx, Tz = bit.Tz,
+                    Site = bit.Site,
+                });
+            }
+            Pops += n;
+            PopsMost = Math.Max(PopsMost, Live[Popped]);
+            return true;
+        }
+
+        private static float Out(in Bit ball) => Mathf.Clamp01(1f - (ball.Lands - (float)_now) / PopTime);
+
+        // Out to its piece's place with a hop, then there until the site is drawn. A ball's Speed is where it began.
+        private static bool Burst(ref Bit ball, float dt)
+        {
+            float u = Out(ball);
+            LandRules.Pop(u, out var e, out var hop);
+            ball.At = Vector3.Lerp(ball.Speed, ball.To, (float)e) + Vector3.up * (0.15f * ball.Size * (float)hop);
+            if (u < 1f) return false;
+            ball.Sat += dt;
+            if (!SatEnough(ref ball)) return false;
+            if (ball.Sat >= SitMost && !GooPool.CoverSeen(ball.Tx, ball.Tz, ball.Site)) PopsUnseen++;
             return true;
         }
 
@@ -816,7 +894,7 @@ namespace Disasters.Goo
             $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, farSoon {FarSoon}, slick {OnSlick}; sprayed {Sprayed} " +
             $"({(Reached + Sprayed > 0 ? 100.0 * Sprayed / (Reached + Sprayed) : 0):F1} %: bare {NoneBare}, far {NoneFar}, water {NoneWater}, " +
             $"high {NoneHigh}, unsurveyed {NoTile}), landers {Landers} made, {LandersDown} down, {LandersFlying} flying, {LandersMost} most, " +
-            $"{Unseen} near sites with none, aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
+            $"{Unseen} near sites with none; balls {Pops} made, {PopsMost} most, {PopsUnseen} gone unseen; aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
             $"blobs {GooEvent.Landed} landed, {GooEvent.Marked} left goo; sites landed {GooPool.LandedSites}, redraws {GooPool.LandRedraws}, " +
             $"worst wait to a redraw near a camera {GooPool.LandWaitWorst:F2} s; eruption {MsMean:F2} ms mean, {MsWorst:F2} worst; " +
             $"cover emit {(GooCover.Emits > 0 ? GooCover.MsSum / GooCover.Emits : 0):F2} ms mean over {GooCover.Emits}";
@@ -837,7 +915,8 @@ namespace Disasters.Goo
                 if (dead && flies && bit.Speed.y < 0f) Aged++;
                 if (!dead)
                 {
-                    if (flies)
+                    if (bit.Kind == Popped) dead = Burst(ref bit, dt);
+                    else if (flies)
                     {
                         if (bit.Sat > 0f)
                         {
@@ -915,6 +994,13 @@ namespace Disasters.Goo
                 Glow(bit, left);
                 return;
             }
+            if (bit.Kind == Popped)
+            {
+                // At its size however near: it is what a near landing shows.
+                LandRules.Pop(Out(bit), out var e, out _);
+                _gobs?.Add(bit.At, bit.Size * (float)LandRules.PopSize(e) * left, left, GobGreen, 0);
+                return;
+            }
             float d = Near(bit.At), close = (float)LifeCurve.S(8, 25, d);
             if (bit.Kind == Comet)
             {
@@ -931,7 +1017,7 @@ namespace Disasters.Goo
                 float share = bit.Age / bit.Life;
                 // Spray is gone well over the ground: it is never seen to come down.
                 _mists.Add(bit.At, bit.Size * (1f + 2f * share) * close * left,
-                           0.35f * (1f - share) * left * Mathf.Clamp01((bit.At.y - (Ground + 14f)) / 12f), MistGreen, 0);
+                           0.35f * (1f - share) * left * (bit.Shade > 0f ? 1f : Mathf.Clamp01((bit.At.y - (Ground + 14f)) / 12f)), MistGreen, 0);
                 return;
             }
             var puffs = bit.Kind == Gob ? _gobs : _strings;

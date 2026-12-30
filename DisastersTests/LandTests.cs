@@ -23,6 +23,7 @@ namespace DisastersTests
             Coming();
             Oldest();
             Landers();
+            Balls();
         }
 
         private static void Thrown()
@@ -343,6 +344,24 @@ namespace DisastersTests
             }
             _check("L14 a site's thing leaves while its burst holds, and the site lands when it did", outside == 0 && moved == 0 && sites > 500,
                    $"{outside} outside, {moved} moved, {sites} sites");
+        }
+
+        private static void Balls()
+        {
+            LandRules.Pop(0, out var e0, out var hop0);
+            LandRules.Pop(1, out var e1, out var hop1);
+            int falls = 0;
+            double last = 0;
+            for (double u = 0; u <= 1.2; u += 0.01)
+            {
+                LandRules.Pop(u, out var e, out _);
+                double size = LandRules.PopSize(e);
+                if (size < last) falls++;
+                last = size;
+            }
+            _check("L15 a ball starts small where the thing hit and ends whole on its piece, never shrinking",
+                   e0 == 0 && e1 == 1 && hop0 == 0 && hop1 == 0 && Math.Abs(LandRules.PopSize(0) - 0.35) < 1e-9 && LandRules.PopSize(1) == 1
+                   && falls == 0, $"{e0} to {e1}, size falls {falls} times");
         }
 
         private static void Masked()

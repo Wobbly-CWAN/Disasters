@@ -320,6 +320,20 @@ namespace Disasters.Goo
             Show(t, 1 << site);
         }
 
+        /// <summary>A site's pieces, each as its middle and radius; how many, 0 when its tile is not there.</summary>
+        internal static int CoverPieces(int tx, int tz, int site, Vector4[] into)
+        {
+            var t = Looked(tx, tz);
+            if (t == null) return 0;
+            int n = 0;
+            for (int i = 0; i < t.PieceCount && n < into.Length; i++)
+            {
+                ref readonly var p = ref t.Pieces[i];
+                if (LandRules.SiteOf(p) == site) into[n++] = new Vector4(p.X, p.Y, p.Z, p.R);
+            }
+            return n;
+        }
+
         /// <summary>1: the site has landed; 0: not; -1: its tile is not there to say.</summary>
         internal static int CoverLanded(int tx, int tz, int site)
         {

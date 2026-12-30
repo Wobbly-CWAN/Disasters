@@ -83,6 +83,8 @@ namespace Disasters.Goo
 
         /// <summary>A car's trail puddle, and a slip.</summary>
         internal const float TrailLevel = 0.35f, SlipLevel = 0.5f;
+        /// <summary>A falling thing's landing near a player.</summary>
+        internal const float LandLevel = TrailLevel;
 
         internal static readonly GooShotSpec Splash = new GooShotSpec(OwnSounds.Splash, 2, 0.5f, 0.92f, 1.08f, 15f, 250f);
         internal static readonly GooShotSpec Step = new GooShotSpec(OwnSounds.Step, 6, 0.38f, 0.9f, 1.1f, 3f, 30f);

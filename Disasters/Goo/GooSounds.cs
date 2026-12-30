@@ -101,6 +101,7 @@ namespace Disasters.Goo
         private static GooSize SizeOf(GooBlob blob) => blob.Deep ? GooSize.Big : GooSize.Normal;
 
         internal static void Trail(Vector3 at) => Splat(GooSize.Small, at, GooSoundRules.TrailLevel);
+        internal static void Fell(Vector3 at) => Splat(GooSize.Small, at, GooSoundRules.LandLevel);
         internal static void Slip(Vector3 at) => Splat(GooSize.Small, at, GooSoundRules.SlipLevel);
 
         // Played with the frame, so that of those at once the bigger go first.

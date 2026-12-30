@@ -259,6 +259,20 @@ namespace Disasters.Goo
             return water && slickRoom ? Fate.Slick : Fate.None;
         }
 
+        // ------------------------------------------------------------------ the balls of a landing
+
+        /// <summary>A ball <paramref name="u"/> of its way out from where the thing hit: how far out it is (eased out), how
+        /// high its hop is of the most, and from the two its size.</summary>
+        internal static void Pop(double u, out double e, out double hop)
+        {
+            u = Math.Max(0, Math.Min(1, u));
+            e = 1 - (1 - u) * (1 - u);
+            hop = 4 * u * (1 - u);
+        }
+
+        /// <summary>A ball's size against its end size.</summary>
+        internal static double PopSize(double e) => 0.35 + 0.65 * e;
+
         // ------------------------------------------------------------------ the redraws
 
         /// <summary>Of <paramref name="n"/> tiles waiting to be drawn, those to draw first, as indices into
