@@ -141,7 +141,7 @@ namespace Disasters.Goo
         private static bool _wayOpen, _wayHadRoad, _wayNoRoad;
         /// <summary>The first tick since the rules came, which the rest of the numbers leave out; and of the ticks without a
         /// spawn, those over 0.3 and 1 ms.</summary>
-        internal static double FirstMs;
+        internal static double FirstMs, TickSum;
         internal static int Over03, Over1;
         /// <summary>Those over 0.3 ms by what the tick did: the placing step, else the scan, else neither.</summary>
         private static readonly string[] Did = { "Patches", "Spot", "Spawn", "Coming", "Workers", "Scan", "none" };
@@ -198,7 +198,7 @@ namespace Disasters.Goo
                     _wayWant = -1;
                     _nextWay = 0f;
                     _openGround = _wayOpen = _wayHadRoad = _wayNoRoad = false;
-                    WorstMs = WorstSpawnMs = _slowest = FirstMs = 0;
+                    WorstMs = WorstSpawnMs = _slowest = FirstMs = TickSum = 0;
                     _ticks = Over03 = Over1 = 0;
                     _scanning = false;
                     Array.Clear(Refused, 0, Refused.Length);
@@ -268,6 +268,7 @@ namespace Disasters.Goo
                     Lap(7);
                 }
                 double ms = (_mark - began) * 1000.0 / Stopwatch.Frequency;
+                TickSum += ms;
                 rays = _rays - rays;
                 _raysMost = Math.Max(_raysMost, rays);
                 // The first pays the compiling of everything: kept apart.

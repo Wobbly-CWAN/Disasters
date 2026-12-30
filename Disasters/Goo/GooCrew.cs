@@ -91,6 +91,7 @@ namespace Disasters.Goo
         private static readonly List<(Vector3 At, float R)> Pieces = new List<(Vector3, float)>();
 
         internal static int Count => Workers.Count;
+        internal static int Spares => Pool.Count;
 
         // Copies made beforehand, inactive under the holder, and all the workers' roots.
         private static readonly List<GameObject> Pool = new List<GameObject>();
@@ -283,7 +284,8 @@ namespace Disasters.Goo
         // ------------------------------------------------------------------ staffing
 
         /// <summary>The truck gets the workers it lacks; a site's engine gets one a call.</summary>
-        internal static void Staff(GooTrucks.Made truck)
+        /// <param name="withTruck">The truck has just appeared by the appearing rule: its crew is there with it.</param>
+        internal static void Staff(GooTrucks.Made truck, bool withTruck = false)
         {
             if (_broken || !_template || !TruckRules.Crew || !truck.Object || truck.NoCrew) return;
             try
@@ -296,7 +298,7 @@ namespace Disasters.Goo
                 for (int i = 0; i < wanted; i++)
                     if (Has(truck, i)) have++;
                     else if (others >= cap) continue;
-                    else if (Make(truck, i, wanted, out bool refused))
+                    else if (Make(truck, i, wanted, withTruck, out bool refused))
                     {
                         have++;
                         others++;
@@ -484,7 +486,7 @@ namespace Disasters.Goo
 
         // Its own post, else along its side, else across the truck. <paramref name="refused"/>: only because it may not
         // appear there now.
-        private static bool Make(GooTrucks.Made truck, int index, int many, out bool refused)
+        private static bool Make(GooTrucks.Made truck, int index, int many, bool withTruck, out bool refused)
         {
             refused = false;
             var (side, along) = TruckRules.Post(index, many);
@@ -493,13 +495,13 @@ namespace Disasters.Goo
                 var toward = k < 3 ? truck.Side : -truck.Side;
                 float at = (float)along + (k % 3 == 0 ? 0f : k % 3 == 1 ? 1.8f : -1.8f);
                 if (!Stand(truck.Post + toward * (float)side + truck.Turn * Vector3.forward * at, out var post)) continue;
-                if (!GooSites.MayAppear(post))
+                if (!withTruck && !GooSites.MayAppear(post))
                 {
                     refused = true;
                     continue;
                 }
                 var one = Add(post, toward, index);
-                GooSites.NoteMade("worker");
+                if (!withTruck) GooSites.NoteMade("worker");
                 one.Truck = truck;
                 one.Site = truck.Site;
                 return true;

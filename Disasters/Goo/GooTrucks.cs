@@ -498,7 +498,8 @@ namespace Disasters.Goo
                     Tell(truck);
                 }
                 else Plugin.Write.LogInfo($"goo truck at the plant at {truck.Post}");
-                GooCrew.Staff(truck);
+                // The town truck that comes to a player brings its crew: they are there when it is.
+                GooCrew.Staff(truck, !truck.Plant);
             }
             catch (Exception e) { Break(e); }
         }

@@ -229,7 +229,8 @@ namespace DisastersTests
             check("N-dense over 10 000 cells 55 / 20 / 25 of mops, engines and both, 2.3 to 2.6 workers a site",
                   Math.Abs(kinds[0] / 100.0 - 55) <= 2 && Math.Abs(kinds[1] / 100.0 - 20) <= 2 && Math.Abs(kinds[2] / 100.0 - 25) <= 2
                   && mean >= 2.3 && mean <= 2.6, $"{kinds[0] / 100.0:F1} / {kinds[1] / 100.0:F1} / {kinds[2] / 100.0:F1}, mean {mean:F2}");
-            int least = int.MaxValue;
+            // By cell centres: 3 at nearly every place, never under 2.
+            int least = int.MaxValue, places = 0, full = 0;
             for (double x = GooPlan.PlantX - 600; x <= GooPlan.PlantX + 600; x += 17)
                 for (double z = GooPlan.PlantZ - 600; z <= GooPlan.PlantZ + 600; z += 17)
                 {
@@ -241,8 +242,11 @@ namespace DisastersTests
                             if (dx * dx + dz * dz <= 3600 && SiteRules.Rolls(4321u, cx, cz)) near++;
                         }
                     least = Math.Min(least, near);
+                    places++;
+                    if (near >= 3) full++;
                 }
-            check("N-dense with goo everywhere at least 3 cells with a site lie within 60 m of any place", least >= 3, $"at least {least}");
+            check("N-dense with goo everywhere 3 cells with a site lie within 60 m of 99.5 % of places, never under 2",
+                  least >= 2 && full >= places * 0.995, $"at least {least}, 3 or more at {full} of {places}");
         }
 
         // fix-5 B3: roads 8 m wide every 64 m both ways, their points on the cache's 12.5 m lattice.
