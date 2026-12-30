@@ -39,6 +39,104 @@ namespace DisastersTests
             Caps(check);
             Blow(check);
             Masses(check);
+            Pops(check);
+        }
+
+        // A pop's length from its Ogg: the last page's sample count at 32 kHz.
+        private static double PopSeconds(int file)
+        {
+            using (var stream = typeof(GooSoundTests).Assembly.GetManifestResourceStream("sound/" + OwnSounds.Files[OwnSounds.Pop + file]))
+            using (var copy = new MemoryStream())
+            {
+                stream.CopyTo(copy);
+                var data = copy.ToArray();
+                for (int i = data.Length - 14; i >= 0; i--)
+                    if (data[i] == 'O' && data[i + 1] == 'g' && data[i + 2] == 'g' && data[i + 3] == 'S')
+                        return BitConverter.ToInt64(data, i + 6) / 32000.0;
+                return 0;
+            }
+        }
+
+        private struct Run1
+        {
+            internal List<(double At, GooPop Pop)> Pops;
+            internal int Most;
+            internal double Share, Longest;
+        }
+
+        // Ten minutes of frames, four sources.
+        private static Run1 Simulate(uint seed, bool little, int sources = 4)
+        {
+            var held = new BubbleSpot[GooSoundRules.MostMasses];
+            var away = new[] { 5.0, 12, 20, 35 };
+            for (int i = 0; i < sources; i++) held[i] = new BubbleSpot { Used = true, Away = away[i] };
+            var clock = new PopClock();
+            clock.Seed(seed);
+            var ends = new double[GooSoundRules.MostPops];
+            var run = new Run1 { Pops = new List<(double, GooPop)>() };
+            const double frame = 1.0 / 60;
+            double quiet = 0, heard = 0;
+            for (int f = 0; f < 36000; f++)
+            {
+                double now = f * frame;
+                int sounding = ends.Count(e => e > now);
+                if (clock.Next(frame, sounding, held, little, out var pop))
+                {
+                    ends[Array.FindIndex(ends, e => e <= now)] = now + PopSeconds(pop.File) / pop.Pitch;
+                    run.Pops.Add((now, pop));
+                    sounding++;
+                }
+                run.Most = Math.Max(run.Most, sounding);
+                if (sounding > 0) { heard += frame; quiet = 0; }
+                else run.Longest = Math.Max(run.Longest, quiet += frame);
+            }
+            run.Share = heard / 600;
+            return run;
+        }
+
+        private static void Pops(Action<string, bool, string> check)
+        {
+            var lengths = Enumerable.Range(0, OwnSounds.Pops).Select(PopSeconds).ToList();
+            check("N52 goo pops: eight singles of 0.15 to 0.6 s and four clusters of 0.4 to 0.9 s",
+                new[] { 0, 1, 6, 7, 8, 9, 10, 11 }.All(i => lengths[i] >= 0.149 && lengths[i] <= 0.601)
+                && new[] { 2, 3, 4, 5 }.All(i => lengths[i] >= 0.4 && lengths[i] <= 0.901),
+                string.Join(" ", lengths.Select(l => l.ToString("F2"))));
+
+            foreach (uint seed in new uint[] { 1, 4321, 99999 })
+            {
+                var run = Simulate(seed, false);
+                var p = run.Pops;
+                int twice = Enumerable.Range(1, p.Count - 1).Count(i => p[i].Pop.Source == p[i - 1].Pop.Source || p[i].Pop.File == p[i - 1].Pop.File);
+                int fewest = Enumerable.Range(0, 580).Min(from => p.Where(x => x.At >= from && x.At < from + 20).Select(x => x.Pop.Source).Distinct().Count());
+                check($"N53 goo pops, seed {seed}: never the same place or file twice running, two at once at most, 3 places in any 20 s",
+                    twice == 0 && run.Most == 2 && fewest >= 3, $"{twice} twice, {run.Most} at once, {fewest} places");
+                var gaps = Enumerable.Range(1, p.Count - 1).Select(i => p[i].At - p[i - 1].At).ToList();
+                double pairs = gaps.Count(g => g <= 0.27) / (double)gaps.Count, hushes = gaps.Count(g => g >= 1.95) / (double)gaps.Count;
+                check($"N54 goo pops, seed {seed}: heard 20 to 45 % of the time, no silence over 4 s, uneven gaps",
+                    run.Share >= 0.2 && run.Share <= 0.45 && run.Longest <= 4 && pairs > 0.15 && pairs < 0.25 && hushes > 0.08 && hushes < 0.17,
+                    $"{p.Count} pops, heard {run.Share:P1}, longest silence {run.Longest:F2} s, pairs {pairs:P0}, long gaps {hushes:P0}");
+                check($"N55 goo pops, seed {seed}: pitch, tone and level vary within their ranges",
+                    p.All(x => x.Pop.Pitch >= 0.85f && x.Pop.Pitch <= 1.18f && x.Pop.Cutoff >= 1200 && x.Pop.Cutoff <= 3500
+                        && x.Pop.Gain >= 0.707f && x.Pop.Gain <= 1.413f)
+                    && p.Max(x => x.Pop.Pitch) - p.Min(x => x.Pop.Pitch) > 0.3 && p.Select(x => x.Pop.File).Distinct().Count() == OwnSounds.Pops
+                    && p.Count(x => x.Pop.Source == 0) > p.Count(x => x.Pop.Source == 3), "");
+            }
+
+            var a = Simulate(7, false).Pops;
+            check("N56 goo pops: the same seed, the same pops", a.SequenceEqual(Simulate(7, false).Pops) && !a.SequenceEqual(Simulate(8, false).Pops), "");
+            int little = Simulate(7, true).Pops.Count, lone = Simulate(7, false, 1).Pops.Count;
+            check("N56 goo pops: with little goo near half as often; one place alone still pops",
+                little > 0.45 * a.Count && little < 0.55 * a.Count && lone > 200, $"{a.Count}, little {little}, lone {lone}");
+
+            var held = new BubbleSpot[GooSoundRules.MostMasses];
+            var pieces = new int[held.Length];
+            held[0].Used = held[1].Used = true;
+            pieces[0] = 1;
+            bool thin = GooSoundRules.LittleGoo(held, pieces);
+            pieces[1] = 3;
+            bool thick = GooSoundRules.LittleGoo(held, pieces);
+            held[0].Used = false;
+            check("N56 goo pops: little goo is one mass, or none over a piece", thin && !thick && GooSoundRules.LittleGoo(held, pieces), "");
         }
 
         // The sources on the goo masses: which places they take, and how loud.
@@ -83,7 +181,7 @@ namespace DisastersTests
             var missing = named.Except(shipped).ToList();
             var unnamed = shipped.Except(named).ToList();
             check("N40 goo sound: every file named in code ships, and no other", missing.Count == 0 && unnamed.Count == 0
-                && named.Distinct().Count() == named.Length && named.Length == 42,
+                && named.Distinct().Count() == named.Length && named.Length == 52,
                 $"{named.Length} named, missing {string.Join(",", missing)}, unnamed {string.Join(",", unnamed)}");
 
             var bad = shipped.Where(n =>
@@ -100,8 +198,8 @@ namespace DisastersTests
                 check("N40 goo sound: the mod embeds them", project.ReadToEnd().Contains("Sounds/*.ogg"), "");
 
             var loops = string.Join(" ", Enumerable.Range(0, named.Length).Where(OwnSounds.Loops).Select(i => named[i]));
-            check("N40 goo sound: the loops are the sirens, the wind, the alarm, the goo's rumble and bubbles",
-                loops == "siren-a.ogg siren-b.ogg siren-c.ogg rumble-a.ogg rumble-b.ogg alarm-a.ogg goo-rumble.ogg goo-bubble.ogg goo-bubbles.ogg goo-bubbles-low.ogg", loops);
+            check("N40 goo sound: the loops are the sirens, the wind, the alarm, the goo's rumble and puddle bubbles",
+                loops == "siren-a.ogg siren-b.ogg siren-c.ogg rumble-a.ogg rumble-b.ogg alarm-a.ogg goo-rumble.ogg goo-bubble.ogg", loops);
 
             var groups = new (int First, int Count, string Name)[]
             {
@@ -109,10 +207,10 @@ namespace DisastersTests
                 (OwnSounds.Burst, 3, "burst"), (OwnSounds.GooRumble, 1, "rumble"), (OwnSounds.Fall, 1, "fall"),
                 (OwnSounds.SplatSmall, 3, "splat-s"), (OwnSounds.SplatMedium, 3, "splat-m"), (OwnSounds.SplatBig, 4, "splat-b"),
                 (OwnSounds.Splash, 2, "splash"), (OwnSounds.Step, 6, "step"), (OwnSounds.Car, 2, "car"), (OwnSounds.Mop, 3, "mop"),
-                (OwnSounds.Bubble, 1, "bubble"), (OwnSounds.Bubbles, 1, "bubbles"), (OwnSounds.BubblesLow, 1, "bubbles-low"),
+                (OwnSounds.Bubble, 1, "bubble"), (OwnSounds.Pop, OwnSounds.Pops, "pop"),
             };
             var wrong = groups.Where(g => Enumerable.Range(g.First, g.Count)
-                .Any(i => named[i] != "goo-" + g.Name + (g.Count > 1 ? "-" + (char)('a' + i - g.First) : "") + ".ogg")).Select(g => g.Name).ToList();
+                .Any(i => named[i] != "goo-" + g.Name + (g.Count > 1 ? "-" + (g.Name == "pop" ? (i - g.First + 1).ToString() : ((char)('a' + i - g.First)).ToString()) : "") + ".ogg")).Select(g => g.Name).ToList();
             check("N40 goo sound: each group's numbers are its files", wrong.Count == 0 && groups.Sum(g => g.Count) == named.Length - OwnSounds.Gurgle,
                 string.Join(",", wrong));
         }
