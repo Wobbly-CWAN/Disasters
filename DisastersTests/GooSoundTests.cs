@@ -166,10 +166,13 @@ namespace DisastersTests
             check("N50 goo sound: a source stays while there is goo and a player within 50 m", GooSoundRules.MassStays(true, 50)
                 && !GooSoundRules.MassStays(true, 50.1) && !GooSoundRules.MassStays(false, 1), "");
             var volumes = Enumerable.Range(0, 9).Select(GooSoundRules.MassVolume).ToList();
-            check("N51 goo sound: more goo is a little louder, capped, from 0.20 to 0.30 and under the splats",
-                Math.Abs(volumes[0] - 0.2) < 1e-6 && volumes.Zip(volumes.Skip(1), (a, b) => b >= a).All(x => x)
-                && Math.Abs(volumes[8] - 0.3) < 1e-6 && volumes[8] < GooSoundRules.Splat(GooSize.Small).Level,
+            check("N51 goo sound: more goo is a little louder, capped, from 0.10 to 0.15 and under the splats",
+                Math.Abs(volumes[0] - 0.1) < 1e-6 && volumes.Zip(volumes.Skip(1), (a, b) => b >= a).All(x => x)
+                && Math.Abs(volumes[8] - 0.15) < 1e-6 && volumes[8] < GooSoundRules.Splat(GooSize.Small).Level,
                 string.Join(" ", volumes.Select(v => v.ToString("F3"))));
+            var levels = Enumerable.Range(0, 9).SelectMany(pieces => new[] { 0.707, 1, 1.413, 3 }.Select(g => GooSoundRules.PopLevel(pieces, g))).ToList();
+            check("N57 goo sound: no pop is louder than 0.15, whatever the goo and its own loudness", levels.Max() <= 0.15 + 1e-6 && levels.Min() > 0.05,
+                $"{levels.Min():F3} to {levels.Max():F3}");
         }
 
         private static void Files(Action<string, bool, string> check)
@@ -181,7 +184,7 @@ namespace DisastersTests
             var missing = named.Except(shipped).ToList();
             var unnamed = shipped.Except(named).ToList();
             check("N40 goo sound: every file named in code ships, and no other", missing.Count == 0 && unnamed.Count == 0
-                && named.Distinct().Count() == named.Length && named.Length == 52,
+                && named.Distinct().Count() == named.Length && named.Length == 51,
                 $"{named.Length} named, missing {string.Join(",", missing)}, unnamed {string.Join(",", unnamed)}");
 
             var bad = shipped.Where(n =>
@@ -198,8 +201,8 @@ namespace DisastersTests
                 check("N40 goo sound: the mod embeds them", project.ReadToEnd().Contains("Sounds/*.ogg"), "");
 
             var loops = string.Join(" ", Enumerable.Range(0, named.Length).Where(OwnSounds.Loops).Select(i => named[i]));
-            check("N40 goo sound: the loops are the sirens, the wind, the alarm, the goo's rumble and puddle bubbles",
-                loops == "siren-a.ogg siren-b.ogg siren-c.ogg rumble-a.ogg rumble-b.ogg alarm-a.ogg goo-rumble.ogg goo-bubble.ogg", loops);
+            check("N40 goo sound: the loops are the sirens, the wind, the alarm, the goo's rumble",
+                loops == "siren-a.ogg siren-b.ogg siren-c.ogg rumble-a.ogg rumble-b.ogg alarm-a.ogg goo-rumble.ogg", loops);
 
             var groups = new (int First, int Count, string Name)[]
             {
@@ -207,7 +210,7 @@ namespace DisastersTests
                 (OwnSounds.Burst, 3, "burst"), (OwnSounds.GooRumble, 1, "rumble"), (OwnSounds.Fall, 1, "fall"),
                 (OwnSounds.SplatSmall, 3, "splat-s"), (OwnSounds.SplatMedium, 3, "splat-m"), (OwnSounds.SplatBig, 4, "splat-b"),
                 (OwnSounds.Splash, 2, "splash"), (OwnSounds.Step, 6, "step"), (OwnSounds.Car, 2, "car"), (OwnSounds.Mop, 3, "mop"),
-                (OwnSounds.Bubble, 1, "bubble"), (OwnSounds.Pop, OwnSounds.Pops, "pop"),
+                (OwnSounds.Pop, OwnSounds.Pops, "pop"),
             };
             var wrong = groups.Where(g => Enumerable.Range(g.First, g.Count)
                 .Any(i => named[i] != "goo-" + g.Name + (g.Count > 1 ? "-" + (g.Name == "pop" ? (i - g.First + 1).ToString() : ((char)('a' + i - g.First)).ToString()) : "") + ".ogg")).Select(g => g.Name).ToList();
@@ -242,10 +245,8 @@ namespace DisastersTests
                 && !GooSoundRules.Reaches(s.Far + 0.01, s.Far) && s.Near > 0 && s.Near < s.Far), "");
             check("N42 goo sound: levels over 0 and at most 1, pitches in order", specs.All(s => s.Level > 0 && s.Level <= 1
                 && s.LeastPitch > 0 && s.LeastPitch <= s.MostPitch), "");
-            check("N42 goo sound: the rumble and the bubbling end at their reach",
-                Math.Abs(GooSoundRules.Rumble(0) - 0.12) < 1e-6 && GooSoundRules.Rumble(1500) == 0 && GooSoundRules.Rumble(5000) == 0
-                && Math.Abs(GooSoundRules.Bubble(0, 1) - 0.18) < 1e-6 && GooSoundRules.Bubble(25, 1) == 0 && GooSoundRules.Bubble(90, 1) == 0
-                && GooSoundRules.Bubble(0, 0) == 0, "");
+            check("N42 goo sound: the rumble ends at its reach",
+                Math.Abs(GooSoundRules.Rumble(0) - 0.12) < 1e-6 && GooSoundRules.Rumble(1500) == 0 && GooSoundRules.Rumble(5000) == 0, "");
             // The longest fall must be shorter than the shortest flight, or it could not end at its landing.
             double longest = new[] { GooSize.Small, GooSize.Normal, GooSize.Big }
                 .Max(s => GooSoundRules.FallLength / GooSoundRules.Fall(s).LeastPitch);

@@ -127,7 +127,7 @@ namespace Disasters.Goo
     internal static class GooSoundRules
     {
         /// <summary>One-shots, splats and bursts in any second. Over the first only the blow, bursts and big splats still play.</summary>
-        internal const int MostShots = 20, MostSplats = 6, MostBursts = 4, MostFalls = 4, MostBubbles = 3, MostPops = 2;
+        internal const int MostShots = 20, MostSplats = 6, MostBursts = 4, MostFalls = 4, MostPops = 2;
 
         internal static float FallLength = 2.4f, FallReach = 150f;
 
@@ -168,12 +168,11 @@ namespace Disasters.Goo
 
         internal static float StepGap = 0.42f, SlipStepGap = 0.3f, StepSpeed = 1f, MopGap = 0.55f, MopSpeed = 0.5f;
         internal static float RumbleLevel = 0.12f, RumbleIn = 0.5f, RumbleOut = 4f, RumbleSpread = 120f;
-        internal static float BubbleLevel = 0.18f, BubbleReach = 25f, BubbleLeast = 1.5f, BubbleSpread = 60f;
 
         /// <summary>The sources on the goo masses: at most so many round one player, and in all with several.</summary>
         internal const int MostMassesEach = 4, MostMasses = 6;
 
-        internal static float MassLevel = 0.2f, MassMost = 0.3f, MassStep = 0.015f, MassNear = 6f, MassFar = 45f,
+        internal static float MassLevel = 0.10f, MassMost = 0.15f, MassStep = 0.0075f, MassNear = 6f, MassFar = 45f,
             MassGone = 50f, MassApart = 12f, MassFade = 0.5f, MassLook = 1f;
 
         // The pops' gaps, from start to start: mostly Gap, sometimes a quick pair or a longer silence.
@@ -196,6 +195,9 @@ namespace Disasters.Goo
 
         /// <summary>A mass's level by the pieces of goo at it, before distance and fade.</summary>
         internal static double MassVolume(int pieces) => System.Math.Min(MassMost, MassLevel + MassStep * System.Math.Max(0, pieces));
+
+        /// <summary>One pop's level before distance and fade: the pop's own loudness never takes it over the cap.</summary>
+        internal static double PopLevel(int pieces, double gain) => System.Math.Min(MassMost, MassVolume(pieces) * gain);
 
         /// <summary>A source stays where it is while there is goo and a player is near enough.</summary>
         internal static bool MassStays(bool goo, double away) => goo && away <= MassGone;
@@ -287,11 +289,5 @@ namespace Disasters.Goo
 
         /// <summary>The rumble's level by distance, before its fade.</summary>
         internal static double Rumble(double distance) => RumbleLevel * (1 - LifeCurve.S(150, 1500, distance));
-
-        /// <summary>A puddle's bubbling: <paramref name="left"/> is the share of it that is left.</summary>
-        internal static double Bubble(double distance, double left) =>
-            distance >= BubbleReach ? 0 : BubbleLevel * (1 - distance / BubbleReach) * System.Math.Sqrt(System.Math.Max(0, left));
-
-        internal static float BubblePitch(int puddle) => 0.9f + 0.2f * (puddle % 5) / 4f;
     }
 }
