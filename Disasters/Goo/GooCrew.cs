@@ -94,7 +94,7 @@ namespace Disasters.Goo
         // Copies made beforehand, inactive under the holder, and all the workers' roots.
         private static readonly List<GameObject> Pool = new List<GameObject>();
         private static readonly HashSet<int> Roots = new HashSet<int>();
-        private const int PoolMost = 40;
+        private const int PoolMost = 70;
         private static float _nextPool;
         /// <summary>What <see cref="Frame"/> took, for the log.</summary>
         internal static double MsSum, MsWorst, TakeWorst;
@@ -139,11 +139,18 @@ namespace Disasters.Goo
                 if (now >= _nextLearn) Learn(now);
                 if (now >= _nextStaff)
                 {
-                    _nextStaff = now + 2f;
+                    _nextStaff = now + 1f;
                     if (GooEvent.Live && _template)
                         for (int i = 0; i < GooTrucks.Trucks.Count; i++)
-                            // A site's are made by the sites, one at a time and unseen.
-                            if (GooTrucks.Trucks[i].Site == null) Staff(GooTrucks.Trucks[i]);
+                        {
+                            var truck = GooTrucks.Trucks[i];
+                            // A site's first crew is made by the sites; after that it is filled up here like the others.
+                            if (truck.Site != null && (truck.Site.Finished || truck.Site.Packing || !GooSites.Stands(truck.Site))) continue;
+                            // One worker at a time.
+                            if (!Staff(truck)) continue;
+                            _nextStaff = now + 0.25f;
+                            break;
+                        }
                 }
                 if (now >= _nextHide)
                 {
@@ -281,18 +288,44 @@ namespace Disasters.Goo
 
         // ------------------------------------------------------------------ staffing
 
-        /// <summary>The truck gets the workers it lacks; a site's engine gets one a call.</summary>
-        /// <param name="withTruck">The truck has just appeared by the appearing rule: its crew is there with it.</param>
-        internal static void Staff(GooTrucks.Made truck, bool withTruck = false)
+        /// <summary>Whether an engine at this spot could be given its crew now (<see cref="TruckRules.MayMakeEngine"/>).
+        /// <paramref name="many"/> of a site's are counted by the sites' own limits.</summary>
+        internal static bool CanCrew(Vector3 spot, Quaternion turn, int many, bool site)
         {
-            if (_broken || !_template || !TruckRules.Crew || !truck.Object || truck.NoCrew) return;
+            if (!TruckRules.Crew) return true;
+            int have = 0, places = 0;
+            if (!site)
+                for (int i = 0; i < Workers.Count; i++)
+                    if (Counts(Workers[i], false)) have++;
+            if (_template)
+                for (int i = 0; i < many; i++)
+                {
+                    var (side, along) = TruckRules.Post(i, many);
+                    var out_ = turn * Vector3.right * (float)side;
+                    var at = spot + turn * Vector3.forward * (float)along;
+                    if (Stand(at + out_, false, out _) || Stand(at - out_, false, out _)) places++;
+                }
+            return TruckRules.MayMakeEngine(true, _template, have, site ? int.MaxValue - many : (int)TruckRules.CrewCap, many, places);
+        }
+
+        // Against its limit. A player's engine is out of the count, so it leaves no other engine short.
+        private static bool Counts(Worker w, bool site) => (w.Site != null) == site && (site || w.Truck == null || !w.Truck.Theirs);
+
+        /// <summary>The truck gets one of the workers it lacks. True: one was made.</summary>
+        /// <param name="withTruck">The truck has just appeared by the appearing rule: its crew is there with it.</param>
+        internal static bool Staff(GooTrucks.Made truck, bool withTruck = false)
+        {
+            if (_broken || !_template || !TruckRules.Crew || !truck.Object || truck.NoCrew) return false;
+            if (withTruck) truck.WithUntil = Time.time + 3f;
+            withTruck = Time.time < truck.WithUntil;
+            bool made = false;
             try
             {
                 var site = truck.Site;
                 int wanted = site != null ? truck.CrewWanted : (int)TruckRules.CrewEach, cap = site != null ? SiteRules.SiteWorkers : (int)TruckRules.CrewCap;
                 int have = 0, failed = 0, others = 0, waiting = 0;
                 for (int i = 0; i < Workers.Count; i++)
-                    if ((Workers[i].Site != null) == (site != null)) others++;
+                    if (Counts(Workers[i], site != null)) others++;
                 for (int i = 0; i < wanted; i++)
                     if (Has(truck, i)) have++;
                     else if (others >= cap) continue;
@@ -300,16 +333,18 @@ namespace Disasters.Goo
                     {
                         have++;
                         others++;
-                        if (site != null) break;
+                        made = true;
+                        break;
                     }
                     else if (refused) waiting++;
                     else failed++;
-                if (have == truck.CrewSaid || have == 0 && failed == 0 && waiting > 0) return;
+                if (have == truck.CrewSaid || have == 0 && failed == 0 && waiting > 0) return made;
                 truck.CrewSaid = have;
                 Plugin.Write.LogInfo($"goo crew: {have} worker{(have == 1 ? "" : "s")} at the {(site != null ? "site's " : "")}truck at {truck.Post}" +
                                      (failed > 0 ? $"; {failed} not placed: goo or no ground at all six posts" : ""));
             }
             catch (Exception e) { Break(e); }
+            return made;
         }
 
         /// <summary>The truck goes: its workers with it.</summary>
@@ -813,10 +848,11 @@ namespace Disasters.Goo
             var at = w.Object.transform.position;
             Puddle best = null;
             float least = float.MaxValue;
+            bool keeps = KeptBy(w, dirty ? site.Patches : null);
             for (int i = 0; i < puddles.Count; i++)
             {
                 var p = puddles[i];
-                if (!Puddles.Loaded(p) || p.Place.Normal.y <= 0.7f) continue;
+                if (!Puddles.Loaded(p) || p.Place.Normal.y <= 0.7f || keeps && !ByEngine(w, p.Place.Point)) continue;
                 // A site's take what lies by its first patch, and with its patches clean what lies within 60 m.
                 if (site != null ? (dirty ? Vector3.Distance(p.Place.Point, site.Patches[0].At) > SiteReach : Vector3.Distance(p.Place.Point, at) > 60f)
                     : Vector3.Distance(p.Place.Point, w.Post) > TruckRules.CrewReach) continue;
@@ -826,6 +862,21 @@ namespace Disasters.Goo
                 best = p;
             }
             return best;
+        }
+
+        private static bool ByEngine(Worker w, Vector3 goo) => Flat(goo - w.Truck.Post).magnitude <= TruckRules.KeepNear;
+
+        // One of the two that stay by their engine, while there is goo there to stay for.
+        private static bool KeptBy(Worker w, List<Patch> patches)
+        {
+            if (w.Truck == null || w.Truck.Theirs || !w.Truck.Object || !TruckRules.Keeps(w.Index)) return false;
+            if (patches != null)
+                for (int i = 0; i < patches.Count; i++)
+                    if (!patches[i].Clean && ByEngine(w, patches[i].At)) return true;
+            var puddles = Puddles.List;
+            for (int i = 0; i < puddles.Count; i++)
+                if (Puddles.Loaded(puddles[i]) && puddles[i].Place.Normal.y > 0.7f && ByEngine(w, puddles[i].Place.Point)) return true;
+            return false;
         }
 
         private static int On(Puddle p)
@@ -852,10 +903,11 @@ namespace Disasters.Goo
             var at = w.Object.transform.position;
             Patch best = null;
             float least = float.MaxValue;
+            bool keeps = KeptBy(w, patches);
             for (int i = 0; i < patches.Count; i++)
             {
                 var p = patches[i];
-                if (p.Clean) continue;
+                if (p.Clean || keeps && !ByEngine(w, p.At)) continue;
                 float away = (p.At - at).sqrMagnitude;
                 if (away >= least || On(p) >= SiteRules.Hands(p.R)) continue;
                 bool barred = false;

@@ -661,6 +661,9 @@ namespace Disasters.Goo
             return engines;
         }
 
+        /// <summary>It is made and staffed: no longer the one being placed.</summary>
+        internal static bool Stands(Camp camp) => camp != _placing && Standing.Contains(camp);
+
         private static Camp Of(long key)
         {
             for (int i = 0; i < Standing.Count; i++)
@@ -1181,6 +1184,11 @@ namespace Disasters.Goo
                     return;
                 }
                 _nextMake = now + 0.25f;
+                if (!GooCrew.CanCrew(_spot, _turn, camp.Workers, true))
+                {
+                    Demote(now, "no crew for an engine");
+                    return;
+                }
                 _spawning = true;
                 Standing.Add(camp);
                 Next(Step.Coming, now);

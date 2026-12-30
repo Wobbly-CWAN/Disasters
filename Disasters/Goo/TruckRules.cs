@@ -10,7 +10,7 @@ namespace Disasters.Goo
 
         /// <summary>Not const: the self-test can set them.</summary>
         internal static double TruckCap = 4, TruckLong = 9, TruckWide = 3.2, TruckFromPlayer = 20, TruckFromGoo = 1, TruckApart = 11,
-            TruckMops = 3, SpotChecks = 40, SignWide = 1.6, SignHigh = 0.8, SignUp = 0.72, SignAlong = 0, CrewEach = 2, CrewCap = 8,
+            TruckMops = 3, SpotChecks = 40, SignWide = 1.6, SignHigh = 0.8, SignUp = 0.72, SignAlong = 0, CrewEach = 3, CrewCap = 18,
             CrewReach = 40, CrewPace = 1.2, CrewSolid = 1, CrewJog = 2.4;
 
         /// <summary>A player with goo this near wants an engine; it parks at most this far from them; one farther off than
@@ -23,6 +23,18 @@ namespace Disasters.Goo
         /// <summary>May an engine of ours be taken away? The one rule for every way but the island's end: never while
         /// somebody uses it, and one a player has used (<paramref name="theirs"/>) only once it has stood alone.</summary>
         internal static bool MayRemoveEngine(bool used, bool theirs, double aloneFor) => !used && (!theirs || aloneFor >= TheirsAlone);
+
+        /// <summary>No engine of ours stands with fewer workers than this; so many of its crew keep by it, on goo within
+        /// <see cref="KeepNear"/> of it (their feet end up within 12 m), while there is any.</summary>
+        internal const int CrewLeast = 2;
+        internal const double KeepNear = 10;
+
+        internal static bool Keeps(int index) => index < CrewLeast;
+
+        /// <summary>May an engine be made? Only one whose crew can be: something to copy, room under the limit for all of
+        /// it and ground for <see cref="CrewLeast"/> by its spot. With the crews off the engines come alone.</summary>
+        internal static bool MayMakeEngine(bool crews, bool template, int have, int cap, int many, int places) =>
+            !crews || template && have + many <= cap && places >= CrewLeast;
 
         /// <summary>A new engine is set upright if it stands more askew than this, so many times at most, once it has been
         /// still so long, or has been there <see cref="SettleLongest"/>.</summary>

@@ -42,6 +42,8 @@ namespace Disasters.Goo
             /// <summary>When the log may say again why it stays.</summary>
             internal float NextSaid;
             internal int CrewWanted;
+            /// <summary>Until then its crew is made with it, seen or not.</summary>
+            internal float WithUntil;
             /// <summary>A site's engine that was taken: nobody is staffed at it any more.</summary>
             internal bool NoCrew;
             /// <summary>A player has used it: it is theirs now. When it was last in use, and since when nobody has been
@@ -437,9 +439,11 @@ namespace Disasters.Goo
 
         private static void Spawn(Vector3 at, Quaternion turn, bool plant)
         {
-            if (plant) _wantPlant--;
             var goo = plant ? new Vector3((float)GooPlan.PlantX, at.y, (float)GooPlan.PlantZ)
                 : GooPool.GooNear(at, float.MaxValue, out var near) ? near : _anchor;
+            // No crew for it now: no engine either; the next search asks again.
+            if (!GooCrew.CanCrew(at, turn, (int)TruckRules.CrewEach, false)) return;
+            if (plant) _wantPlant--;
             var truck = new Made { Plant = plant, Post = at, Turn = turn, Side = SideTo(turn, goo - at), Leak = _leak };
             if (!plant) truck.For = _for.NetworkId;
             if (!Order(truck)) _wantPlant = 0;

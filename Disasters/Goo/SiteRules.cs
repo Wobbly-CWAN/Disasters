@@ -32,7 +32,7 @@ namespace Disasters.Goo
         /// <summary>No engine of ours this near a new site, and no other site this near.</summary>
         internal static double EngineApart = 70, SiteApart = 28;
         /// <summary>For the whole PC.</summary>
-        internal static int SiteEngines = 6, SiteMost = 14, SiteWorkers = 40;
+        internal static int SiteEngines = 6, SiteMost = 14, SiteWorkers = 52;
         /// <summary>Road spots tried a frame.</summary>
         internal static int SiteChecks = 2;
         /// <summary>Of a cover piece's byte, a half second: a worker's mop, and a crew's hose.</summary>
@@ -219,7 +219,7 @@ namespace Disasters.Goo
             {
                 Cx = cx, Cz = cz, X = x, Z = z, Far = CoverRules.Distance(x, z), Kind = kind,
                 // The first of an engine's holds its hose.
-                Workers = kind == Mops ? 2 + (Unit(seed, cx, cz, 2) < 0.5 ? 1 : 0) : kind == Both ? 3 : 2,
+                Workers = kind == Mops ? 2 + (Unit(seed, cx, cz, 2) < 0.5 ? 1 : 0) : kind == Both ? 4 : 3,
             };
         }
 

@@ -120,6 +120,29 @@ namespace DisastersSelfTest
             Check(name, held && stands, $"held {held}; engine and hose there after 30 s {stands}, theirs {truck.Theirs}, site standing {GooSites.Standing.Contains(camp)}");
         }
 
+        // C25: every engine about has its two by it while there is goo by it.
+        private IEnumerator Goo16Manned()
+        {
+            var seen = new Dictionary<GooTrucks.Made, (int Looked, int Manned)>();
+            for (float began = Time.time; Time.time - began < 40f;)
+            {
+                yield return Wait(1f);
+                foreach (var truck in GooTrucks.Trucks)
+                {
+                    if (truck.Theirs || !truck.Parked || !truck.Object) continue;
+                    var at = truck.Object.transform.position;
+                    if (!GooPool.GooNear(at, (float)TruckRules.KeepNear, out _)) continue;
+                    int near = GooCrew.Workers.Count(w => w.Object && Vector3.Distance(w.Object.transform.position, at) <= 12f);
+                    seen.TryGetValue(truck, out var one);
+                    seen[truck] = (one.Looked + 1, one.Manned + (near >= TruckRules.CrewLeast ? 1 : 0));
+                }
+            }
+            var judged = seen.Values.Where(v => v.Looked >= 10).ToList();
+            Check("goo16b C25 every engine has two or more workers within 12 m while goo is near it",
+                  judged.Count > 0 && judged.All(v => v.Manned >= 0.9 * v.Looked),
+                  $"{judged.Count} engines: {string.Join(" ", judged.Select(v => $"{v.Manned}/{v.Looked}"))}");
+        }
+
         // C13: from three places, every second for two minutes.
         private IEnumerator Goo16Idle()
         {

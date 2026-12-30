@@ -210,6 +210,8 @@ namespace DisastersSelfTest
                 yield return Goo16Wiped();
                 Goo16Time("C23");
                 yield return Goo16Taken();
+                Goo16Time("C25");
+                yield return Goo16Manned();
                 Goo16Time("C24");
                 yield return Goo16Sprayed("its site's goo wiped", true);
                 yield return Goo16Sprayed("goo left at its site", false);
