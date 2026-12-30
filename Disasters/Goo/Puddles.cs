@@ -191,7 +191,7 @@ namespace Disasters.Goo
 
         internal static bool Ground(Vector3 at)
         {
-            try { return ChunkThere(at); }
+            try { return ChunkThere(at) && !GooFetch.Borrowed(at); }
             catch (Exception) { return true; }
         }
 

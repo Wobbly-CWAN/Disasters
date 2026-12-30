@@ -77,8 +77,7 @@ namespace Disasters.Goo
         }
 
         internal static readonly List<Worker> Workers = new List<Worker>();
-        private static readonly Vector3 Zone = new Vector3(-750f, 71f, -220f), Source = new Vector3(-736.2f, 70.8f, -217.7f),
-            Plant = new Vector3(-736f, 71f, -218f);
+        private static readonly Vector3 Zone = new Vector3(-750f, 71f, -220f), Plant = new Vector3(-736f, 71f, -218f);
         /// <summary>How far round its first patch, or its truck, a crew takes goo and cover.</summary>
         internal const float SiteReach = 14f;
         private static readonly Collider[] Found = new Collider[8];
@@ -116,6 +115,39 @@ namespace Disasters.Goo
             return $"{working} working, {walking} walking, {resting} resting, {hidden} hidden";
         }
         internal static GameObject Template => _template;
+        /// <summary>What the worker's name has in it. The self-test sets it, to find none.</summary>
+        internal static string SourceName = "Mopping";
+
+        /// <summary>The copy's own tries are used up.</summary>
+        internal static bool Spent => _tries >= 5;
+
+        internal static void TryAgain()
+        {
+            _tries = 0;
+            _nextLearn = 0f;
+        }
+
+        /// <summary>The template is there with everything it is drawn and moved with.</summary>
+        internal static bool Whole()
+        {
+            if (!_template) return false;
+            foreach (var r in _template.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                if (!r.sharedMesh || !r.sharedMaterial) return false;
+            foreach (var f in _template.GetComponentsInChildren<MeshFilter>(true))
+                if (!f.sharedMesh) return false;
+            foreach (var a in _template.GetComponentsInChildren<Animator>(true))
+                if (!a.runtimeAnimatorController) return false;
+            return true;
+        }
+
+        /// <summary>The template and its copies go, to be copied again.</summary>
+        internal static void Unlearn()
+        {
+            DropAll();
+            if (_template) Object.Destroy(_template);
+            _template = null;
+            TryAgain();
+        }
 
         private static void Break(Exception e)
         {
@@ -126,10 +158,18 @@ namespace Disasters.Goo
         }
 
         /// <summary>A leak begins: look for the template and staff at once.</summary>
-        internal static void Wake() => _nextLearn = _nextStaff = 0f;
+        internal static void Wake()
+        {
+            _nextLearn = _nextStaff = 0f;
+            if (!_template) _tries = 0;
+            GooFetch.Wake();
+        }
 
         internal static void Frame()
         {
+            // Also when the crews are broken: a held chunk is given back. It breaks nothing of theirs.
+            try { GooFetch.Step(Time.time); }
+            catch (Exception e) { GooFetch.Broke(e); }
             if (_broken) return;
             try
             {
@@ -188,7 +228,7 @@ namespace Disasters.Goo
         private static void Learn(float now)
         {
             bool live = GooEvent.Live;
-            _nextLearn = now + (live ? 2f : 10f);
+            _nextLearn = now + (GooFetch.Held ? 0.25f : live ? 2f : 10f);
             if (_template || !TruckRules.Crew || _tries >= 5 || GooTrucks.Off) return;
             if (!live)
             {
@@ -199,7 +239,7 @@ namespace Disasters.Goo
                     near |= players[i].Position.HasValue && Vector3.Distance(players[i].Position.Value, Plant) <= 250f;
                 if (!near) return;
             }
-            if (!Puddles.Ground(Source)) return;
+            if (!GooFetch.SceneThere()) return;
             try { Copy(); }
             catch (Exception e)
             {
@@ -210,6 +250,7 @@ namespace Disasters.Goo
 
         private static void Copy()
         {
+            long began = Stopwatch.GetTimestamp();
             Transform best = null;
             float least = float.MaxValue;
             foreach (var animator in Object.FindObjectsOfType<Animator>())
@@ -219,8 +260,8 @@ namespace Disasters.Goo
                 Transform top = null;
                 for (var t = animator.transform; t; t = t.parent)
                     if (t.name.Contains("NPC")) top = t;
-                if (!top || !top.name.Contains("Mopping")) continue;
-                float away = (at - Source).sqrMagnitude;
+                if (!top || !top.name.Contains(SourceName)) continue;
+                float away = (at - GooFetch.Source).sqrMagnitude;
                 if (away >= least) continue;
                 least = away;
                 best = top;
@@ -256,7 +297,8 @@ namespace Disasters.Goo
             Plugin.Write.LogInfo($"goo workers are copies of '{best.name}', {shown} renderers; a copy has " +
                                  $"{copy.GetComponentsInChildren<Collider>(true).Length} colliders, {copy.GetComponentsInChildren<Rigidbody>(true).Length} rigidbodies, " +
                                  $"{copy.GetComponentsInChildren<Animator>(true).Length} animators, {skinned} skinned and " +
-                                 $"{copy.GetComponentsInChildren<Renderer>(true).Length - skinned} other renderers");
+                                 $"{copy.GetComponentsInChildren<Renderer>(true).Length - skinned} other renderers, " +
+                                 FormattableString.Invariant($"in {(Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency:F1} ms"));
         }
 
         // No networked part and no trigger is left; twice, as some parts need others.
@@ -292,7 +334,7 @@ namespace Disasters.Goo
         /// <paramref name="many"/> of a site's are counted by the sites' own limits.</summary>
         internal static bool CanCrew(Vector3 spot, Quaternion turn, int many, bool site)
         {
-            if (!TruckRules.Crew) return true;
+            if (!TruckRules.Crew || _broken || GooFetch.Failed) return true;
             int have = 0, places = 0;
             if (!site)
                 for (int i = 0; i < Workers.Count; i++)
@@ -305,7 +347,7 @@ namespace Disasters.Goo
                     var at = spot + turn * Vector3.forward * (float)along;
                     if (Stand(at + out_, false, out _) || Stand(at - out_, false, out _)) places++;
                 }
-            return TruckRules.MayMakeEngine(true, _template, have, site ? int.MaxValue - many : (int)TruckRules.CrewCap, many, places);
+            return TruckRules.MayMakeEngine(true, _template, false, have, site ? int.MaxValue - many : (int)TruckRules.CrewCap, many, places);
         }
 
         // Against its limit. A player's engine is out of the count, so it leaves no other engine short.
@@ -1113,6 +1155,7 @@ namespace Disasters.Goo
         /// <summary>The world is going.</summary>
         internal static void Forget()
         {
+            GooFetch.Forget();
             DropAll();
             if (_holder) Object.Destroy(_holder);
             _holder = _template = null;

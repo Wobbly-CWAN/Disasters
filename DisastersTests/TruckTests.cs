@@ -20,6 +20,7 @@ namespace DisastersTests
             CrewAhead(check);
             Theirs(check);
             EngineCrew(check);
+            Fetching(check);
             Appear(check);
             check("N-next what a crew does after a look round, and three on a big patch",
                   SiteRules.Next(true, 0, 0, 0) == 0 && SiteRules.Next(true, 3, 3, 1) == 0 && SiteRules.Next(false, 1, 0, 0) == 1
@@ -65,11 +66,62 @@ namespace DisastersTests
                   TruckRules.CrewEach == 3 && TruckRules.CrewCap >= (TruckRules.TruckCap + 2) * TruckRules.CrewEach
                   && SiteRules.SiteWorkers >= SiteRules.SiteEngines * 4 + 2 * (SiteRules.SiteMost - SiteRules.SiteEngines),
                   $"each {TruckRules.CrewEach}, cap {TruckRules.CrewCap}, sites {SiteRules.SiteWorkers}");
-            bool may = TruckRules.MayMakeEngine(true, true, 15, 18, 3, 2) && !TruckRules.MayMakeEngine(true, true, 16, 18, 3, 3)
-                       && !TruckRules.MayMakeEngine(true, false, 0, 18, 3, 3) && !TruckRules.MayMakeEngine(true, true, 0, 18, 3, 1)
-                       && TruckRules.MayMakeEngine(false, false, 99, 0, 3, 0);
+            bool may = TruckRules.MayMakeEngine(true, true, false, 15, 18, 3, 2) && !TruckRules.MayMakeEngine(true, true, false, 16, 18, 3, 3)
+                       && !TruckRules.MayMakeEngine(true, false, false, 0, 18, 3, 3) && !TruckRules.MayMakeEngine(true, true, false, 0, 18, 3, 1)
+                       && TruckRules.MayMakeEngine(false, false, false, 99, 0, 3, 0) && TruckRules.MayMakeEngine(true, false, true, 0, 18, 3, 0);
             check("N121 no engine whose crew can't be made, and two of a crew keep by it",
                   may && TruckRules.Keeps(0) && TruckRules.Keeps(1) && !TruckRules.Keeps(2) && TruckRules.KeepNear <= 10, "");
+        }
+
+        // The plant's chunk borrowed for the worker (fix-8).
+        private static void Fetching(Action<string, bool, string> check)
+        {
+            TruckRules.Fetch F(bool template = false, bool live = true, bool held = false, bool there = false, bool spent = false,
+                               bool pinned = false, double heldFor = 0, double backFor = 1000, int asked = 0) =>
+                TruckRules.Fetching(template, live, held, there, spent, pinned, heldFor, backFor, asked);
+            var idle = TruckRules.Fetch.Idle;
+            var ask = TruckRules.Fetch.Ask;
+            var wait = TruckRules.Fetch.Wait;
+            var back = TruckRules.Fetch.Back;
+            var failed = TruckRules.Fetch.Failed;
+            bool nothing = F(live: false) == idle && F(template: true) == idle && F(there: true) == idle;
+            bool far = F() == ask && F(held: true, asked: 1) == wait && F(held: true, heldFor: 19.9, asked: 1) == wait;
+            bool given = F(held: true, template: true, asked: 1) == back && F(held: true, heldFor: 20, asked: 1) == back
+                         && F(held: true, spent: true, asked: 1) == back && F(held: true, live: false, asked: 1) == back;
+            bool again = F(asked: 1, backFor: 0) == idle && F(asked: 1, backFor: 9.9) == idle && F(asked: 1, backFor: 10) == ask;
+            bool over = F(asked: 2, backFor: 0) == failed && F(there: true, spent: true, asked: 2) == failed;
+            bool pin = F(held: true, template: true, pinned: true, asked: 2) == wait
+                       && F(held: true, template: true, pinned: true, live: false, asked: 2) == back;
+            check("N122 the plant's chunk is asked for only when far and needed, held 20 s at most, twice at most",
+                  nothing && far && given && again && over && pin, $"nothing {nothing}, far {far}, given {given}, again {again}, over {over}, pinned {pin}");
+
+            // A leak with no worker ever.
+            int asks = 0, backs = 0, asked = 0;
+            bool held = false, pairs = true;
+            double askedAt = 0, backAt = -1000, failedAt = -1;
+            for (double now = 0; now < 120; now += 0.25)
+            {
+                var what = F(held: held, heldFor: now - askedAt, backFor: now - backAt, asked: asked);
+                if (what == ask)
+                {
+                    pairs &= !held;
+                    asks++;
+                    asked++;
+                    held = true;
+                    askedAt = now;
+                }
+                else if (what == back)
+                {
+                    pairs &= held;
+                    backs++;
+                    held = false;
+                    backAt = now;
+                }
+                else if (what == failed && failedAt < 0) failedAt = now;
+            }
+            check("N123 no worker ever: two asks, each given back, failed before 55 s, nothing held",
+                  asks == 2 && backs == 2 && pairs && failedAt >= 0 && failedAt < 55 && !held,
+                  $"{asks} asks, {backs} back, failed at {failedAt:F2} s, held {held}");
         }
 
         private static void CrewAhead(Action<string, bool, string> check)

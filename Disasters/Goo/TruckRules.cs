@@ -32,9 +32,28 @@ namespace Disasters.Goo
         internal static bool Keeps(int index) => index < CrewLeast;
 
         /// <summary>May an engine be made? Only one whose crew can be: something to copy, room under the limit for all of
-        /// it and ground for <see cref="CrewLeast"/> by its spot. With the crews off the engines come alone.</summary>
-        internal static bool MayMakeEngine(bool crews, bool template, int have, int cap, int many, int places) =>
-            !crews || template && have + many <= cap && places >= CrewLeast;
+        /// it and ground for <see cref="CrewLeast"/> by its spot. With the crews off, or no worker to be had at all:
+        /// then the engines come alone.</summary>
+        internal static bool MayMakeEngine(bool crews, bool template, bool alone, int have, int cap, int many, int places) =>
+            !crews || alone || template && have + many <= cap && places >= CrewLeast;
+
+        /// <summary>The borrowing of the plant's chunk for the worker's copy.</summary>
+        internal enum Fetch { Idle, Ask, Wait, Back, Failed }
+
+        internal const double FetchMost = 20, FetchAgain = 10;
+        internal const int FetchTries = 2;
+
+        /// <summary>The plant's chunk is borrowed for the worker. heldFor/backFor in seconds; spent: the copy's own tries
+        /// are used up.</summary>
+        internal static Fetch Fetching(bool template, bool live, bool held, bool there, bool spent, bool pinned, double heldFor,
+                                       double backFor, int asked)
+        {
+            if (held) return !live ? Fetch.Back : template ? (pinned ? Fetch.Wait : Fetch.Back) : spent || heldFor >= FetchMost ? Fetch.Back : Fetch.Wait;
+            if (template || !live) return Fetch.Idle;
+            if (there) return spent ? Fetch.Failed : Fetch.Idle;      // loaded by the game: today's path
+            if (asked >= FetchTries) return Fetch.Failed;
+            return asked > 0 && backFor < FetchAgain ? Fetch.Idle : Fetch.Ask;
+        }
 
         /// <summary>A new engine is set upright if it stands more askew than this, so many times at most, once it has been
         /// still so long, or has been there <see cref="SettleLongest"/>.</summary>
