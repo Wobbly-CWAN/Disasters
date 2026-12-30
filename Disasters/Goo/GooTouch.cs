@@ -46,6 +46,18 @@ namespace Disasters.Goo
         internal static CarBudget Budget = new CarBudget();
         // For the self-test.
         internal static int Slipped, Greened, CarSplats;
+        internal static double StepWorst;
+        /// <summary>The strongest slide a car in goo now has.</summary>
+        internal static double Strength
+        {
+            get
+            {
+                double most = 0;
+                foreach (var ride in Rides)
+                    if (ride.Driven && ride.Dose.SlickUntil > Time.time) most = Math.Max(most, ride.Dose.Strength);
+                return most;
+            }
+        }
         internal static int Tracked => Rides.Count;
         /// <summary>A car is still to lose its green.</summary>
         internal static bool Busy => Rides.Count > 0;
@@ -64,10 +76,12 @@ namespace Disasters.Goo
             _steps = (_steps + 1) % (Every * 1000);
             try
             {
+                long began = System.Diagnostics.Stopwatch.GetTimestamp();
                 // Read once: the toolkit builds the list anew each time.
                 var players = Net.LocalPlayers;
                 Walk(players);
                 Drive(players);
+                StepWorst = Math.Max(StepWorst, (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             }
             catch (Exception e)
             {

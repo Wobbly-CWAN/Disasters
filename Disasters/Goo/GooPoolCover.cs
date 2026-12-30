@@ -680,6 +680,22 @@ namespace Disasters.Goo
             }
         }
 
+        // For the self-test.
+        internal static bool IsCoverLook(Material material) => material && Array.IndexOf(CoverLooks, material) >= 0;
+
+        /// <summary>Tiles the cover draws that still show a pool mesh.</summary>
+        internal static int PoolsOnCover(out int covered)
+        {
+            int n = covered = 0;
+            foreach (var t in Slots)
+            {
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed) continue;
+                covered++;
+                if (t.Object && t.Object.activeSelf) n++;
+            }
+            return n;
+        }
+
         // A tile's puddles as pieces, for its place in the merged sheet.
         private static readonly BlobRules.Piece[] ExtraPieces = new BlobRules.Piece[PoolRules.MostInTile];
         private static readonly byte[] ExtraLeft = new byte[PoolRules.MostInTile];
