@@ -562,7 +562,7 @@ namespace Disasters.Goo
                 shapes[shape] = new Mesh { name = "Disasters stain", hideFlags = HideFlags.DontUnloadUnusedAsset };
                 Fill(shapes[shape], SplatShape.Build(SplatShape.Seed(_plan.Seed, (wall ? -101 : -1) - shape), wall));
             }
-            var o = Thing("stain", shapes[shape], _wet);
+            var o = Thing("stain", shapes[shape], GooPool.GroundLook);
             o.transform.position = hit.point + n * (wall ? 0.05f : 0.02f);
             // On a wall only a little off level: its drips still hang.
             o.transform.rotation = wall ? Quaternion.AngleAxis((float)own.Range(-12, 12), n) * Quaternion.LookRotation(z, n)
@@ -670,7 +670,7 @@ namespace Disasters.Goo
                 var shape = SplatShape.Build(place.Seed, wall);
                 int vertices = Fill(free.Mesh, shape);
                 if (free.Object) Object.Destroy(free.Object);
-                free.Object = Thing("splat", free.Mesh, Look == 1 ? _strong : _wet);
+                free.Object = Thing("splat", free.Mesh, Look == 1 ? _strong : GooPool.GroundLook);
                 if (stays) free.Object.transform.SetParent(_stays.transform, false);
 
                 // x along its travel laid on the surface; on a wall straight down it.

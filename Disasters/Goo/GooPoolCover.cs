@@ -274,13 +274,20 @@ namespace Disasters.Goo
             t.Surveyed = t.CoverDirty = true;
             LandSurveyed(t);
             Redraw(t);
+            // Its pool mesh steps aside.
+            if (t.Count > 0) t.Dirty = true;
         }
 
         /// <summary>Every looked-at tile is to be drawn again.</summary>
         internal static void CoverAllDirty()
         {
             foreach (var t in Slots)
-                if (t != null && t.Used && t.Cover && t.Surveyed) t.CoverDirty = true;
+            {
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed) continue;
+                t.CoverDirty = true;
+                // Its puddles may move between the pool mesh and the cover's.
+                if (t.Count > 0) t.Dirty = true;
+            }
         }
 
         // The tiles round one whose pieces came, went or changed size: their light outline may run through it.
@@ -663,6 +670,48 @@ namespace Disasters.Goo
 
         private static double Level(Tile t) => (double)t.Step / CoverRules.Steps;
 
+        /// <summary>The one material of goo on the ground: the cover's near look.</summary>
+        internal static Material GroundLook
+        {
+            get
+            {
+                var look = CoverLook(0);
+                return look ? look : GooView.WetLook;
+            }
+        }
+
+        // A tile's puddles as pieces, for its place in the merged sheet.
+        private static readonly BlobRules.Piece[] ExtraPieces = new BlobRules.Piece[PoolRules.MostInTile];
+        private static readonly byte[] ExtraLeft = new byte[PoolRules.MostInTile];
+
+        private static int Extras(Tile t)
+        {
+            int n = 0;
+            for (int i = 0; i < t.Count; i++)
+            {
+                var p = t.In[i];
+                var at = p.Place.Point;
+                // A disc is listed in up to nine tiles: its own draws it.
+                if (Mathf.FloorToInt(at.x / 16f) != t.Tx || Mathf.FloorToInt(at.z / 16f) != t.Tz) continue;
+                if (!(Puddles.Loaded(p) || p.Drawn > 0.02) || p.Place.Normal.y < 0.5f) continue;
+                ExtraPieces[n] = new BlobRules.Piece
+                {
+                    X = at.x, Y = at.y, Z = at.z, Nx = p.Place.Normal.x, Ny = p.Place.Normal.y, Nz = p.Place.Normal.z,
+                    R = p.Place.Radius, Noise = -1, Bits = p.Place.Seed, Kind = BlobRules.Small, Slot = (byte)n,
+                    Deep = p.Weight >= 0.5,
+                };
+                ExtraLeft[n] = (byte)Mathf.Clamp(Mathf.RoundToInt(255 * (float)p.Drawn), 1, 255);
+                n++;
+            }
+            return n;
+        }
+
+        private static void AddExtras(Tile t)
+        {
+            int n = Extras(t);
+            if (n > 0) MergeRules.Add(ExtraPieces, n, GooCover.Rules, 1, ExtraLeft, t.Tx * 16.0, t.Tz * 16.0);
+        }
+
         private static void Emit(Tile t)
         {
             long began = Stopwatch.GetTimestamp();
@@ -672,6 +721,7 @@ namespace Disasters.Goo
             {
                 MergeRules.Start(GooCover.Combine ? t.Detail : Math.Min(t.Detail, MergeRules.Middle), GooCover.Combine, ox, oz);
                 MergeRules.Add(t.Pieces, t.PieceCount, GooCover.Rules, Level(t), t.Left, ox, oz, t.Landed);
+                AddExtras(t);
             }
             for (int dx = -1; dx <= 1; dx++)
                 for (int dz = -1; dz <= 1; dz++)
@@ -679,7 +729,11 @@ namespace Disasters.Goo
                     if (dx == 0 && dz == 0) continue;
                     var beside = Find(t.Tx + dx, t.Tz + dz);
                     if (beside == null || !beside.Cover || !beside.Surveyed) continue;
-                    if (merge) MergeRules.Add(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), beside.Left, beside.Tx * 16.0, beside.Tz * 16.0, beside.Landed);
+                    if (merge)
+                    {
+                        MergeRules.Add(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), beside.Left, beside.Tx * 16.0, beside.Tz * 16.0, beside.Landed);
+                        AddExtras(beside);
+                    }
                     else BlobRules.Beside(beside.Pieces, beside.PieceCount, GooCover.Rules, Level(beside), ox, oz, beside.Landed);
                 }
             int vertices, indices;
