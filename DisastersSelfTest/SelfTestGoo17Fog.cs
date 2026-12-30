@@ -15,10 +15,11 @@ namespace DisastersSelfTest
 {
     public partial class SelfTest
     {
-        // goo14walls' street in the city, from its run walls1: the middle of the road and the way out of the wall beside it.
-        private static readonly Vector3 Goo17Street = new Vector3(-211.58f, 38.91f, -103.25f), Goo17Wall = new Vector3(-1f, 0f, 0f);
+        // The street spot of run fog1, under an arcade's roof: only when no open street eye is found.
+        private static readonly Vector3 Goo17Street = new Vector3(-211.58f, 38.91f, -103.25f);
 
         private bool _mistQuiet, _mistSample;
+        private string _mistWorstAt = "";
         private double _mistSum, _mistWorst;
         private int _mistFrames, _mistSeen;
         private readonly int[] _mistMost = new int[2];
@@ -35,6 +36,7 @@ namespace DisastersSelfTest
                 if (!_mistQuiet || !GooEvent.Live || GooVapour.Timed == _mistSeen) continue;
                 _mistSeen = GooVapour.Timed;
                 _mistSum += GooVapour.LastMs;
+                if (GooVapour.LastMs > _mistWorst) _mistWorstAt = $"age {GooEvent.Age:F0}, {GooVapour.Alive(0)} wisps, {GooVapour.Alive(1)} haze, frame {Time.unscaledDeltaTime * 1000f:F0} ms";
                 _mistWorst = System.Math.Max(_mistWorst, GooVapour.LastMs);
                 _mistFrames++;
             }
@@ -80,22 +82,31 @@ namespace DisastersSelfTest
                 _mistQuiet = false;
                 Check("goo17fog leak", tail.Ok && GooCover.Rules != null, $"tail {tail.Ok}, {GooCover.Since:F0} s since the blow");
 
-                // 1: the city street. Stand there once, so that the walls beside it are loaded.
-                var street = Goo17Street;
-                yield return Teleport(street);
-                var side = Vector3.Cross(Goo17Wall, Vector3.up);
-                var mid = street + Vector3.up * 1.9f;
-                var along = Goo14Free(mid, side) >= Goo14Free(mid, -side) ? side : -side;
-                var stand1 = OnGround(street - along * 6f);
-                var eye1 = street - along * 6f + Vector3.up * 1.9f;
-                var look1 = street + along * 12f + Vector3.up * 3f;
+                // 1: an open street in the city, looking along it at the fronts. Stand in the city once, so it is loaded.
+                yield return Teleport(City);
+                yield return Wait(3f);
+                bool open = Goo14StreetEye(City, 140f, default, out var stand1, out var along);
+                if (!open)
+                {
+                    stand1 = OnGround(Goo17Street);
+                    along = Vector3.forward;
+                }
+                Info($"DATA goo17fog street: open eye {open}, stand {stand1}, way {along}");
+                var eye1 = stand1 + Vector3.up * 1.9f;
+                var look1 = stand1 + along * 25f + Vector3.up * 4f;
                 yield return Goo17View("1-street", stand1, eye1, look1, true);
 
-                // 2: the tower's foot from 60 m towards the city.
+                // 2: the tower's foot from about 60 m towards the city, from a spot with no goo within 6 m.
                 var toCity = Goo23Flat(City - Goo9Plant).normalized;
                 var stand2 = OnGround(Goo9Plant + toCity * 60f);
+                yield return Teleport(stand2);
+                yield return Wait(8f);
+                bool bare = Goo17Bare(stand2, out var found);
+                if (bare) stand2 = found;
+                Info($"DATA goo17fog yard: bare spot {bare}, stand {stand2}, cover within 6 m {GooPool.CoverLeft(stand2, 6f):F2}");
                 var eye2 = stand2 + Vector3.up * 1.9f;
-                yield return Goo17View("2-yard", stand2, eye2, new Vector3(Goo9Plant.x, stand2.y + 3f, Goo9Plant.z), false);
+                var look2 = new Vector3(Goo9Plant.x, stand2.y + 6f, Goo9Plant.z);
+                yield return Goo17View("2-yard", stand2, eye2, look2, false);
 
                 // 3: from the air, the plant and the way to the city.
                 var stand3 = OnGround(Goo9Plant + toCity * 150f);
@@ -104,6 +115,7 @@ namespace DisastersSelfTest
                 // 4: the street at midnight.
                 yield return SetTimeAndWait(270f);
                 yield return Goo17View("4-night", stand1, eye1, look1, false);
+                yield return Goo17View("5-night-yard", stand2, eye2, look2, false);
                 yield return SetTimeAndWait(DayTime);
 
                 Check("goo17fog the fog is put back", _putBackLooks > 0 && _putBackWrong == 0,
@@ -116,7 +128,7 @@ namespace DisastersSelfTest
 
                 Unpin();
                 double mean = _mistSum / System.Math.Max(1, _mistFrames);
-                Info(FormattableString.Invariant($"DATA goo17fog ViewVapour: {mean:F3} ms mean, {_mistWorst:F2} ms worst over {_mistFrames} frames away from pictures"));
+                Info(FormattableString.Invariant($"DATA goo17fog ViewVapour: {mean:F3} ms mean, {_mistWorst:F2} ms worst over {_mistFrames} frames away from pictures; making the particle system took {GooVapour.MadeMs:F2} ms, once, switching it back on {GooVapour.WokeMs:F2} at most; {GooVapour.MostShown} puffs at most; worst at {_mistWorstAt}"));
                 Check("goo17fog vapour and fog under 0.25 ms mean, 0.8 ms worst", _mistFrames > 0 && mean < 0.25 && _mistWorst < 0.8,
                       $"{mean:F3} ms mean, {_mistWorst:F2} worst");
                 Info($"DATA goo17fog eruption {GooErupt.MsMean:F2} ms mean, {GooErupt.MsWorst:F2} worst, governor lowest {GooErupt.Governor:F2}");
@@ -160,9 +172,9 @@ namespace DisastersSelfTest
             {
                 bool strong = state == "strong";
                 GooFog.On = GooVapour.On = state != "off";
-                GooFog.Tint = strong ? 0.72 : tint;
-                GooFog.Thicken = strong ? 0.5 : thicken;
-                GooVapour.Amount = strong ? 1.6 : amount;
+                GooFog.Tint = strong ? 1.0 : tint;
+                GooFog.Thicken = strong ? 0.7 : thicken;
+                GooVapour.Amount = strong ? 1.5 : amount;
                 Unpin();
                 GooPlace(stand + Vector3.up * 1.5f, GooHeading(Goo23Flat(look - eye).normalized));
                 yield return Wait(1f);
@@ -181,7 +193,7 @@ namespace DisastersSelfTest
                     double ms = 1000.0 * sum / System.Math.Max(1, frames);
                     Info(FormattableString.Invariant($"DATA goo17fog frame time {name} {state}: {ms:F2} ms over {frames} frames"));
                     if (state == "off") without = ms;
-                    else Check("goo17fog frame time", ms - without <= 1.0, FormattableString.Invariant($"{ms:F2} ms against {without:F2} off"));
+                    else Info(FormattableString.Invariant($"DATA goo17fog frame time, one sample each: {ms:F2} ms against {without:F2} off"));
                 }
                 _mistQuiet = false;
                 yield return Goo9Picture($"fog-{name}-{state}", stand, eye, look);
@@ -211,7 +223,7 @@ namespace DisastersSelfTest
                 float weight = GooFog.SeenWeight[id];
                 if (name == "1-street")
                 {
-                    Check("goo17fog a hint in the city", weight >= 0.25f && weight <= 0.45f, $"weight {weight:F2}");
+                    Check("goo17fog the fog in the city", weight >= 0.4f && weight <= 0.75f, $"weight {weight:F2}");
                     Check("goo17fog wisps in the city street", wisps > 60, $"{wisps}");
                 }
                 if (name == "2-yard")
@@ -224,6 +236,56 @@ namespace DisastersSelfTest
             GooFog.Tint = tint;
             GooFog.Thicken = thicken;
             GooVapour.Amount = amount;
+            if (!frameTime) yield break;
+            // One sample each way told nothing (fog1 16 against 42 ms, look1 25 against 17, look2 13 against 34): four pairs,
+            // turn about, and their medians.
+            var offs = new System.Collections.Generic.List<double>();
+            var ons = new System.Collections.Generic.List<double>();
+            for (int pair = 0; pair < 4; pair++)
+                foreach (bool on in new[] { false, true })
+                {
+                    GooFog.On = GooVapour.On = on;
+                    yield return Wait(on ? 10f : 12f);
+                    float sum = 0f;
+                    int frames = 0, wisps = GooVapour.Alive(0), haze = GooVapour.Alive(1);
+                    for (float began = Time.realtimeSinceStartup; Time.realtimeSinceStartup - began < 8f; frames++)
+                    {
+                        yield return null;
+                        sum += Time.unscaledDeltaTime;
+                    }
+                    double ms = 1000.0 * sum / System.Math.Max(1, frames);
+                    (on ? ons : offs).Add(ms);
+                    Info(FormattableString.Invariant($"DATA goo17fog frame time pair {pair} {(on ? "on" : "off")}: {ms:F2} ms over {frames} frames, {wisps} wisps, {haze} haze, phase {GooEvent.Phase}, age {GooEvent.Age:F0}"));
+                }
+            offs.Sort();
+            ons.Sort();
+            double off2 = (offs[1] + offs[2]) / 2, on2 = (ons[1] + ons[2]) / 2;
+            Check("goo17fog frame time, medians of four", on2 - off2 <= 1.0, FormattableString.Invariant($"{on2:F2} ms on against {off2:F2} off"));
+            GooFog.On = GooVapour.On = true;
+        }
+
+        // A spot near a place under open sky, on the ground, with no goo's middle within 6 m and the tower in sight.
+        private static bool Goo17Bare(Vector3 near, out Vector3 stand)
+        {
+            stand = default;
+            int building = LayerMask.NameToLayer("Building");
+            float best = float.MaxValue;
+            for (float x = -48f; x <= 48f; x += 4f)
+                for (float z = -48f; z <= 48f; z += 4f)
+                {
+                    float away = Mathf.Sqrt(x * x + z * z);
+                    if (away >= best) continue;
+                    var from = new Vector3(near.x + x, near.y + 150f, near.z + z);
+                    if (!Physics.Raycast(from, Vector3.down, out var ground, 300f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
+                    if (ground.collider.gameObject.layer == building || Mathf.Abs(ground.point.y - near.y) > 6f || ground.normal.y < 0.9f) continue;
+                    if (GooPool.CoverLeft(ground.point, 6f) > 0f) continue;
+                    var eye = ground.point + Vector3.up * 1.9f;
+                    var to = Goo23Flat(Goo9Plant - eye).normalized;
+                    if (Goo14Free(eye, to) < 20f) continue;
+                    best = away;
+                    stand = ground.point;
+                }
+            return best < float.MaxValue;
         }
 
         // Half the goo gone, then all of it, by the ledger itself; put back after.
@@ -242,7 +304,7 @@ namespace DisastersSelfTest
             yield return Pin(eye, new Vector3(Goo9Plant.x, stand.y + 3f, Goo9Plant.z));
             ledger.Left = total * 0.5;
             yield return Wait(12f);
-            int want = VapourRules.Target(GooVapour.Caps[0], GooVapour.Amount, System.Math.Pow(0.5, 0.7), GooErupt.GovernorNow);
+            int want = VapourRules.Target(GooVapour.Caps[0], GooVapour.Amount, System.Math.Pow(0.5, 0.7), GooVapour.Governor);
             Check("goo17fog half clean, the fog and the vapour are at 0.62", Mathf.Abs(GooFog.Weight - 0.62f) <= 0.03f
                   && Mathf.Abs(GooVapour.Target(0) - want) <= 0.05f * want,
                   $"weight {GooFog.Weight:F3}, {GooVapour.Target(0)} wisps wanted of {want}, {GooVapour.Alive(0)} alive");

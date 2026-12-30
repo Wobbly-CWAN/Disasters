@@ -21,7 +21,7 @@ namespace DisastersTests
             for (double d = 0; d < 3000; d += 10)
                 if (FogRules.Place(d + 10) > FogRules.Place(d)) rises++;
             double at = FogRules.Place(0), bank = FogRules.Place(460), far = FogRules.Place(3000);
-            check("F1 the fog by distance", Math.Abs(at - 1) < 1e-9 && rises == 0 && bank >= 0.30 && bank <= 0.40 && Math.Abs(far - 0.12) <= 0.01,
+            check("F1 the fog by distance", Math.Abs(at - 1) < 1e-9 && rises == 0 && bank >= 0.50 && bank <= 0.65 && Math.Abs(far - 0.30) <= 0.01,
                   $"{at:F2} / {FogRules.Place(200):F2} / {bank:F2} / {FogRules.Place(800):F2} / {far:F3} at 0 / 200 / 460 / 800 / 3000 m, rises {rises} times");
         }
 
@@ -63,8 +63,13 @@ namespace DisastersTests
                   $"{day}, luminance {Lum(day):F3} of {was:F3}");
             var hint = Tinted(0.60f, 0.75f, 0.90f, 1, 0.16, 0);
             double moved = Math.Max(Math.Abs(hint.r - 0.60f), Math.Max(Math.Abs(hint.g - 0.75f), Math.Abs(hint.b - 0.90f)));
-            check("F5 in the city a hint", moved <= 0.08, $"{hint}, moves {moved:F3}");
-            var night = Tinted(0.02f, 0.03f, 0.06f, 1, 0.45, 1);
+            // The formula's own number: blue goes 0.16 of the way from 0.90 to the green's 0.21.
+            check("F5 a small tint is a hint", moved <= 0.12, $"{hint}, moves {moved:F3}");
+            // In the city, as built: the fog is plainly green, and still nearer the game's colour than the goo's.
+            var city = Tinted(0.60f, 0.75f, 0.90f, FogRules.Place(460), FogRules.Tint, 0);
+            check("F5b in the city green leads, under half the way", city.g > city.b && city.g > city.r && 0.90f - city.b > 0.25 && 0.90f - city.b < 0.35,
+                  $"{city}");
+            var night = Tinted(0.02f, 0.03f, 0.06f, 1, FogRules.Tint, 1);
             check("F6 at night a faint green, never black", Lum(night) >= 0.07 && night.g > night.r && night.g > night.b
                   && Math.Max(night.r, Math.Max(night.g, night.b)) < 0.25, $"{night}, luminance {Lum(night):F3}");
             int outside = 0;
@@ -118,10 +123,12 @@ namespace DisastersTests
                     wide = Math.Max(wide, VapourRules.Size(0, 5, age, 6, 1));
                 }
             bool ends = VapourRules.Alpha(0, 0, 6, 0) == 0 && VapourRules.Alpha(0, 6, 6, 0) == 0 && VapourRules.Alpha(1, 0, 9, 0) == 0
-                        && VapourRules.Alpha(1, 9, 9, 0) == 0 && VapourRules.Alpha(0, 2, 6, 5) == 0 && VapourRules.Alpha(0, 2, 6, 8) == 0;
-            check("F12 faint, and gone at both ends", ends && most[0] <= 0.16 && most[0] > 0.15 && most[1] <= 0.07 && most[1] > 0.06,
+                        && VapourRules.Alpha(1, 9, 9, 0) == 0 && VapourRules.Alpha(0, 2, 6, VapourRules.FadeBy) == 0 && VapourRules.Alpha(0, 2, 6, 12) == 0
+                        && VapourRules.Alpha(0, 2, 6, VapourRules.FadeFrom) > 0;
+            check("F12 its most, and gone at both ends", ends && most[0] <= VapourRules.WispAlpha && most[0] > VapourRules.WispAlpha - 0.02
+                  && most[1] <= VapourRules.HazeAlpha && most[1] > VapourRules.HazeAlpha - 0.02 && VapourRules.WispAlpha <= 0.6 && VapourRules.HazeAlpha <= 0.25,
                   $"wisp {most[0]:F3}, haze {most[1]:F3}");
-            check("F13 it only grows, a wisp never over 6 m", shrinks == 0 && wide <= 6, $"{shrinks} shrinks, widest wisp {wide:F2} m");
+            check("F13 it only grows, a wisp never over 8 m", shrinks == 0 && wide <= 8, $"{shrinks} shrinks, widest wisp {wide:F2} m");
         }
     }
 }

@@ -10,24 +10,25 @@ namespace Disasters.Goo
     /// of their own, so nothing in play reads them.</summary>
     internal static partial class GooPool
     {
-        private const int MostPanels = 384, PanelChecks = 4, FacesAPanel = 2, PerFace = BlobRules.Sites * 4;
-        // Curtains (plan-goo-14 4.2): a face's and all of them, and the pieces a curtain leaves for the panel's own survey.
-        private const int CurtainsAFace = 3, MostCurtains = 600, CurtainSpare = 24;
+        private const int MostPanels = 960, PanelChecks = 6, FacesAPanel = 2, PerFace = BlobRules.Sites * 4;
+        // Curtains (plan-goo-14 4.2): a face's and all of them. Of a panel's pieces the curtains leave this many for its
+        // blobs, and the drips, laid after every blob of the panel, leave none: a full panel loses drips, never blobs.
+        private const int CurtainsAFace = 3, MostCurtains = 600, CurtainSpare = 48;
         private const float OffFace = 0.15f;
         private const float ProbeHigh = 1.6f, ProbeLong = 12f, WallSteep = 0.35f, SameFace = 1f;
 
         private sealed class Panel
         {
             internal bool Used, Surveyed, Dirty, WipeDue;
-            internal int Bin, Ix, Iz, Faces, Next, Count, Step, Detail, Look, Vertices;
+            internal int Bin, Ix, Iz, Id, Faces, Next, DripAt, Count, Step, Detail, Look, Vertices;
             internal readonly double[] Depth = new double[FacesAPanel];
             internal double Far, Ms, WallBy;
             internal Vector3 Middle;
-            internal readonly BlobRules.Piece[] Pieces = new BlobRules.Piece[BlobRules.MostPieces];
+            internal readonly BlobRules.Piece[] Pieces = new BlobRules.Piece[WallRules.MostPieces];
             internal Mesh Mesh;
             internal GameObject Object;
             /// <summary>Mopped or hosed, by the piece's index (<see cref="BlobRules.Piece.Slot"/>).</summary>
-            internal readonly byte[] Left = new byte[BlobRules.MostPieces];
+            internal readonly byte[] Left = new byte[WallRules.MostPieces];
             internal readonly int[] Curtains = new int[FacesAPanel];
             internal readonly float[] CurtainX = new float[FacesAPanel * CurtainsAFace], CurtainTop = new float[FacesAPanel * CurtainsAFace];
         }
@@ -40,7 +41,25 @@ namespace Disasters.Goo
         private static Tile _reprobe;
         private static int _wallCheck, _wallEmit, _buildingLayer = -1, _worldLayer, _largeLayer;
 
-        private static Panel PanelAt(int bin, int ix, int iz) => WallMap.TryGetValue(WallRules.Key(bin, ix, iz), out var slot) ? Walls[slot] : null;
+        private static Panel PanelAt(int bin, int ix, int iz, int id) =>
+            WallMap.TryGetValue(WallRules.Key(bin, ix, iz, id), out var slot) ? Walls[slot] : null;
+
+        // The panel there with a face at this depth: its own 16 m of depth, or the next when the wall lies at their border.
+        private static Panel PanelNear(int bin, int ix, int iz, double depth, out int face)
+        {
+            int id = WallRules.Index(depth);
+            double into = depth - id * WallRules.Side;
+            for (int d = 0; d < 2; d++)
+            {
+                if (d == 1 && into >= SameFace && into <= WallRules.Side - SameFace) break;
+                var p = PanelAt(bin, ix, iz, d == 0 ? id : into < SameFace ? id - 1 : id + 1);
+                if (p == null) continue;
+                for (face = 0; face < p.Faces; face++)
+                    if (Math.Abs(p.Depth[face] - depth) < SameFace) return p;
+            }
+            face = 0;
+            return null;
+        }
 
         // The wall's axes in the world, and local numbers to the world and back.
         private static Vector3 WallN(int bin)
@@ -135,10 +154,8 @@ namespace Disasters.Goo
                 // Its own bin first.
                 int b = (bin + (d == 0 ? 0 : d == 1 ? -1 : 1) + WallRules.Bins) % WallRules.Bins;
                 WallRules.Local(b, at.x, at.y, at.z, out var lx, out var ly, out var lz);
-                var p = PanelAt(b, WallRules.Index(lx), WallRules.Index(lz));
-                if (p == null) continue;
-                for (face = 0; face < p.Faces; face++)
-                    if (Math.Abs(p.Depth[face] - ly) < SameFace) return p;
+                var p = PanelNear(b, WallRules.Index(lx), WallRules.Index(lz), ly, out face);
+                if (p != null) return p;
             }
             face = 0;
             return null;
@@ -184,7 +201,7 @@ namespace Disasters.Goo
             }
             WallRules.Local(bin, at.x, at.y, at.z, out var lx, out var ly, out var lz);
             int ix = WallRules.Index(lx), iz = WallRules.Index(lz);
-            var p = PanelAt(bin, ix, iz);
+            var p = PanelAt(bin, ix, iz, WallRules.Index(ly));
             if (p == null) p = OpenPanel(bin, ix, iz, ly);
             else if (p.Faces >= FacesAPanel)
             {
@@ -238,7 +255,8 @@ namespace Disasters.Goo
             p.Bin = bin;
             p.Ix = ix;
             p.Iz = iz;
-            p.Faces = p.Next = p.Count = p.Vertices = 0;
+            p.Id = WallRules.Index(depth);
+            p.Faces = p.Next = p.DripAt = p.Count = p.Vertices = 0;
             p.Ms = 0;
             BlobRules.Full(p.Left);
             Array.Clear(p.Curtains, 0, FacesAPanel);
@@ -250,7 +268,7 @@ namespace Disasters.Goo
             p.Step = GooCover.StepAt(p.Far + Corner);
             p.Detail = DetailAt(PanelAway(p), MergeRules.Far);
             p.Look = 2;
-            WallMap[WallRules.Key(bin, ix, iz)] = free;
+            WallMap[WallRules.Key(bin, ix, iz, p.Id)] = free;
             GooWalls.Panels++;
             GooWalls.MostSeen = Math.Max(GooWalls.MostSeen, GooWalls.Panels);
             return p;
@@ -362,8 +380,12 @@ namespace Disasters.Goo
                 int at = p.Next++;
                 LookWall(p, rules, at / PerFace, at % PerFace / 4, at % 4);
             }
+            // Then the drips, with what the blobs left of the panel's pieces.
+            if (p.Next >= p.Faces * PerFace)
+                for (; p.DripAt < p.Count && _raysNow < GooCover.RaysAFrame; p.DripAt++)
+                    if (p.Pieces[p.DripAt].Kind == BlobRules.Small) Drip(p, p.DripAt);
             p.Ms += (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
-            if (p.Next < p.Faces * PerFace) return false;
+            if (p.Next < p.Faces * PerFace || p.DripAt < p.Count) return false;
             GooWalls.SurveyWorst = Math.Max(GooWalls.SurveyWorst, p.Ms);
             p.Ms = 0;
             p.Surveyed = p.Dirty = true;
@@ -384,12 +406,7 @@ namespace Disasters.Goo
             var n = WallN(p.Bin);
             GooWalls.Rays++;
             if (!Cast(new Vector3((float)wx, (float)wy, (float)wz) + n * RimUp, -n, RimLong, out var hit)) return;
-            int was = p.Count;
-            if (WallPiece(p, rules, hit, BlobRules.Small, (float)r, bits, far, noise))
-            {
-                if (p.Count > was) Drip(p, p.Pieces[was]);
-                return;
-            }
+            if (WallPiece(p, rules, hit, BlobRules.Small, (float)r, bits, far, noise)) return;
             BlobRules.Place(seed, p.Ix, p.Iz, site, BlobRules.Dab, quarter, out _, out _, out r, out bits);
             WallPiece(p, rules, hit, BlobRules.Dab, (float)r, bits, far, noise);
         }
@@ -397,12 +414,29 @@ namespace Disasters.Goo
         // ------------------------------------------------------------------ drips and curtains
 
         // The drips under a kept small: shown and gone with it, being of its share and distance.
-        private static void Drip(Panel p, in BlobRules.Piece blob)
+        // One that would hang inside another blob of the face is not laid: it would never be seen, and cost pieces.
+        private static void Drip(Panel p, int which)
         {
+            var blob = p.Pieces[which];
             int drips = WallRules.Drips(blob.Bits);
             for (int k = 0; k < drips; k++)
             {
                 int n = WallRules.Drip(blob.Bits, k, blob.R, Balls);
+                var mid = Balls[n / 2];
+                float x = blob.X + (float)mid.X, z = blob.Z + (float)mid.Z;
+                bool hidden = false;
+                for (int i = 0; i < p.Count && !hidden; i++)
+                {
+                    ref readonly var other = ref p.Pieces[i];
+                    if (i == which || other.Kind != BlobRules.Small || Mathf.Abs(other.Y - blob.Y) > SameFace) continue;
+                    float dx = other.X - x, dz = other.Z - z, reach = 0.85f * other.R;
+                    hidden = dx * dx + dz * dz < reach * reach;
+                }
+                if (hidden)
+                {
+                    GooWalls.DripsHidden++;
+                    continue;
+                }
                 if (Hang(p, n, blob.X, blob.Z, blob.Y, blob.Noise, blob.Far, blob.Bits, 0) > 0) GooWalls.Drips++;
             }
         }
@@ -431,7 +465,7 @@ namespace Disasters.Goo
                 if (foot)
                 {
                     bz = floor;
-                    radius = 0.5f + 0.3f * (CoverRules.Hash(bits, i, 31) % 256) / 255f;
+                    radius = 0.8f + 0.5f * (CoverRules.Hash(bits, i, 31) % 256) / 255f;
                     ended |= 1 << ball.Chain;
                 }
                 GooWalls.Rays++;
@@ -573,7 +607,11 @@ namespace Disasters.Goo
             if (!BlobRules.Fit(Hits, rim + 1, BlobRules.Tolerance[kind], out var nx, out var ny, out var nz, out var px, out var py, out var pz,
                                out var off) || ny < 0.9)
                 return Fail.OffPlane;
-            if (p.Count >= p.Pieces.Length) return Fail.None;
+            if (p.Count >= p.Pieces.Length)
+            {
+                GooWalls.Full++;
+                return Fail.None;
+            }
             // Under the island's ground: never seen.
             var world = ToWorld(normal, new Vector3((float)px, (float)py, (float)pz));
             GooWalls.Rays++;
@@ -600,7 +638,6 @@ namespace Disasters.Goo
             for (int side = 0; side < 4; side++)
             {
                 int dx = side == 0 ? 1 : side == 1 ? -1 : 0, dz = side == 2 ? 1 : side == 3 ? -1 : 0;
-                if (PanelAt(p.Bin, p.Ix + dx, p.Iz + dz) != null) continue;
                 int best = 0;
                 double most = double.MinValue;
                 for (int i = 0; i < p.Count; i++)
@@ -614,6 +651,7 @@ namespace Disasters.Goo
                 float x = dx > 0 ? (p.Ix + 1) * 16 + 2 : dx < 0 ? p.Ix * 16 - 2 : piece.X,
                     z = dz > 0 ? (p.Iz + 1) * 16 + 2 : dz < 0 ? p.Iz * 16 - 2 : piece.Z,
                     depth = piece.Y;
+                if (PanelNear(p.Bin, p.Ix + dx, p.Iz + dz, depth, out _) != null) continue;
                 GooWalls.Rays++;
                 if (Cast(ToWorld(n, new Vector3(x, depth, z)) + n * RimUp, -n, RimLong, out var hit)) Found(hit);
             }
@@ -627,8 +665,14 @@ namespace Disasters.Goo
                 for (int dz = -1; dz <= 1; dz++)
                 {
                     if (dx == 0 && dz == 0) continue;
-                    var beside = PanelAt(p.Bin, p.Ix + dx, p.Iz + dz);
-                    if (beside != null && beside.Surveyed) beside.Dirty = true;
+                    Panel first = null;
+                    for (int f = 0; f < p.Faces; f++)
+                    {
+                        var beside = PanelNear(p.Bin, p.Ix + dx, p.Iz + dz, p.Depth[f], out _);
+                        if (beside == null || beside == first) continue;
+                        first = beside;
+                        if (beside.Surveyed) beside.Dirty = true;
+                    }
                 }
         }
 
@@ -652,14 +696,22 @@ namespace Disasters.Goo
             long began = Stopwatch.GetTimestamp();
             double ox = p.Ix * 16.0, oz = p.Iz * 16.0;
             MergeRules.Start(GooCover.Combine ? p.Detail : Math.Min(p.Detail, MergeRules.Middle), GooCover.Combine, ox, oz);
-            MergeRules.Add(p.Pieces, p.Count, GooCover.Rules, (double)p.Step / CoverRules.Steps, p.Left, ox, oz);
+            // Every piece is there (-1): a panel's pieces don't land site by site as a tile's do, and with the tiles' sixteen
+            // sites the pieces from the 64th on were left out.
+            MergeRules.Add(p.Pieces, p.Count, GooCover.Rules, (double)p.Step / CoverRules.Steps, p.Left, ox, oz, -1);
             for (int dx = -1; dx <= 1; dx++)
                 for (int dz = -1; dz <= 1; dz++)
                 {
                     if (dx == 0 && dz == 0) continue;
-                    var beside = PanelAt(p.Bin, p.Ix + dx, p.Iz + dz);
-                    if (beside == null || beside.Count == 0) continue;
-                    MergeRules.Add(beside.Pieces, beside.Count, GooCover.Rules, (double)beside.Step / CoverRules.Steps, beside.Left, beside.Ix * 16.0, beside.Iz * 16.0);
+                    Panel first = null;
+                    for (int f = 0; f < p.Faces; f++)
+                    {
+                        var beside = PanelNear(p.Bin, p.Ix + dx, p.Iz + dz, p.Depth[f], out _);
+                        if (beside == null || beside == first || beside.Count == 0) continue;
+                        first = beside;
+                        MergeRules.Add(beside.Pieces, beside.Count, GooCover.Rules, (double)beside.Step / CoverRules.Steps, beside.Left, beside.Ix * 16.0,
+                                       beside.Iz * 16.0, -1);
+                    }
                 }
             MergeRules.Cut(CoverPoints, CoverNormals, CoverUv, CoverTriangles, out int vertices, out int indices);
             p.Vertices = vertices;
@@ -705,7 +757,7 @@ namespace Disasters.Goo
         {
             var p = Walls[slot];
             if (_wall == p) _wall = null;
-            WallMap.Remove(WallRules.Key(p.Bin, p.Ix, p.Iz));
+            WallMap.Remove(WallRules.Key(p.Bin, p.Ix, p.Iz, p.Id));
             if (p.Surveyed) RedrawWall(p);
             p.Used = p.Surveyed = p.Dirty = false;
             for (int f = 0; f < FacesAPanel; f++)
@@ -713,7 +765,7 @@ namespace Disasters.Goo
                 GooWalls.Curtains -= p.Curtains[f];
                 p.Curtains[f] = 0;
             }
-            p.Count = p.Faces = p.Vertices = 0;
+            p.Count = p.Faces = p.Vertices = p.DripAt = 0;
             if (p.Mesh) p.Mesh.Clear();
             if (p.Object) p.Object.SetActive(false);
             GooWalls.Panels--;

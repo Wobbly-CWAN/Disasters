@@ -64,43 +64,24 @@ namespace DisastersSelfTest
                 Check("goo14walls walls near the city have goo", places.Count > 0, $"{places.Count} drawn panels within 150 m");
                 if (places.Count == 0) yield break;
 
-                // The fullest wall near street height with a building facing it and room along it.
-                var wall = places[0];
-                var along = Vector3.Cross(wall.Normal, Vector3.up);
-                var street = OnGround(wall.At + wall.Normal * 6f);
-                float best = -1f;
-                foreach (var one in places.Take(60))
+                // Two open street-level eyes, looking along a street at fronts 15 to 40 m off: the nearest to the centre, and
+                // the next one at least 50 m from it. Chosen by the street, not by the goo.
+                bool first = Goo14StreetEye(City, 140f, default, out var street, out var along);
+                Check("goo14walls an open street eye in the city", first, first ? $"{street}, looking {along}" : "none within 140 m");
+                if (!first)
                 {
-                    var from = OnGround(one.At + one.Normal * 2f) + Vector3.up * 1.9f;
-                    if (from.y > one.At.y + 6f) continue;
-                    if (!Physics.Raycast(from, one.Normal, out var facing, 30f, LayerMask.GetMask("Building", "World", "WorldLarge"), QueryTriggerInteraction.Ignore)
-                        || facing.distance < 4f) continue;
-                    var mid = from + one.Normal * (facing.distance * 0.5f);
-                    var side = Vector3.Cross(one.Normal, Vector3.up);
-                    float ahead = Goo14Free(mid, side), behind = Goo14Free(mid, -side);
-                    // Not from under an arcade's roof: the camera and what it stands on are under open sky.
-                    var stand = OnGround(mid);
-                    var back = ahead >= behind ? side : -side;
-                    if (!Goo14Sky(stand + Vector3.up * 1.9f) || !Goo14Sky(OnGround(stand - back * 6f) + Vector3.up * 1.9f)) continue;
-                    float score = Mathf.Min(40f, Mathf.Max(ahead, behind)) + one.Pieces;
-                    if (score <= best) continue;
-                    best = score;
-                    wall = one;
-                    along = ahead >= behind ? side : -side;
-                    street = OnGround(mid);
+                    street = centre;
+                    along = Vector3.forward;
                 }
-                Info($"DATA goo14walls street: wall at {wall.At}, normal {wall.Normal}, {wall.Pieces} pieces, street {street}, facing pair {(best >= 0f)}");
-                yield return Goo14Picture("1-street", street - along * 6f, street - along * 6f + Vector3.up * 1.9f, street + along * 12f + Vector3.up * 3f);
-                Info($"DATA goo14walls street {GooPool.WallPieces(wall.At)}");
-
-                // Where the chosen wall ends.
-                Goo14Corner(wall.At, wall.Normal, out var corner, out var out_);
-                if (Goo14CornerEye(corner, wall.Normal, out_, out var cornerEye))
+                Info($"DATA goo14walls street: stand {street}, way {along}");
+                yield return Goo14Picture("1-street", street, street + Vector3.up * 1.9f, street + along * 25f + Vector3.up * 5f);
+                Info($"DATA goo14walls street {GooPool.WallPieces(street + along * 20f)}");
+                if (Goo14StreetEye(City, 140f, street, out var street2, out var along2))
                 {
-                    Info($"DATA goo14walls corner at {corner}, eye {cornerEye}");
-                    yield return Goo14Picture("2-corner", cornerEye, cornerEye, corner);
+                    Info($"DATA goo14walls second street: stand {street2}, way {along2}");
+                    yield return Goo14Picture("2-street", street2, street2 + Vector3.up * 1.9f, street2 + along2 * 25f + Vector3.up * 5f);
                 }
-                else Info("DATA goo14walls picture 2-corner skipped: no eye under open sky sees the corner");
+                else Info("DATA goo14walls picture 2-street skipped: no second open street eye");
 
                 if (Goo14RoofEdge(out var edge, out var edgeEye, out var angle))
                 {
@@ -112,12 +93,9 @@ namespace DisastersSelfTest
                 var away = Goo23Flat(City - Goo9Plant).normalized;
                 yield return Goo14Picture("4-bank-slant", centre, City - away * 120f + Vector3.up * 90f, City);
 
-                var farEye = street - along * 140f;
-                farEye.y = Mathf.Max(OnGround(farEye).y, street.y) + 2f;
-                for (int i = 0; i < 6 && Physics.Linecast(farEye, street + Vector3.up * 3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore); i++)
-                    farEye.y += 8f;
-                Info($"DATA goo14walls far eye {farEye}, {Vector3.Distance(farEye, street):F0} m from the street");
-                yield return Goo14Picture("5-far", street, farEye, street + Vector3.up * 3f);
+                // The first street from a low slant: the walls on both sides with the ground between.
+                var low = street - along * 45f + Vector3.up * 38f;
+                yield return Goo14Picture("5-slant-low", street, low, street + along * 25f + Vector3.up * 4f);
                 Unpin();
 
                 var goo = Disasters.Cost.Of(Disasters.Cost.Slot.Goo);
@@ -183,46 +161,51 @@ namespace DisastersSelfTest
             Info($"DATA goo14walls {name}: {meshes} wall meshes within 60 m, triangles facing out {outward}, in {inward}");
         }
 
-        // Along the wall until a ray at it misses or its depth jumps: the nearer of the two ends.
-        private static void Goo14Corner(Vector3 at, Vector3 normal, out Vector3 corner, out Vector3 out_)
-        {
-            var side = Vector3.Cross(normal, Vector3.up);
-            corner = at;
-            out_ = side;
-            float nearest = float.MaxValue;
-            foreach (var way in new[] { side, -side })
-            {
-                var last = at;
-                for (float s = 0f; s <= 30f; s += 0.5f)
-                {
-                    if (!Physics.Raycast(at + way * s + normal * 1.5f, -normal, out var hit, 2.5f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
-                    {
-                        if (s < nearest) { nearest = s; corner = last; out_ = way; }
-                        break;
-                    }
-                    last = hit.point;
-                }
-            }
-        }
-
         private static bool Goo14Sky(Vector3 from) =>
             !Physics.Raycast(from, Vector3.up, 60f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore);
 
-        // About 12 m out from the corner, under open sky, with the corner in sight.
-        private static bool Goo14CornerEye(Vector3 corner, Vector3 normal, Vector3 out_, out Vector3 eye)
+        // An open street-level eye near a place: on the ground and not on a roof, under open sky there and ahead, 35 m free
+        // along its way, and building fronts 12 to 45 m off on both sides of the view. The nearest such to the middle; with
+        // <paramref name="not"/>, the nearest at least 50 m from that one.
+        private static bool Goo14StreetEye(Vector3 middle, float radius, Vector3 not, out Vector3 stand, out Vector3 way)
         {
-            foreach (float away in new[] { 12f, 9f, 16f })
-                foreach (float turn in new[] { 1f, 0.5f, 2f })
+            stand = way = default;
+            int building = LayerMask.NameToLayer("Building"), fronts = LayerMask.GetMask("Building", "World", "WorldLarge");
+            float level = OnGround(middle).y, best = float.MaxValue;
+            for (float x = -radius; x <= radius; x += 8f)
+                for (float z = -radius; z <= radius; z += 8f)
                 {
-                    eye = corner + (normal + out_ * turn).normalized * away;
-                    eye.y = OnGround(eye).y + 2.5f;
-                    if (eye.y > corner.y + 6f) eye.y = corner.y + 1f;
-                    if (Goo14Sky(eye) && !Physics.Linecast(eye, corner + (normal + out_) * 0.6f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
-                        return true;
+                    float away = Mathf.Sqrt(x * x + z * z);
+                    if (away > radius || away >= best) continue;
+                    var from = new Vector3(middle.x + x, level + 150f, middle.z + z);
+                    if (not != default && Goo23Flat(from - not).magnitude < 50f) continue;
+                    if (!Physics.Raycast(from, Vector3.down, out var ground, 300f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) continue;
+                    if (ground.collider.gameObject.layer == building || Mathf.Abs(ground.point.y - level) > 8f || ground.normal.y < 0.95f) continue;
+                    var eye = ground.point + Vector3.up * 1.9f;
+                    for (int turn = 0; turn < 8; turn++)
+                    {
+                        var ahead = Quaternion.Euler(0f, 45f * turn, 0f) * Vector3.forward;
+                        if (Goo14Free(eye, ahead) < 35f) continue;
+                        if (!Goo14Sky(eye + ahead * 8f) || !Goo14Sky(eye + ahead * 16f)) continue;
+                        bool left = false, right = false;
+                        foreach (float angle in new[] { 25f, 40f, 55f })
+                        {
+                            left |= Goo14Front(eye, Quaternion.Euler(0f, -angle, 0f) * ahead, fronts);
+                            right |= Goo14Front(eye, Quaternion.Euler(0f, angle, 0f) * ahead, fronts);
+                        }
+                        if (!left || !right) continue;
+                        best = away;
+                        stand = ground.point;
+                        way = ahead;
+                        break;
+                    }
                 }
-            eye = default;
-            return false;
+            return best < float.MaxValue;
         }
+
+        private static bool Goo14Front(Vector3 eye, Vector3 way, int mask) =>
+            Physics.Raycast(eye + Vector3.up * 2f, way, out var hit, 45f, mask, QueryTriggerInteraction.Ignore) && hit.distance >= 12f
+            && Mathf.Abs(hit.normal.y) < 0.35f;
 
         // A curtain near the city seen from the street about 12 m out, looking up at about 35 degrees; the camera under open sky.
         private static bool Goo14RoofEdge(out Vector3 edge, out Vector3 eye, out float angle)

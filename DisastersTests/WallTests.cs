@@ -106,7 +106,7 @@ namespace DisastersTests
                 if (Masses(pieces, count, 0.5) == 1) half++;
             }
             check("W6 a blob and its drips are one mass at levels 1 and a half, the balls shrinking",
-                  one == with && half == with && shrink && with > blobs * 0.4 && with < blobs * 0.6 && least >= 0.5 && most <= 5,
+                  one == with && half == with && shrink && with > blobs * 0.65 && with < blobs * 0.85 && least >= 1.5 && most <= 7.5,
                   FormattableString.Invariant($"{with} of {blobs} drip, one mass {one} at 1 and {half} at 0.5, shrinking {shrink}, {least:F1} to {most:F1} m under the blob"));
         }
 
@@ -136,7 +136,7 @@ namespace DisastersTests
                 longest = Math.Max(longest, -low);
             }
             check("W7 a curtain's row is one mass, and with its drips too",
-                  row == all && whole == all && least >= 1.5 && longest <= 8 && most <= WallRules.MostCurtain,
+                  row == all && whole == all && least >= 2.5 && longest <= 10 && most <= WallRules.MostCurtain,
                   FormattableString.Invariant($"row one mass {row} of {all}, all of it {whole}, hangs {least:F1} to {longest:F1} m, {most} balls at most"));
         }
 
@@ -209,15 +209,19 @@ namespace DisastersTests
             var keys = new HashSet<long>();
             for (int b = 0; b < WallRules.Bins; b++)
                 for (int i = -3; i <= 3; i++)
-                    for (int j = -3; j <= 3; j++) keys.Add(WallRules.Key(b, i, j));
-            check("W2 panel keys", line && off && keys.Count == WallRules.Bins * 49,
-                  $"lattice lines split {line}, 0.5 m off the wall the same {off}, {keys.Count} of {WallRules.Bins * 49} distinct");
+                    for (int j = -3; j <= 3; j++)
+                        for (int d = -3; d <= 3; d++) keys.Add(WallRules.Key(b, i, j, d));
+            // Walls one behind the other have panels of their own.
+            bool behind = WallRules.Key(36, 2, 1, WallRules.Index(40.0)) != WallRules.Key(36, 2, 1, WallRules.Index(120.0))
+                          && WallRules.Key(36, 2, 1, WallRules.Index(40.0)) == WallRules.Key(36, 2, 1, WallRules.Index(40.4));
+            check("W2 panel keys", line && off && behind && keys.Count == WallRules.Bins * 343,
+                  $"lattice lines split {line}, 0.5 m off the wall the same {off}, 80 m behind another {behind}, {keys.Count} of {WallRules.Bins * 343} distinct");
         }
 
         private static void By(Action<string, bool, string> check)
         {
             double facing = WallRules.WallBy(1), side = WallRules.WallBy(0), back = WallRules.WallBy(-1);
-            check("W3 the wall's share", Math.Abs(facing - 0.7) < 1e-9 && Math.Abs(side - 0.42) < 1e-9 && back == side && WallRules.WallBy(1.2) <= WallRules.Wall,
+            check("W3 the wall's share", Math.Abs(facing - 1.1) < 1e-9 && Math.Abs(side - 0.66) < 1e-9 && back == side && WallRules.WallBy(1.2) <= WallRules.Wall,
                   FormattableString.Invariant($"facing {facing:F3}, sideways {side:F3}, away {back:F3}"));
         }
 
