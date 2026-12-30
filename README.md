@@ -1,6 +1,6 @@
 # Disasters
 
-Tornados, floods, tsunamis and a storm sea for Wobbly Life's island. A tornado drags you, lifts you and throws you, and takes loose things and cars with it. A flood raises the sea over the streets, up to the snow village if you ask for it. A tsunami sends one giant wave in from the sea. In a storm the sea gets big waves, and boats roll on them.
+Tornados, floods, tsunamis and a storm sea for Wobbly Life's island. A tornado drags you, lifts you and throws you, and takes loose things and cars with it. A flood raises the sea over the streets, up to the snow village if you ask for it. A tsunami sends one giant wave in from the sea. A power plant meltdown covers the island in green goo, and you help clean it up. In a storm the sea gets big waves, and boats roll on them.
 
 **Single player and split screen only for now.** In an online game the mod stays off.
 
@@ -9,11 +9,15 @@ Tornados, floods, tsunamis and a storm sea for Wobbly Life's island. A tornado d
 - Wobbly Life on Steam, game version 1.2, 1.1, 1.0 or 0.9.6.5
 - BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.5.0 or later. CWAN installs both for you.
 
-Version 0.3.2 was tested in the game on each of these four.
+Version 0.4.0 has been run in the game on Steam, game version 1.2.
+
+**TODO before release:** test 0.4.0 on game versions 1.1, 1.0 and 0.9.6.5, then update the line above.
 
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
-The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). It was tested on game version 1.2 with ModdingToolkit 0.5.0. CWAN lists only the Steam version.
+The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). CWAN lists only the Steam version.
+
+**TODO before release:** test the Game Pass zip of 0.4.0, then say here which game and ModdingToolkit version it was tested on.
 
 ## What happens in a tornado
 
@@ -60,17 +64,19 @@ Open the mods menu with R3 (click the right stick), Tab or F2, then choose **Dis
 - **Supertornado**
 - **Flood**
 - **Tsunami**
-- **Stop all** ends every tornado over a few seconds, and a flood or tsunami over about half a minute (from the mountain's height, a bit over a minute).
+- **Power plant meltdown**
+- **Stop all** ends every tornado over a few seconds, and a flood or tsunami over about half a minute (from the mountain's height, a bit over a minute). It also stops a meltdown and clears its goo.
 
 You can summon a new flood while the last one goes down, during **Stop all** too. It goes on from the water's level: a higher one rises again after 20 seconds of warning, a lower one goes down to its own height and stays.
 
-**Tornado**, **Supertornado**, **Flood** and **Tsunami** each open a page. **Start** is its first row, so two presses summon one as before. The rows under it set up this one summon, with left and right:
+**Tornado**, **Supertornado**, **Flood**, **Tsunami** and **Power plant meltdown** each open a page. **Start** is its first row, so two presses summon one as before. The rows under it set up this one summon, with left and right:
 
 | Page | Rows |
 |---|---|
 | Tornado, supertornado | Size; How many (up to "Most tornados at once"); Stays (at least how long) |
 | Flood | How high; Waves (Low, Normal, Huge); Water rises (Slow, Normal, Fast); Stays high (1.5 to 10 minutes) |
 | Tsunami | How high: Beach (small), City (medium) or Farm (big) |
+| Power plant meltdown | How much: A small one, A meltdown or A big meltdown |
 
 A flood is named by the place it reaches:
 
@@ -88,9 +94,9 @@ Your picks stay until you close the game, **Back to normal** clears them, and ea
 
 If a button is greyed out, the text under it says why. Both work on the island and the sea round it. A tornado can't be summoned in a cave or a closed room. A flood can.
 
-In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`, `flood`, and `tsunami` (`tsunami beach`, `city` or `farm`).
+In the console (F6): `tornado`, `tornado super`, `tornado stop`, `tornado info`, `flood`, `tsunami` (`tsunami beach`, `city` or `farm`), and `goo` (`goo small`, `goo big` or `goo stop`).
 
-Tornados and supertornados also come by themselves, in free roam and during many jobs. Floods and tsunamis come by themselves too, but never during a job.
+Tornados and supertornados also come by themselves, in free roam and during many jobs. Floods and tsunamis come by themselves too, but never during a job. A meltdown only comes when you summon it.
 
 ## In a flood
 
@@ -108,7 +114,25 @@ A tsunami also comes by itself now and then, about one disaster in fifteen, and 
 
 ## Power plant meltdown
 
-Summon "Power plant meltdown" in the mods menu (or `goo` in the console). The power plant's own alarm sounds, its chimneys swell and cough green, and then the plant erupts like a volcano and spits goo downwind over the island. A green ring shows where a big drop will land. Stand too close and you turn green, or get knocked over. The goo splats on whatever it hits and soaks away after a minute. Nobody drowns in it and nothing breaks. It never comes by itself yet.
+The power plant's alarm sounds from speakers at the plant, and its chimneys clog, swell and shiver. After about 40 seconds they erupt like a volcano. Green smoke rises over the plant, and balls of glowing green goo fly out over the island. A green ring shows where a big drop will land. Stand too close and you turn green, or get knocked over.
+
+The goo lands in blobs that run together. It lies thickest round the plant and thinner farther away, on the ground, on roofs, and on walls, where it drips. A green fog hangs about, and green smoke rises from the goo.
+
+Walk into it and you turn green. Run into it and you slip. Drive into it and your car turns green, slides and leaves more goo behind. Nobody drowns in it and nothing breaks.
+
+### Cleaning up
+
+When the plant stops spitting, green mops lie near you. Wipe the goo with a mop, or wash it off with a fire engine's hose. The power plant has its own green fire engines, as if it knew this would happen. They show up with workers who help.
+
+Other crews are already at work around the island, most of them near the plant.
+
+A small **Cleanup progress** bar shows how far you are, and "+5% cleaned up!" pops up as you go. Left alone, the goo dries up in about 15 minutes. Help out and it takes about 5.
+
+### Meltdown settings
+
+It has no world settings of its own. It follows "Disasters on in this world", and with "Air raid sirens" off the plant's alarm stays silent. `goosound` sets how loud the goo is, and `sirens` how loud the alarm is.
+
+You can't summon one while a tornado, flood or tsunami is here. If a friend joins your game, the meltdown ends.
 
 ## How often they come
 
@@ -153,7 +177,7 @@ Pause, choose **Mods**, then on the **This world** tab pick **Disasters**.
 | Tornados during jobs | on | Off: none come during a job, and a summoned one takes only traffic and players |
 | Most tornados at once | 5 | 1 to 5, supertornados included |
 | Supertornados | on | Off: no supertornados, not even from the button |
-| Air raid sirens | on | Off: the warning comes without sirens |
+| Air raid sirens | on | Off: the warning comes without sirens, and the power plant's alarm is silent |
 | Floods | on | Off: no floods, not even from the button |
 | Flood size | Random | Random, Beach (small), City (medium) or Farm (big), see above |
 | Flood length | 1 | 0.5 to 2. 1 is about 12 minutes from the sirens to dry land |
@@ -189,7 +213,7 @@ These are for all your worlds on this PC. Each one for tornados is a multiplier,
 
 ## Your save
 
-The mod backs up your world before the first disaster, tornado or flood, each time you load it. The backup goes to `CWAN-backups`, next to your saves. A new world that was never saved has nothing to back up yet, so that happens at its first save.
+The mod backs up your world before the first disaster each time you load it. The backup goes to `CWAN-backups`, next to your saves. A new world that was never saved has nothing to back up yet, so that happens at its first save.
 
 ## Known limits
 
