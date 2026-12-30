@@ -17,6 +17,7 @@ namespace Disasters.Goo
         private readonly double[] _table = new double[Entries];
         // By burst: when its ramp starts after the blow and how long it runs.
         private readonly double[] _from, _long;
+        private readonly int[] _chimney;
         private readonly double _step;
 
         /// <summary>Seconds after the blow that everything has been thrown.</summary>
@@ -27,6 +28,7 @@ namespace Disasters.Goo
             var bursts = plan.Bursts;
             _from = new double[bursts.Count];
             _long = new double[bursts.Count];
+            _chimney = new int[bursts.Count];
             var weight = new double[bursts.Count];
             int later = 0;
             for (int i = 1; i < bursts.Count; i++) later += bursts[i].Blobs;
@@ -34,6 +36,7 @@ namespace Disasters.Goo
             for (int i = 0; i < bursts.Count; i++)
             {
                 _from[i] = bursts[i].Time - bursts[0].Time;
+                _chimney[i] = bursts[i].Chimney;
                 // A burst's hold and fall (EruptRules.Power).
                 _long[i] = i == 0 ? BlowSpread : 0.6 + 0.25 * bursts[i].Blobs + 2;
                 weight[i] = i == 0 ? (later > 0 ? BlowShare : 1) : (1 - BlowShare) * bursts[i].Blobs / later;
@@ -85,6 +88,17 @@ namespace Disasters.Goo
             return t;
         }
 
+        /// <summary>When a burst's ramp starts after the blow and how long its chimney holds its surge (EruptRules.Power);
+        /// the blow's is the whole of its spread.</summary>
+        internal void Span(int burst, out double from, out double hold)
+        {
+            from = _from[burst];
+            hold = burst == 0 ? _long[0] : _long[burst] - 2;
+        }
+
+        /// <summary>The chimney a burst comes out of.</summary>
+        internal int Chimney(int burst) => _chimney[burst];
+
         /// <summary>Seconds in the air to a place so many metres from the plant.</summary>
         internal static double Flight(double d) => Math.Max(6.5, Math.Min(16, 6.5 + d / 130));
 
@@ -107,8 +121,10 @@ namespace Disasters.Goo
         }
 
         /// <summary>Each site's moment after the blow, into <paramref name="landAt"/> (16); infinity where it has no piece.
-        /// A site's need is the least level at which one of its pieces shows.</summary>
-        internal void Moments(BlobRules.Piece[] pieces, int count, CoverRules rules, int tx, int tz, float[] landAt)
+        /// A site's need is the least level at which one of its pieces shows. With <paramref name="thrownAt"/> and
+        /// <paramref name="burst"/>, also when its thing leaves and by which burst: all of a burst's leave while it holds.</summary>
+        internal void Moments(BlobRules.Piece[] pieces, int count, CoverRules rules, int tx, int tz, float[] landAt,
+                              float[] thrownAt = null, byte[] burst = null)
         {
             for (int site = 0; site < BlobRules.Sites; site++)
             {
@@ -121,10 +137,16 @@ namespace Disasters.Goo
                 if (double.IsPositiveInfinity(need))
                 {
                     landAt[site] = float.PositiveInfinity;
+                    if (thrownAt != null) thrownAt[site] = float.PositiveInfinity;
                     continue;
                 }
                 double d = CoverRules.Distance(tx * 16.0 + site % BlobRules.Side * 4 + 2, tz * 16.0 + site / BlobRules.Side * 4 + 2);
-                landAt[site] = (float)(Launch(need, out _) + Flight(d));
+                double launch = Launch(need, out int b);
+                landAt[site] = (float)(launch + Flight(d));
+                if (thrownAt == null) continue;
+                Span(b, out var from, out var hold);
+                thrownAt[site] = (float)(b > 0 ? from + (launch - from) * hold / _long[b] : launch);
+                burst[site] = (byte)b;
             }
         }
 
@@ -141,6 +163,22 @@ namespace Disasters.Goo
                 else next = Math.Min(next, landAt[site]);
             }
             landed |= (ushort)added;
+            return added;
+        }
+
+        /// <summary>The sites whose thing leaves now, added to <paramref name="thrown"/> and returned; none of
+        /// <paramref name="taken"/>. Sets <paramref name="next"/> to the least time still to come.</summary>
+        internal static int ToThrow(float[] thrownAt, double since, int taken, ref ushort thrown, out float next)
+        {
+            int added = 0;
+            next = float.PositiveInfinity;
+            for (int site = 0; site < BlobRules.Sites; site++)
+            {
+                if (Has(thrown | taken, site)) continue;
+                if (thrownAt[site] <= since) added |= 1 << site;
+                else next = Math.Min(next, thrownAt[site]);
+            }
+            thrown |= (ushort)added;
             return added;
         }
 
@@ -245,6 +283,15 @@ namespace Disasters.Goo
             urgent[a] != urgent[b] ? urgent[a] : since[a] < since[b];
 
         // ------------------------------------------------------------------ the flight
+
+        /// <summary>Where a thing that takes <paramref name="time"/> seconds from <paramref name="from"/> to
+        /// <paramref name="to"/> is after <paramref name="a"/> of them, and its speed there.</summary>
+        internal static void Arc(V3 from, V3 to, double time, double a, out V3 at, out V3 speed)
+        {
+            double vx = (to.X - from.X) / time, vy = (to.Y - from.Y) / time + Gravity * time / 2, vz = (to.Z - from.Z) / time;
+            at = new V3(from.X + vx * a, from.Y + vy * a - Gravity * a * a / 2, from.Z + vz * a);
+            speed = new V3(vx, vy - Gravity * a, vz);
+        }
 
         /// <summary>Seconds to fall <paramref name="drop"/> metres, going up at <paramref name="vy"/> now.</summary>
         internal static double Fall(double drop, double vy) => (vy + Math.Sqrt(vy * vy + 2 * Gravity * drop)) / Gravity;

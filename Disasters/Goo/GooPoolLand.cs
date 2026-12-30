@@ -15,7 +15,17 @@ namespace Disasters.Goo
             internal ushort Landed, Promised, Seen;
             internal float NextLand = float.PositiveInfinity, DirtySince, LandedAt;
             internal bool Urgent;
+            // Its thing in the air: when it leaves, by which burst, whether that has been seen to, and the next to leave.
+            internal readonly float[] ThrownAt = new float[BlobRules.Sites];
+            internal readonly byte[] Burst = new byte[BlobRules.Sites];
+            internal ushort Thrown;
+            internal float NextThrow;
         }
+
+        /// <summary>How many sites there are to one thing thrown to be seen: within <see cref="SeenNear"/> of a camera,
+        /// within <see cref="SeenFar"/>, beyond.</summary>
+        private static readonly uint[] SeenBy = { 1, 4, 12 };
+        private const float SeenNear = 64f, SeenFar = 130f;
 
         /// <summary>Sites a thing landed on before their time, by tile: an evicted tile comes back with them.</summary>
         private static readonly Dictionary<long, ushort> Early = new Dictionary<long, ushort>(1024);
@@ -37,10 +47,11 @@ namespace Disasters.Goo
 
         private static void LandSurveyed(Tile t)
         {
-            GooCover.Lands.Moments(t.Pieces, t.PieceCount, GooCover.Rules, t.Tx, t.Tz, t.LandAt);
+            GooCover.Lands.Moments(t.Pieces, t.PieceCount, GooCover.Rules, t.Tx, t.Tz, t.LandAt, t.ThrownAt, t.Burst);
             Early.TryGetValue(PoolRules.Key(t.Tx, t.Tz), out var early);
             t.Landed = (ushort)(early & LandRules.Held(t.Pieces, t.PieceCount));
-            t.Promised = t.Seen = 0;
+            t.Promised = t.Seen = t.Thrown = 0;
+            t.NextThrow = 0;
             t.DirtySince = t.LandedAt = 0;
             t.Urgent = false;
             LandRules.Due(t.LandAt, GooCover.Since, ref t.Landed, out t.NextLand);
@@ -48,9 +59,51 @@ namespace Disasters.Goo
 
         private static void LandFrame(Tile t)
         {
+            if (GooCover.Since >= t.NextThrow) Throw(t);
             if (!(GooCover.Since >= t.NextLand)) return;
             int added = LandRules.Due(t.LandAt, GooCover.Since, ref t.Landed, out t.NextLand);
             if (added != 0) Show(t, added);
+        }
+
+        // A thing from the plant for each site whose burst is throwing, fewer the farther the site: it lands on it.
+        private static void Throw(Tile t)
+        {
+            int due = LandRules.ToThrow(t.ThrownAt, GooCover.Since, t.Landed | t.Promised, ref t.Thrown, out t.NextThrow);
+            if (due == 0) return;
+            for (int site = 0; site < BlobRules.Sites; site++)
+            {
+                if (!LandRules.Has(due, site)) continue;
+                int first = 0;
+                while (LandRules.SiteOf(t.Pieces[first]) != site) first++;
+                ref readonly var p = ref t.Pieces[first];
+                float away = Nearest(new Vector3(p.X, p.Y, p.Z));
+                uint seen = CoverRules.Hash(p.Bits, 0, 37);
+                if (seen % SeenBy[away <= SeenNear ? 0 : away <= SeenFar ? 1 : 2] != 0) continue;
+                var to = PlaceOn(p, 0.3);
+                float size = Mathf.Clamp(2f + 3.5f * p.R / (float)BlobRules.RadiusMost[BlobRules.Big], 2f, 5.5f);
+                bool tailed = away <= SeenNear || (seen >> 8) % 3 == 0;
+                if (GooErupt.Lander(GooClog.Mouth(GooCover.Lands.Chimney(t.Burst[site])), to, t.ThrownAt[site], t.LandAt[site], size, tailed,
+                                    t.Tx, t.Tz, site))
+                    LandRules.Promise(t.LandAt, ref t.Promised, ref t.NextLand, site, t.LandAt[site]);
+                else if (away <= SeenNear) GooErupt.Unseen++;
+            }
+        }
+
+        private static float Nearest(Vector3 at)
+        {
+            float least = float.MaxValue;
+            for (int i = 0; i < GooCover.EyeCount; i++) least = Mathf.Min(least, (GooCover.Eyes[i] - at).sqrMagnitude);
+            return least < float.MaxValue ? Mathf.Sqrt(least) : least;
+        }
+
+        // A place on a piece, within so much of its radius of its middle.
+        private static Vector3 PlaceOn(in BlobRules.Piece p, double within)
+        {
+            BlobRules.Basis(p.Nx, p.Ny, p.Nz, out var ux, out var uy, out var uz, out var vx, out var vY, out var vz);
+            uint h = CoverRules.Hash(p.Bits, _fates++, 31);
+            double a = (h & 0xffff) / 65536.0 * 2 * Math.PI, r = within * p.R * ((h >> 16) / 65536.0);
+            double c = Math.Cos(a) * r, s = Math.Sin(a) * r;
+            return new Vector3((float)(p.X + ux * c + vx * s), (float)(p.Y + uy * c + vY * s), (float)(p.Z + uz * c + vz * s));
         }
 
         // The sites are in the field now: this tile and those their pieces reach into are to be drawn.
@@ -200,11 +253,7 @@ namespace Disasters.Goo
             {
                 var t = fate == Fate.Claim ? claim : goo;
                 ref readonly var p = ref t.Pieces[fate == Fate.Claim ? claimPiece : gooPiece];
-                BlobRules.Basis(p.Nx, p.Ny, p.Nz, out var ux, out var uy, out var uz, out var vx, out var vY, out var vz);
-                uint h = CoverRules.Hash(p.Bits, _fates++, 31);
-                double a = (h & 0xffff) / 65536.0 * 2 * Math.PI, r = (fate == Fate.Claim ? 0.3 : 0.5) * p.R * ((h >> 16) / 65536.0);
-                double c = Math.Cos(a) * r, s = Math.Sin(a) * r;
-                to = new Vector3((float)(p.X + ux * c + vx * s), (float)(p.Y + uy * c + vY * s), (float)(p.Z + uz * c + vz * s));
+                to = PlaceOn(p, fate == Fate.Claim ? 0.3 : 0.5);
                 if (to.y >= top) { why = 4; return Fate.None; }
                 tx = t.Tx;
                 tz = t.Tz;

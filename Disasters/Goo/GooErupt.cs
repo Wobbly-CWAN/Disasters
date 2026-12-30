@@ -12,7 +12,10 @@ namespace Disasters.Goo
     /// <see cref="Puffs"/>. Drawn only, every PC by itself; broken once, it stops and the leak goes on.</summary>
     internal static class GooErupt
     {
-        private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3, Core = 4, Comet = 5, Kinds = 6;
+        private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3, Core = 4, Comet = 5, Sent = 6, Kinds = 7;
+        private const int LanderBeads = 5;
+        /// <summary>A thing with less than this left in the air does not pop up this near a camera.</summary>
+        private const float TooLate = 2f, TooNear = 150f;
         private const int Capacity = 6144, Cameras = 8, Side = 64;
         // How far from where it would come down a thing looks for its place, by what it is.
         private const float GobReach = 16f, CometReach = 24f, DropReach = 10f, DripReach = 8f;
@@ -21,7 +24,7 @@ namespace Disasters.Goo
         private const int Ring = 64;
         private const float Gravity = 19.62f, Ground = 71f, BitLife = 12f, CometLife = 16f, JoltGap = 0.7f;
         private const string PuffTexture = "_ParticleBillboardReplacement";
-        private static readonly int[] Caps = { 2600, 1300, 700, 720, 160, 110 };
+        private static readonly int[] Caps = { 2300, 1300, 700, 720, 160, 110, 600 };
         private static readonly Color GobGreen = new Color(0.32f, 1f, 0.18f), MistGreen = new Color(0.45f, 0.95f, 0.30f),
             SmokeDark = new Color(0.04f, 0.20f, 0.05f), SmokeMid = new Color(0.10f, 0.40f, 0.08f),
             SmokeLight = new Color(0.42f, 0.95f, 0.20f), Haze = new Color(0.45f, 0.62f, 0.40f),
@@ -42,6 +45,8 @@ namespace Disasters.Goo
             internal short Tx, Tz;
             /// <summary>Bound for the far sheet's green that comes only after it is there.</summary>
             internal bool Soon;
+            /// <summary>Of a thing thrown for a site: the beads of its tail.</summary>
+            internal byte Beads;
         }
 
         private struct Landing
@@ -61,6 +66,10 @@ namespace Disasters.Goo
         internal static int Reached, OnSite, InGoo, OnFar, OnSlick, Sprayed, Aged, Fell, Looked, Unsplatted;
         // Why things sprayed, and the far ones whose green comes late.
         internal static int NoneBare, NoneFar, NoneWater, NoneHigh, NoTile, FarSoon;
+        // Things thrown for a site, those that arrived, and near sites that got none.
+        internal static int Landers, LandersDown, Unseen;
+        internal static int LandersFlying => Live[Sent];
+        internal static int LandersMost { get; private set; }
 
         private static readonly Bit[] Bits = new Bit[Capacity];
         private static readonly int[] Live = new int[Kinds];
@@ -130,6 +139,7 @@ namespace Disasters.Goo
             Most = MostDrawn = Jolted = JetFills = _timed = _made = 0;
             Reached = OnSite = InGoo = OnFar = OnSlick = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
             NoneBare = NoneFar = NoneWater = NoneHigh = NoTile = FarSoon = 0;
+            Landers = LandersDown = Unseen = LandersMost = 0;
             _lookFirst = _lookCount = _gooSeen = 0;
             _now = 0;
             _makeWorst = 0;
@@ -227,6 +237,27 @@ namespace Disasters.Goo
             return true;
         }
 
+        /// <summary>A thing from a chimney's mouth that left at <paramref name="thrownAt"/> and lands on a site at
+        /// <paramref name="landAt"/>, both seconds after the blow. False when it can't be shown: the site lands without it.</summary>
+        internal static bool Lander(Vector3 from, Vector3 to, double thrownAt, double landAt, float size, bool tailed, int tx, int tz, int site)
+        {
+            if (_broken || _made < Pieces || !_holder || Live[Sent] >= Caps[Sent] || _count >= Bits.Length) return false;
+            double time = landAt - thrownAt, a = Math.Max(0, _now - thrownAt);
+            if (time <= 0) return false;
+            LandRules.Arc(new V3(from.x, from.y, from.z), new V3(to.x, to.y, to.z), time, a, out var at, out var speed);
+            var here = new Vector3((float)at.X, (float)at.Y, (float)at.Z);
+            if (landAt - _now < TooLate && Near(here) <= TooNear) return false;
+            Keep(new Bit
+            {
+                At = here, Speed = new Vector3((float)speed.X, (float)speed.Y, (float)speed.Z), Kind = Sent, Size = size, Age = (float)a,
+                Life = (float)time + 2f, Fate = Fate.Claim, Lands = (float)landAt, To = to, Tx = (short)tx, Tz = (short)tz, Site = (byte)site,
+                Beads = (byte)(tailed ? LanderBeads : 0),
+            });
+            Landers++;
+            LandersMost = Math.Max(LandersMost, Live[Sent]);
+            return true;
+        }
+
         // ------------------------------------------------------------------ looks
 
         // One piece a call: the gob's picture, its material, the seven puff systems, then the first run of each kind of bit.
@@ -257,11 +288,11 @@ namespace Disasters.Goo
                     // A comet's head and the beads of its tail.
                     if (_gobLook != null)
                         _comets = new Puffs(_holder, "goo comets", new PuffLook { Material = _gobLook, Mode = ParticleSystemRenderMode.Billboard },
-                                            Caps[Comet] * (EruptRules.CometBeads + 1));
+                                            Caps[Comet] * (EruptRules.CometBeads + 1) + Caps[Sent] * (LanderBeads + 1));
                     break;
                 case 5:
                     // The comets' halos are in with the mist.
-                    _mists = new Puffs(_holder, "goo mist", _soft, Caps[Mist] + Caps[Comet]);
+                    _mists = new Puffs(_holder, "goo mist", _soft, Caps[Mist] + Caps[Comet] + Caps[Sent]);
                     break;
                 case 6:
                     _cores = new Puffs(_holder, "goo core", _soft, Caps[Core]);
@@ -724,6 +755,7 @@ namespace Disasters.Goo
         {
             bit.At = bit.To;
             Reached++;
+            if (bit.Kind == Sent) LandersDown++;
             switch (bit.Fate)
             {
                 case Fate.Claim:
@@ -783,7 +815,8 @@ namespace Disasters.Goo
         internal static string Landings() =>
             $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, farSoon {FarSoon}, slick {OnSlick}; sprayed {Sprayed} " +
             $"({(Reached + Sprayed > 0 ? 100.0 * Sprayed / (Reached + Sprayed) : 0):F1} %: bare {NoneBare}, far {NoneFar}, water {NoneWater}, " +
-            $"high {NoneHigh}, unsurveyed {NoTile}), aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
+            $"high {NoneHigh}, unsurveyed {NoTile}), landers {Landers} made, {LandersDown} down, {LandersFlying} flying, {LandersMost} most, " +
+            $"{Unseen} near sites with none, aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
             $"blobs {GooEvent.Landed} landed, {GooEvent.Marked} left goo; sites landed {GooPool.LandedSites}, redraws {GooPool.LandRedraws}, " +
             $"worst wait to a redraw near a camera {GooPool.LandWaitWorst:F2} s; eruption {MsMean:F2} ms mean, {MsWorst:F2} worst; " +
             $"cover emit {(GooCover.Emits > 0 ? GooCover.MsSum / GooCover.Emits : 0):F2} ms mean over {GooCover.Emits}";
@@ -799,7 +832,7 @@ namespace Disasters.Goo
             {
                 ref var bit = ref Bits[i];
                 bit.Age += dt;
-                bool flies = bit.Kind <= Drop || bit.Kind == Comet;
+                bool flies = bit.Kind <= Drop || bit.Kind == Comet || bit.Kind == Sent;
                 bool dead = bit.Age >= bit.Life && bit.Sat <= 0f;
                 if (dead && flies && bit.Speed.y < 0f) Aged++;
                 if (!dead)
@@ -885,7 +918,12 @@ namespace Disasters.Goo
             float d = Near(bit.At), close = (float)LifeCurve.S(8, 25, d);
             if (bit.Kind == Comet)
             {
-                Tailed(bit, d, close * left);
+                Tailed(bit, d, close * left, EruptRules.CometBeads);
+                return;
+            }
+            if (bit.Kind == Sent)
+            {
+                Tailed(bit, d, close * left, bit.Beads);
                 return;
             }
             if (bit.Kind == Mist)
@@ -914,20 +952,20 @@ namespace Disasters.Goo
 
         // A comet: a round head in a soft glow, and behind it beads along the way it came, ever smaller. It flies freely, so
         // where it was is worked out from where it is.
-        private static void Tailed(in Bit bit, float d, float shown)
+        private static void Tailed(in Bit bit, float d, float shown, int beads)
         {
             if (_comets == null) return;
             // Its own size near the plant, so the jets stay the main thing there; ever bigger from 250 m, to read from the city.
             float size = Mathf.Max(bit.Size, 0.028f * (d - 250f)) * shown;
             _mists.Add(bit.At, size * 2.4f, 0.30f, HaloGreen, 0);
             _comets.Add(bit.At, size, 1f, GobGreen, 0);
-            for (int k = 1; bit.Sat <= 0f && k <= EruptRules.CometBeads; k++)
+            for (int k = 1; bit.Sat <= 0f && k <= beads; k++)
             {
                 float back = (float)EruptRules.CometBack(k);
                 if (back > bit.Age) break;
                 var at = bit.At - bit.Speed * back;
                 at.y -= 0.5f * Gravity * back * back;
-                _comets.Add(at, size * (0.80f - 0.50f * k / EruptRules.CometBeads), 1f, BeadGreen, 0);
+                _comets.Add(at, size * (0.80f - 0.50f * k / beads), 1f, BeadGreen, 0);
             }
         }
 

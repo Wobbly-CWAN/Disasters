@@ -22,6 +22,7 @@ namespace DisastersTests
             Masked();
             Coming();
             Oldest();
+            Landers();
         }
 
         private static void Thrown()
@@ -298,6 +299,50 @@ namespace DisastersTests
             _check("L12 the urgent tiles are drawn first, then the oldest",
                    n == 4 && into[0] == 4 && into[1] == 2 && into[2] == 3 && into[3] == 5 && m == 2 && few[0] == 1 && few[1] == 0,
                    $"{n}: {string.Join(" ", into)}; {m}: {few[0]} {few[1]}");
+        }
+
+        private static void Landers()
+        {
+            var from = new V3(-727, 130, -328);
+            var to = new V3(-600, 71.5, -200);
+            LandRules.Arc(from, to, 9, 0, out var start, out var first);
+            LandRules.Arc(from, to, 9, 4.5, out var half, out var mid);
+            LandRules.Arc(from, to, 9, 9, out var end, out _);
+            // Stepped on from half way as the eruption moves it, it ends there too.
+            float y = (float)half.Y, vy = (float)mid.Y;
+            double x = half.X;
+            for (int i = 0; i < 90; i++)
+            {
+                LandRules.Step(ref y, ref vy, 0.05f);
+                x += mid.X * 0.05;
+            }
+            _check("L13 a thrown thing's arc starts at the mouth and ends on its site when it is due",
+                   (start - from).Length < 1e-9 && (end - to).Length < 1e-9 && Math.Abs(y - to.Y) < 0.05 && Math.Abs(x - to.X) < 0.05
+                   && half.Y > from.Y && first.Y > 0, $"end off {(end - to).Length:E1} m, stepped {y - to.Y:F3}, {x - to.X:F3}");
+            int outside = 0, moved = 0, sites = 0;
+            var landAt = new float[BlobRules.Sites];
+            var plain = new float[BlobRules.Sites];
+            var thrownAt = new float[BlobRules.Sites];
+            var burst = new byte[BlobRules.Sites];
+            for (uint seed = 1; seed <= 100; seed++)
+            {
+                var rules = new CoverRules(seed, GooSize.Normal);
+                var lands = new LandRules(new GooPlan(seed, GooSize.Normal));
+                int tx = (int)Math.Floor(GooPlan.PlantX / 16) + (int)(seed % 7) - 3, tz = (int)Math.Floor(GooPlan.PlantZ / 16);
+                var pieces = Stub(rules, seed, tx, tz, out int count);
+                lands.Moments(pieces, count, rules, tx, tz, plain);
+                lands.Moments(pieces, count, rules, tx, tz, landAt, thrownAt, burst);
+                for (int s = 0; s < BlobRules.Sites; s++)
+                {
+                    if (plain[s] != landAt[s]) moved++;
+                    if (float.IsPositiveInfinity(landAt[s])) continue;
+                    sites++;
+                    lands.Span(burst[s], out var at, out var hold);
+                    if (thrownAt[s] < at - 0.4 || thrownAt[s] > at + hold + 0.4 || thrownAt[s] > landAt[s] - 6) outside++;
+                }
+            }
+            _check("L14 a site's thing leaves while its burst holds, and the site lands when it did", outside == 0 && moved == 0 && sites > 500,
+                   $"{outside} outside, {moved} moved, {sites} sites");
         }
 
         private static void Masked()
