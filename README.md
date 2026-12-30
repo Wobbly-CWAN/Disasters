@@ -9,15 +9,11 @@ Tornados, floods, tsunamis and a storm sea for Wobbly Life's island. A tornado d
 - Wobbly Life on Steam, game version 1.2, 1.1, 1.0 or 0.9.6.5
 - BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.5.0 or later. CWAN installs both for you.
 
-Version 0.4.0 has been run in the game on Steam, game version 1.2.
-
-**TODO before release:** test 0.4.0 on game versions 1.1, 1.0 and 0.9.6.5, then update the line above.
+Version 0.4.0 has been run in the game on Steam, on game versions 1.2, 1.1, 1.0 and 0.9.6.5.
 
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
-The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). CWAN lists only the Steam version.
-
-**TODO before release:** test the Game Pass zip of 0.4.0, then say here which game and ModdingToolkit version it was tested on.
+The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). CWAN lists only the Steam version. Version 0.4.0 has been run in the Game Pass game with ModdingToolkit 0.5.0 and 0.7.1.
 
 ## What happens in a tornado
 
