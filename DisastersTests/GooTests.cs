@@ -783,7 +783,7 @@ namespace DisastersTests
             var budget = new CarBudget();
             int took = 0;
             while (budget.Take()) took++;
-            check("N24 a leak's car splats: 16", took == 16, $"{took}");
+            check("N24 a leak's car splats: 40", took == 40, $"{took}");
 
             foreach (int n in new[] { 1, 10, 24, 48 })
             {
@@ -805,6 +805,105 @@ namespace DisastersTests
                   && CleanRules.NextToDry(new[] { false, false, false }, new[] { 9.0, 20, 20 }, 3) == 1
                   && CleanRules.NextToDry(new bool[0], new double[0], 0) == -1, "");
             Cleaning(check);
+            OneGoo(check);
+        }
+
+        // A Normal leak's bar: 47 units of puddles (a weight each here) and 50 of cover.
+        private static Ledger Whole()
+        {
+            var ledger = new Ledger();
+            for (int i = 0; i < 47; i++) ledger.Add(1, false);
+            ledger.AddCover(GooPlan.WholeUnits - ledger.Laid);
+            return ledger;
+        }
+
+        // One step of the drying as GooClean does it, the puddles taken as one.
+        private static void DryOn(Ledger ledger, double seconds)
+        {
+            double share = ledger.DryStep(CleanRules.Dry(seconds, ledger.Laid + ledger.CoverLaid), ledger.Left > 1e-9);
+            ledger.Take(share, false);
+        }
+
+        private static void OneGoo(Action<string, bool, string> check)
+        {
+            var one = Whole();
+            double start = one.Progress;
+            one.TookCover(1, 1, 0);
+            check("N110 one goo: the bar's whole is puddles and cover, a unit of the cover counts", start == 0 && one.Share(1) == 1 && one.AllLeft == 96,
+                  $"{start} {one.Share(1)} {one.AllLeft}");
+
+            var dries = Whole();
+            double time = 0, coverGone = 0, puddlesGone = 0;
+            while (dries.Percent < 100 && time < 1000)
+            {
+                DryOn(dries, 0.02);
+                time += 0.02;
+                if (coverGone == 0 && dries.CoverLeft <= 1e-6) coverGone = time;
+                if (puddlesGone == 0 && dries.Left <= 1e-6) puddlesGone = time;
+            }
+            check("N111 the whole dries by itself in 450 s, cover and puddles together",
+                  Math.Abs(time - 450) <= 1 && Math.Abs(coverGone - puddlesGone) <= 1, $"{time:F1}, cover {coverGone:F1}, puddles {puddlesGone:F1}");
+
+            var helped = Whole();
+            time = 0;
+            while (helped.Percent < 100 && time < 1000)
+            {
+                DryOn(helped, 0.02);
+                // On the goo 65 % of the time; the cover while there is some, then puddles.
+                if (time % 10 < 6.5)
+                {
+                    if (helped.CoverLeft > 1e-9) helped.TookCover(1, 0.02 / GooPlan.MopTakes, time);
+                    else helped.Took(1, 0.02 / GooPlan.MopTakes, false, 0, time);
+                }
+                time += 0.02;
+            }
+            check("N112 with a steady mopper it is done in about two and a half minutes", time >= 140 && time <= 160, $"{time:F1}");
+
+            var crews = Whole();
+            double credited = 0, at10 = 0;
+            time = 0;
+            while (crews.Percent < 100 && time < 1000)
+            {
+                DryOn(crews, 0.02);
+                // Eight crew wipes a second, as the sites do it.
+                if ((int)(time * 8) != (int)((time + 0.02) * 8) && crews.Ahead < GooPlan.CrewAhead)
+                {
+                    double took = crews.TookCover(CleanRules.NoPlayer, GooPlan.CrewWipe, time);
+                    crews.Ahead += took;
+                    credited += took;
+                }
+                time += 0.02;
+                if (at10 == 0 && time >= 10) at10 = credited;
+            }
+            check("N113 crews count inside the drying: 450 s whatever they do",
+                  at10 <= GooPlan.CrewAhead + 10 * 97 / 450.0 + GooPlan.CrewWipe && Math.Abs(time - 450) <= 2, $"{at10:F2} in 10 s, {time:F1}");
+
+            var soiled = Whole();
+            soiled.TookCover(1, 20, 0);
+            soiled.Soil(4);
+            double first = soiled.CoverLeft;
+            soiled.Soil(4);
+            var little = Whole();
+            little.TookCover(1, 1, 0);
+            little.Soil(5);
+            check("N114 cars give back 6 units at most, and never more than was cleaned",
+                  first == 34 && soiled.CoverLeft == 36 && soiled.Soiled == GooPlan.SoilCap && little.CoverLeft == little.CoverLaid,
+                  $"{first} {soiled.CoverLeft} {little.CoverLeft}");
+
+            var pops = Whole();
+            var seen = new List<(double At, int N)>();
+            for (time = 0; time < 9; time += 0.02)
+            {
+                pops.TookCover(1, 0.02 / GooPlan.MopTakes, time);
+                int n = pops.Popup(1, time, false);
+                if (n != 0) seen.Add((time, n));
+            }
+            var paused = Whole();
+            paused.TookCover(1, 1.2, 0);
+            int early = paused.Popup(1, 1, false), later = paused.Popup(1, 2.6, false);
+            check("N115 popups: +3 about every 4 s of mopping, the gathered 1 or 2 after a pause",
+                  seen.Count == 2 && seen.All(x => x.N == 3) && seen[0].At >= 3.5 && seen[0].At <= 4.7 && seen[1].At - seen[0].At >= GooPlan.PopupGap
+                  && early == 0 && later == 1, $"{string.Join(", ", seen.Select(x => $"{x.N} at {x.At:F1}"))}; {early} {later}");
         }
 
         private static void Cleaning(Action<string, bool, string> check)

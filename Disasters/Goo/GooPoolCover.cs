@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using UnityEngine;
 
@@ -37,6 +38,46 @@ namespace Disasters.Goo
             CoverUv = new float[MeshVertices];
         private static readonly int[] CoverTriangles = new int[MeshIndices];
         private static readonly double[] Hits = new double[3 * (1 + BlobRules.MostRim)];
+
+        // The wiped bytes of tiles that have left, by the tile's key: a wiped piece comes back wiped. Each machine's own.
+        private static readonly Dictionary<long, byte[]> Wiped = new Dictionary<long, byte[]>();
+        private static readonly Stack<byte[]> WipedSpare = new Stack<byte[]>();
+        internal const int MostWiped = 1500;
+        private static bool _wipedTold;
+
+        private static void Remember(Tile t)
+        {
+            if (!t.Surveyed) return;
+            long key = PoolRules.Key(t.Tx, t.Tz);
+            bool wiped = false;
+            for (int i = 0; i < t.Left.Length && !wiped; i++) wiped = t.Left[i] < 255;
+            if (!Wiped.TryGetValue(key, out var kept))
+            {
+                if (!wiped) return;
+                if (Wiped.Count >= MostWiped)
+                {
+                    if (!_wipedTold) Plugin.Write.LogInfo($"goo: over {MostWiped} cleaned tiles, the rest are forgotten");
+                    _wipedTold = true;
+                    return;
+                }
+                Wiped[key] = kept = WipedSpare.Count > 0 ? WipedSpare.Pop() : new byte[BlobRules.MostPieces];
+            }
+            else if (!wiped)
+            {
+                Wiped.Remove(key);
+                WipedSpare.Push(kept);
+                return;
+            }
+            Array.Copy(t.Left, kept, kept.Length);
+        }
+
+        /// <summary>A new leak or the end of one: nothing is remembered.</summary>
+        internal static void ForgetWiped()
+        {
+            foreach (var kept in Wiped.Values) WipedSpare.Push(kept);
+            Wiped.Clear();
+            _wipedTold = false;
+        }
 
         /// <summary>Tiles under the cover.</summary>
         internal static int CoverTiles { get; private set; }
@@ -199,6 +240,7 @@ namespace Disasters.Goo
                 if (t.Ends == null) t.Ends = new byte[BlobRules.Sites * 5];
                 if (t.Left == null) t.Left = new byte[BlobRules.MostPieces];
                 BlobRules.Full(t.Left);
+                if (Wiped.TryGetValue(PoolRules.Key(tx, tz), out var kept)) Array.Copy(kept, t.Left, kept.Length);
                 // A tile with no puddle has no pool to rebuild.
                 if (t.Count == 0 && !t.Object) t.Dirty = false;
                 t.Far = far;
@@ -719,6 +761,7 @@ namespace Disasters.Goo
             if (_surveying == t) _surveying = null;
             if (_reprobe == t) _reprobe = null;
             t.Reprobe = t.WipeDue = false;
+            Remember(t);
             if (t.Surveyed) Redraw(t);
             t.Cover = t.Surveyed = t.CoverDirty = false;
             t.PieceCount = 0;

@@ -235,7 +235,7 @@ namespace Disasters.Goo
             for (int i = 0; i < players.Count && among < 2; i++)
             {
                 var position = players[i].Position;
-                if (!position.HasValue || Puddles.Nearest(position.Value, (float)TruckRules.NearGoo) == null) continue;
+                if (!position.HasValue || !GooPool.GooNear(position.Value, (float)TruckRules.NearGoo, out _)) continue;
                 among++;
                 if (Served(position.Value)) continue;
                 who = players[i];
@@ -311,7 +311,7 @@ namespace Disasters.Goo
                 var player = Of(truck.For);
                 float far = player != null && player.Position.HasValue
                     ? Vector3.Distance(player.Position.Value, truck.Object.transform.position) : 0f;
-                if (far <= TruckRules.NearFar || Puddles.Nearest(player.Position.Value, (float)TruckRules.NearGoo) == null)
+                if (far <= TruckRules.NearFar || !GooPool.GooNear(player.Position.Value, (float)TruckRules.NearGoo, out _))
                 {
                     truck.FarSince = -1f;
                     continue;
@@ -425,7 +425,7 @@ namespace Disasters.Goo
         {
             if (plant) _wantPlant--;
             var goo = plant ? new Vector3((float)GooPlan.PlantX, at.y, (float)GooPlan.PlantZ)
-                : Puddles.Nearest(at, float.MaxValue)?.Place.Point ?? _anchor;
+                : GooPool.GooNear(at, float.MaxValue, out var near) ? near : _anchor;
             var truck = new Made { Plant = plant, Post = at, Turn = turn, Side = SideTo(turn, goo - at), Leak = _leak };
             if (!plant) truck.For = _for.NetworkId;
             if (!Order(truck)) _wantPlant = 0;
@@ -737,9 +737,9 @@ namespace Disasters.Goo
             double bearing = (Math.Atan2(to.x, to.z) * 180 / Math.PI + 360) % 360;
             GooEvent.Tell(player, GooTexts.TruckAt((int)Math.Round(metres / 5) * 5, TsunamiTexts.Side(bearing)));
             Headlines++;
-            var goo = Puddles.Nearest(truck.Post, float.MaxValue);
+            bool any = GooPool.GooNear(truck.Post, float.MaxValue, out var goo);
             Plugin.Write.LogInfo($"goo truck in town at {truck.Post} for player {truck.For}: {metres:F0} m from them at {from.Value}, " +
-                                 $"in view {Spawned.Seen(truck.Object)}, nearest goo {(goo == null ? "none" : $"{Vector3.Distance(goo.Place.Point, truck.Post):F0} m")}");
+                                 $"in view {Spawned.Seen(truck.Object)}, nearest goo {(any ? $"{Vector3.Distance(goo, truck.Post):F0} m" : "none")}");
         }
 
         // No engine of today has it; one of a later game version must not unlock anything.

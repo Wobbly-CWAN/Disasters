@@ -50,7 +50,7 @@ namespace Disasters.Goo
         internal static bool Slick = true;
         /// <summary>The puddles' numbers (plan-goo-23 1.1): not const, so the self-test can set them.</summary>
         internal static double PuddleCap = 256, LooksCap = 16, HighMost = 2.2, OffPlane = 1.2, SlipSpeed = 3, SlipGap = 5, SlipPush = 7,
-            SlipUp = 1.5, TintGap = 1, CarGreen = 90, CarSlick = 6, CarGap = 20, CarStep = 8, CarTrail = 40, CarSplats = 16,
+            SlipUp = 1.5, TintGap = 1, CarGreen = 90, CarSlick = 6, CarGap = 20, CarStep = 8, CarTrail = 40, CarSplats = 40,
             CarWeight = 0.25, CarCap = 8, SlickCarry = 0.8, SlickWobble = 1.4, SlickHz = 0.9, SlickLeast = 3, DryTakes = 450;
         /// <summary>Thin goo, the cover's outside its thick patches: it trips a sprinter only, pulls a walker lightly and
         /// makes a car slide a third as much.</summary>
@@ -58,6 +58,10 @@ namespace Disasters.Goo
         /// <summary>The clean-up's numbers (plan-goo-23 2.1 and 2.3).</summary>
         internal static double MopTakes = 1.5, WashTakes = 0.75, WetFor = 0.3, CreditReach = 14, PopupGap = 2.5, CarCredit = 4,
             MopsEach = 2, MopCap = 14, MopFar = 60, MopAgain = 30, MopNeed = 40;
+        /// <summary>The one-goo bar, in puddle weights: what the whole aims at, the least of it that is the cover's, the percent
+        /// that pops while still working, what cars may give back, and the crews: how far ahead of the drying they may be
+        /// and what one wipe is worth.</summary>
+        internal static double WholeUnits = 97, CoverLeast = 40, PopupStep = 3, SoilCap = 6, CrewAhead = 3, CrewWipe = 0.16;
 
         /// <summary>How forgiving a mop is (plan-goo-6-bugs F1.1): past a puddle's rim, under and over its plane, off a wall.</summary>
         internal static double MopWide = 0.8, MopUnder = 0.6, MopOver = 1.6, MopWallOff = 1.5;

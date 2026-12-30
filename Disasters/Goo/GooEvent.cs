@@ -223,7 +223,7 @@ namespace Disasters.Goo
                 {
                     if (Time.time >= _nextStatus) Status();
                     GooClean.Step(Time.fixedDeltaTime);
-                    if (GooClean.Ledger.Left <= 1e-6 && Puddles.Count == 0)
+                    if (GooClean.Ledger.AllLeft <= 1e-6 && Puddles.Count == 0)
                     {
                         GooClean.End();
                         Finish();
@@ -232,10 +232,10 @@ namespace Disasters.Goo
                 else
                 {
                     // Mops outlive a leak: they wipe while this one still spits.
-                    if (Puddles.Count > 0 && GooMops.Mops.Count > 0) GooClean.WipeEarly(Time.fixedDeltaTime);
+                    if ((Puddles.Count > 0 || GooCover.Rules != null) && GooMops.Mops.Count > 0) GooClean.WipeEarly(Time.fixedDeltaTime);
                     if (done && nothingLeft && InAir.Count == 0)
                     {
-                        if (Puddles.Count == 0) Finish();
+                        if (Puddles.Count == 0 && (GooCover.Rules == null || !GooCover.On)) Finish();
                         else
                         {
                             _cleanFrom = _age;
@@ -261,14 +261,13 @@ namespace Disasters.Goo
                 var at = player.Position;
                 string where = at.HasValue ? at.Value.ToString() : "nowhere";
                 int loaded = 0, parked = 0;
-                float nearest = float.MaxValue;
                 foreach (var p in Puddles.List)
                 {
                     if (p.Parked) parked++;
-                    if (!Puddles.Loaded(p)) continue;
-                    loaded++;
-                    if (at.HasValue) nearest = Mathf.Min(nearest, Vector3.Distance(at.Value, p.Place.Point));
+                    if (Puddles.Loaded(p)) loaded++;
                 }
+                float nearest = at.HasValue && GooPool.GooNear(at.Value, float.MaxValue, out var goo)
+                    ? Vector3.Distance(at.Value, goo) : float.MaxValue;
                 int mops = GooMops.Count, held = 0;
                 float free = float.MaxValue;
                 foreach (var mop in GooMops.Mops)
@@ -279,7 +278,8 @@ namespace Disasters.Goo
                 Plugin.Write.LogInfo($"goo clean-up at age {_age:F0}: player {player.NetworkId} at {where}; puddles {loaded} loaded, {parked} parked, " +
                                      $"nearest {Metres(nearest)}; mops {mops}, {held} held, nearest free {Metres(free)}; " +
                                      $"trucks: town {Metres(GooTrucks.NearestTo(at, false))}, plant {Metres(GooTrucks.NearestTo(at, true))}; " +
-                                     $"workers {GooCrew.Counts()}; {GooClean.Ledger.Percent}% gone");
+                                     $"workers {GooCrew.Counts()}; {GooClean.Ledger.Percent}% gone, " +
+                                     FormattableString.Invariant($"cover {GooClean.Ledger.CoverLeft:F1}/{GooClean.Ledger.CoverLaid:F1}, ahead {GooClean.Ledger.Ahead:F1}"));
             }
         }
 
@@ -555,6 +555,10 @@ namespace Disasters.Goo
                 Plugin.Write.LogInfo($"goo car splat {number} not laid: nothing within 3 m under {over}");
                 return;
             }
+            // A green car drives cleaned goo dirty again; where goo lies it leaves no splat.
+            double back = GooPool.CoverSoil(hit.point, 2f);
+            if (back > 0) GooClean.Ledger.Soil(0.25 * back);
+            if (GooPool.CoverUnder(hit.point, 0.6f) != 0) return;
             foreach (var p in Puddles.List)
                 if (Puddles.Loaded(p) && Vector3.Distance(p.Place.Point, hit.point) <= p.Body + 0.5)
                 {

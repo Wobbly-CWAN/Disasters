@@ -211,6 +211,7 @@ namespace Disasters.Goo
             Rules = null;
             Lands = null;
             GooPool.DropCover();
+            GooPool.ForgetWiped();
             GooPool.LandReset();
             GooWipe.Forget();
         }

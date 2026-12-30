@@ -991,11 +991,12 @@ namespace Disasters.Goo
                 // Round its first patch, a post each, a little to a side where one won't do.
                 var patch = camp.Patches[0];
                 float ring = (float)TruckRules.Rim(patch.R * 0.6) + 1.5f;
-                for (int k = 0; k < 3; k++)
+                // A post out of the cover first, else one out of the puddles only.
+                for (int k = 0; k < 6; k++)
                 {
-                    float angle = _tried * 360f / camp.Workers + (k == 0 ? 0f : k == 1 ? 40f : -40f);
+                    float angle = _tried * 360f / camp.Workers + (k % 3 == 0 ? 0f : k % 3 == 1 ? 40f : -40f);
                     var out_ = Quaternion.Euler(0f, angle, 0f) * Vector3.forward;
-                    if (!GooCrew.MakeAt(camp, _tried, patch.At + out_ * ring, -out_)) continue;
+                    if (!GooCrew.MakeAt(camp, _tried, patch.At + out_ * ring, -out_, k < 3)) continue;
                     _made++;
                     break;
                 }
@@ -1569,7 +1570,14 @@ namespace Disasters.Goo
                     amount = SiteRules.HoseAmount;
                 }
                 // Every wipe takes; only the drawing waits its turn.
-                if (GooPool.CoverWipe(at, radius, amount, false)) Wipes++;
+                if (GooPool.CoverWipe(at, radius, amount, false))
+                {
+                    Wipes++;
+                    // A crew's wipe counts inside the automatic rate: the drying pays it off.
+                    var ledger = GooClean.Ledger;
+                    if (GooEvent.Cleaning && ledger.Ahead < GooPlan.CrewAhead)
+                        ledger.Ahead += ledger.TookCover(CleanRules.NoPlayer, GooPlan.CrewWipe, now);
+                }
                 if (worker != null) Stepped(worker);
                 else Check(camp, camp.AimAt);
                 _wiper = i + 1;
