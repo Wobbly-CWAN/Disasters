@@ -24,7 +24,12 @@ namespace Disasters.Goo
             internal Vector3 Point;
             internal readonly List<GooCrew.Patch> Patches = new List<GooCrew.Patch>();
             internal GooTrucks.Made Truck;
-            internal bool Finished, AskedAgain, Gone;
+            internal bool Finished, Gone;
+            /// <summary>No goo within 60 m: its crew packs up (<see cref="Finished"/> is set too), and since when.</summary>
+            internal bool Packing, SentAway;
+            internal float PackedAt, NextSurvey;
+            /// <summary>Not before this time does a look that finds nothing pack it up.</summary>
+            internal float Grace;
             /// <summary>The laid hose: where it is stowed in the engine's frame, where its nozzle is, which way it points.</summary>
             internal FireTruckHose Hose;
             internal Vector3 Home, Nozzle;
@@ -519,7 +524,7 @@ namespace Disasters.Goo
         private static Plane[] _planes;
 #endif
 
-        private static bool InView(Vector3 at, float within)
+        private static void Planes()
         {
             if (_planes == null)
 #if NET6_0_OR_GREATER
@@ -527,6 +532,27 @@ namespace Disasters.Goo
 #else
                 _planes = new Plane[6];
 #endif
+        }
+
+        /// <summary>A man at this place is in the picture of a camera within so far; walls and hills aside.</summary>
+        internal static bool InPicture(Vector3 at, float within)
+        {
+            Planes();
+            var cameras = ModCameras.All;
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                if (!cameras[i].IsValid) continue;
+                var camera = cameras[i].Camera;
+                if (!camera || !camera.isActiveAndEnabled || Vector3.Distance(camera.transform.position, at) > within) continue;
+                GeometryUtility.CalculateFrustumPlanes(camera, _planes);
+                if (GeometryUtility.TestPlanesAABB(_planes, new Bounds(at + Vector3.up, new Vector3(1f, 2f, 1f)))) return true;
+            }
+            return false;
+        }
+
+        private static bool InView(Vector3 at, float within)
+        {
+            Planes();
             var cameras = ModCameras.All;
             for (int i = 0; i < cameras.Count; i++)
             {
@@ -1243,7 +1269,8 @@ namespace Disasters.Goo
                 }
                 return;
             }
-            if (PlayerNear(camp.Point, 40f) || camp.Truck != null && GooTrucks.Used(camp.Truck) || !MayVanish(camp.Point)) return;
+            if (camp.Packing && !camp.SentAway && now - camp.PackedAt >= 20f) SendAway(camp);
+            if (PlayerNear(camp.Point, 20f) || camp.Truck != null && GooTrucks.Used(camp.Truck) || !MayVanish(camp.Point) || !WorkersMayVanish(camp)) return;
             Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).Finished = true;
             Plugin.Write.LogInfo($"goo site at {camp.Point} left: all clean");
             Remove(camp);
@@ -1285,21 +1312,192 @@ namespace Disasters.Goo
                 Check(camp, camp.Patches[i]);
                 left |= !camp.Patches[i].Clean;
             }
-            if (left) return;
-            if (!camp.AskedAgain)
-            {
-                int n = GooPool.CoverPatches(camp.Patches[0].At, 25f, Pieces, 0.85f, true);
-                if (n < 0) return;
-                camp.AskedAgain = true;
-                if (n > 0)
+            if (!left) Resurvey(camp, Middle(camp), Time.time);
+        }
+
+        private static Vector3 Middle(Camp camp)
+        {
+            var sum = Vector3.zero;
+            int n = 0;
+            var workers = GooCrew.Workers;
+            for (int i = 0; i < workers.Count; i++)
+                if (workers[i].Site == camp && workers[i].Object)
                 {
-                    Take(camp);
-                    return;
+                    sum += workers[i].Object.transform.position;
+                    n++;
                 }
+            return n == 0 ? camp.Point : sum / n;
+        }
+
+        // ------------------------------------------------------------------ the look round (fix-5 B1)
+
+        private static readonly List<(Vector3 At, float R)> Around = new List<(Vector3, float)>();
+        private static readonly List<GooCrew.Patch> Kept = new List<GooCrew.Patch>();
+        private static int _surveyed = -1;
+        /// <summary>Pieces asked of the cover, and of those not somebody's already the most whose way is tried.</summary>
+        private const int Asked = 32, Tried = 8;
+
+        /// <summary>The goo as it lies now: within 25 m of the crew, else within 60 m. A camp every 3 s at most, one a
+        /// frame. Nothing at 60 m: the crew packs up.</summary>
+        internal static void Resurvey(Camp camp, Vector3 from, float now)
+        {
+            if (_rules == null || camp.Gone || camp == _placing || camp.Packing || !SiteRules.On || now < camp.NextSurvey
+                || Time.frameCount == _surveyed || !Standing.Contains(camp)) return;
+            _surveyed = Time.frameCount;
+            camp.NextSurvey = now + 3f;
+            Kept.Clear();
+            for (int i = 0; i < camp.Patches.Count; i++)
+                if (!camp.Patches[i].Clean) Kept.Add(camp.Patches[i]);
+            bool dirty = Kept.Count > 0;
+            int near = Fresh(camp, from, 25f, 1.5f, out bool puddle);
+            if (near < 0) return;
+            int wide = 0;
+            if (near == 0 && (wide = Fresh(camp, from, 60f, 4f, out puddle)) < 0) return;
+            if (SiteRules.Next(dirty, near, wide, puddle ? 1 : 0) == 3)
+            {
+                if (now >= camp.Grace) PackUp(camp, now);
+                return;
             }
-            camp.Finished = true;
+            for (int i = 0; i < Around.Count && Kept.Count < 8; i++) Kept.Add(new GooCrew.Patch { At = Around[i].At, R = Around[i].R });
+            // With nothing to list (only puddles) the old ones stay: a site always has a first patch.
+            if (Kept.Count == 0) return;
+            camp.Patches.Clear();
+            camp.Patches.AddRange(Kept);
+        }
+
+        // Left in Around: the cover a walker can get to that is nobody's yet. -1: not looked at.
+        private static int Fresh(Camp camp, Vector3 from, float radius, float dy, out bool puddle)
+        {
+            if (GooCrew.GooAround(from, radius, dy, Asked, Around, out puddle) < 0) return -1;
+            int n = 0, tried = 0;
+            for (int i = 0; i < Around.Count && tried < Tried; i++)
+            {
+                var one = Around[i];
+                if (Taken(camp, one.At)) continue;
+                tried++;
+                if (Stands(one.At, one.R, from)) Around[n++] = one;
+            }
+            Around.RemoveRange(n, Around.Count - n);
+            return n;
+        }
+
+        // A patch of this camp already, or within 3 m of another's.
+        private static bool Taken(Camp camp, Vector3 at)
+        {
+            for (int c = 0; c < Standing.Count; c++)
+            {
+                var other = Standing[c];
+                float within = other == camp ? 0.5f : 3f;
+                for (int i = 0; i < other.Patches.Count; i++)
+                    if (!other.Patches[i].Clean && (other.Patches[i].At - at).sqrMagnitude < within * within) return true;
+            }
+            return false;
+        }
+
+        // Ground to stand on at the rim on the side facing whoever comes and one more of the four, and a free line there
+        // from where they are, or from 4 m to either side of it.
+        private static bool Stands(Vector3 at, float r, Vector3 from)
+        {
+            float rim = (float)TruckRules.Rim(r * 0.6);
+            var toward = new Vector3(from.x - at.x, 0f, from.z - at.z);
+            toward = toward.sqrMagnitude < 0.01f ? Vector3.forward : toward.normalized;
+            if (!Footing(at + toward * rim, at.y)) return false;
+            bool other = false;
+            for (int k = 1; k < 4 && !other; k++) other = Footing(at + Quaternion.Euler(0f, k * 90f, 0f) * toward * rim, at.y);
+            if (!other) return false;
+            var end = at + toward * rim + Vector3.up;
+            var aside = Vector3.Cross(Vector3.up, toward) * 4f;
+            for (int k = 0; k < 3; k++)
+                if (!Physics.Linecast(from + Vector3.up + (k == 0 ? Vector3.zero : k == 1 ? aside : -aside), end, Disasters.Ground.Solid,
+                                      QueryTriggerInteraction.Ignore)) return true;
+            return false;
+        }
+
+        private static bool Footing(Vector3 point, float y) =>
+            Physics.Raycast(point + Vector3.up * 1.5f, Vector3.down, out var hit, 2.5f, Disasters.Ground.Solid)
+            && hit.normal.y >= 0.8f && Mathf.Abs(hit.point.y - y) <= 0.5f;
+
+        // No goo left anywhere near: the workers go to their places, an engine's by it, else together a little way off.
+        private static void PackUp(Camp camp, float now)
+        {
+            camp.Packing = camp.Finished = true;
+            camp.PackedAt = now;
             Stow(camp);
-            Plugin.Write.LogInfo($"goo site at {camp.Point}: all clean in reach");
+            var last = camp.Patches[camp.Patches.Count - 1].At;
+            var away = Away(last);
+            var middle = last + away * 8f;
+            var engine = camp.Truck != null && camp.Truck.Object ? camp.Truck.Object.transform : null;
+            var workers = GooCrew.Workers;
+            for (int i = 0, k = 0; i < workers.Count; i++)
+            {
+                var w = workers[i];
+                if (w.Site != camp) continue;
+                if (engine)
+                {
+                    var back = engine.position - w.Post;
+                    back.y = 0f;
+                    if (back.sqrMagnitude > 0.01f) w.Facing = back.normalized;
+                }
+                else
+                {
+                    float angle = (k % 2 == 0 ? 1f : -1f) * ((k + 1) / 2) * 20f;
+                    var over = last + Quaternion.Euler(0f, angle, 0f) * away * (6f + 2f * (k % 3));
+                    GooCrew.Post(w, over, middle - over);
+                }
+                k++;
+            }
+            Plugin.Write.LogInfo($"goo site at {camp.Point}: no goo within 60 m, packs up");
+        }
+
+        // Flat, from the nearest player to a place; forward with none.
+        private static Vector3 Away(Vector3 at)
+        {
+            var players = Net.LocalPlayers;
+            var away = Vector3.zero;
+            float least = float.MaxValue;
+            for (int i = 0; i < players.Count; i++)
+            {
+                if (!players[i].Position.HasValue) continue;
+                var from = at - players[i].Position.Value;
+                if (from.sqrMagnitude >= least) continue;
+                least = from.sqrMagnitude;
+                away = from;
+            }
+            away.y = 0f;
+            return away.sqrMagnitude < 0.01f ? Vector3.forward : away.normalized;
+        }
+
+        // Still there 20 s after packing: off to where they may leave, away from the nearest player first.
+        private static void SendAway(Camp camp)
+        {
+            var away = Away(camp.Point);
+            for (int k = 0; k < 16; k++)
+            {
+                int turn = k / 2;
+                var point = camp.Point + Quaternion.Euler(0f, ((turn + 1) / 2) * 45f * (turn % 2 == 1 ? 1f : -1f), 0f) * away * (k % 2 == 0 ? 20f : 40f);
+                if (!Puddles.Ground(point) || !GroundAt(point.x, point.z, out var at) || !MayVanish(at)) continue;
+                var workers = GooCrew.Workers;
+                for (int i = 0; i < workers.Count; i++)
+                {
+                    var w = workers[i];
+                    if (w.Site != camp) continue;
+                    GooCrew.Post(w, at, at - camp.Point);
+                    w.Leaving = true;
+                }
+                camp.SentAway = true;
+                return;
+            }
+        }
+
+        private static bool WorkersMayVanish(Camp camp)
+        {
+            var workers = GooCrew.Workers;
+            for (int i = 0; i < workers.Count; i++)
+            {
+                var w = workers[i];
+                if (w.Site == camp && w.Object && !w.Hidden && !MayVanish(w.Object.transform.position)) return false;
+            }
+            return true;
         }
 
         private static void Check(Camp camp, GooCrew.Patch patch)

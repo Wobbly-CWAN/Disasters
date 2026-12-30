@@ -195,6 +195,14 @@ namespace Disasters.Goo
             return best;
         }
 
+        /// <summary>How many work one patch or puddle at most: three on a big one.</summary>
+        internal static int Hands(double r) => r >= 3 ? 3 : 2;
+
+        /// <summary>What a crew does after a look round: 0 works on what it has, 1 takes what lies within 25 m, 2 what
+        /// lies within 60 m (cover or puddles), 3 packs up.</summary>
+        internal static int Next(bool dirty, int found25, int found60, int puddles60) =>
+            dirty ? 0 : found25 > 0 ? 1 : found60 > 0 || puddles60 > 0 ? 2 : 3;
+
         /// <summary>A site none of whose workers has been at its goo for so long goes, unseen.</summary>
         internal static bool Idle(double noneFor, bool unseen) => unseen && noneFor >= 20;
 

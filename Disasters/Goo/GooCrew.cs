@@ -59,6 +59,11 @@ namespace Disasters.Goo
             internal Patch Patch;
             internal float NextWipe, NextSound;
             internal int Stroke;
+            /// <summary>Since when it has not moved or worked, where it was at the last look, and when the next is.</summary>
+            internal float StillSince, StillCheck;
+            internal Vector3 StillAt;
+            /// <summary>Walking off to where it may leave, and arrived there.</summary>
+            internal bool Leaving, Left;
             internal readonly List<(Patch Patch, float Until)> BarredPatches = new List<(Patch, float)>();
         }
 
@@ -125,7 +130,12 @@ namespace Disasters.Goo
                 {
                     var w = Workers[i];
                     if (!w.Object) Workers.RemoveAt(i);
-                    else if (!w.Hidden) Act(w, now, seconds);
+                    else if (!w.Hidden)
+                    {
+                        Act(w, now, seconds);
+                        if (w.Left) Gone(i);
+                        else Watch(w, now);
+                    }
                 }
             }
             catch (Exception e) { Break(e); }
@@ -283,6 +293,64 @@ namespace Disasters.Goo
                 if (Workers[i].Truck == truck) Workers[i].Truck = null;
         }
 
+        // One that walked off and may leave there.
+        private static void Gone(int i)
+        {
+            var site = Workers[i].Site;
+            if (site != null) site.Workers--;
+            Drop(i);
+        }
+
+        private static void Watch(Worker w, float now)
+        {
+            if (now < w.StillCheck) return;
+            w.StillCheck = now + 1f;
+            var at = w.Object.transform.position;
+            if ((at - w.StillAt).sqrMagnitude > 0.09f || w.State == State.Work) w.StillSince = now;
+            w.StillAt = at;
+        }
+
+        /// <summary>A new place to stand, if there is ground out of the goo there.</summary>
+        internal static void Post(Worker w, Vector3 over, Vector3 facing)
+        {
+            if (!Stand(over, out var post)) return;
+            w.Post = post;
+            facing.y = 0f;
+            if (facing.sqrMagnitude > 0.01f) w.Facing = facing.normalized;
+            w.Target = null;
+            w.Patch = null;
+            w.State = State.Rest;
+            w.NextThink = 0f;
+        }
+
+        /// <summary>Goo of any kind within so far of a place: the one place that is asked (fix-5 B1). The cover's pieces,
+        /// <paramref name="most"/> at most, within <paramref name="dy"/> up or down, and whether a puddle lies there too.
+        /// Returns how many pieces; -1: the cover there is not looked at.</summary>
+        internal static int GooAround(Vector3 at, float within, float dy, int most, List<(Vector3 At, float R)> cover, out bool puddle)
+        {
+            puddle = false;
+            var puddles = Puddles.List;
+            for (int i = 0; i < puddles.Count && !puddle; i++)
+                puddle = Puddles.Loaded(puddles[i]) && puddles[i].Place.Normal.y > 0.7f && Vector3.Distance(puddles[i].Place.Point, at) <= within;
+            return GooPool.CoverPatches(at, within, cover, 0.7f, true, dy, most);
+        }
+
+        private static readonly List<(Vector3 At, float R)> There = new List<(Vector3, float)>();
+
+        /// <summary>For the self-test: workers in view within 60 m that have stood still this long with goo this near.</summary>
+        internal static int IdleInView(float seconds, float gooWithin)
+        {
+            int n = 0;
+            float now = Time.time;
+            foreach (var w in Workers)
+            {
+                if (!w.Object || w.Hidden || Holds(w) || w.State == State.Work || now - w.StillSince < seconds) continue;
+                var at = w.Object.transform.position;
+                if (GooSites.InPicture(at, 60f) && (GooAround(at, gooWithin, 1f, 1, There, out bool puddle) > 0 || puddle)) n++;
+            }
+            return n;
+        }
+
         private static void Drop(int i)
         {
             if (Workers[i].Object) Object.Destroy(Workers[i].Object);
@@ -353,7 +421,7 @@ namespace Disasters.Goo
             copy.SetActive(true);
             var one = new Worker
             {
-                Object = copy, Index = index, Post = post, Facing = facing, GroundY = post.y,
+                Object = copy, Index = index, Post = post, Facing = facing, GroundY = post.y, StillSince = Time.time, StillAt = post,
                 NextThink = Time.time + 0.3f * (Workers.Count % 8 + 1),
             };
             Workers.Add(one);
@@ -397,13 +465,19 @@ namespace Disasters.Goo
                 w.Target = Pick(w, now);
                 w.Patch = w.Target == null ? PickPatch(w, now) : null;
                 bool job = w.Target != null || w.Patch != null;
-                if (!job && Flat(w.Post - at).sqrMagnitude < 0.09f) return;
+                // Nothing for it: the site looks round (fix-5 B1) and it picks again at its next thought.
+                if (!job && w.Site != null) GooSites.Resurvey(w.Site, at, now);
+                if (!job && Flat(w.Post - at).sqrMagnitude < 0.09f)
+                {
+                    w.Left = w.Leaving && GooSites.MayVanish(at);
+                    return;
+                }
                 if (job)
                 {
                     var off = at - Centre(w);
                     // The second one on a puddle comes at it from its own side.
                     int there = w.Target != null ? On(w.Target) : On(w.Patch);
-                    w.Approach = Mathf.Atan2(off.x, off.z) * Mathf.Rad2Deg + (there >= 2 ? 70f : 0f);
+                    w.Approach = Mathf.Atan2(off.x, off.z) * Mathf.Rad2Deg + (there == 2 ? 70f : there >= 3 ? -70f : 0f);
                 }
                 Set(w, State.Walk);
             }
@@ -423,6 +497,7 @@ namespace Disasters.Goo
                 {
                     w.Object.transform.rotation = Quaternion.LookRotation(w.Facing);
                     w.State = State.Rest;
+                    w.Left = w.Leaving && GooSites.MayVanish(w.Object.transform.position);
                 }
                 else if (way == Way.Stuck) GiveUp(w, now);
             }
@@ -581,6 +656,7 @@ namespace Disasters.Goo
                 else w.BarredPatches.Add((w.Patch, now + 20f));
                 w.Target = null;
                 w.Patch = null;
+                if (w.Site != null) w.Site.NextSurvey = 0f;
                 Set(w, State.Walk);
             }
             else
@@ -596,6 +672,9 @@ namespace Disasters.Goo
                 if (w.Barred[i].Until <= now) w.Barred.RemoveAt(i);
             var site = w.Site;
             if (site != null && (site.Finished || site.Patches.Count == 0)) return null;
+            bool dirty = false;
+            if (site != null)
+                for (int i = 0; i < site.Patches.Count && !dirty; i++) dirty = !site.Patches[i].Clean;
             var puddles = Puddles.List;
             var at = w.Object.transform.position;
             Puddle best = null;
@@ -604,11 +683,11 @@ namespace Disasters.Goo
             {
                 var p = puddles[i];
                 if (!Puddles.Loaded(p) || p.Place.Normal.y <= 0.7f) continue;
-                // A site's take what lies by its first patch.
-                if (site != null ? Vector3.Distance(p.Place.Point, site.Patches[0].At) > SiteReach
+                // A site's take what lies by its first patch, and with its patches clean what lies within 60 m.
+                if (site != null ? (dirty ? Vector3.Distance(p.Place.Point, site.Patches[0].At) > SiteReach : Vector3.Distance(p.Place.Point, at) > 60f)
                     : Vector3.Distance(p.Place.Point, w.Post) > TruckRules.CrewReach) continue;
                 float away = (p.Place.Point - at).sqrMagnitude;
-                if (away >= least || On(p) >= 2 || Barred(w, p)) continue;
+                if (away >= least || On(p) >= SiteRules.Hands(p.Body) || Barred(w, p)) continue;
                 least = away;
                 best = p;
             }
@@ -623,7 +702,7 @@ namespace Disasters.Goo
             return n;
         }
 
-        // Of its site's patches, or its truck's, the nearest with cover left and fewer than two on it.
+        // Of its site's patches, or its truck's, the nearest with cover left and room on it.
         private static Patch PickPatch(Worker w, float now)
         {
             for (int i = w.BarredPatches.Count - 1; i >= 0; i--)
@@ -644,7 +723,7 @@ namespace Disasters.Goo
                 var p = patches[i];
                 if (p.Clean) continue;
                 float away = (p.At - at).sqrMagnitude;
-                if (away >= least || On(p) >= 2) continue;
+                if (away >= least || On(p) >= SiteRules.Hands(p.R)) continue;
                 bool barred = false;
                 for (int k = 0; k < w.BarredPatches.Count && !barred; k++) barred = w.BarredPatches[k].Patch == p;
                 if (barred) continue;
@@ -661,7 +740,9 @@ namespace Disasters.Goo
             for (int i = 0; i < truck.Patches.Count && !left; i++) left = !truck.Patches[i].Clean;
             if (left || now < truck.NextPatches) return truck.Patches;
             truck.NextPatches = now + 5f;
-            if (GooPool.CoverPatches(truck.Post, SiteReach, Pieces) < 0) return truck.Patches;
+            int found = GooAround(truck.Post, 25f, 1.5f, 8, Pieces, out _);
+            if (found == 0) found = GooAround(truck.Post, 60f, 4f, 8, Pieces, out _);
+            if (found < 0) return truck.Patches;
             truck.Patches.Clear();
             for (int i = 0; i < Pieces.Count; i++) truck.Patches.Add(new Patch { At = Pieces[i].At, R = Pieces[i].R });
             return truck.Patches;
@@ -706,7 +787,7 @@ namespace Disasters.Goo
                 if (now >= w.NextRay)
                 {
                     w.NextRay = now + 0.2f;
-                    w.Blocked = !Clear(w, at, at + way * 0.25f);
+                    w.Blocked = !Clear(w, at, at + way * (left > 6f ? 0.5f : 0.25f));
                 }
                 if (w.Blocked)
                 {
@@ -716,7 +797,8 @@ namespace Disasters.Goo
                     if (now - w.BlockedSince <= 0.6f || !Turned(w, at, ref way)) return Way.Going;
                 }
                 else w.BlockedSince = -1f;
-                next += way * Mathf.Min(left, (float)TruckRules.CrewPace * seconds);
+                // A jog between patches far apart.
+                next += way * Mathf.Min(left, (float)(left > 6f ? TruckRules.CrewJog : TruckRules.CrewPace) * seconds);
                 body.rotation = Quaternion.LookRotation(way);
             }
             next.y = Mathf.MoveTowards(at.y, w.GroundY, 1.5f * seconds);
@@ -790,6 +872,7 @@ namespace Disasters.Goo
                 bool hidden = away || !Puddles.Ground(w.Object.transform.position);
                 if (hidden == w.Hidden) continue;
                 w.Hidden = hidden;
+                w.StillSince = Time.time;
                 w.Object.SetActive(!hidden);
             }
         }

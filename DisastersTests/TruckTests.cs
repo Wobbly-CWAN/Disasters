@@ -18,6 +18,10 @@ namespace DisastersTests
             Lean(check);
             CrewAhead(check);
             Appear(check);
+            check("N-next what a crew does after a look round, and three on a big patch",
+                  SiteRules.Next(true, 0, 0, 0) == 0 && SiteRules.Next(true, 3, 3, 1) == 0 && SiteRules.Next(false, 1, 0, 0) == 1
+                  && SiteRules.Next(false, 0, 1, 0) == 2 && SiteRules.Next(false, 0, 0, 1) == 2 && SiteRules.Next(false, 0, 0, 0) == 3
+                  && SiteRules.Hands(2.9) == 2 && SiteRules.Hands(3) == 3, "");
         }
 
         // The one rule for making and removing things (fix-5 B0).

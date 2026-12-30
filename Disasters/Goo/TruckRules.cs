@@ -11,7 +11,7 @@ namespace Disasters.Goo
         /// <summary>Not const: the self-test can set them.</summary>
         internal static double TruckCap = 4, TruckLong = 9, TruckWide = 3.2, TruckFromPlayer = 20, TruckFromGoo = 1, TruckApart = 11,
             TruckMops = 3, SpotChecks = 40, SignWide = 1.6, SignHigh = 0.8, SignUp = 0.72, SignAlong = 0, CrewEach = 2, CrewCap = 8,
-            CrewReach = 40, CrewPace = 1.2, CrewSolid = 1;
+            CrewReach = 40, CrewPace = 1.2, CrewSolid = 1, CrewJog = 2.4;
 
         /// <summary>A player with goo this near wants an engine; it parks at most this far from them; one farther off than
         /// <see cref="NearFar"/> isn't theirs any more, and after this many seconds of that it leaves (plan-goo-6-bugs 2).</summary>

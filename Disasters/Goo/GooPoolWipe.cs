@@ -36,9 +36,10 @@ namespace Disasters.Goo
 
         /// <summary>The shown, not yet wiped away pieces within a flat radius and 1 m up or down whose normal's height is at
         /// least <paramref name="leastUp"/>, the nearest five of them at most; with <paramref name="big"/> a bigger one before
-        /// a nearer. -1: the tile under the middle is not looked at yet.</summary>
+        /// a nearer. <paramref name="dy"/> instead of 1 m and <paramref name="most"/> instead of five.
+        /// -1: the tile under the middle is not looked at yet.</summary>
         internal static int CoverPatches(Vector3 middle, float radius, List<(Vector3 At, float R)> into, float leastUp = 0.7f,
-                                         bool big = false)
+                                         bool big = false, float dy = 1f, int most = 5)
         {
             into.Clear();
             Keys.Clear();
@@ -55,17 +56,17 @@ namespace Disasters.Goo
                     {
                         ref readonly var p = ref t.Pieces[i];
                         float dx = p.X - middle.x, dz = p.Z - middle.z, away = dx * dx + dz * dz;
-                        if (away > radius * radius || p.Ny < leastUp || Mathf.Abs(p.Y - middle.y) > 1f || t.Left[p.Slot] == 0
+                        if (away > radius * radius || p.Ny < leastUp || Mathf.Abs(p.Y - middle.y) > dy || t.Left[p.Slot] == 0
                             || !LandRules.Has(t.Landed, LandRules.SiteOf(p)) || !BlobRules.Shown(p, rules, Level(t))) continue;
                         double key = big ? SiteRules.PatchKey(Mathf.Sqrt(away), p.R) : away;
                         int k = into.Count;
                         while (k > 0 && Keys[k - 1] > key) k--;
-                        if (k >= 5) continue;
+                        if (k >= most) continue;
                         into.Insert(k, (new Vector3(p.X, p.Y, p.Z), p.R));
                         Keys.Insert(k, key);
-                        if (into.Count <= 5) continue;
-                        into.RemoveAt(5);
-                        Keys.RemoveAt(5);
+                        if (into.Count <= most) continue;
+                        into.RemoveAt(most);
+                        Keys.RemoveAt(most);
                     }
                 }
             return into.Count;
