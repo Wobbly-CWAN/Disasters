@@ -121,10 +121,11 @@ namespace DisastersSelfTest
         }
 
         // C25: every engine about has its two by it while there is goo by it.
-        private IEnumerator Goo16Manned()
+        private IEnumerator Goo16Manned(float seconds = 40f,
+                                        string name = "goo16b C25 every engine has two or more workers within 12 m while goo is near it")
         {
             var seen = new Dictionary<GooTrucks.Made, (int Looked, int Manned)>();
-            for (float began = Time.time; Time.time - began < 40f;)
+            for (float began = Time.time; Time.time - began < seconds;)
             {
                 yield return Wait(1f);
                 foreach (var truck in GooTrucks.Trucks)
@@ -138,7 +139,7 @@ namespace DisastersSelfTest
                 }
             }
             var judged = seen.Values.Where(v => v.Looked >= 10).ToList();
-            Check("goo16b C25 every engine has two or more workers within 12 m while goo is near it",
+            Check(name,
                   judged.Count > 0 && judged.All(v => v.Manned >= 0.9 * v.Looked),
                   $"{judged.Count} engines: {string.Join(" ", judged.Select(v => $"{v.Manned}/{v.Looked}"))}");
         }
