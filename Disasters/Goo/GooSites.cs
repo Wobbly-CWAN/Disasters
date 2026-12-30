@@ -132,7 +132,7 @@ namespace Disasters.Goo
         internal static int Made, MadeInView, Wipes, Redraws, CameInView, WayMade, WayNear, WayFar;
         /// <summary>What was made: how many, how many between 20 and 50 m, the lines cast to hide them, the nearest any was
         /// made, and how many in front and in the open under 50 m (none).</summary>
-        internal static int Appeared, AppearedNear, AppearRays, FrontOpen;
+        internal static int Appeared, AppearedNear, AppearRays, FrontOpen, PathRefused;
         internal static float LeastAppear = float.MaxValue;
         internal static readonly int[] WayRefused = new int[7];
         private static readonly string[] WayWhy = { "unknown cover", "no goo", "taken cell", "in view", "chunk not loaded", "no ground hit", "no road" };
@@ -190,7 +190,7 @@ namespace Disasters.Goo
                     Close();
                     _rules = rules;
                     Made = MadeInView = Wipes = Redraws = CameInView = WayMade = WayNear = WayFar = 0;
-                    Appeared = AppearedNear = AppearRays = FrontOpen = 0;
+                    Appeared = AppearedNear = AppearRays = FrontOpen = PathRefused = 0;
                     LeastAppear = float.MaxValue;
                     Array.Clear(WayRefused, 0, WayRefused.Length);
                     _wayTry = _wayWalker = _waySlot = 0;
@@ -481,6 +481,7 @@ namespace Disasters.Goo
         /// body and every camera.</summary>
         internal static bool MayAppear(Vector3 at)
         {
+            GooDrivers.Tick();
             _asked = at;
             var players = Net.LocalPlayers;
             var cameras = ModCameras.All;
@@ -508,6 +509,12 @@ namespace Disasters.Goo
             _askedNearest = nearest;
             _askedFront = inFront;
             _askedHidden = -1;
+            // Never where a driver is about to be, seen or not (fix-10).
+            if (GooDrivers.InPath(at))
+            {
+                PathRefused++;
+                return false;
+            }
             return SiteRules.MayAppear(nearest, inFront, HiddenAsked);
         }
 
@@ -559,7 +566,8 @@ namespace Disasters.Goo
             bool far = nearest >= SiteRules.AppearFar;
             if (!far && _askedFront && _askedHidden != 1) FrontOpen++;
             Plugin.Write.LogInfo(FormattableString.Invariant($"goo made: {what} at {_asked}, {(nearest == float.MaxValue ? -1f : nearest):F0} m from the nearest player, ") +
-                                 $"{(_askedFront ? "front" : "behind")}, {(_askedHidden == 1 ? "hidden" : far ? "far" : "open")}");
+                                 $"{(_askedFront ? "front" : "behind")}, {(_askedHidden == 1 ? "hidden" : far ? "far" : "open")}" +
+                                 (GooDrivers.Cars.Count == 0 ? "" : FormattableString.Invariant($", {GooDrivers.Fastest():F0} m/s")));
         }
 
         /// <summary>No camera can see a crew here: far, outside its view, or behind something.</summary>
@@ -2241,7 +2249,7 @@ namespace Disasters.Goo
                    "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; most rays in a tick {_raysMost}; way sites {WayMade}, refused: " + string.Join(", ", WaySaid()) +
                    $"; way slots near {WayNear} far {WayFar}; road points near the players {(_walkers > 0 ? RoadCache.Near(At[0], 100f) : 0)}; {onRoad} on the road, {Standing.Count - onRoad} off it; " + GooCrew.Cost() +
                    FormattableString.Invariant($"; made {Appeared} things ({AppearedNear} at 20 to 50 m, {FrontOpen} in front and open), the nearest at ") +
-                   FormattableString.Invariant($"{(Appeared == 0 ? -1f : LeastAppear):F0} m, {AppearRays} lines cast to hide them");
+                   FormattableString.Invariant($"{(Appeared == 0 ? -1f : LeastAppear):F0} m, {AppearRays} lines cast to hide them, {PathRefused} refused ahead of a car");
         }
 
         private static string[] OverSaid()

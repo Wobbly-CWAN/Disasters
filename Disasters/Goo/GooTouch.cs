@@ -186,7 +186,7 @@ namespace Disasters.Goo
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static PlayerVehicle Driven(ModPlayer player)
+        internal static PlayerVehicle Driven(ModPlayer player)
         {
             var controller = ModInterop.As<PlayerController>(player.GameController);
             var interactor = controller != null ? controller.GetPlayerControllerInteractor() : null;

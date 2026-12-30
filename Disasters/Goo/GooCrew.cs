@@ -167,6 +167,7 @@ namespace Disasters.Goo
 
         internal static void Frame()
         {
+            GooDrivers.Tick();
             // Also when the crews are broken: a held chunk is given back. It breaks nothing of theirs.
             try { GooFetch.Step(Time.time); }
             catch (Exception e) { GooFetch.Broke(e); }
@@ -1156,6 +1157,7 @@ namespace Disasters.Goo
         internal static void Forget()
         {
             GooFetch.Forget();
+            GooDrivers.Forget();
             DropAll();
             if (_holder) Object.Destroy(_holder);
             _holder = _template = null;
