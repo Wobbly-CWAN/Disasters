@@ -15,7 +15,7 @@ namespace Disasters.Goo
         internal const int Mops = 0, Engine = 1, Both = 2;
 
         /// <summary>The chance of a site in a cell at the plant and far out; in between it falls as the goo does.</summary>
-        internal static double Near = 0.85, Far = 0.30;
+        internal static double Near = 1.0, Far = 0.7;
 
         /// <summary>A site is made between these from the nearest camera; unseen past <see cref="ShowFar"/>; gone past
         /// <see cref="HideFar"/> from everyone.</summary>
@@ -30,9 +30,9 @@ namespace Disasters.Goo
         internal static double ScanMs = 0.15;
         internal static int ScanCells = 8;
         /// <summary>No engine of ours this near a new site, and no other site this near.</summary>
-        internal static double EngineApart = 60, SiteApart = 40;
+        internal static double EngineApart = 70, SiteApart = 28;
         /// <summary>For the whole PC.</summary>
-        internal static int SiteEngines = 3, SiteMost = 6, SiteWorkers = 14;
+        internal static int SiteEngines = 6, SiteMost = 14, SiteWorkers = 40;
         /// <summary>Road spots tried a frame.</summary>
         internal static int SiteChecks = 2;
         /// <summary>Of a cover piece's byte, a half second: a worker's mop, and a crew's hose.</summary>
@@ -44,7 +44,7 @@ namespace Disasters.Goo
         /// the way.</summary>
         internal static double WayNearFrom = 40, WayNearTo = 110, WayFarTo = 190;
         /// <summary>Of the caps, what the lottery's sites leave free for way sites.</summary>
-        internal static int WaySites = 2, WayWorkers = 4;
+        internal static int WaySites = 4, WayWorkers = 10;
 
         /// <summary>The one rule for making and removing things (fix-5 B0), in metres from the nearest player or camera:
         /// from <see cref="AppearFar"/> anything, in view or not; from <see cref="AppearNear"/> behind or hidden; from
@@ -73,10 +73,11 @@ namespace Disasters.Goo
         // How far on the way from the plant's caps to the city's, d metres from the plant.
         private static double CityShare(double d) => Math.Max(0, Math.Min(1, (d - 250) / 100));
 
-        /// <summary>Total sites and workers allowed, <paramref name="d"/> metres from the plant: 6 and 14 to 250 m, 4 and 10
-        /// from 350 m, linear between.</summary>
-        internal static int Most(double d) => (int)Math.Floor(SiteMost - 2 * CityShare(d) + 0.5);
-        internal static int WorkersMost(double d) => (int)Math.Floor(SiteWorkers - 4 * CityShare(d) + 0.5);
+        /// <summary>Total sites, workers and engines allowed, <paramref name="d"/> metres from the plant: 14, 40 and 6 to
+        /// 250 m, 10, 28 and 4 from 350 m, linear between.</summary>
+        internal static int Most(double d) => (int)Math.Floor(SiteMost - 4 * CityShare(d) + 0.5);
+        internal static int WorkersMost(double d) => (int)Math.Floor(SiteWorkers - 12 * CityShare(d) + 0.5);
+        internal static int EnginesMost(double d) => (int)Math.Floor(SiteEngines - 2 * CityShare(d) + 0.5);
 
         /// <summary>Which slot a site along and aside of the way fills: 0 near, 1 far, -1 neither.</summary>
         internal static int WaySlot(double along, double aside)
@@ -119,12 +120,15 @@ namespace Disasters.Goo
         private static double Unit(uint seed, int cx, int cz, int salt) =>
             CoverRules.Hash(unchecked(seed + (uint)(salt + 1) * 0x5851F42Du), cx, cz) / 4294967296.0;
 
+        /// <summary>The cell's lot for a site, goo or none.</summary>
+        internal static bool Rolls(uint seed, int cx, int cz) =>
+            Unit(seed, cx, cz, 0) < Chance(CoverRules.Distance((cx + 0.5) * Cell, (cz + 0.5) * Cell));
+
         /// <summary>The cell's site under this leak, if it has one.</summary>
         internal static bool At(CoverRules rules, uint seed, int cx, int cz, out Site site)
         {
             site = default;
-            double far = CoverRules.Distance((cx + 0.5) * Cell, (cz + 0.5) * Cell);
-            if (Unit(seed, cx, cz, 0) >= Chance(far)) return false;
+            if (!Rolls(seed, cx, cz)) return false;
             bool found = false;
             double x = 0, z = 0;
             // The first of eight points on the goo; a deep one before any.
@@ -151,12 +155,12 @@ namespace Disasters.Goo
         private static Site Make(uint seed, int cx, int cz, double x, double z)
         {
             double what = Unit(seed, cx, cz, 1);
-            int kind = what < 0.40 ? Mops : what < 0.70 ? Engine : Both;
+            int kind = what < 0.55 ? Mops : what < 0.75 ? Engine : Both;
             return new Site
             {
                 Cx = cx, Cz = cz, X = x, Z = z, Far = CoverRules.Distance(x, z), Kind = kind,
                 // The first of an engine's holds its hose.
-                Workers = kind == Mops ? 2 + Math.Min(2, (int)(Unit(seed, cx, cz, 2) * 3)) : kind == Both ? 2 : 1,
+                Workers = kind == Mops ? 2 + (Unit(seed, cx, cz, 2) < 0.5 ? 1 : 0) : kind == Both ? 3 : 2,
             };
         }
 
@@ -223,7 +227,7 @@ namespace Disasters.Goo
         /// <summary>Which candidates to stand, in order: each player's nearest first, dealt out in turn, while the caps hold
         /// with what stands already. The lists are sorted in place.</summary>
         internal static void Choose(IReadOnlyList<List<Candidate>> players, int standing, int engines, int workers, List<Site> into,
-                                    int most, int workersMost)
+                                    int most, int workersMost, int enginesMost)
         {
             into.Clear();
             int longest = 0;
@@ -244,7 +248,7 @@ namespace Disasters.Goo
                         bool had = false;
                         for (int i = 0; i < into.Count && !had; i++) had = into[i].Cx == site.Cx && into[i].Cz == site.Cz;
                         bool engine = site.Kind != Mops;
-                        if (had || engine && engines >= SiteEngines || workers + site.Workers > workersMost) continue;
+                        if (had || engine && engines >= enginesMost || workers + site.Workers > workersMost) continue;
                         into.Add(site);
                         standing++;
                         if (engine) engines++;

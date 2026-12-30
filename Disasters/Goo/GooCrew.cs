@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HawkNetworking;
 using ModdingToolkit;
@@ -64,6 +65,14 @@ namespace Disasters.Goo
             internal Vector3 StillAt;
             /// <summary>Walking off to where it may leave, and arrived there.</summary>
             internal bool Leaving, Left;
+            /// <summary>0 all of it; 1 and 2 a stand-in far off (fix-5 B2): no colliders, no animation out of sight, fewer
+            /// steps.</summary>
+            internal byte Lod;
+            internal Collider[] Solid;
+            internal Animator[] Anim;
+            internal AnimatorCullingMode[] Culling;
+            /// <summary>Seconds not yet acted, and since when it grows in; 0: it doesn't.</summary>
+            internal float Owed, GrowFrom;
             internal readonly List<(Patch Patch, float Until)> BarredPatches = new List<(Patch, float)>();
         }
 
@@ -80,6 +89,19 @@ namespace Disasters.Goo
         private static readonly List<(Vector3 At, float R)> Pieces = new List<(Vector3, float)>();
 
         internal static int Count => Workers.Count;
+
+        // Copies made beforehand, inactive under the holder, and all the workers' roots.
+        private static readonly List<GameObject> Pool = new List<GameObject>();
+        private static readonly HashSet<int> Roots = new HashSet<int>();
+        private const int PoolMost = 40;
+        private static float _nextPool;
+        /// <summary>What <see cref="Frame"/> took, for the log.</summary>
+        internal static double MsSum, MsWorst, TakeWorst;
+        internal static int Frames;
+
+        internal static string Cost() =>
+            FormattableString.Invariant($"crew frames {Frames}, mean {(Frames == 0 ? 0 : MsSum / Frames):F3} ms, worst {MsWorst:F2} ms, ") +
+            FormattableString.Invariant($"{Pool.Count} copies spare, the slowest taken in {TakeWorst:F2} ms");
 
         /// <summary>For the log.</summary>
         internal static string Counts()
@@ -110,7 +132,9 @@ namespace Disasters.Goo
             if (_broken) return;
             try
             {
+                long began = Stopwatch.GetTimestamp();
                 float now = Time.time;
+                Fill(now);
                 if (now >= _nextLearn) Learn(now);
                 if (now >= _nextStaff)
                 {
@@ -132,11 +156,21 @@ namespace Disasters.Goo
                     if (!w.Object) Workers.RemoveAt(i);
                     else if (!w.Hidden)
                     {
-                        Act(w, now, seconds);
+                        if (w.GrowFrom > 0f) Grow(w, now);
+                        // Far off: every fourth frame, or twice a second, with the seconds gone by.
+                        w.Owed += seconds;
+                        if (w.Lod == 1 && (Time.frameCount + i) % 4 != 0 || w.Lod == 2 && w.Owed < 0.5f) continue;
+                        Act(w, now, w.Owed);
+                        w.Owed = 0f;
                         if (w.Left) Gone(i);
                         else Watch(w, now);
                     }
                 }
+                if (Workers.Count == 0) return;
+                double ms = (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
+                Frames++;
+                MsSum += ms;
+                MsWorst = Math.Max(MsWorst, ms);
             }
             catch (Exception e) { Break(e); }
         }
@@ -210,7 +244,11 @@ namespace Disasters.Goo
             }
             _template = copy;
             _nextStaff = 0f;
-            Plugin.Write.LogInfo($"goo workers are copies of '{best.name}', {shown} renderers");
+            int skinned = copy.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
+            Plugin.Write.LogInfo($"goo workers are copies of '{best.name}', {shown} renderers; a copy has " +
+                                 $"{copy.GetComponentsInChildren<Collider>(true).Length} colliders, {copy.GetComponentsInChildren<Rigidbody>(true).Length} rigidbodies, " +
+                                 $"{copy.GetComponentsInChildren<Animator>(true).Length} animators, {skinned} skinned and " +
+                                 $"{copy.GetComponentsInChildren<Renderer>(true).Length - skinned} other renderers");
         }
 
         // No networked part and no trigger is left; twice, as some parts need others.
@@ -353,8 +391,86 @@ namespace Disasters.Goo
 
         private static void Drop(int i)
         {
-            if (Workers[i].Object) Object.Destroy(Workers[i].Object);
+            Release(Workers[i]);
             Workers.RemoveAt(i);
+        }
+
+        // Back to the spares as it was made.
+        private static void Release(Worker w)
+        {
+            var thing = w.Object;
+            if (!thing) return;
+            Roots.Remove(thing.transform.GetInstanceID());
+            if (!_holder || Pool.Count >= PoolMost)
+            {
+                Object.Destroy(thing);
+                return;
+            }
+            Level(w, 0);
+            thing.transform.localScale = _template ? _template.transform.localScale : Vector3.one;
+            thing.SetActive(false);
+            thing.transform.SetParent(_holder.transform, false);
+            Pool.Add(thing);
+        }
+
+        // From the moment there is a template and a leak: one spare every quarter second.
+        private static void Fill(float now)
+        {
+            if (!GooEvent.Live && Pool.Count > 0)
+            {
+                foreach (var spare in Pool)
+                    if (spare) Object.Destroy(spare);
+                Pool.Clear();
+            }
+            if (now < _nextPool || !GooEvent.Live || !_template || !TruckRules.Crew || Pool.Count + Workers.Count >= PoolMost) return;
+            _nextPool = now + 0.25f;
+            var copy = Object.Instantiate(_template, _holder.transform);
+            copy.name = "Disasters goo worker";
+            Pool.Add(copy);
+        }
+
+        private static GameObject Take(Vector3 post, Quaternion turn)
+        {
+            long began = Stopwatch.GetTimestamp();
+            GameObject copy = null;
+            while (!copy && Pool.Count > 0)
+            {
+                copy = Pool[Pool.Count - 1];
+                Pool.RemoveAt(Pool.Count - 1);
+            }
+            if (copy)
+            {
+                copy.transform.SetParent(null, false);
+                copy.transform.SetPositionAndRotation(post, turn);
+                copy.SetActive(true);
+                TakeWorst = Math.Max(TakeWorst, (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency);
+                return copy;
+            }
+            copy = Object.Instantiate(_template, post, turn);
+            copy.name = "Disasters goo worker";
+            copy.SetActive(true);
+            return copy;
+        }
+
+        private static void Grow(Worker w, float now)
+        {
+            float share = Mathf.Clamp01((now - w.GrowFrom) / 0.6f);
+            w.Object.transform.localScale = _template.transform.localScale * Mathf.Lerp(0.3f, 1f, share);
+            if (share >= 1f) w.GrowFrom = 0f;
+        }
+
+        private static void Level(Worker w, byte lod)
+        {
+            if ((w.Lod == 0) == (lod == 0))
+            {
+                w.Lod = lod;
+                return;
+            }
+            w.Lod = lod;
+            for (int i = 0; i < w.Solid.Length; i++)
+                if (w.Solid[i]) w.Solid[i].enabled = lod == 0;
+            for (int i = 0; i < w.Anim.Length; i++)
+                if (w.Anim[i]) w.Anim[i].cullingMode = lod == 0 ? w.Culling[i] : AnimatorCullingMode.CullCompletely;
         }
 
         private static bool Has(GooTrucks.Made truck, int index)
@@ -416,14 +532,28 @@ namespace Disasters.Goo
 
         private static Worker Add(Vector3 post, Vector3 facing, int index)
         {
-            var copy = Object.Instantiate(_template, post, Quaternion.LookRotation(facing));
-            copy.name = "Disasters goo worker";
-            copy.SetActive(true);
+            var copy = Take(post, Quaternion.LookRotation(facing));
             var one = new Worker
             {
                 Object = copy, Index = index, Post = post, Facing = facing, GroundY = post.y, StillSince = Time.time, StillAt = post,
                 NextThink = Time.time + 0.3f * (Workers.Count % 8 + 1),
             };
+            var solid = new List<Collider>();
+            foreach (var collider in copy.GetComponentsInChildren<Collider>(true))
+                if (collider.enabled) solid.Add(collider);
+            one.Solid = solid.ToArray();
+            var anim = new List<Animator>();
+            foreach (var animator in copy.GetComponentsInChildren<Animator>(true)) anim.Add(animator);
+            one.Anim = anim.ToArray();
+            one.Culling = new AnimatorCullingMode[anim.Count];
+            for (int i = 0; i < anim.Count; i++) one.Culling[i] = anim[i].cullingMode;
+            // Far off but in a picture: it grows in.
+            if (GooSites.FarAway(post) && GooSites.InFrustum(post))
+            {
+                one.GrowFrom = Time.time;
+                Grow(one, Time.time);
+            }
+            Roots.Add(copy.transform.GetInstanceID());
             Workers.Add(one);
             return one;
         }
@@ -786,7 +916,7 @@ namespace Disasters.Goo
                 var way = to / left;
                 if (now >= w.NextRay)
                 {
-                    w.NextRay = now + 0.2f;
+                    w.NextRay = now + (w.Lod == 0 ? 0.2f : 1f);
                     w.Blocked = !Clear(w, at, at + way * (left > 6f ? 0.5f : 0.25f));
                 }
                 if (w.Blocked)
@@ -826,7 +956,8 @@ namespace Disasters.Goo
                 w.BlockedBy = null;
                 return false;
             }
-            int n = Touch.Sphere(new Vector3(next.x, hit.point.y + 1f, next.z), 0.35f, Found, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            // A stand-in looks at the ground only.
+            int n = w.Lod != 0 ? 0 : Touch.Sphere(new Vector3(next.x, hit.point.y + 1f, next.z), 0.35f, Found, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
                 if (Found[i] && !OfAWorker(Found[i].transform))
                 {
@@ -838,12 +969,7 @@ namespace Disasters.Goo
         }
 
         // Workers don't stand in each other's way.
-        private static bool OfAWorker(Transform part)
-        {
-            for (int i = 0; i < Workers.Count; i++)
-                if (Workers[i].Object && part.IsChildOf(Workers[i].Object.transform)) return true;
-            return false;
-        }
+        private static bool OfAWorker(Transform part) => Roots.Contains(part.root.GetInstanceID());
 
         // ------------------------------------------------------------------ for the clean-up
 
@@ -869,12 +995,29 @@ namespace Disasters.Goo
             {
                 var w = Workers[i];
                 if (!w.Object) continue;
+                Distance(w);
                 bool hidden = away || !Puddles.Ground(w.Object.transform.position);
                 if (hidden == w.Hidden) continue;
                 w.Hidden = hidden;
                 w.StillSince = Time.time;
                 w.Object.SetActive(!hidden);
             }
+        }
+
+        // All of it within 45 m of a camera; a stand-in beyond 55, barely stepping beyond 120 and in no picture.
+        private static void Distance(Worker w)
+        {
+            var at = w.Object.transform.position;
+            float nearest = float.MaxValue;
+            var cameras = ModCameras.All;
+            for (int i = 0; i < cameras.Count; i++)
+                if (cameras[i].IsValid && cameras[i].Camera.isActiveAndEnabled)
+                    nearest = Mathf.Min(nearest, Vector3.Distance(cameras[i].Camera.transform.position, at));
+            byte lod = w.Lod;
+            if (nearest <= 45f) lod = 0;
+            else if (nearest > 120f && !GooSites.InFrustum(at)) lod = 2;
+            else if (nearest > 55f || lod == 2) lod = 1;
+            Level(w, lod);
         }
 
         /// <summary>Every 2 s after the leak: those far from everyone and unseen go.</summary>
@@ -894,8 +1037,7 @@ namespace Disasters.Goo
                             near |= player.Position.HasValue && Vector3.Distance(player.Position.Value, thing.transform.position) <= 40f;
                         if (near || !GooSites.MayVanish(thing.transform.position)) continue;
                     }
-                    if (thing) Object.Destroy(thing);
-                    Workers.RemoveAt(i);
+                    Drop(i);
                 }
             }
             catch (Exception e) { Break(e); }
@@ -906,6 +1048,10 @@ namespace Disasters.Goo
             foreach (var w in Workers)
                 if (w.Object) Object.Destroy(w.Object);
             Workers.Clear();
+            foreach (var spare in Pool)
+                if (spare) Object.Destroy(spare);
+            Pool.Clear();
+            Roots.Clear();
         }
 
         /// <summary>The world is going.</summary>
@@ -915,7 +1061,9 @@ namespace Disasters.Goo
             if (_holder) Object.Destroy(_holder);
             _holder = _template = null;
             _tries = 0;
-            _nextLearn = _nextStaff = _nextHide = _nextDismiss = 0f;
+            _nextLearn = _nextStaff = _nextHide = _nextDismiss = _nextPool = 0f;
+            MsSum = MsWorst = TakeWorst = 0;
+            Frames = 0;
             _broken = false;
         }
 

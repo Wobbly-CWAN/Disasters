@@ -135,7 +135,7 @@ namespace Disasters.Goo
         private static readonly string[] Did = { "Patches", "Spot", "Spawn", "Coming", "Workers", "Scan", "none" };
         private static readonly int[] Over03By = new int[7];
         // The first ticks of a leak only get ready: the cells nearest the first camera, so many a tick.
-        private const int WarmSide = 7, CellsATick = 7;
+        private const int WarmSide = 7, CellsATick = 3;
         private static int _warmed, _warmX, _warmZ;
         private static bool _preloaded;
         internal static int Ticks => _ticks;
@@ -221,7 +221,7 @@ namespace Disasters.Goo
                     // Every site once in two seconds, one a tick.
                     if (now >= _nextGo)
                     {
-                        _nextGo = now + 2f / Mathf.Max(1, Standing.Count);
+                        _nextGo = now + Mathf.Max(0.25f, 2f / Mathf.Max(1, Standing.Count));
                         Going(now);
                     }
                     Lap(1);
@@ -461,6 +461,9 @@ namespace Disasters.Goo
             return SiteRules.MayAppear(nearest, inFront, HiddenAsked);
         }
 
+        /// <summary>The last asked about lay far enough for anything.</summary>
+        internal static bool FarAway(Vector3 at) => (at - _asked).sqrMagnitude < 0.01f && _askedNearest >= SiteRules.AppearFar;
+
         /// <summary>Leaving is the same rule.</summary>
         internal static bool MayVanish(Vector3 at) => MayAppear(at);
 
@@ -549,6 +552,9 @@ namespace Disasters.Goo
             }
             return false;
         }
+
+        /// <summary>A worker's place is in some camera's picture, however far.</summary>
+        internal static bool InFrustum(Vector3 at) => InPicture(at, float.MaxValue);
 
         private static bool InView(Vector3 at, float within)
         {
@@ -757,7 +763,7 @@ namespace Disasters.Goo
             int most = d >= 250 ? SiteRules.Most(d) - SiteRules.WaySites : SiteRules.SiteMost - (walking ? 1 : 0);
             int workersMost = d >= 250 ? SiteRules.WorkersMost(d) - SiteRules.WayWorkers
                 : SiteRules.SiteWorkers - (walking ? SiteRules.WayWorkers : 0);
-            SiteRules.Choose(Seen, Standing.Count, engines, workers, Picks, most, workersMost);
+            SiteRules.Choose(Seen, Standing.Count, engines, workers, Picks, most, workersMost, SiteRules.EnginesMost(d));
             for (int i = 0; i < Picks.Count && i < 4; i++)
             {
                 var site = Picks[i];
@@ -896,7 +902,7 @@ namespace Disasters.Goo
                 }
                 var def = SiteRules.AtPoint(GooCover.Seed, at.x, at.z);
                 int kind = def.Kind, hands = def.Workers;
-                if (kind != SiteRules.Mops && engines >= SiteRules.SiteEngines || workers + hands > workersMost)
+                if (kind != SiteRules.Mops && engines >= SiteRules.EnginesMost(d) || workers + hands > workersMost)
                 {
                     kind = SiteRules.Mops;
                     hands = 2;
@@ -957,7 +963,7 @@ namespace Disasters.Goo
             if (_step == Step.Patches)
             {
                 if (now < _nextStep) return;
-                _nextStep = now + 1f;
+                _nextStep = now + 0.3f;
                 long key = SiteRules.Key(camp.Def.Cx, camp.Def.Cz);
                 if (Cells.TryGetValue(key, out var cell)) Again(cell);
                 int n = GooPool.CoverPatches(camp.Point, GooCrew.SiteReach, Pieces, 0.85f, true);
@@ -1990,7 +1996,7 @@ namespace Disasters.Goo
                    FormattableString.Invariant($"; first tick {FirstMs:F2} ms, {Over03} of {_ticks} ticks over 0.3 ms, {Over1} over 1 ms; {CameInView} engines taken back; refused: ") +
                    string.Join(", ", RefusedSaid()) + "; over 0.3 ms by step: " + string.Join(", ", OverSaid()) +
                    "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; most rays in a tick {_raysMost}; way sites {WayMade}, refused: " + string.Join(", ", WaySaid()) +
-                   $"; way slots near {WayNear} far {WayFar}" +
+                   $"; way slots near {WayNear} far {WayFar}; " + GooCrew.Cost() +
                    FormattableString.Invariant($"; made {Appeared} things ({AppearedNear} at 20 to 70 m, {FrontOpen} in front and open), the nearest at ") +
                    FormattableString.Invariant($"{(Appeared == 0 ? -1f : LeastAppear):F0} m, {AppearRays} lines cast to hide them");
         }
