@@ -74,6 +74,14 @@ namespace Disasters.Goo
             /// <summary>Seconds not yet acted, and since when it grows in; 0: it doesn't.</summary>
             internal float Owed, GrowFrom;
             internal readonly List<(Patch Patch, float Until)> BarredPatches = new List<(Patch, float)>();
+            /// <summary>Near a driver: no colliders, so that a car never stops on it (fix-10).</summary>
+            internal bool Ghost;
+            /// <summary>Hit: its flight, since when (0: not hit), and since when it lies.</summary>
+            internal Vector3 Fling;
+            internal float FlungAt, LandedAt, Tilt, NoGroundSince;
+            internal bool Landed;
+            internal Quaternion Upright;
+            internal Vector3 TiltAxis;
         }
 
         internal static readonly List<Worker> Workers = new List<Worker>();
@@ -98,6 +106,8 @@ namespace Disasters.Goo
         /// <summary>What <see cref="Frame"/> took, for the log.</summary>
         internal static double MsSum, MsWorst, TakeWorst;
         internal static int Frames;
+        /// <summary>Workers a car has hit.</summary>
+        internal static int Flung;
 
         internal static string Cost() =>
             FormattableString.Invariant($"crew frames {Frames}, mean {(Frames == 0 ? 0 : MsSum / Frames):F3} ms, worst {MsWorst:F2} ms, ") +
@@ -206,6 +216,14 @@ namespace Disasters.Goo
                     else if (!w.Hidden)
                     {
                         if (w.GrowFrom > 0f) Grow(w, now);
+                        Soften(w);
+                        if (w.FlungAt > 0f || Hit(w, now))
+                        {
+                            Fly(w, now, Mathf.Min(seconds, 0.1f));
+                            w.Owed = 0f;
+                            if (w.Left) Gone(i);
+                            continue;
+                        }
                         // Far off: every fourth frame, or twice a second, with the seconds gone by.
                         w.Owed += seconds;
                         if (w.Lod == 1 && (Time.frameCount + i) % 4 != 0 || w.Lod == 2 && w.Owed < 0.5f) continue;
@@ -486,7 +504,11 @@ namespace Disasters.Goo
                 Object.Destroy(thing);
                 return;
             }
+            w.Ghost = w.Landed = false;
+            w.FlungAt = w.LandedAt = w.Tilt = w.NoGroundSince = 0f;
+            w.Fling = Vector3.zero;
             Level(w, 0);
+            Solidity(w);
             thing.transform.localScale = _template ? _template.transform.localScale : Vector3.one;
             thing.SetActive(false);
             thing.transform.SetParent(_holder.transform, false);
@@ -547,10 +569,133 @@ namespace Disasters.Goo
                 return;
             }
             w.Lod = lod;
-            for (int i = 0; i < w.Solid.Length; i++)
-                if (w.Solid[i]) w.Solid[i].enabled = lod == 0;
+            Solidity(w);
             for (int i = 0; i < w.Anim.Length; i++)
                 if (w.Anim[i]) w.Anim[i].cullingMode = lod == 0 ? w.Culling[i] : AnimatorCullingMode.CullCompletely;
+        }
+
+        private static void Solidity(Worker w)
+        {
+            bool solid = w.Lod == 0 && !w.Ghost && w.FlungAt == 0f;
+            for (int i = 0; i < w.Solid.Length; i++)
+                if (w.Solid[i]) w.Solid[i].enabled = solid;
+        }
+
+        // ------------------------------------------------------------------ cars (fix-10)
+
+        // Also at a standstill: a driver must be able to pull away from one who stands against the bumper.
+        private static void Soften(Worker w)
+        {
+            bool ghost = false;
+            var cars = GooDrivers.Cars;
+            if (cars.Count > 0)
+            {
+                var at = w.Object.transform.position;
+                for (int i = 0; i < cars.Count && !ghost; i++) ghost = DriveRules.Ghost(Vector3.Distance(at, cars[i].At), cars[i].Pace);
+            }
+            if (ghost == w.Ghost) return;
+            w.Ghost = ghost;
+            Solidity(w);
+        }
+
+        private static bool Hit(Worker w, float now)
+        {
+            if (!w.Ghost) return false;
+            var cars = GooDrivers.Cars;
+            for (int i = 0; i < cars.Count; i++)
+            {
+                var car = cars[i];
+                if (car.Pace < DriveRules.From || !car.Vehicle) continue;
+                var at = w.Object.transform.position;
+                // Also where the car was half a frame ago: a long frame.
+                if (!Struck(at, car.Vehicle) && !Struck(at - car.Way * (car.Pace * Time.deltaTime * 0.5f), car.Vehicle)) continue;
+                Throw(w, car, now);
+                return true;
+            }
+            return false;
+        }
+
+        private static bool Struck(Vector3 at, PlayerVehicle vehicle)
+        {
+            int n = Touch.Sphere(at + Vector3.up, 0.5f, Found, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+                if (Found[i] && Found[i].GetComponentInParent<PlayerVehicle>() == vehicle) return true;
+            return false;
+        }
+
+        private static void Throw(Worker w, GooDrivers.Car car, float now)
+        {
+            var body = w.Object.transform;
+            var fling = DriveRules.Fling(car.Pace);
+            var right = new Vector3(car.Way.z, 0f, -car.Way.x);
+            float side = Vector3.Dot(body.position - car.At, right) >= 0f ? 1f : -1f;
+            w.Fling = car.Way * (float)fling.Along + right * (side * (float)fling.Side) + Vector3.up * (float)fling.Up;
+            w.FlungAt = now;
+            w.Landed = false;
+            w.Tilt = w.NoGroundSince = 0f;
+            w.Upright = body.rotation;
+            w.TiltAxis = Vector3.Cross(Vector3.up, Flat(w.Fling).normalized);
+            w.Target = null;
+            w.Patch = null;
+            w.State = State.Rest;
+            w.Detour = 0;
+            Flung++;
+            Solidity(w);
+        }
+
+        // Through the air, on the ground for a moment, and up again. A stiff doll: its animator is left as it is.
+        private static void Fly(Worker w, float now, float seconds)
+        {
+            var body = w.Object.transform;
+            if (w.Landed)
+            {
+                float up = now - w.LandedAt - 1.5f;
+                if (up < 0f) return;
+                body.rotation = Quaternion.AngleAxis(Mathf.Lerp(w.Tilt, 0f, up / 0.5f), w.TiltAxis) * w.Upright;
+                if (up >= 0.5f) Stood(w, now);
+                return;
+            }
+            var at = body.position;
+            var flat = Flat(w.Fling);
+            float far = flat.magnitude * seconds;
+            if (far > 0f && Physics.Raycast(at + Vector3.up, flat.normalized, out _, far, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+                w.Fling = new Vector3(0f, w.Fling.y, 0f);
+            at += w.Fling * seconds;
+            w.Fling.y -= 15f * seconds;
+            w.Tilt = Mathf.MoveTowards(w.Tilt, 85f, 300f * seconds);
+            body.rotation = Quaternion.AngleAxis(w.Tilt, w.TiltAxis) * w.Upright;
+            if (Physics.Raycast(at + Vector3.up * 1.5f, Vector3.down, out var hit, 4f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore))
+            {
+                w.NoGroundSince = 0f;
+                if (at.y <= hit.point.y)
+                {
+                    at.y = w.GroundY = hit.point.y;
+                    w.Landed = true;
+                    w.LandedAt = now;
+                }
+            }
+            else if (w.NoGroundSince == 0f) w.NoGroundSince = now;
+            else if (now - w.NoGroundSince >= 2f)
+            {
+                if (!GooSites.MayAppear(w.Post)) w.Left = true;
+                else
+                {
+                    at = w.Post;
+                    w.GroundY = at.y;
+                    body.rotation = Quaternion.LookRotation(w.Facing);
+                    Stood(w, now);
+                }
+            }
+            body.position = at;
+        }
+
+        private static void Stood(Worker w, float now)
+        {
+            w.FlungAt = 0f;
+            w.Landed = false;
+            w.State = State.Rest;
+            w.NextThink = now + 0.5f;
+            Solidity(w);
         }
 
         private static bool Has(GooTrucks.Made truck, int index)
@@ -1164,7 +1309,7 @@ namespace Disasters.Goo
             _tries = 0;
             _nextLearn = _nextStaff = _nextHide = _nextDismiss = _nextPool = 0f;
             MsSum = MsWorst = TakeWorst = 0;
-            Frames = 0;
+            Frames = Flung = 0;
             _broken = false;
         }
 
