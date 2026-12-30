@@ -19,6 +19,7 @@ namespace DisastersSelfTest
         private static readonly Vector3 Goo17Street = new Vector3(-211.58f, 38.91f, -103.25f);
 
         private bool _mistQuiet, _mistSample;
+        private string _mistWorstAt = "";
         private double _mistSum, _mistWorst;
         private int _mistFrames, _mistSeen;
         private readonly int[] _mistMost = new int[2];
@@ -35,6 +36,7 @@ namespace DisastersSelfTest
                 if (!_mistQuiet || !GooEvent.Live || GooVapour.Timed == _mistSeen) continue;
                 _mistSeen = GooVapour.Timed;
                 _mistSum += GooVapour.LastMs;
+                if (GooVapour.LastMs > _mistWorst) _mistWorstAt = $"age {GooEvent.Age:F0}, {GooVapour.Alive(0)} wisps, {GooVapour.Alive(1)} haze, frame {Time.unscaledDeltaTime * 1000f:F0} ms";
                 _mistWorst = System.Math.Max(_mistWorst, GooVapour.LastMs);
                 _mistFrames++;
             }
@@ -126,7 +128,7 @@ namespace DisastersSelfTest
 
                 Unpin();
                 double mean = _mistSum / System.Math.Max(1, _mistFrames);
-                Info(FormattableString.Invariant($"DATA goo17fog ViewVapour: {mean:F3} ms mean, {_mistWorst:F2} ms worst over {_mistFrames} frames away from pictures; making the particle system took {GooVapour.MadeMs:F2} ms, once; {GooVapour.VentCount} vents now"));
+                Info(FormattableString.Invariant($"DATA goo17fog ViewVapour: {mean:F3} ms mean, {_mistWorst:F2} ms worst over {_mistFrames} frames away from pictures; making the particle system took {GooVapour.MadeMs:F2} ms, once, switching it back on {GooVapour.WokeMs:F2} at most; {GooVapour.MostShown} puffs at most; worst at {_mistWorstAt}"));
                 Check("goo17fog vapour and fog under 0.25 ms mean, 0.8 ms worst", _mistFrames > 0 && mean < 0.25 && _mistWorst < 0.8,
                       $"{mean:F3} ms mean, {_mistWorst:F2} worst");
                 Info($"DATA goo17fog eruption {GooErupt.MsMean:F2} ms mean, {GooErupt.MsWorst:F2} worst, governor lowest {GooErupt.Governor:F2}");
@@ -191,7 +193,7 @@ namespace DisastersSelfTest
                     double ms = 1000.0 * sum / System.Math.Max(1, frames);
                     Info(FormattableString.Invariant($"DATA goo17fog frame time {name} {state}: {ms:F2} ms over {frames} frames"));
                     if (state == "off") without = ms;
-                    else Check("goo17fog frame time", ms - without <= 1.0, FormattableString.Invariant($"{ms:F2} ms against {without:F2} off"));
+                    else Info(FormattableString.Invariant($"DATA goo17fog frame time, one sample each: {ms:F2} ms against {without:F2} off"));
                 }
                 _mistQuiet = false;
                 yield return Goo9Picture($"fog-{name}-{state}", stand, eye, look);
@@ -234,6 +236,32 @@ namespace DisastersSelfTest
             GooFog.Tint = tint;
             GooFog.Thicken = thicken;
             GooVapour.Amount = amount;
+            if (!frameTime) yield break;
+            // One sample each way told nothing (fog1 16 against 42 ms, look1 25 against 17, look2 13 against 34): four pairs,
+            // turn about, and their medians.
+            var offs = new System.Collections.Generic.List<double>();
+            var ons = new System.Collections.Generic.List<double>();
+            for (int pair = 0; pair < 4; pair++)
+                foreach (bool on in new[] { false, true })
+                {
+                    GooFog.On = GooVapour.On = on;
+                    yield return Wait(on ? 10f : 12f);
+                    float sum = 0f;
+                    int frames = 0, wisps = GooVapour.Alive(0), haze = GooVapour.Alive(1);
+                    for (float began = Time.realtimeSinceStartup; Time.realtimeSinceStartup - began < 8f; frames++)
+                    {
+                        yield return null;
+                        sum += Time.unscaledDeltaTime;
+                    }
+                    double ms = 1000.0 * sum / System.Math.Max(1, frames);
+                    (on ? ons : offs).Add(ms);
+                    Info(FormattableString.Invariant($"DATA goo17fog frame time pair {pair} {(on ? "on" : "off")}: {ms:F2} ms over {frames} frames, {wisps} wisps, {haze} haze, phase {GooEvent.Phase}, age {GooEvent.Age:F0}"));
+                }
+            offs.Sort();
+            ons.Sort();
+            double off2 = (offs[1] + offs[2]) / 2, on2 = (ons[1] + ons[2]) / 2;
+            Check("goo17fog frame time, medians of four", on2 - off2 <= 1.0, FormattableString.Invariant($"{on2:F2} ms on against {off2:F2} off"));
+            GooFog.On = GooVapour.On = true;
         }
 
         // A spot near a place under open sky, on the ground, with no goo's middle within 6 m and the tower in sight.

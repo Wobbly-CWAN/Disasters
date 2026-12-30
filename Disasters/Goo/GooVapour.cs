@@ -35,6 +35,9 @@ namespace Disasters.Goo
         private static int _vents;
         /// <summary>What making the particle system took, once; for the self-test's worst frame.</summary>
         internal static double MadeMs;
+        /// <summary>The longest switching of the system back on, and the most puffs in a frame.</summary>
+        internal static double WokeMs;
+        internal static int MostShown;
         internal static int VentCount => _vents;
 
         private struct Wisp
@@ -132,11 +135,14 @@ namespace Disasters.Goo
             }
             else if (!_puffs.System.gameObject.activeSelf)
             {
+                long began = System.Diagnostics.Stopwatch.GetTimestamp();
                 _puffs.System.gameObject.SetActive(true);
                 _puffs.System.Play();
+                WokeMs = Math.Max(WokeMs, (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             }
             if (make) Make(dt);
             Step(dt);
+            MostShown = Math.Max(MostShown, _count);
             _puffs.Flush();
             if (_count == 0 && !make) Hide();
         }
@@ -244,7 +250,7 @@ namespace Disasters.Goo
                 if (wisp) at += new Vector3(Mathf.Sin(one.Age * 0.9f + one.Turn), 0f, Mathf.Cos(one.Age * 0.7f + one.Turn * 2f)) * (size * 0.15f);
                 // A camera inside it isn't in a green screen.
                 float alpha = Mathf.Min(0.8f, (float)(VapourRules.Alpha(one.Kind, one.Age, one.Life, one.At.y - one.Base)
-                                                      * LifeCurve.S(0.3, 0.9, Nearest(at) / size)) * one.Glow * amount);
+                                                      * LifeCurve.S(0.5, 1.2, Nearest(at) / size)) * one.Glow * amount);
                 // Lit by the goo below: the foot keeps its light at night.
                 float young = wisp ? 1f - (float)LifeCurve.S(0.05, 0.45, share) : 0.5f;
                 var colour = Color.Lerp(Body, Lit, wisp ? 0.7f * young : 0.45f);
