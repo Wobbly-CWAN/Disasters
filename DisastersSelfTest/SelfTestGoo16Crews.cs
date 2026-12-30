@@ -149,7 +149,7 @@ namespace DisastersSelfTest
                 Info($"DATA goo16crews {GooCover.Report()}");
                 Info($"DATA goo16crews ticks: first {GooSites.FirstMs:F2} ms, {GooSites.Over03} of {GooSites.Ticks} over 0.3 ms, {GooSites.Over1} over 1 ms, " +
                      $"worst {GooSites.WorstMs:F2} ms");
-                Check("goo16crews C11 the sites' ticks", GooSites.Over1 <= 5 && GooSites.FirstMs < 3 && !lines.Any(l => l.Contains("without crew sites")),
+                Timed("goo16crews C11 the sites' ticks", GooSites.Over1 <= 5 && GooSites.FirstMs < 3 && !lines.Any(l => l.Contains("without crew sites")),
                       $"{GooSites.Over1} of {GooSites.Ticks} ticks over 1 ms, the first {GooSites.FirstMs:F2} ms");
                 int inView = GooSites.MadeInView;
                 Engine.StopAll();
