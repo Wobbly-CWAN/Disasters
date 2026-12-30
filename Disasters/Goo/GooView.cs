@@ -1080,7 +1080,7 @@ namespace Disasters.Goo
                     var ring = Rings[used++];
                     float radius = Mathf.Lerp(1f, (float)GooPlan.KnockRadius, (float)(1 - left / GooPlan.RingTime));
                     if (left < 1) radius *= 1f + 0.12f * Mathf.Sin((float)(_age * 8 * Math.PI));
-                    ring.transform.position = one.To + one.Normal * 0.08f;
+                    ring.transform.position = one.To + one.Normal * Over(one.To, one.Normal, radius);
                     ring.transform.rotation = Quaternion.FromToRotation(Vector3.up, one.Normal);
                     ring.transform.localScale = new Vector3(radius, 1f, radius);
                     ring.SetActive(true);
@@ -1092,6 +1092,15 @@ namespace Disasters.Goo
                 _ringsBroken = Broke("rings", e);
                 foreach (var ring in Rings) if (ring) ring.SetActive(false);
             }
+        }
+
+        // The warning ring stays on top: over the cover's domes where goo already lies under it.
+        private static float Over(Vector3 middle, Vector3 normal, float radius)
+        {
+            var side = Vector3.Cross(normal, Mathf.Abs(normal.y) < 0.9f ? Vector3.up : Vector3.right).normalized * (radius * 0.92f);
+            var other = Vector3.Cross(side, normal);
+            return GooPool.CoverUnder(middle, 1f) != 0 || GooPool.CoverUnder(middle + side, 1f) != 0 || GooPool.CoverUnder(middle - side, 1f) != 0
+                   || GooPool.CoverUnder(middle + other, 1f) != 0 || GooPool.CoverUnder(middle - other, 1f) != 0 ? 0.45f : 0.08f;
         }
 
         private static MaterialPropertyBlock _block;
