@@ -109,14 +109,15 @@ namespace Disasters.Goo
         private static bool _scanHeavy;
         private static int _tried, _made, _drawn, _wiper, _ground;
         private static bool _broken, _phase, _saidLights, _spawning;
-        // The crew ahead of a walker: which place is tried next, whose way it is, and when to look again.
-        private static int _wayTry, _wayWalker;
+        // The crews ahead of a walker: the slot wanted and the one tried (0 near, 1 far), which place of it is tried next,
+        // whose way it is, and when to look again.
+        private static int _wayTry, _wayWalker, _waySlot, _wayWant = -1;
         private static float _nextWay;
 
         // For the log and the self-test.
-        internal static int Made, MadeInView, Wipes, Redraws, CameInView, WayMade;
-        internal static readonly int[] WayRefused = new int[5];
-        private static readonly string[] WayWhy = { "unknown cover", "no goo", "taken cell", "in view", "no ground" };
+        internal static int Made, MadeInView, Wipes, Redraws, CameInView, WayMade, WayNear, WayFar;
+        internal static readonly int[] WayRefused = new int[6];
+        private static readonly string[] WayWhy = { "unknown cover", "no goo", "taken cell", "in view", "chunk not loaded", "no ground hit" };
         /// <summary>The first tick since the rules came, which the rest of the numbers leave out; and of the ticks without a
         /// spawn, those over 0.3 and 1 ms.</summary>
         internal static double FirstMs;
@@ -168,9 +169,10 @@ namespace Disasters.Goo
                 {
                     Close();
                     _rules = rules;
-                    Made = MadeInView = Wipes = Redraws = CameInView = WayMade = 0;
+                    Made = MadeInView = Wipes = Redraws = CameInView = WayMade = WayNear = WayFar = 0;
                     Array.Clear(WayRefused, 0, WayRefused.Length);
-                    _wayTry = _wayWalker = 0;
+                    _wayTry = _wayWalker = _waySlot = 0;
+                    _wayWant = -1;
                     _nextWay = 0f;
                     WorstMs = WorstSpawnMs = _slowest = FirstMs = 0;
                     _ticks = Over03 = Over1 = 0;
@@ -635,8 +637,13 @@ namespace Disasters.Goo
             int engines = Engines(out int workers);
             bool walking = false;
             for (int i = 0; i < _walkers; i++) walking |= Way[i] != Vector3.zero;
-            SiteRules.Choose(Seen, Standing.Count, engines, workers, Picks, SiteRules.SiteMost - (walking ? SiteRules.WaySites : 0),
-                             SiteRules.SiteWorkers - (walking ? SiteRules.WayWorkers : 0));
+            double d = _walkers > 0 ? double.MaxValue : 0;
+            for (int i = 0; i < _walkers; i++) d = Math.Min(d, CoverRules.Distance(At[i].x, At[i].z));
+            // Out from the plant the caps fall and the way sites' room comes off them; near it one site while somebody walks.
+            int most = d >= 250 ? SiteRules.Most(d) - SiteRules.WaySites : SiteRules.SiteMost - (walking ? 1 : 0);
+            int workersMost = d >= 250 ? SiteRules.WorkersMost(d) - SiteRules.WayWorkers
+                : SiteRules.SiteWorkers - (walking ? SiteRules.WayWorkers : 0);
+            SiteRules.Choose(Seen, Standing.Count, engines, workers, Picks, most, workersMost);
             for (int i = 0; i < Picks.Count && i < 4; i++)
             {
                 var site = Picks[i];
@@ -654,50 +661,106 @@ namespace Disasters.Goo
             }
         }
 
-        // A walker always has one crew ahead on their way: made at a point, past the sight line or behind something. True:
-        // this tick was spent on it.
+        // A walker's way, and while they stand the way the camera nearest them looks; zero: none.
+        private static Vector3 WayOf(int walker)
+        {
+            if (Way[walker] != Vector3.zero) return Way[walker];
+            var cameras = ModCameras.All;
+            Camera nearest = null;
+            float least = float.MaxValue;
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                if (!cameras[i].IsValid) continue;
+                var camera = cameras[i].Camera;
+                if (!camera || !camera.isActiveAndEnabled) continue;
+                float away = (camera.transform.position - At[walker]).sqrMagnitude;
+                if (away >= least) continue;
+                least = away;
+                nearest = camera;
+            }
+            if (!nearest) return Vector3.zero;
+            var forward = nearest.transform.forward;
+            forward.y = 0f;
+            return forward.magnitude < 0.1f ? Vector3.zero : forward.normalized;
+        }
+
+        // A walker has a crew in the near slot and one in the far slot ahead on their way: each made at a point on loaded
+        // ground, past the sight line or behind something. True: this tick was spent on it.
         private static bool AheadSite(float now)
         {
-            if (now < _nextWay || _placing != null || Away() || Standing.Count >= SiteRules.SiteMost || GooEvent.Cleaning && !(GooCover.Lying > 0.1))
-                return false;
+            if (now < _nextWay || _placing != null || Away() || GooEvent.Cleaning && !(GooCover.Lying > 0.1)) return false;
             int walker = -1;
+            var way = Vector3.zero;
             for (int n = 1; n <= _walkers && walker < 0; n++)
-                if (Way[(_wayWalker + n) % _walkers] != Vector3.zero) walker = (_wayWalker + n) % _walkers;
-            int engines = Engines(out int workers);
-            if (walker < 0 || workers + 2 > SiteRules.SiteWorkers)
+            {
+                int i = (_wayWalker + n) % _walkers;
+                way = WayOf(i);
+                if (way != Vector3.zero) walker = i;
+            }
+            if (walker < 0)
             {
                 _nextWay = now + 1f;
                 return false;
             }
             var from = At[walker];
-            var way = Way[walker];
+            double d = CoverRules.Distance(from.x, from.z);
+            int engines = Engines(out int workers), workersMost = SiteRules.WorkersMost(d);
+            if (Standing.Count >= SiteRules.Most(d) || workers + 2 > workersMost)
+            {
+                _wayWalker = walker;
+                _nextWay = now + 1f;
+                return false;
+            }
             var right = new Vector3(way.z, 0f, -way.x);
-            double lead = 0;
+            bool haveNear = false, haveFar = false;
             for (int i = 0; i < Standing.Count; i++)
             {
-                double dx = Standing[i].Point.x - from.x, dz = Standing[i].Point.z - from.z, ahead = dx * way.x + dz * way.z;
-                if (ahead > 0 && Math.Abs(dx * way.z - dz * way.x) <= SiteRules.WayAside) lead = Math.Max(lead, ahead);
+                double dx = Standing[i].Point.x - from.x, dz = Standing[i].Point.z - from.z;
+                int slot = SiteRules.WaySlot(dx * way.x + dz * way.z, dx * right.x + dz * right.z);
+                haveNear |= slot == 0;
+                haveFar |= slot == 1;
             }
-            if (!SiteRules.WayNeeds(lead, CoverRules.Distance(from.x, from.z)))
+            if (haveNear && haveFar)
             {
                 _wayTry = 0;
                 _wayWalker = walker;
                 _nextWay = now + 0.5f;
                 return false;
             }
-            for (int n = 0; n < 2; n++)
+            // The far one first: it needs no hiding and is made well before it is met.
+            int want = haveFar ? 0 : 1;
+            if (want != _wayWant)
             {
-                if (!SiteRules.WayTry(_wayTry++, out var along, out var aside))
+                _wayWant = _waySlot = want;
+                _wayTry = 0;
+            }
+            // Places whose chunk isn't loaded cost a look in a set and don't use up a try.
+            for (int tries = 0, skips = 0; tries < 2 && skips < 12;)
+            {
+                if (!SiteRules.WayTry(_waySlot, _wayTry++, out var along, out var aside))
                 {
                     _wayTry = 0;
-                    _wayWalker = walker;
-                    _nextWay = now + 1f;
+                    // From the far slot on to the near one, if that is empty too; else a rest.
+                    if (_waySlot == 1 && want == 1 && !haveNear) _waySlot = 0;
+                    else
+                    {
+                        _waySlot = want;
+                        _wayWalker = walker;
+                        _nextWay = now + 1f;
+                    }
                     return true;
                 }
                 var place = from + way * (float)along + right * (float)aside;
-                if (!GroundAt(place.x, place.z, out var at) || !Puddles.Ground(at))
+                if (!Puddles.Ground(new Vector3(place.x, 0f, place.z)))
                 {
                     WayRefused[4]++;
+                    skips++;
+                    continue;
+                }
+                tries++;
+                if (!GroundAt(place.x, place.z, out var at))
+                {
+                    WayRefused[5]++;
                     continue;
                 }
                 long key = SiteRules.Key((int)Math.Floor(at.x / SiteRules.Cell), (int)Math.Floor(at.z / SiteRules.Cell));
@@ -719,7 +782,7 @@ namespace Disasters.Goo
                 }
                 var def = SiteRules.AtPoint(GooCover.Seed, at.x, at.z);
                 int kind = def.Kind, hands = def.Workers;
-                if (kind != SiteRules.Mops && engines >= SiteRules.SiteEngines || workers + hands > SiteRules.SiteWorkers)
+                if (kind != SiteRules.Mops && engines >= SiteRules.SiteEngines || workers + hands > workersMost)
                 {
                     kind = SiteRules.Mops;
                     hands = 2;
@@ -729,7 +792,10 @@ namespace Disasters.Goo
                 _nextStep = 0f;
                 _tried = _made = 0;
                 WayMade++;
+                if (_waySlot == 0) WayNear++;
+                else WayFar++;
                 _wayTry = 0;
+                _wayWant = -1;
                 _wayWalker = walker;
                 _nextWay = now + 1f;
                 return true;
@@ -949,6 +1015,7 @@ namespace Disasters.Goo
             _placing = null;
             if (!Standing.Contains(camp)) Standing.Add(camp);
             Made++;
+            Again(Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)));
             var first = camp.Patches[0];
             float slope = Physics.Raycast(first.At + Vector3.up * 1.5f, Vector3.down, out var hit, 3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                 ? Vector3.Angle(hit.normal, Vector3.up) : -1f;
@@ -1157,11 +1224,14 @@ namespace Disasters.Goo
                 AgainList.AddRange(Cells.Values);
             }
             if (AgainList.Count == 0) return;
-            var cell = AgainList[_againAt = (_againAt + 1) % AgainList.Count];
-            if (cell.Places.Count == 0) return;
-            var first = cell.Places[0].At;
-            if (Nearest(first) > GooCover.Reach) return;
-            Again(cell);
+            // The empty and the far ones don't use up the turn.
+            for (int n = 0; n < 8 && n < AgainList.Count; n++)
+            {
+                var cell = AgainList[_againAt = (_againAt + 1) % AgainList.Count];
+                if (cell.Places.Count == 0 || Nearest(cell.Places[0].At) > GooCover.Reach) continue;
+                Again(cell);
+                return;
+            }
         }
 
         private static void Again(Cleaned cell)
@@ -1624,7 +1694,8 @@ namespace Disasters.Goo
                    FormattableString.Invariant($"{Wipes} wipes, {Redraws} redraws asked; worst tick {WorstMs:F2} ms, with a spawn {WorstSpawnMs:F2} ms") +
                    FormattableString.Invariant($"; first tick {FirstMs:F2} ms, {Over03} of {_ticks} ticks over 0.3 ms, {Over1} over 1 ms; {CameInView} engines taken back; refused: ") +
                    string.Join(", ", RefusedSaid()) + "; over 0.3 ms by step: " + string.Join(", ", OverSaid()) +
-                   "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; most rays in a tick {_raysMost}; way sites {WayMade}, refused: " + string.Join(", ", WaySaid());
+                   "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; most rays in a tick {_raysMost}; way sites {WayMade}, refused: " + string.Join(", ", WaySaid()) +
+                   $"; way slots near {WayNear} far {WayFar}";
         }
 
         private static string[] OverSaid()

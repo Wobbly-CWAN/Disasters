@@ -342,9 +342,13 @@ namespace DisastersSelfTest
         private IEnumerator Goo16Walk()
         {
             yield return Teleport(City);
-            yield return Wait(10f);
             if (!GooFindStrip(City, 70f, out var from, out var way)) { from = OnGround(City); way = Vector3.right; }
-            Info($"DATA goo16crews walk from {from} heading {GooHeading(way):F0}");
+            // A player who looks down the street before setting off.
+            GooPlace(from + Vector3.up * 1.5f, GooHeading(way));
+            yield return Wait(10f);
+            var options = SaveGameManager.Instance.GetOptionsData();
+            Info($"DATA goo16crews walk from {from} heading {GooHeading(way):F0}; the game's chunk distance option {(options != null ? options.chunkDistance.ToString("F0") : "unread")}");
+            int wayBefore = GooSites.WayMade;
             var seen = new Dictionary<GooSites.Camp, (float First, float Least)>();
             // Within 80 m and in a camera's sight: in which thirds of the walk, at which step first, and whether unseen as it first stood.
             var inSight = new Dictionary<GooSites.Camp, (int Thirds, int Step, bool Hidden)>();
@@ -405,11 +409,11 @@ namespace DisastersSelfTest
             var thirds = new int[3];
             for (int i = 0; i < 3; i++) thirds[i] = qualify.Count(p => (p.Value.Thirds & 1 << i) != 0);
             bool first = thirds[0] > 0 || qualify.Any(p => p.Value.Step <= 30);
-            var way5 = string.Join(", ", new[] { "unknown cover", "no goo", "taken cell", "in view", "no ground" }.Select((n, i) => $"{n} {GooSites.WayRefused[i]}"));
+            var way5 = string.Join(", ", new[] { "unknown cover", "no goo", "taken cell", "in view", "chunk not loaded", "no ground hit" }.Select((n, i) => $"{n} {GooSites.WayRefused[i]}"));
             Check("goo16crews C5 a walker meets crews already at work",
                   first && thirds[1] > 0 && thirds[2] > 0 && GooSites.MadeInView == 0 && crowded == 0,
                   $"crews seen within 80 m by 100 m of the walk: {thirds[0]}, {thirds[1]}, {thirds[2]}; DATA {seen.Count} sites stood on the way, {met.Count} came within 40 m, " +
-                  $"{early} of them stood before the player was within 60 m; {GooSites.WayMade} way sites, refused: {way5}; {GooSites.MadeInView} made in view, " +
+                  $"{early} of them stood before the player was within 60 m; {GooSites.WayMade} way sites ({GooSites.WayMade - wayBefore} from the walk's start; near slot {GooSites.WayNear}, far {GooSites.WayFar}), refused: {way5}; {GooSites.MadeInView} made in view, " +
                   $"{GooSites.CameInView} engines taken back; a follower engine within 60 m of a site {crowded} times; at most {most} sites, {mostEngines} trucks, {mostWorkers} workers at once");
 
             // C6: standing among the goo.
@@ -458,14 +462,16 @@ namespace DisastersSelfTest
             yield return Teleport(OnGround(point + way * 100f));
             var again = new Outcome();
             yield return Until(() => GooSites.Standing.Any(c => SiteRules.Key(c.Def.Cx, c.Def.Cz) == key), 40f, again);
+            float stood = Time.time;
             yield return Wait(5f);
+            float after = Time.time - stood;
             var lefts = clean.Select(p => GooPool.CoverLeft(p.At, p.R)).ToList();
             Goo16Log("back");
             bool cell = GooSites.CellFinished(key);
             Check("goo16crews C7 a site goes when everyone is far and comes back cleaned",
                   gone && (again.Ok || finished || cell || allClean) && clean.Count > 0 && lefts.All(l => l <= 0f),
                   $"gone {gone}, stands again {again.Ok} (was finished {finished}, its cell {cell}, all clean as it was left {allClean}), " +
-                  $"{clean.Count} cleaned patches with {string.Join(" ", lefts.Select(l => l.ToString("F2")))} left");
+                  $"{clean.Count} cleaned patches with {string.Join(" ", lefts.Select(l => l.ToString("F2")))} left, looked at {after:F1} s after it stood again");
         }
 
         // A laid hose has nothing for a hand to take: a grab of it threw the player (run crews1).

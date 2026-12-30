@@ -25,7 +25,7 @@ namespace Disasters.Goo
         internal static double GiveFar = 180, GiveBehind = 80, BehindSeconds = 3, AheadLeast = 60, AheadMost = 140;
         /// <summary>A walker's way: sites this far along it and no more than so far to a side come first; a site is kept out
         /// of the view from so far ahead of them too; standing this long, they have no way.</summary>
-        internal static double WayLeast = 50, WayMost = 170, WayAside = 30, Lead = 10, StillSeconds = 3;
+        internal static double WayLeast = 50, WayMost = 170, WayAside = 40, Lead = 10, StillSeconds = 3;
         /// <summary>A look round the cells takes so many of them a frame at most, and this long.</summary>
         internal static double ScanMs = 0.15;
         internal static int ScanCells = 8;
@@ -40,34 +40,44 @@ namespace Disasters.Goo
         /// <summary>Wipes that draw the cover again, a second, for all crews.</summary>
         internal static int RedrawsASecond = 2;
 
-        /// <summary>A walker's way: a crew of their own stands ahead on it, so far apart at the plant and far out; the places
-        /// past the sight line are tried between these along the way, and no farther than so much to a side.</summary>
-        internal static double WayEveryNear = 70, WayEveryFar = 110, WayFrom = 145, WayTo = 185, WaySide = 22;
-        /// <summary>Of the caps, what the lottery's sites leave free for a way site while somebody walks.</summary>
-        internal static int WaySites = 1, WayWorkers = 4;
+        /// <summary>A walker's way: a crew of their own stands in the near slot and one in the far slot ahead, so far along
+        /// the way.</summary>
+        internal static double WayNearFrom = 40, WayNearTo = 110, WayFarTo = 190;
+        /// <summary>Of the caps, what the lottery's sites leave free for way sites.</summary>
+        internal static int WaySites = 2, WayWorkers = 4;
 
-        /// <summary>Metres between way sites, <paramref name="d"/> from the plant: the chance's own falloff.</summary>
-        internal static double WayEvery(double d) => WayEveryFar + (WayEveryNear - WayEveryFar) * (Chance(d) - Far) / (Near - Far);
+        // How far on the way from the plant's caps to the city's, d metres from the plant.
+        private static double CityShare(double d) => Math.Max(0, Math.Min(1, (d - 250) / 100));
 
-        /// <summary>The walker needs a new way site. <paramref name="lead"/>: how far along the way the farthest site within
-        /// <see cref="WayAside"/> of it stands (0: none ahead).</summary>
-        internal static bool WayNeeds(double lead, double d) => lead <= WayFrom - WayEvery(d);
+        /// <summary>Total sites and workers allowed, <paramref name="d"/> metres from the plant: 6 and 14 to 250 m, 4 and 10
+        /// from 350 m, linear between.</summary>
+        internal static int Most(double d) => (int)Math.Floor(SiteMost - 2 * CityShare(d) + 0.5);
+        internal static int WorkersMost(double d) => (int)Math.Floor(SiteWorkers - 4 * CityShare(d) + 0.5);
 
-        /// <summary>The k-th place to try, as metres along the way and aside: near ones first, which only stand behind
-        /// something, then past the sight line. False past the 18th.</summary>
-        internal static bool WayTry(int k, out double along, out double aside)
+        /// <summary>Which slot a site along and aside of the way fills: 0 near, 1 far, -1 neither.</summary>
+        internal static int WaySlot(double along, double aside)
+        {
+            if (Math.Abs(aside) > WayAside || along < WayNearFrom || along > WayFarTo) return -1;
+            return along <= WayNearTo ? 0 : 1;
+        }
+
+        /// <summary>The <paramref name="k"/>-th place to try for a slot, as metres along the way and aside. False past the
+        /// last: the 12th of the far slot, the 24th of the near one, whose places only stand behind something.</summary>
+        internal static bool WayTry(int slot, int k, out double along, out double aside)
         {
             along = aside = 0;
-            if (k < 0 || k >= 18) return false;
-            if (k < 6)
+            if (k < 0 || k >= (slot == 1 ? 12 : 24)) return false;
+            int row = k / 4, side = k % 4;
+            if (slot == 1)
             {
-                along = k / 2 == 0 ? 80 : k / 2 == 1 ? 105 : 130;
-                aside = k % 2 == 0 ? WaySide : -WaySide;
-                return true;
+                along = 150 + 15 * row;
+                aside = side == 0 ? 10 : side == 1 ? -10 : side == 2 ? 22 : -22;
             }
-            int row = (k - 6) / 4, side = (k - 6) % 4;
-            along = WayFrom + (row == 0 ? 5 : row == 1 ? 20 : 35);
-            aside = side == 0 ? 10 : side == 1 ? -10 : side == 2 ? WaySide : -WaySide;
+            else
+            {
+                along = row == 5 ? 60 : 75 + 15 * row;
+                aside = side == 0 ? 22 : side == 1 ? -22 : side == 2 ? 38 : -38;
+            }
             return true;
         }
 

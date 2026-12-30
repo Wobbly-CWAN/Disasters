@@ -23,27 +23,32 @@ namespace DisastersTests
         private static void CrewAhead(Action<string, bool, string> check)
         {
             bool falls = true;
-            for (double d = 10, was = SiteRules.WayEvery(0); d <= 2000; d += 10)
+            for (double d = 10, was = SiteRules.Most(0), hands = SiteRules.WorkersMost(0); d <= 2000; d += 10)
             {
-                falls &= SiteRules.WayEvery(d) >= was;
-                was = SiteRules.WayEvery(d);
+                falls &= SiteRules.Most(d) <= was && SiteRules.WorkersMost(d) <= hands;
+                was = SiteRules.Most(d);
+                hands = SiteRules.WorkersMost(d);
             }
-            // Falling supply: the metres between them never get fewer farther out.
-            check("N-way crews ahead stand 70 m apart at the plant, 110 far out",
-                  SiteRules.WayEvery(0) == 70 && Math.Abs(SiteRules.WayEvery(2000) - 110) < 1 && falls,
-                  $"{SiteRules.WayEvery(0):F1}, {SiteRules.WayEvery(400):F1}, {SiteRules.WayEvery(2000):F1}");
-            check("N-way a new one is wanted as the last comes near",
-                  SiteRules.WayNeeds(0, 400) && !SiteRules.WayNeeds(120, 400) && SiteRules.WayNeeds(40, 0) && !SiteRules.WayNeeds(80, 0), "");
-            int places = 0, near = 0, far = 0, wide = 0;
-            while (SiteRules.WayTry(places, out var along, out var aside))
+            check("N-way 6 sites and 14 workers at the plant, 4 and 10 from 350 m, never rising",
+                  SiteRules.Most(0) == 6 && SiteRules.Most(300) == 5 && SiteRules.Most(400) == 4 && SiteRules.WorkersMost(0) == 14
+                  && SiteRules.WorkersMost(300) == 12 && SiteRules.WorkersMost(400) == 10 && falls,
+                  $"{SiteRules.Most(0)} {SiteRules.Most(300)} {SiteRules.Most(400)}, {SiteRules.WorkersMost(0)} {SiteRules.WorkersMost(300)} {SiteRules.WorkersMost(400)}");
+            check("N-way the near and the far slot",
+                  SiteRules.WaySlot(60, 0) == 0 && SiteRules.WaySlot(150, 10) == 1 && SiteRules.WaySlot(30, 0) == -1 && SiteRules.WaySlot(100, 45) == -1, "");
+            int far = 0, farIn = 0, near = 0, nearIn = 0;
+            while (SiteRules.WayTry(1, far, out var along, out _))
             {
-                if (places < 6 && along < 140) near++;
-                if (places >= 6 && along >= 145 && along <= 185) far++;
-                if (Math.Abs(aside) > 22) wide++;
-                places++;
+                if (along >= 145 && along <= 185) farIn++;
+                far++;
             }
-            check("N-way 18 places are tried, the hidden near ones first", places == 18 && near == 6 && far == 12 && wide == 0,
-                  $"{places}: {near} near, {far} far, {wide} wide");
+            while (SiteRules.WayTry(0, near, out var along, out _))
+            {
+                if (along >= 60 && along <= 135) nearIn++;
+                near++;
+            }
+            SiteRules.WayTry(0, 0, out var firstNear, out _);
+            check("N-way 12 places for the far slot and 24 for the near one, the near ones from 75 m",
+                  far == 12 && farIn == 12 && near == 24 && nearIn == 24 && firstNear == 75, $"{far} far ({farIn}), {near} near ({nearIn}), first {firstNear}");
             var rules = new CoverRules(1u, GooSize.Normal);
             string bad = null;
             int had = 0;
@@ -60,26 +65,40 @@ namespace DisastersTests
             SiteRules.Choose(new[] { Row(0, 9, SiteRules.Mops) }, 0, 0, 0, into, 5, 10);
             check("N-way the lottery leaves a way site its room", into.Count <= 5 && into.Sum(s => s.Workers) <= 10,
                   $"{into.Count} sites, {into.Sum(s => s.Workers)} workers");
-            // A walker 300 m on, a crew made at the first far place when wanted, gone 80 m behind.
-            var made = new System.Collections.Generic.List<(double Z, double Aside)>();
-            var gaps = 0;
+            // A walker at 6 m/s 300 m along +z from z = -171, the ground loaded as the game streams it.
+            var four = Walk(200);
+            check("N-way a walker has a crew within 110 m ahead at every metre from 100 m on, at least 3 made in 300 m",
+                  four.Gaps == 0 && four.Made >= 3, $"{four.Gaps} metres without, {four.Made} made, {four.Far} of them for the far slot");
+            var three = Walk(150);
+            check("N-way with chunk distance 3 no place of the far slot is ever loaded (the documented limit)",
+                  three.Far == 0, $"{three.Far} far of {three.Made} made");
+        }
+
+        // Ground is loaded up to the chunk below the walker's place plus the streaming reach; a near place counts as hidden on
+        // every second try; a site goes 80 m behind.
+        private static (int Gaps, int Made, int Far) Walk(double reach)
+        {
+            var sites = new System.Collections.Generic.List<(double Z, double Aside)>();
+            int gaps = 0, made = 0, far = 0, tried = 0;
             for (int m = 0; m <= 300; m++)
             {
-                double z = -171 + m;
-                made.RemoveAll(s => s.Z < z - 80);
-                double lead = 0;
-                foreach (var s in made)
-                    if (s.Z > z && Math.Abs(s.Aside) <= SiteRules.WayAside) lead = Math.Max(lead, s.Z - z);
-                if (SiteRules.WayNeeds(lead, CoverRules.Distance(-324, z)))
-                    for (int k = 0; SiteRules.WayTry(k, out var along, out var aside); k++)
-                        if (along >= SiteRules.WayFrom)
-                        {
-                            made.Add((z + along, aside));
-                            break;
-                        }
-                if (m >= 150 && !made.Any(s => s.Z >= z && s.Z - z <= 110 && Math.Abs(s.Aside) <= 22)) gaps++;
+                double z = -171 + m, loaded = 100 * Math.Floor((z + reach) / 100);
+                sites.RemoveAll(s => s.Z < z - 80);
+                for (int slot = 1; slot >= 0; slot--)
+                {
+                    if (sites.Any(s => SiteRules.WaySlot(s.Z - z, s.Aside) == slot)) continue;
+                    for (int k = 0; SiteRules.WayTry(slot, k, out var along, out var aside); k++)
+                    {
+                        if (!(z + along < loaded) || slot == 0 && tried++ % 2 == 0) continue;
+                        sites.Add((z + along, aside));
+                        made++;
+                        if (slot == 1) far++;
+                        break;
+                    }
+                }
+                if (m >= 100 && !sites.Any(s => s.Z >= z && s.Z - z <= 110)) gaps++;
             }
-            check("N-way a walker has a crew within 110 m ahead at every metre from 150 m on", gaps == 0, $"{gaps} metres without");
+            return (gaps, made, far);
         }
 
         private static void Lean(Action<string, bool, string> check)
@@ -191,7 +210,7 @@ namespace DisastersTests
 
         private static void Way(Action<string, bool, string> check)
         {
-            bool ranks = SiteRules.Rank(100, 0, 1, 0) == 0 && SiteRules.Rank(100, 30, 1, 0) == 0 && SiteRules.Rank(100, 31, 1, 0) == 1
+            bool ranks = SiteRules.Rank(100, 0, 1, 0) == 0 && SiteRules.Rank(100, 40, 1, 0) == 0 && SiteRules.Rank(100, 41, 1, 0) == 1
                          && SiteRules.Rank(165, 0, 1, 0) == 0 && SiteRules.Rank(171, 0, 1, 0) == 2 && SiteRules.Rank(49, 0, 1, 0) == 2
                          && SiteRules.Rank(-100, 0, 1, 0) == 2 && SiteRules.Rank(100, 0, 0, 0) == 2;
             var row = new System.Collections.Generic.List<SiteRules.Candidate>();
