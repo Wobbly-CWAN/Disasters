@@ -167,6 +167,8 @@ namespace Disasters.Goo
             Step(() => GooVapour.Begin(_plan));
             Step(GooFog.Begin);
             Step(GooTrucks.Alarm);
+            // The crews' streets are read with the alarm: reading them takes some 30 ms, once a world (fix-6 F2).
+            if (Net.IsAuthority) Step(() => RoadCache.Step(null));
             Shake(true);
             Known.Clear();
             foreach (var player in Net.LocalPlayers) Known.Add(player.NetworkId);
