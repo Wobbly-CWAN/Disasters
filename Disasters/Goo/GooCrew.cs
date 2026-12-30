@@ -65,12 +65,9 @@ namespace Disasters.Goo
             internal Vector3 StillAt;
             /// <summary>Walking off to where it may leave, and arrived there.</summary>
             internal bool Leaving, Left;
-            /// <summary>0 all of it; 1 and 2 a stand-in far off (fix-5 B2): no colliders, no animation out of sight, fewer
-            /// steps.</summary>
+            /// <summary>0 all of it; 1 and 2 a stand-in far off (fix-5 B2): no colliders, fewer steps.</summary>
             internal byte Lod;
             internal Collider[] Solid;
-            internal Animator[] Anim;
-            internal AnimatorCullingMode[] Culling;
             /// <summary>Seconds not yet acted, and since when it grows in; 0: it doesn't.</summary>
             internal float Owed, GrowFrom;
             internal readonly List<(Patch Patch, float Until)> BarredPatches = new List<(Patch, float)>();
@@ -95,6 +92,8 @@ namespace Disasters.Goo
         private static readonly Collider[] Found = new Collider[8];
         private static GameObject _holder, _template;
         private static int _tries;
+        // The template's LODGroup size; 0: it has none.
+        private static float _lodSize;
         private static float _nextLearn, _nextStaff, _nextHide, _nextDismiss;
         private static bool _broken;
         private static readonly List<(Vector3 At, float R)> Pieces = new List<(Vector3, float)>();
@@ -323,6 +322,8 @@ namespace Disasters.Goo
                 throw;
             }
             _template = copy;
+            var lods = copy.GetComponentInChildren<LODGroup>(true);
+            _lodSize = lods ? lods.size : 0f;
             _nextStaff = 0f;
             int skinned = copy.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
             Plugin.Write.LogInfo($"goo workers are copies of '{best.name}', {shown} renderers; a copy has " +
@@ -584,8 +585,6 @@ namespace Disasters.Goo
             }
             w.Lod = lod;
             Solidity(w);
-            for (int i = 0; i < w.Anim.Length; i++)
-                if (w.Anim[i]) w.Anim[i].cullingMode = lod == 0 ? w.Culling[i] : AnimatorCullingMode.CullCompletely;
         }
 
         private static void Solidity(Worker w)
@@ -835,11 +834,9 @@ namespace Disasters.Goo
             foreach (var collider in copy.GetComponentsInChildren<Collider>(true))
                 if (collider.enabled) solid.Add(collider);
             one.Solid = solid.ToArray();
-            var anim = new List<Animator>();
-            foreach (var animator in copy.GetComponentsInChildren<Animator>(true)) anim.Add(animator);
-            one.Anim = anim.ToArray();
-            one.Culling = new AnimatorCullingMode[anim.Count];
-            for (int i = 0; i < anim.Count; i++) one.Culling[i] = anim[i].cullingMode;
+            // Drawn to about 150 m at every quality level (fix-10b). Always from the template's size: a spare has had it set.
+            var group = copy.GetComponentInChildren<LODGroup>(true);
+            if (group && _lodSize > 0f) group.size = _lodSize * Mathf.Max(1f, 2.9f / Mathf.Max(0.1f, QualitySettings.lodBias));
             // Far off but in a picture: it grows in.
             if (GooSites.FarAway(post) && GooSites.InFrustum(post))
             {
