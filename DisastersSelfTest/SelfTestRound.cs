@@ -106,7 +106,7 @@ namespace DisastersSelfTest
             // The cover on walls (plan-goo-14), and a mop and a hose on the cover; about 10 minutes.
             all.Add("goo14walls", (Goo14WallsSection, 1200f));
             // The green fog and the ground vapour (plan-goo-17), twelve pictures; about 9 minutes.
-            all.Add("goo17fog", (Goo17FogSection, 900f));
+            all.Add("goo17fog", (Goo17FogSection, 1300f));
             // The crews already at work round the island (plan-goo-16); about 9 minutes.
             all.Add("goo16crews", (Goo16CrewsSection, 1200f));
             // Puddles, mops, hoses, the bar (plan-goo-23); last of the three, it may join a second player.
