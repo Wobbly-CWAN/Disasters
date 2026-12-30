@@ -16,6 +16,8 @@ namespace Disasters.Goo
         private static Puddle _drying;
         private static float _pick, _puffs;
         private static bool _waterBroken;
+        // What to do is said once, at the first meltdown since the game started.
+        private static bool _told;
         private static readonly HashSet<uint> Gone = new HashSet<uint>();
         private static readonly bool[] Parked = new bool[256];
         private static readonly double[] Far = new double[256];
@@ -33,7 +35,8 @@ namespace Disasters.Goo
             GooMops.Lay();
             GooTrucks.CleanUp();
             GooBar.Show();
-            GooEvent.All(Spawned.Usable ? GooTexts.Grab : GooTexts.NoMops);
+            if (!_told) GooEvent.All(Spawned.Usable ? GooTexts.Grab : GooTexts.NoMops);
+            _told = true;
         }
 
         internal static void Step(float seconds)

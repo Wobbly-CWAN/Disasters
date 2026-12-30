@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using Disasters.Tsunami;
 using ModdingToolkit;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -78,9 +77,6 @@ namespace Disasters.Goo
         private static Vector3 _anchor;
         private static float _view;
         private static string _roadWhy;
-
-        // For the self-test.
-        internal static int Headlines { get; private set; }
 
         /// <summary>Trucks of ours that are still there.</summary>
         internal static int Count
@@ -512,7 +508,7 @@ namespace Disasters.Goo
                     // Beside the tail, out of the lane and of the workers' way.
                     GooMops.LayAt(truck.Post + truck.Side * 2.6f - truck.Turn * Vector3.forward * 3f, -(truck.Turn * Vector3.forward),
                                   (int)TruckRules.TruckMops);
-                    Tell(truck);
+                    Say(truck);
                 }
                 else Plugin.Write.LogInfo($"goo truck at the plant at {truck.Post}");
                 // The town truck that comes to a player brings its crew: they are there when it is.
@@ -746,11 +742,10 @@ namespace Disasters.Goo
             DropPark();
         }
 
-        // Where it is, said to the player it came for.
-        private static void Tell(Made truck)
+        // Where it stands, for the log.
+        private static void Say(Made truck)
         {
-            var player = Of(truck.For);
-            var from = player?.Position;
+            var from = Of(truck.For)?.Position;
             if (!from.HasValue)
             {
                 Plugin.Write.LogInfo($"goo truck in town at {truck.Post} for player {truck.For}, who has no position now");
@@ -758,9 +753,6 @@ namespace Disasters.Goo
             }
             var to = truck.Post - from.Value;
             float metres = new Vector2(to.x, to.z).magnitude;
-            double bearing = (Math.Atan2(to.x, to.z) * 180 / Math.PI + 360) % 360;
-            GooEvent.Tell(player, GooTexts.TruckAt((int)Math.Round(metres / 5) * 5, TsunamiTexts.Side(bearing)));
-            Headlines++;
             bool any = GooPool.GooNear(truck.Post, float.MaxValue, out var goo);
             Plugin.Write.LogInfo($"goo truck in town at {truck.Post} for player {truck.For}: {metres:F0} m from them at {from.Value}, " +
                                  $"in view {Spawned.Seen(truck.Object)}, nearest goo {(any ? $"{Vector3.Distance(goo, truck.Post):F0} m" : "none")}");

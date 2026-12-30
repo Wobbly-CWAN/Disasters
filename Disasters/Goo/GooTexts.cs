@@ -13,12 +13,9 @@ namespace Disasters.Goo
         internal const string Joined = "The power plant is melting down";
         internal const string Running = "One meltdown is enough";
         internal const string Dried = "The goo has dried up";
-        internal const string Avoid = "Goo on the ground! Don't step or drive in it";
-        internal const string Grab = "Grab a green mop and wipe up the goo! Don't step in it";
-        internal const string NoMops = "The goo will dry up by itself. Don't step in it";
+        internal const string Grab = "Grab a mop or a hose and clean up the goo!";
+        internal const string NoMops = "Grab a hose and clean up the goo!";
         internal const string Bar = "Cleanup progress";
-        internal const string Trucks = "The power plant's clean-up trucks are here! Grab a hose";
-        internal static string TruckAt(int metres, string side) => $"The power plant's clean-up truck is {metres} m to the {side}! Grab a hose";
         internal const string AllClean = "All clean!";
         internal static string Cleaned(int percent) => $"All clean! You cleaned {percent}%";
         internal static string Pop(int percent) => $"+{percent}% cleaned up!";

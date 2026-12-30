@@ -52,7 +52,6 @@ namespace Disasters.Goo
     {
         private static readonly List<Puddle> All = new List<Puddle>();
         private static int _ids;
-        private static bool _told;
 
         internal static IReadOnlyList<Puddle> List => All;
         internal static int Count => All.Count;
@@ -70,7 +69,6 @@ namespace Disasters.Goo
             _ids++;
             All.Add(one);
             GooClean.Ledger.Add(weight, fromCar);
-            Told();
             return one;
         }
 
@@ -82,7 +80,6 @@ namespace Disasters.Goo
             All.Add(one);
             GooClean.Ledger.Add(weight, false);
             GooPool.Owed++;
-            Told();
             return one;
         }
 
@@ -114,13 +111,6 @@ namespace Disasters.Goo
             if (live < GooPlan.PuddleCap) return true;
             if (GooPool.OverCap++ == 0) Plugin.Write.LogInfo($"goo: {live} puddles lie, more only show");
             return false;
-        }
-
-        private static void Told()
-        {
-            if (_told) return;
-            _told = true;
-            GooEvent.All(GooTexts.Avoid);
         }
 
         /// <summary>Takes so much of its amount off; the ledger hears the weight that went.</summary>
@@ -244,7 +234,6 @@ namespace Disasters.Goo
             foreach (var p in All)
                 if (p.Fading <= 0) p.Fading = Math.Max(0.01, p.Amount) / seconds;
             GooClean.Ledger.Clear();
-            _told = false;
         }
 
         /// <summary>All gone at once.</summary>
@@ -259,7 +248,6 @@ namespace Disasters.Goo
             All.Clear();
             GooPool.Clear();
             GooClean.Ledger.Clear();
-            _told = false;
         }
     }
 }

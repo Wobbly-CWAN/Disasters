@@ -484,7 +484,6 @@ namespace DisastersSelfTest
             var player = Net.LocalPlayers[0];
             if (GooEvent.Live) Engine.StopAll();
             yield return Until(() => GooEvent.Refusal(player) == null, 20f);
-            int headlines = GooTrucks.Headlines;
             GooClean.Rate = 0;
             Unpin();
             var lines = GooHear(out var stop);
@@ -518,13 +517,12 @@ namespace DisastersSelfTest
                 bool red = !station || station.GetComponentsInChildren<MeshRenderer>(true).All(r => r.sharedMaterials.All(m => m != TruckPaint.Green));
                 Info($"DATA gootrucks {step} station engine {(station ? station.transform.position.ToString() : "none")}, untouched {red}");
 
-                int told = GooTrucks.Headlines - headlines;
                 bool logged = lines.Any(l => l.StartsWith("goo truck in town") && l.Contains($"for player {player.NetworkId}:"));
                 // The mod holds the spot 12 m off; the engine's own origin sits a little off it.
                 bool good = off >= TruckRules.TruckFromPlayer - 1 && off <= 40f && seen && workers >= 2 && mopping && logged && mops >= 3 && red
-                            && (dense ? ready <= 20f : told == 1);
+                            && (!dense || ready <= 20f);
                 string facts = $"after {took:F1} s, {off:F0} m from the player, in view {seen}, {workers} workers, one mopping {mopping}, mops {mops}, " +
-                               $"told {told} times, logged {logged}, station's engine untouched {red}";
+                               $"logged {logged}, station's engine untouched {red}";
                 if (dense)
                 {
                     Gt(step, good, $"{GtRefused(lines)}{laid} puddles round the player, all there after {ready:F1} s, {facts}");
