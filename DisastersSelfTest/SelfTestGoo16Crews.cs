@@ -1,4 +1,4 @@
-// Part "goo16crews": the crews already at work round the island (scratch/disasters/nuclear/plan-goo-16-crews.md 6), one Normal
+// Parts "goo16crews" and "goo16b": the crews already at work round the island (scratch/disasters/nuclear/plan-goo-16-crews.md 6), one Normal
 // leak with the bar standing still, about 9 minutes. Pictures crew-plant, crew-plant-hose, crew-shrink-0/-30/-60, crew-city,
 // crew-air-plant, crew-air-city, crew-walk-1..4, crew-walk-met-1..6, crew-engine-level, and in SelfTestGoo16Everywhere.cs; "DATA goo16crews" lines carry the counts. Test only, never in the mod.
 #if !NET6_0_OR_GREATER
@@ -26,6 +26,9 @@ namespace DisastersSelfTest
             Check("goo16crews the weathers and the looks are there", w != null && looks.Ok);
             if (w == null) yield break;
             var home = Character().GetPlayerPosition();
+            _goo16Part = "goo16crews";
+            _goo16Began = Time.time;
+            Info("DATA goo16crews start");
             double rate = GooClean.Rate;
             _goo16Parked = _goo16Askew = _goo16Nozzles = _goo16Off = 0;
             _goo16Farthest = 0f;
@@ -55,6 +58,7 @@ namespace DisastersSelfTest
                 yield return Wait(25f);
                 Check("goo16crews leak", tail.Ok && GooCover.Rules != null, $"tail {tail.Ok}, phase {GooEvent.Phase}, {GooCover.Since:F0} s since the blow");
 
+                Goo16Time("C1");
                 // ---- C1: at the plant
                 var enough = new Outcome();
                 yield return Until(() => Goo16Near(GooGate, 210f) >= 8 && GooSites.Standing.Count(c => c.Laid) >= 2, 90f, enough);
@@ -87,10 +91,12 @@ namespace DisastersSelfTest
                 else Info("DATA goo16crews picture crew-plant-hose skipped: no laid hose");
                 Unpin();
 
+                Goo16Time("C2");
                 // ---- C2: a patch shrinks
                 yield return Goo16Shrink(player);
                 var shrunk = _goo16Camp;
 
+                Goo16Time("C3");
                 // ---- C3: the city
                 yield return Teleport(City);
                 yield return Wait(30f);
@@ -106,6 +112,7 @@ namespace DisastersSelfTest
                     Unpin();
                 }
 
+                Goo16Time("C4");
                 // ---- C4: from the air
                 var forecourt = new Vector3(-736f, 70.7f, -152f);
                 yield return Teleport(GooGate);
@@ -119,25 +126,95 @@ namespace DisastersSelfTest
                 yield return Goo16Air("crew-air-city", centre);
                 Check("goo16crews C4 more crews round the plant than in the city", atPlant > atCity, $"{atPlant} within 210 m of the plant, {atCity} of the city point");
 
+                Goo16Time("C16 and C5");
                 // ---- C5 and C6: walking the street
                 yield return Goo16Walk();
                 yield return Goo16EngineShot();
+                Goo16Time("C15");
                 yield return Goo16Spots();
+                Goo16Time("C7");
+                // ---- C7: far and back
+                if (shrunk != null) yield return Goo16FarAndBack(shrunk);
+                else Check("goo16crews C7 far and back", false, "no site from C2");
+
+                Goo16Time("C8");
+                // ---- C8: a crew's hose taken
+                yield return Goo16Grab();
+
+                Check("goo16crews the sites did not stop", !lines.Any(l => l.Contains("without crew sites") || l.Contains("has no stream") || l.Contains("without the plant's")
+                                                                   || l.Contains("stays") && l.Contains("askew")));
+                Check("goo16crews no exception from the mod or the test", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+                Goo16Time("the end");
+            }
+            finally
+            {
+                stop();
+                GooClean.Rate = rate;
+                foreach (var keys in ClimbKeys.Values) { keys.Stick = 0; keys.Grab = keys.OneHand = false; }
+                patch?.Harmony.UnpatchSelf();
+                GooEvent.Stop(false);
+                UnhookLog();
+                Unpin();
+                RestoreClock();
+                RestoreSky();
+                Teleport(Character(), home);
+            }
+        }
+
+
+        private IEnumerator Goo16bSection()
+        {
+            var ready = new Outcome();
+            yield return SkyReady(ready);
+            var looks = new Outcome();
+            yield return Until(() => LookAssets.Done, 120f, looks);
+            var w = ready.Ok ? ReadWeathers() : null;
+            Check("goo16b the weathers and the looks are there", w != null && looks.Ok);
+            if (w == null) yield break;
+            var home = Character().GetPlayerPosition();
+            _goo16Part = "goo16b";
+            _goo16Began = Time.time;
+            Info("DATA goo16b start");
+            double rate = GooClean.Rate;
+            _goo16Parked = _goo16Askew = _goo16Nozzles = _goo16Off = 0;
+            _goo16Farthest = 0f;
+            _goo16Engines.Clear();
+            int edges = RoadSpot.Edges;
+            PatchGroup patch = null;
+            HookLog(null);
+            var lines = GooHear(out var stop);
+            try
+            {
+                patch = ModPatches.Group(this, "test goo16b keys " + (++_groups), g => g.Patch(g.Method(typeof(PlayerCharacterInput), "HandleInput"),
+                    postfix: new HarmonyMethod(typeof(SelfTest), nameof(ClimbInput))));
+                Check("goo16b the input patch applies", patch.Active, patch.Error);
+                w.Set(w.Calm, 3000f);
+                yield return SetTimeAndWait(DayTime);
+                GooClean.Rate = 0;
+                GooEvent.Stop(false);
+                yield return Teleport(GooGate);
+                Puddles.Clear();
+                var player = Net.LocalPlayers[0];
+                yield return Until(() => !GooEvent.Live && GooEvent.Refusal(player) == null, 30f);
+                Disasters.Cost.Reset();
+                GooSlow.Reset();
+                if (!GooEvent.Summon(player, GooSize.Normal, 4321u)) { Check("goo16b leak", false, GooEvent.LastRefusal); yield break; }
+                var tail = new Outcome();
+                yield return Until(() => GooEvent.Live && GooEvent.Phase >= GooPhase.Tail, 360f, tail);
+                yield return Wait(25f);
+                Check("goo16b leak", tail.Ok && GooCover.Rules != null, $"tail {tail.Ok}, phase {GooEvent.Phase}, {GooCover.Since:F0} s since the blow");
+
+                Goo16Time("C13");
                 yield return Goo16Idle();
+                Goo16Time("C14");
                 yield return Goo16Wiped();
+                Goo16Time("C10 and C9");
                 int askew = lines.Count(l => l.Contains("degrees askew")), tilted = lines.Count(l => l.Contains("parked and now"));
                 Check("goo16crews C10 engines stand level", _goo16Parked > 0 && _goo16Askew == 0 && askew == 0 && tilted == 0,
                       $"{_goo16Parked} looks at a parked plant or site engine (also once left by its site), {_goo16Askew} of them over 5 degrees or " +
                       $"over 0.6 m off its spot's height, {askew} log lines of one askew, {tilted} of one tilted after parking; " +
                       $"{_goo16Engines.Sum(t => t.Righted)} engines put back, {GooTrucks.TakenAway} taken away, {RoadSpot.Edges - edges} spots refused by edge, " +
                       $"{lines.Count(l => l.Contains("was driven away"))} driven away");
-
-                // ---- C7: far and back
-                if (shrunk != null) yield return Goo16FarAndBack(shrunk);
-                else Check("goo16crews C7 far and back", false, "no site from C2");
-
-                // ---- C8: a crew's hose taken
-                yield return Goo16Grab();
 
                 int stuck = lines.Count(l => l.Contains("nozzle worker stuck") && !Goo16AtPlant(l));
                 Check("goo16crews C12 the nozzle worker stays by the nozzle",
@@ -180,6 +257,7 @@ namespace DisastersSelfTest
                 Check("goo16crews the sites did not stop", !lines.Any(l => l.Contains("without crew sites") || l.Contains("has no stream") || l.Contains("without the plant's")
                                                                    || l.Contains("stays") && l.Contains("askew")));
                 Check("goo16crews no exception from the mod or the test", _exceptions.Count == 0, _exceptions.FirstOrDefault() ?? $"{_allExceptions} others");
+                Goo16Time("the end");
             }
             finally
             {
@@ -195,6 +273,12 @@ namespace DisastersSelfTest
                 Teleport(Character(), home);
             }
         }
+
+        // The part running, and since when: how long each check took shows the next overrun.
+        private string _goo16Part;
+        private float _goo16Began;
+
+        private void Goo16Time(string at) => Info($"DATA {_goo16Part} at {at}: {Time.time - _goo16Began:F0} s");
 
         private GooSites.Camp _goo16Camp;
         private int _goo16Parked, _goo16Askew, _goo16Nozzles, _goo16Off;
@@ -225,7 +309,7 @@ namespace DisastersSelfTest
                      $"first {(c.Patches.Count > 0 ? GooPool.CoverLeft(c.Patches[0].At, c.Patches[0].R) : 0f):F2} left, " +
                      $"{GooCrew.Workers.Count(x => x.Site == c)} workers, engine {(c.Truck != null ? $"{Goo16Flat(c.Truck.Post, c.Point):F0} m off" : "none")}, " +
                      $"stream {c.Laid}, finished {c.Finished}; workers: {GooCrew.Debug(c)}");
-            bool counted = what == "plant" || what == "city" || what == "walk 300 m";
+            bool counted = what == "plant" || what == "city" || what == "walk 300 m" || what.StartsWith("idle");
             foreach (var w in GooCrew.Workers)
             {
                 if (w.Index != 0 || w.Site == null || !w.Site.Laid || !w.Object) continue;

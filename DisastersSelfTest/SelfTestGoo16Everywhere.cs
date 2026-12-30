@@ -122,7 +122,7 @@ namespace DisastersSelfTest
                 }
                 yield return Teleport(from);
                 GooPlace(OnGround(from, 1.5f), GooHeading(way));
-                yield return Wait(25f);
+                yield return Wait(15f);
                 int crews = GooSites.Standing.Count(c => GooSites.CanSee(c.Point, 80f));
                 yield return Shot($"crew-spot-{++at}");
                 if (crews >= 2) full++;
