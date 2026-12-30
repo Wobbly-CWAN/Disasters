@@ -126,11 +126,6 @@ namespace Disasters.Goo
         private static readonly int[] Over03By = new int[7];
         // The first ticks of a leak only get ready: the cells nearest the first camera, so many a tick.
         private const int WarmSide = 7, CellsATick = 7;
-        private static readonly string[] Callees =
-        {
-            "Look", "Walk", "Going", "Again", "Place", "Scan", "Hose", "Wipe", "Sounds", "Lights",
-            "Close", "Warm", "Prepare", "Fresh", "Grounded", "GroundAt", "Nearest", "AheadSite",
-        };
         private static int _warmed, _warmX, _warmZ;
         private static bool _preloaded;
         internal static int Ticks => _ticks;
@@ -140,10 +135,12 @@ namespace Disasters.Goo
         internal static double WorstMs, WorstSpawnMs;
         /// <summary>Where the slowest tick's time went.</summary>
         internal static string Slowest = "";
-        private static readonly string[] Parts = { "look", "going", "placing", "seek", "hose", "wipe", "sounds", "lights" };
-        private static readonly double[] Laps = new double[8];
+        private static readonly string[] Parts = { "look", "going", "placing", "seek", "hose", "wipe", "sounds", "lights", "again" };
+        private static readonly double[] Laps = new double[9];
         // Ticks over 0.3 ms by the part that took the longest.
-        private static readonly int[] Over03Part = new int[8];
+        private static readonly int[] Over03Part = new int[9];
+        // Lines cast to see whether a site is hidden: all of them, and the most in one tick.
+        private static int _rays, _raysMost;
         private static long _mark;
         private static double _slowest;
 
@@ -187,7 +184,9 @@ namespace Disasters.Goo
                     _warmed = 0;
                     Array.Clear(Over03By, 0, Over03By.Length);
                     Array.Clear(Over03Part, 0, Over03Part.Length);
+                    _raysMost = 0;
                 }
+                int rays = _rays;
                 float now = Time.time;
                 var step = _placing != null ? _step : (Step?)null;
                 Array.Clear(Laps, 0, Laps.Length);
@@ -212,12 +211,13 @@ namespace Disasters.Goo
                         _nextGo = now + 2f / Mathf.Max(1, Standing.Count);
                         Going(now);
                     }
+                    Lap(1);
                     if (now >= _nextAgain)
                     {
                         _nextAgain = now + 0.5f;
                         Again();
                     }
-                    Lap(1);
+                    Lap(8);
                     if (_placing != null)
                     {
                         Place(now);
@@ -240,10 +240,15 @@ namespace Disasters.Goo
                     Lap(7);
                 }
                 double ms = (_mark - began) * 1000.0 / Stopwatch.Frequency;
+                rays = _rays - rays;
+                _raysMost = Math.Max(_raysMost, rays);
                 // The first pays the compiling of everything: kept apart.
                 if (++_ticks == 1)
                 {
                     FirstMs = ms;
+                    var first = new System.Text.StringBuilder();
+                    for (int i = 0; i < Laps.Length; i++) first.Append(FormattableString.Invariant($" {Parts[i]} {Laps[i]:F2}"));
+                    Plugin.Write.LogInfo(FormattableString.Invariant($"goo sites: first tick {ms:F2} ms:{first}"));
                     return;
                 }
                 if (!_spawning && ms > 0.3)
@@ -262,7 +267,7 @@ namespace Disasters.Goo
                     _slowest = ms;
                     var said = new System.Text.StringBuilder();
                     for (int i = 0; i < Laps.Length; i++) said.Append(FormattableString.Invariant($" {Parts[i]} {Laps[i]:F2}"));
-                    Slowest = FormattableString.Invariant($"{ms:F2} ms{(_spawning ? " with a spawn" : "")}, step {(step.HasValue ? step.Value.ToString() : "none")}:{said}");
+                    Slowest = FormattableString.Invariant($"{ms:F2} ms{(_spawning ? " with a spawn" : "")}, step {(step.HasValue ? step.Value.ToString() : "none")}, rays {rays}:{said}");
                     Plugin.Write.LogInfo("goo sites: slowest tick yet " + Slowest);
                 }
                 if (_spawning) WorstSpawnMs = Math.Max(WorstSpawnMs, ms);
@@ -294,27 +299,33 @@ namespace Disasters.Goo
             }
         }
 
-        /// <summary>The tick's methods compiled before there is a leak; once.</summary>
+        /// <summary>The tick's methods compiled and its first ray cast before there is a leak; once.</summary>
         internal static void Preload()
         {
             if (_preloaded) return;
             _preloaded = true;
             try
             {
-                var methods = typeof(GooSites).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                for (int i = 0; i < Callees.Length; i++) Prepare(methods, Callees[i]);
+                Prepare(typeof(GooSites));
+                Prepare(typeof(SiteRules));
+                RuntimeHelpers.RunClassConstructor(typeof(SiteRules).TypeHandle);
+                RuntimeHelpers.RunClassConstructor(typeof(CoverRules).TypeHandle);
+                RuntimeHelpers.RunClassConstructor(typeof(LandRules).TypeHandle);
+                // The mask and the first ray.
+                GroundAt(0, 0, out _);
             }
             catch (Exception e) { Plugin.Write.LogWarning("goo sites aren't prepared: " + e.Message); }
         }
 
-        private static void Prepare(MethodInfo[] methods, string name)
+        private static void Prepare(Type type)
         {
-            try
+            foreach (var method in type.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic |
+                                                   BindingFlags.DeclaredOnly))
             {
-                foreach (var method in methods)
-                    if (method.Name == name) RuntimeHelpers.PrepareMethod(method.MethodHandle);
+                if (method.IsAbstract || method.ContainsGenericParameters) continue;
+                try { RuntimeHelpers.PrepareMethod(method.MethodHandle); }
+                catch (Exception e) { Plugin.Write.LogWarning($"goo sites: {method.Name} isn't prepared: {e.Message}"); }
             }
-            catch (Exception e) { Plugin.Write.LogWarning($"goo sites: {name} isn't prepared: {e.Message}"); }
         }
 
         private static (bool, SiteRules.Site, byte, Vector3) Fresh(int cx, int cz)
@@ -455,7 +466,10 @@ namespace Disasters.Goo
         private static bool Hidden(Vector3 eye, Vector3 at)
         {
             for (int i = 0; i < Rays.Length; i++)
+            {
+                _rays++;
                 if (!Physics.Linecast(eye, at + Rays[i], Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) return false;
+            }
             return true;
         }
 
@@ -1040,8 +1054,9 @@ namespace Disasters.Goo
                 double players = FromPlayers(camp.Point.x, camp.Point.z, out bool behind);
                 if (!behind) camp.BehindSince = -1f;
                 else if (camp.BehindSince < 0f) camp.BehindSince = now;
-                if (players > SiteRules.GiveBehind && (camp.Truck == null || !GooTrucks.Used(camp.Truck))
-                    && SiteRules.GivesUp(InView(camp.Point, float.MaxValue), players, camp.BehindSince < 0f ? 0 : now - camp.BehindSince))
+                double behindFor = camp.BehindSince < 0f ? 0 : now - camp.BehindSince;
+                bool far = players > SiteRules.GiveFar || players > SiteRules.GiveBehind && behindFor >= SiteRules.BehindSeconds;
+                if (far && (camp.Truck == null || !GooTrucks.Used(camp.Truck)) && !InView(camp.Point, float.MaxValue))
                 {
                     Plugin.Write.LogInfo($"goo site at {camp.Point} left: {players:F0} m off{(behind ? " and behind" : "")}, unseen");
                     Remove(camp);
@@ -1054,7 +1069,7 @@ namespace Disasters.Goo
             {
                 if (camp.Workers == 0 || AtWork(camp)) camp.IdleSince = -1f;
                 else if (camp.IdleSince < 0f) camp.IdleSince = now;
-                else if (SiteRules.Idle(now - camp.IdleSince, Unseen(camp.Point)))
+                else if (SiteRules.Idle(now - camp.IdleSince, true) && Unseen(camp.Point))
                 {
                     Plugin.Write.LogInfo($"goo site at {camp.Point} left: nobody reaches its goo ({GooCrew.Debug(camp)})");
                     Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).RetryAt = now + 300f;
@@ -1064,7 +1079,7 @@ namespace Disasters.Goo
                 }
                 return;
             }
-            if (!Unseen(camp.Point) || PlayerNear(camp.Point, 40f) || camp.Truck != null && GooTrucks.Used(camp.Truck)) return;
+            if (PlayerNear(camp.Point, 40f) || camp.Truck != null && GooTrucks.Used(camp.Truck) || !Unseen(camp.Point)) return;
             Cell(SiteRules.Key(camp.Def.Cx, camp.Def.Cz)).Finished = true;
             Plugin.Write.LogInfo($"goo site at {camp.Point} left: all clean");
             Remove(camp);
@@ -1609,7 +1624,7 @@ namespace Disasters.Goo
                    FormattableString.Invariant($"{Wipes} wipes, {Redraws} redraws asked; worst tick {WorstMs:F2} ms, with a spawn {WorstSpawnMs:F2} ms") +
                    FormattableString.Invariant($"; first tick {FirstMs:F2} ms, {Over03} of {_ticks} ticks over 0.3 ms, {Over1} over 1 ms; {CameInView} engines taken back; refused: ") +
                    string.Join(", ", RefusedSaid()) + "; over 0.3 ms by step: " + string.Join(", ", OverSaid()) +
-                   "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; way sites {WayMade}, refused: " + string.Join(", ", WaySaid());
+                   "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; most rays in a tick {_raysMost}; way sites {WayMade}, refused: " + string.Join(", ", WaySaid());
         }
 
         private static string[] OverSaid()
