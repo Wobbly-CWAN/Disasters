@@ -202,6 +202,7 @@ namespace DisastersTests
                   $"{all} sites, off {off}, differ {differ}, {share[0]:F1} / {share[1]:F1} / {share[2]:F1}");
 
             Dense(check);
+            Streets(check);
             Chosen(check);
             Giving(check);
             Way(check);
@@ -242,6 +243,52 @@ namespace DisastersTests
                     least = Math.Min(least, near);
                 }
             check("N-dense with goo everywhere at least 3 cells with a site lie within 60 m of any place", least >= 3, $"at least {least}");
+        }
+
+        // fix-5 B3: roads 8 m wide every 64 m both ways, their points on the cache's 12.5 m lattice.
+        private static void Streets(Action<string, bool, string> check)
+        {
+            const uint seed = 4321u;
+            var rules = new CoverRules(seed, GooSize.Normal);
+            bool Road(double x, double z) => x - 64 * Math.Floor(x / 64) < 8 || z - 64 * Math.Floor(z / 64) < 8;
+            var xz = new double[18];
+            int sites = 0, near = 0, off = 0, missed = 0, differ = 0, bare = 0, lots = 0;
+            int c0 = (int)Math.Floor(GooPlan.PlantX / SiteRules.Cell) - 20, d0 = (int)Math.Floor(GooPlan.PlantZ / SiteRules.Cell) - 20;
+            for (int cx = c0; cx < c0 + 40; cx++)
+                for (int cz = d0; cz < d0 + 40; cz++)
+                {
+                    int n = 0;
+                    bool gooRoad = false;
+                    for (int i = 0; i < 9 && n < 9; i++)
+                        for (int k = 0; k < 9 && n < 9; k++)
+                        {
+                            double x = 12.5 * (Math.Floor(cx * SiteRules.Cell / 12.5) + i) + 6.25, z = 12.5 * (Math.Floor(cz * SiteRules.Cell / 12.5) + k) + 6.25;
+                            if (x < cx * SiteRules.Cell || x >= (cx + 1) * SiteRules.Cell || z < cz * SiteRules.Cell || z >= (cz + 1) * SiteRules.Cell || !Road(x, z)) continue;
+                            xz[2 * n] = x;
+                            xz[2 * n++ + 1] = z;
+                            gooRoad |= rules.Field(x, z, 1) >= 0.5;
+                        }
+                    bool has = SiteRules.AtRoad(rules, seed, cx, cz, xz, n, out var site, out bool onRoad);
+                    if (SiteRules.AtRoad(rules, seed, cx, cz, xz, n, out var same, out _) != has || same.X != site.X || same.Z != site.Z) differ++;
+                    if (gooRoad && SiteRules.Rolls(seed, cx, cz) && !(has && onRoad)) missed++;
+                    if (has)
+                    {
+                        sites++;
+                        double ax = site.X - 64 * Math.Floor(site.X / 64), az = site.Z - 64 * Math.Floor(site.Z / 64);
+                        if (Math.Min(Math.Max(0, ax - 8), 64 - ax) <= 12 || Math.Min(Math.Max(0, az - 8), 64 - az) <= 12) near++;
+                        if (!onRoad) off++;
+                    }
+                    if (SiteRules.At(rules, seed, cx, cz, out _))
+                    {
+                        lots++;
+                        if (SiteRules.AtRoad(rules, seed, cx, cz, xz, 0, out var open, out bool none) && !none && open.OffRoad) bare++;
+                    }
+                }
+            check("N-road 5 in 6 sites within 12 m of a road, at most 1 in 6 off it, and no lot with goo on a road without its site there",
+                  sites > 200 && near * 6 >= sites * 5 && off * 6 <= sites && missed == 0 && differ == 0,
+                  $"{sites} sites, {near} near a road, {off} off, {missed} missed, {differ} differ");
+            check("N-road with no road point about 1 lot in 6 gets its open-ground site", lots > 200 && Math.Abs(bare / (double)lots - 1.0 / 6) < 0.05,
+                  $"{bare} of {lots}");
         }
 
         private static void Giving(System.Action<string, bool, string> check)

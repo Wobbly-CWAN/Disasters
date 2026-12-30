@@ -110,6 +110,8 @@ namespace Disasters.Goo
         {
             internal int Cx, Cz, Kind, Workers;
             internal double X, Z, Far;
+            /// <summary>Away from any road: a valley's or a hillside's.</summary>
+            internal bool OffRoad;
         }
 
         internal static long Key(int cx, int cz) => (long)cx << 32 | (uint)cz;
@@ -145,6 +147,42 @@ namespace Disasters.Goo
             }
             if (!found) return false;
             site = Make(seed, cx, cz, x, z);
+            return true;
+        }
+
+        /// <summary>Of the cells with a lot but no goo on a road, the share that still get their site off it.</summary>
+        internal static double OffRoadShare = 1.0 / 6;
+
+        /// <summary>The cell's site, from its road points (x, z, x, z, ...): at one with goo on or 6 m beside it, a deep one
+        /// first. With none, off the road for <see cref="OffRoadShare"/> of the lots, as <see cref="At"/>.</summary>
+        internal static bool AtRoad(CoverRules rules, uint seed, int cx, int cz, double[] roadXZ, int n, out Site site, out bool onRoad)
+        {
+            site = default;
+            onRoad = false;
+            if (!Rolls(seed, cx, cz)) return false;
+            int best = -1;
+            bool bestDeep = false;
+            double bestLot = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double x = roadXZ[2 * i], z = roadXZ[2 * i + 1];
+                if (!(rules.Field(x, z, 1) >= 0.5 || rules.Field(x + 6, z, 1) >= 0.5 || rules.Field(x - 6, z, 1) >= 0.5
+                      || rules.Field(x, z + 6, 1) >= 0.5 || rules.Field(x, z - 6, 1) >= 0.5)) continue;
+                bool deep = rules.Deep(x, z, 1);
+                double lot = Unit(seed, cx, cz, 20 + i);
+                if (best >= 0 && (bestDeep && !deep || bestDeep == deep && lot >= bestLot)) continue;
+                best = i;
+                bestDeep = deep;
+                bestLot = lot;
+            }
+            if (best >= 0)
+            {
+                site = Make(seed, cx, cz, roadXZ[2 * best], roadXZ[2 * best + 1]);
+                onRoad = true;
+                return true;
+            }
+            if (Unit(seed, cx, cz, 5) >= OffRoadShare || !At(rules, seed, cx, cz, out site)) return false;
+            site.OffRoad = true;
             return true;
         }
 

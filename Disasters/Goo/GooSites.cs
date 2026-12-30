@@ -30,6 +30,8 @@ namespace Disasters.Goo
             internal float PackedAt, NextSurvey;
             /// <summary>Not before this time does a look that finds nothing pack it up.</summary>
             internal float Grace;
+            /// <summary>Its anchor is on a road.</summary>
+            internal bool OnRoad;
             /// <summary>The laid hose: where it is stowed in the engine's frame, where its nozzle is, which way it points.</summary>
             internal FireTruckHose Hose;
             internal Vector3 Home, Nozzle;
@@ -85,8 +87,12 @@ namespace Disasters.Goo
         private static int _stowed;
         private static readonly Dictionary<long, Cleaned> Cells = new Dictionary<long, Cleaned>();
         // Ground: 0 not asked, 1 found there, 2 none.
-        private static readonly Dictionary<long, (bool Has, SiteRules.Site Site, byte Ground, Vector3 At)> Known =
-            new Dictionary<long, (bool, SiteRules.Site, byte, Vector3)>();
+        // Open: decided by the old rule, with no road near anybody.
+        private static readonly Dictionary<long, (bool Has, SiteRules.Site Site, byte Ground, Vector3 At, bool Open)> Known =
+            new Dictionary<long, (bool, SiteRules.Site, byte, Vector3, bool)>();
+        private static bool _openGround;
+        private static readonly List<Vector3> Roads = new List<Vector3>(64);
+        private static readonly double[] RoadXZ = new double[18];
         private static readonly List<List<SiteRules.Candidate>> Seen = new List<List<SiteRules.Candidate>>();
         private static readonly List<List<SiteRules.Candidate>> PerCamera = new List<List<SiteRules.Candidate>>();
         private static readonly List<SiteRules.Site> Picks = new List<SiteRules.Site>();
@@ -125,8 +131,10 @@ namespace Disasters.Goo
         /// made, and how many in front and in the open under 70 m (none).</summary>
         internal static int Appeared, AppearedNear, AppearRays, FrontOpen;
         internal static float LeastAppear = float.MaxValue;
-        internal static readonly int[] WayRefused = new int[6];
-        private static readonly string[] WayWhy = { "unknown cover", "no goo", "taken cell", "in view", "chunk not loaded", "no ground hit" };
+        internal static readonly int[] WayRefused = new int[7];
+        private static readonly string[] WayWhy = { "unknown cover", "no goo", "taken cell", "in view", "chunk not loaded", "no ground hit", "no road" };
+        // This round of places: the old open ground, a road seen at one, one without.
+        private static bool _wayOpen, _wayHadRoad, _wayNoRoad;
         /// <summary>The first tick since the rules came, which the rest of the numbers leave out; and of the ticks without a
         /// spawn, those over 0.3 and 1 ms.</summary>
         internal static double FirstMs;
@@ -140,15 +148,15 @@ namespace Disasters.Goo
         private static bool _preloaded;
         internal static int Ticks => _ticks;
         /// <summary>Why cells were passed over, in the scan's order; the last: picks that were in view.</summary>
-        internal static readonly int[] Refused = new int[9];
-        private static readonly string[] Why = { "no site", "not reached", "ground", "cover", "band", "apart", "unwanted", "in view", "out of reach" };
+        internal static readonly int[] Refused = new int[11];
+        private static readonly string[] Why = { "no site", "not reached", "ground", "cover", "band", "apart", "unwanted", "in view", "out of reach", "roads not known", "off the road" };
         internal static double WorstMs, WorstSpawnMs;
         /// <summary>Where the slowest tick's time went.</summary>
         internal static string Slowest = "";
-        private static readonly string[] Parts = { "look", "going", "placing", "seek", "hose", "wipe", "sounds", "lights", "again" };
-        private static readonly double[] Laps = new double[9];
+        private static readonly string[] Parts = { "look", "going", "placing", "seek", "hose", "wipe", "sounds", "lights", "again", "roads" };
+        private static readonly double[] Laps = new double[10];
         // Ticks over 0.3 ms by the part that took the longest.
-        private static readonly int[] Over03Part = new int[9];
+        private static readonly int[] Over03Part = new int[10];
         // Lines cast to see whether a site is hidden: all of them, and the most in one tick.
         private static int _rays, _raysMost;
         private static long _mark;
@@ -185,6 +193,7 @@ namespace Disasters.Goo
                     _wayTry = _wayWalker = _waySlot = 0;
                     _wayWant = -1;
                     _nextWay = 0f;
+                    _openGround = _wayOpen = _wayHadRoad = _wayNoRoad = false;
                     WorstMs = WorstSpawnMs = _slowest = FirstMs = 0;
                     _ticks = Over03 = Over1 = 0;
                     _scanning = false;
@@ -205,6 +214,8 @@ namespace Disasters.Goo
                 Array.Clear(Laps, 0, Laps.Length);
                 _mark = began;
                 Look();
+                RoadCache.Step(Eyes);
+                Lap(9);
                 if (_warmed < WarmSide * WarmSide)
                 {
                     Warm();
@@ -307,7 +318,11 @@ namespace Disasters.Goo
             {
                 int cx = _warmX + _warmed % WarmSide, cz = _warmZ + _warmed / WarmSide;
                 long key = SiteRules.Key(cx, cz);
-                if (!Known.TryGetValue(key, out var known)) Known[key] = known = Fresh(cx, cz);
+                if (!Known.TryGetValue(key, out var known))
+                {
+                    if (!Fresh(cx, cz, out known)) continue;
+                    Known[key] = known;
+                }
                 if (known.Has) Grounded(key, ref known);
             }
         }
@@ -341,14 +356,33 @@ namespace Disasters.Goo
             }
         }
 
-        private static (bool, SiteRules.Site, byte, Vector3) Fresh(int cx, int cz)
+        // What the cell has, from its road points. False: its roads aren't known yet.
+        private static bool Fresh(int cx, int cz, out (bool Has, SiteRules.Site Site, byte Ground, Vector3 At, bool Open) known)
         {
-            bool has = SiteRules.At(_rules, GooCover.Seed, cx, cz, out var made);
-            return (has, made, 0, default);
+            known = default;
+            double x0 = cx * SiteRules.Cell, z0 = cz * SiteRules.Cell, x1 = x0 + SiteRules.Cell, z1 = z0 + SiteRules.Cell;
+            SiteRules.Site made;
+            if (_openGround)
+            {
+                bool any = SiteRules.At(_rules, GooCover.Seed, cx, cz, out made);
+                known = (any, made, 0, default, true);
+                return true;
+            }
+            if (!RoadCache.Scanned(x0, z0) || !RoadCache.Scanned(x1, z0) || !RoadCache.Scanned(x0, z1) || !RoadCache.Scanned(x1, z1)) return false;
+            Roads.Clear();
+            int n = Math.Min(RoadCache.In(x0, z0, x1, z1, Roads), RoadXZ.Length / 2);
+            for (int i = 0; i < n; i++)
+            {
+                RoadXZ[2 * i] = Roads[i].x;
+                RoadXZ[2 * i + 1] = Roads[i].z;
+            }
+            bool has = SiteRules.AtRoad(_rules, GooCover.Seed, cx, cz, RoadXZ, n, out made, out _);
+            known = (has, made, 0, default, false);
+            return true;
         }
 
         // Whether the site has ground to stand on, asked once it can be.
-        private static void Grounded(long key, ref (bool Has, SiteRules.Site Site, byte Ground, Vector3 At) known)
+        private static void Grounded(long key, ref (bool Has, SiteRules.Site Site, byte Ground, Vector3 At, bool Open) known)
         {
             var site = known.Site;
             if (known.Ground != 0 || !Puddles.Ground(new Vector3((float)site.X, 0f, (float)site.Z))) return;
@@ -400,6 +434,10 @@ namespace Disasters.Goo
                 At[n++] = here;
             }
             _walkers = n;
+            // No road within 100 m of anybody, and that much looked at: the old rule.
+            bool open = n > 0;
+            for (int i = 0; i < n && open; i++) open = RoadCache.Scanned(At[i].x, At[i].z, 100) && !RoadCache.Nearest(At[i], 100f, out _);
+            _openGround = open;
         }
 
         // From the nearest player, flat; and whether it lies behind every one who is near enough to keep it.
@@ -694,9 +732,14 @@ namespace Disasters.Goo
         {
             long key = SiteRules.Key(cx, cz);
             if (Cells.TryGetValue(key, out var cell) && (cell.Finished || now < cell.RetryAt) || Of(key) != null) return;
-            if (!Known.TryGetValue(key, out var known))
+            if (!Known.TryGetValue(key, out var known) || known.Open != _openGround)
             {
-                Known[key] = known = Fresh(cx, cz);
+                if (!Fresh(cx, cz, out known))
+                {
+                    Refused[9]++;
+                    return;
+                }
+                Known[key] = known;
                 _scanHeavy = true;
             }
             if (!known.Has)
@@ -768,6 +811,12 @@ namespace Disasters.Goo
             {
                 var site = Picks[i];
                 if (!GroundAt(site.X, site.Z, out var at)) continue;
+                if (site.OffRoad && !OffRoadFits(at))
+                {
+                    Refused[10]++;
+                    Cell(SiteRules.Key(site.Cx, site.Cz)).RetryAt = now + 20f;
+                    continue;
+                }
                 if (!MayAppear(at))
                 {
                     Refused[7]++;
@@ -779,6 +828,86 @@ namespace Disasters.Goo
                 _tried = _made = 0;
                 return;
             }
+        }
+
+        // Few, not steep, and on foot from a road: one within 60 m, no more than 4 m up or down, in a free line.
+        private static bool OffRoadFits(Vector3 at)
+        {
+            int off = 0;
+            for (int i = 0; i < Standing.Count; i++)
+                if (Standing[i].Def.OffRoad) off++;
+            if (off >= Math.Max(1, Standing.Count / 6)) return false;
+            if (!Physics.Raycast(at + Vector3.up * 1.5f, Vector3.down, out var hit, 3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                || hit.normal.y < 0.94f) return false;
+            Roads.Clear();
+            RoadCache.In(at.x - 60, at.z - 60, at.x + 60, at.z + 60, Roads);
+            for (int i = 0; i < Roads.Count; i++)
+            {
+                var road = Roads[i];
+                float dx = road.x - at.x, dz = road.z - at.z;
+                if (dx * dx + dz * dz > 3600f || Mathf.Abs(road.y - at.y) > 4f) continue;
+                if (!Physics.Linecast(at + Vector3.up, road + Vector3.up, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)) return true;
+            }
+            return false;
+        }
+
+        private static bool OnRoad(Vector3 at, out Vector3 ground)
+        {
+            ground = at;
+            if (!Physics.Raycast(at + Vector3.up * 1.5f, Vector3.down, out var hit, 4f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
+                || hit.collider.gameObject.layer != LayerMask.NameToLayer("Road")) return false;
+            ground = hit.point;
+            return true;
+        }
+
+        // From a road point to its edge: the anchor 1 m inside the road from the nearest step off it, so that its patches are
+        // the road's goo and the fronts' beside it.
+        private static void ToKerb(Camp camp)
+        {
+            camp.OnRoad = OnRoad(camp.Point, out _);
+            if (!camp.OnRoad) return;
+            int least = 10;
+            var toward = Vector3.zero;
+            for (int k = 0; k < 4; k++)
+            {
+                var way = Quaternion.Euler(0f, k * 90f, 0f) * Vector3.forward;
+                for (int d = 2; d < least && d <= 8; d += 2)
+                {
+                    if (OnRoad(camp.Point + way * d, out _)) continue;
+                    least = d;
+                    toward = way;
+                }
+            }
+            if (least <= 8 && OnRoad(camp.Point + toward * (least - 1), out var kerb)) camp.Point = kerb;
+        }
+
+        // The way the road runs by a place, in degrees: between the two road points nearest it.
+        private static bool Along(Vector3 at, out float bearing)
+        {
+            bearing = 0f;
+            Roads.Clear();
+            if (RoadCache.In(at.x - 25, at.z - 25, at.x + 25, at.z + 25, Roads) < 2) return false;
+            int first = -1, second = -1;
+            float least = float.MaxValue, next = float.MaxValue;
+            for (int i = 0; i < Roads.Count; i++)
+            {
+                float away = (Roads[i] - at).sqrMagnitude;
+                if (away < least)
+                {
+                    second = first;
+                    next = least;
+                    first = i;
+                    least = away;
+                }
+                else if (away < next)
+                {
+                    second = i;
+                    next = away;
+                }
+            }
+            var way = Roads[second] - Roads[first];
+            bearing = Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg;
+            return true;
         }
 
         // A walker's way, and while they stand the way the camera nearest them looks; zero: none.
@@ -862,8 +991,15 @@ namespace Disasters.Goo
                     _wayTry = 0;
                     // From the far slot on to the near one, if that is empty too; else a rest.
                     if (_waySlot == 1 && want == 1 && !haveNear) _waySlot = 0;
+                    else if (!_wayOpen && _wayNoRoad && !_wayHadRoad)
+                    {
+                        // Every place ended without a road: once round on open ground.
+                        _wayOpen = true;
+                        _waySlot = want;
+                    }
                     else
                     {
+                        _wayOpen = _wayHadRoad = _wayNoRoad = false;
                         _waySlot = want;
                         _wayWalker = walker;
                         _nextWay = now + 1f;
@@ -876,6 +1012,28 @@ namespace Disasters.Goo
                     WayRefused[4]++;
                     skips++;
                     continue;
+                }
+                if (!_wayOpen)
+                {
+                    if (!RoadCache.Scanned(place.x, place.z, 20))
+                    {
+                        WayRefused[4]++;
+                        skips++;
+                        continue;
+                    }
+                    // Onto the road, and still in the slot.
+                    var off = Vector3.zero;
+                    bool road = RoadCache.Nearest(place, 20f, out var snapped);
+                    if (road) off = snapped - from;
+                    if (!road || SiteRules.WaySlot(off.x * way.x + off.z * way.z, off.x * right.x + off.z * right.z) != _waySlot)
+                    {
+                        _wayNoRoad = true;
+                        WayRefused[6]++;
+                        skips++;
+                        continue;
+                    }
+                    _wayHadRoad = true;
+                    place = snapped;
                 }
                 tries++;
                 if (!GroundAt(place.x, place.z, out var at))
@@ -916,6 +1074,7 @@ namespace Disasters.Goo
                 else WayFar++;
                 _wayTry = 0;
                 _wayWant = -1;
+                _wayOpen = _wayHadRoad = _wayNoRoad = false;
                 _wayWalker = walker;
                 _nextWay = now + 1f;
                 return true;
@@ -966,6 +1125,7 @@ namespace Disasters.Goo
                 _nextStep = now + 0.3f;
                 long key = SiteRules.Key(camp.Def.Cx, camp.Def.Cz);
                 if (Cells.TryGetValue(key, out var cell)) Again(cell);
+                if (!camp.OnRoad) ToKerb(camp);
                 int n = GooPool.CoverPatches(camp.Point, GooCrew.SiteReach, Pieces, 0.85f, true);
                 if (n < 0)
                 {
@@ -1147,18 +1307,26 @@ namespace Disasters.Goo
             var first = camp.Patches[0];
             float slope = Physics.Raycast(first.At + Vector3.up * 1.5f, Vector3.down, out var hit, 3f, Disasters.Ground.Solid, QueryTriggerInteraction.Ignore)
                 ? Vector3.Angle(hit.normal, Vector3.up) : -1f;
-            Plugin.Write.LogInfo($"goo site {Kinds(camp.Kind)}{(camp.OnWay ? " on the way" : "")} at {camp.Point}: {camp.Patches.Count} patches, {(camp.Kind == SiteRules.Mops ? _made : camp.Workers)} workers" +
+            Plugin.Write.LogInfo($"goo site {Kinds(camp.Kind)}{(camp.OnWay ? " on the way" : "")}{(camp.OnRoad ? " on the road" : " off the road")} at {camp.Point}: {camp.Patches.Count} patches, {(camp.Kind == SiteRules.Mops ? _made : camp.Workers)} workers" +
                                  (camp.Truck == null ? "" : $", engine at {camp.Truck.Post}, {Vector3.Distance(camp.Truck.Post, camp.Patches[0].At):F0} m from its first patch") +
                                  $"; {Nearest(camp.Point):F0} m from the nearest camera, first patch R {first.R:F1} at slope {slope:F0}");
         }
 
         private static string Kinds(int kind) => kind == SiteRules.Mops ? "mops" : kind == SiteRules.Engine ? "engine" : "both";
 
-        private static RoadSpot.Search Road(Camp camp, bool road) => new RoadSpot.Search
+        // By a road: from the anchor, and along the kerb before across it.
+        private static RoadSpot.Search Road(Camp camp, bool road)
         {
-            Near = camp.Patches[0].At, Least = 5f, Most = 30f, Road = road, Level = true, Slopes = 6, Headings = new[] { 0f, 45f, 90f, 135f }, Allowed = Allowed,
-            Lie = true, HalfLong = GooTrucks.HalfLong, HalfWide = GooTrucks.HalfWide,
-        };
+            float bearing = 0f;
+            bool along = road && camp.OnRoad && Along(camp.Point, out bearing);
+            return new RoadSpot.Search
+            {
+                Near = road && camp.OnRoad ? camp.Point : camp.Patches[0].At, Least = 5f, Most = 30f, Road = road, Level = true, Slopes = 6,
+                Start = along ? bearing : 0f,
+                Headings = along ? new[] { bearing, bearing + 45f, bearing + 135f, bearing + 90f } : new[] { 0f, 45f, 90f, 135f },
+                Allowed = Allowed, Lie = true, HalfLong = GooTrucks.HalfLong, HalfWide = GooTrucks.HalfWide,
+            };
+        }
 
         private static void Take(Camp camp)
         {
@@ -1355,10 +1523,10 @@ namespace Disasters.Goo
             for (int i = 0; i < camp.Patches.Count; i++)
                 if (!camp.Patches[i].Clean) Kept.Add(camp.Patches[i]);
             bool dirty = Kept.Count > 0;
-            int near = Fresh(camp, from, 25f, 1.5f, out bool puddle);
+            int near = NewGoo(camp, from, 25f, 1.5f, out bool puddle);
             if (near < 0) return;
             int wide = 0;
-            if (near == 0 && (wide = Fresh(camp, from, 60f, 4f, out puddle)) < 0) return;
+            if (near == 0 && (wide = NewGoo(camp, from, 60f, 4f, out puddle)) < 0) return;
             if (SiteRules.Next(dirty, near, wide, puddle ? 1 : 0) == 3)
             {
                 if (now >= camp.Grace) PackUp(camp, now);
@@ -1372,7 +1540,7 @@ namespace Disasters.Goo
         }
 
         // Left in Around: the cover a walker can get to that is nobody's yet. -1: not looked at.
-        private static int Fresh(Camp camp, Vector3 from, float radius, float dy, out bool puddle)
+        private static int NewGoo(Camp camp, Vector3 from, float radius, float dy, out bool puddle)
         {
             if (GooCrew.GooAround(from, radius, dy, Asked, Around, out puddle) < 0) return -1;
             int n = 0, tried = 0;
@@ -1979,7 +2147,7 @@ namespace Disasters.Goo
 
         internal static string Report()
         {
-            int mops = 0, engine = 0, both = 0, streams = 0, finished = 0, workers = 0;
+            int mops = 0, engine = 0, both = 0, streams = 0, finished = 0, workers = 0, onRoad = 0;
             foreach (var camp in Standing)
             {
                 if (camp.Kind == SiteRules.Mops) mops++;
@@ -1987,6 +2155,7 @@ namespace Disasters.Goo
                 else both++;
                 if (camp.Laid) streams++;
                 if (camp.Finished) finished++;
+                if (camp.OnRoad) onRoad++;
             }
             foreach (var w in GooCrew.Workers)
                 if (w.Site != null) workers++;
@@ -1996,7 +2165,7 @@ namespace Disasters.Goo
                    FormattableString.Invariant($"; first tick {FirstMs:F2} ms, {Over03} of {_ticks} ticks over 0.3 ms, {Over1} over 1 ms; {CameInView} engines taken back; refused: ") +
                    string.Join(", ", RefusedSaid()) + "; over 0.3 ms by step: " + string.Join(", ", OverSaid()) +
                    "; over 0.3 ms by part: " + string.Join(", ", PartsSaid()) + $"; most rays in a tick {_raysMost}; way sites {WayMade}, refused: " + string.Join(", ", WaySaid()) +
-                   $"; way slots near {WayNear} far {WayFar}; " + GooCrew.Cost() +
+                   $"; way slots near {WayNear} far {WayFar}; {onRoad} on the road, {Standing.Count - onRoad} off it; " + GooCrew.Cost() +
                    FormattableString.Invariant($"; made {Appeared} things ({AppearedNear} at 20 to 70 m, {FrontOpen} in front and open), the nearest at ") +
                    FormattableString.Invariant($"{(Appeared == 0 ? -1f : LeastAppear):F0} m, {AppearRays} lines cast to hide them");
         }
@@ -2036,6 +2205,7 @@ namespace Disasters.Goo
             Cells.Clear();
             AgainList.Clear();
             Known.Clear();
+            RoadCache.Clear();
             _placing = null;
             _search = null;
             _rules = null;
