@@ -323,6 +323,8 @@ namespace DisastersSelfTest
             var spots = new[] { 30f, 45f, 60f }.Select(m => Goo20Ahead(from, m)).ToArray();
             for (int i = 0; i < 3; i++) Goo20Stand(three[i], spots[i]);
             int flung = GooCrew.Flung;
+            // Its own three: others standing on the street are hit too.
+            var thrown = new bool[3];
             var before = new float[3];
             var after = new float[] { -1f, -1f, -1f };
             float began = Time.time, gone = 0f;
@@ -336,6 +338,7 @@ namespace DisastersSelfTest
                 bool coast = false;
                 for (int i = 0; i < 3; i++)
                 {
+                    thrown[i] |= three[i].FlungAt > 0f;
                     float past = gone - (30f + 15f * i);
                     if (past >= -5f && past <= 5f)
                     {
@@ -379,8 +382,8 @@ namespace DisastersSelfTest
                 said.Add(FormattableString.Invariant($"worker {i + 1}: up {one.Object.transform.up.y:F2}, {high:F1} m over the ground, car {car:F0} m, lod {one.Lod}, solid {solid}"));
             }
             Info(FormattableString.Invariant($"DATA goo20drive coasting alone over {rolled:F0} m: {free:F1} -> {freeAfter:F1} m/s"));
-            Check("goo20drive D4 a hit never stops the car", kept && up && GooCrew.Flung - flung == 3,
-                  $"{GooCrew.Flung - flung} of 3 flung; " + string.Join("; ", said) + FormattableString.Invariant($"; coasting alone {free:F1} -> {freeAfter:F1}"));
+            Check("goo20drive D4 a hit never stops the car", kept && up && thrown.All(x => x),
+                  $"{thrown.Count(x => x)} of its 3 flung, {GooCrew.Flung - flung} in all; " + string.Join("; ", said) + FormattableString.Invariant($"; coasting alone {free:F1} -> {freeAfter:F1}"));
             GooCrew.NoDodge = false;
         }
 
