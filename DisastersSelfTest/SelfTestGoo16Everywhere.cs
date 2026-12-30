@@ -214,6 +214,9 @@ namespace DisastersSelfTest
                 yield return Shot($"crew-spot-{++at}");
                 if (crews >= 2) full++;
                 said.Add($"{crews}");
+                var eye = Character().GetPlayerPosition();
+                Info($"DATA goo16crews spot {at}: {GooSites.Standing.Count(c => Goo16Flat(c.Point, eye) <= 80f)} sites within 80 m, " +
+                     $"{GooSites.Standing.Count(c => Goo16Flat(c.Point, eye) <= 130f)} within 130 m");
                 foreach (var c in GooSites.Standing)
                 {
                     if (!seen.Add(c)) continue;
@@ -254,7 +257,7 @@ namespace DisastersSelfTest
             }
             Check("goo16crews C21 nothing is made nearer than 20 m, 15 behind a wall", made > 0 && near == 0 && GooSites.LeastAppear >= 15f,
                   $"{made} made, {near} under 20 m without hidden, the nearest {GooSites.LeastAppear:F0} m");
-            Check("goo16crews C22 none made in front and open under 70 m", GooSites.FrontOpen == 0, $"{GooSites.FrontOpen} of {GooSites.Appeared}");
+            Check("goo16crews C22 none made in front and open under 50 m", GooSites.FrontOpen == 0, $"{GooSites.FrontOpen} of {GooSites.Appeared}");
         }
     }
 }
