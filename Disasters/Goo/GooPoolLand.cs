@@ -21,7 +21,7 @@ namespace Disasters.Goo
         private static readonly Dictionary<long, ushort> Early = new Dictionary<long, ushort>(1024);
 
         /// <summary>Seconds a dirtied tile waits to be drawn after a landing, by detail.</summary>
-        private static readonly float[] LandWaits = { 0f, 0.5f, 1.5f };
+        private static readonly float[] LandWaits = { 0.3f, 0.5f, 1.5f };
         private static int _fates;
 
         // For the log and the self-test.
@@ -76,7 +76,7 @@ namespace Disasters.Goo
             }
             for (int s = 0; s < BlobRules.Sites; s++)
                 if (LandRules.Has(added, s)) LandedSites++;
-            if (Flat(ox + 8, oz + 8) <= GooCover.FineWithin && t.LandedAt <= 0) t.LandedAt = Time.time;
+            if (t.Detail == MergeRules.Fine && t.LandedAt <= 0) t.LandedAt = Time.time;
             for (int n = 0; n < 9; n++)
             {
                 if ((reached >> n & 1) == 0) continue;

@@ -21,6 +21,7 @@ namespace DisastersTests
             Mist();
             Masked();
             Coming();
+            Oldest();
         }
 
         private static void Thrown()
@@ -284,6 +285,19 @@ namespace DisastersTests
                 LandRules.Order(false, false, false, false, false, true, false) == Fate.None,
             };
             _check("L11 the fate's order is as it was for the nine old cases", Array.TrueForAll(fates, f => f), string.Join(" ", fates));
+        }
+
+        private static void Oldest()
+        {
+            var since = new float[] { 5, 3, 9, 1, 7, 2 };
+            var urgent = new[] { false, false, true, false, true, false };
+            var into = new int[4];
+            int n = LandRules.Oldest(since, urgent, since.Length, into);
+            var few = new int[8];
+            int m = LandRules.Oldest(since, urgent, 2, few);
+            _check("L12 the urgent tiles are drawn first, then the oldest",
+                   n == 4 && into[0] == 4 && into[1] == 2 && into[2] == 3 && into[3] == 5 && m == 2 && few[0] == 1 && few[1] == 0,
+                   $"{n}: {string.Join(" ", into)}; {m}: {few[0]} {few[1]}");
         }
 
         private static void Masked()

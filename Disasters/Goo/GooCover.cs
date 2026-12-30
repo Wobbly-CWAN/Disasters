@@ -60,6 +60,9 @@ namespace Disasters.Goo
 
         /// <summary>A frame starts no further tile's mesh once its meshes took this long.</summary>
         internal static double EmitBudgetMs = 1.5;
+        /// <summary>And this long while a near tile has waited more than <see cref="NearAfter"/> seconds since something
+        /// landed on it.</summary>
+        internal static double NearBudgetMs = 3, NearAfter = 0.7;
 
         private const int MostEyes = 8;
 

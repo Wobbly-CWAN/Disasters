@@ -519,30 +519,62 @@ namespace Disasters.Goo
 
         // ------------------------------------------------------------------ drawing
 
-        // Up to a few tiles whose pieces changed, next in the slots' order, within the frame's time for it. No rays.
+        // The tiles that don't wait for the round, this frame's pick of them. Nothing is made per frame.
+        private const int FirstMost = 8;
+        private static readonly int[] FirstSlots = new int[MostSlots], FirstPick = new int[FirstMost];
+        private static readonly float[] FirstSince = new float[MostSlots];
+        private static readonly bool[] FirstUrgent = new bool[MostSlots];
+        private static int _draws;
+
+        // Up to a few tiles whose pieces changed within the frame's time for it: first the near ones something has just
+        // landed on, oldest first, then the next in the slots' order. No rays.
         private static void Draw()
         {
             int done = 0;
             long began = Stopwatch.GetTimestamp();
-            // First those a thing sits on near a camera, then the round.
-            for (int i = 0; i < MostSlots && done < EmitsAFrame; i++)
+            int waiting = 0;
+            float now = Time.time, longest = 0;
+            for (int i = 0; i < MostSlots; i++)
             {
                 var t = Slots[i];
-                if (t == null || !t.Used || !t.Cover || !t.Surveyed || !t.CoverDirty || !t.Urgent) continue;
+                if (t == null || !t.Used || !t.Cover || !t.Surveyed || !t.CoverDirty) continue;
+                bool landed = t.Detail == MergeRules.Fine && t.LandedAt > 0;
+                float age = landed ? now - t.LandedAt : 0;
+                // Landings close together share a redraw: a tile holds from its first.
+                if (landed ? age < LandWaits[MergeRules.Fine] : !t.Urgent) continue;
+                longest = Mathf.Max(longest, age);
+                FirstSlots[waiting] = i;
+                FirstSince[waiting] = landed ? t.LandedAt : t.DirtySince;
+                FirstUrgent[waiting++] = t.Urgent;
+            }
+            double budget = longest > GooCover.NearAfter ? GooCover.NearBudgetMs : GooCover.EmitBudgetMs;
+            // Every third frame the round has one first, so that the far ones go on.
+            if (++_draws % 3 == 0) Round(ref done, 1, began, budget);
+            int picked = LandRules.Oldest(FirstSince, FirstUrgent, waiting, FirstPick);
+            for (int k = 0; k < picked && done < EmitsAFrame && (done == 0 || Spent(began) < budget); k++)
+            {
+                var t = Slots[FirstSlots[FirstPick[k]]];
+                if (!t.CoverDirty) continue;
                 Emit(t);
                 done++;
-                if ((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency >= GooCover.EmitBudgetMs) break;
             }
-            for (int n = 0; n < MostSlots && done < EmitsAFrame && (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency < GooCover.EmitBudgetMs; n++)
+            Round(ref done, EmitsAFrame, began, budget);
+            DrawWalls(done, began);
+        }
+
+        private static double Spent(long began) => (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency;
+
+        // The next dirty tiles in the slots' order, until so many are done this frame; one a frame whatever the time.
+        private static void Round(ref int done, int most, long began, double budget)
+        {
+            for (int n = 0; n < MostSlots && done < most && (done == 0 || Spent(began) < budget); n++)
             {
                 _emitAt = (_emitAt + 1) % MostSlots;
                 var t = Slots[_emitAt];
                 if (t == null || !t.Used || !t.Cover || !t.Surveyed || !t.CoverDirty || Waits(t)) continue;
                 Emit(t);
                 done++;
-                if ((Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency >= GooCover.EmitBudgetMs) break;
             }
-            DrawWalls(done, began);
         }
 
         private static double Level(Tile t) => (double)t.Step / CoverRules.Steps;

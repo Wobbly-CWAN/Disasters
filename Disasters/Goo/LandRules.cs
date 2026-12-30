@@ -221,6 +221,29 @@ namespace Disasters.Goo
             return water && slickRoom ? Fate.Slick : Fate.None;
         }
 
+        // ------------------------------------------------------------------ the redraws
+
+        /// <summary>Of <paramref name="n"/> tiles waiting to be drawn, those to draw first, as indices into
+        /// <paramref name="into"/>: the urgent ones, then the rest, each lot by the oldest <paramref name="since"/>. Returns
+        /// how many, at most the length of <paramref name="into"/>.</summary>
+        internal static int Oldest(float[] since, bool[] urgent, int n, int[] into)
+        {
+            int count = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int at = count;
+                while (at > 0 && Before(since, urgent, i, into[at - 1])) at--;
+                if (at >= into.Length) continue;
+                if (count < into.Length) count++;
+                for (int k = count - 1; k > at; k--) into[k] = into[k - 1];
+                into[at] = i;
+            }
+            return count;
+        }
+
+        private static bool Before(float[] since, bool[] urgent, int a, int b) =>
+            urgent[a] != urgent[b] ? urgent[a] : since[a] < since[b];
+
         // ------------------------------------------------------------------ the flight
 
         /// <summary>Seconds to fall <paramref name="drop"/> metres, going up at <paramref name="vy"/> now.</summary>
