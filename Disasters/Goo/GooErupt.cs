@@ -267,6 +267,39 @@ namespace Disasters.Goo
             catch (Exception again) { Plugin.Write.LogWarning("its puffs stay: " + again.Message); }
         }
 
+        private static readonly double[] NearAway = new double[8];
+
+        /// <summary>The landers still in the air that come down on the ground within so far of a player and so soon, the
+        /// nearest first, <paramref name="most"/> at most (8): where, and how long each has to go (fix-6 F7).</summary>
+        internal static int Near(Vector3[] players, int count, float within, float soon, Vector3[] to, float[] left, int most)
+        {
+            int n = 0;
+            most = Math.Min(most, Math.Min(NearAway.Length, to.Length));
+            for (int i = 0; i < _count; i++)
+            {
+                ref var bit = ref Bits[i];
+                if (bit.Kind != Sent || bit.Sat > 0f || bit.Walled || bit.Fate != Fate.Claim && bit.Fate != Fate.Goo) continue;
+                float due = (float)(bit.Lands - _now);
+                if (due < 0f || due > soon) continue;
+                float least = float.MaxValue;
+                for (int p = 0; p < count; p++)
+                {
+                    float dx = bit.To.x - players[p].x, dz = bit.To.z - players[p].z;
+                    least = Mathf.Min(least, dx * dx + dz * dz);
+                }
+                int was = n, at = EruptRules.RingPlace(NearAway, ref n, due, soon, Math.Sqrt(least), within, most);
+                if (at < 0) continue;
+                for (int k = (n > was ? n : most) - 1; k > at; k--)
+                {
+                    to[k] = to[k - 1];
+                    left[k] = left[k - 1];
+                }
+                to[at] = bit.To;
+                left[at] = due;
+            }
+            return n;
+        }
+
         /// <summary>One gob that falls from a streak's end, with the gobs' own flight and landing. False when there is no
         /// room for it.</summary>
         internal static bool Drip(Vector3 at, float size, Vector3 sideways = default)

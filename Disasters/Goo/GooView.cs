@@ -17,7 +17,7 @@ namespace Disasters.Goo
         private const string BurstGuid = "99526f99dc69b5c4b95bf92b67846ebe", BigGuid = "c85a0014fc68f86448dabebe5cafe7d7",
             SplashGuid = "250e723afd375f94db16b43ff2b13ee6";
         private const string SplatSound = "event:/Impacts/Impacts_PieSplat";
-        private const int MostBlobs = 40, MostRings = 6, MostSlicks = 24, MostSplats = 16, MostStayed = 96, TailPuffs = 40;
+        private const int MostBlobs = 40, MostRings = 8, MostSlicks = 24, MostSplats = 16, MostStayed = 96, TailPuffs = 40;
         private const float Gravity = 19.62f, SlickLife = 40f, SplatLife = 60f, SplatGoes = 15f, PopTime = 1f, Flung = 1f;
         private static readonly Color Green = new Color(0.25f, 0.95f, 0.15f), TailGreen = new Color(0.10f, 0.80f, 0.05f),
             HaloGreen = new Color(0.55f, 1f, 0.35f);
@@ -1085,6 +1085,8 @@ namespace Disasters.Goo
                     ring.transform.localScale = new Vector3(radius, 1f, radius);
                     ring.SetActive(true);
                 }
+                if (used < MostRings) used = LanderRingsFrom(used);
+                MostRingsShown = Math.Max(MostRingsShown, used);
                 for (int i = used; i < MostRings; i++) Rings[i].SetActive(false);
             }
             catch (Exception e)
@@ -1092,6 +1094,43 @@ namespace Disasters.Goo
                 _ringsBroken = Broke("rings", e);
                 foreach (var ring in Rings) if (ring) ring.SetActive(false);
             }
+        }
+
+        private const float LanderNear = 25f;
+        private static readonly Vector3[] RingPlayers = new Vector3[4], RingTo = new Vector3[MostRings];
+        private static readonly float[] RingLeft = new float[MostRings];
+        // For the self-test: ring frames drawn for landers, the most rings at once, and the first lander's ring.
+        internal static int LanderRings, MostRingsShown;
+        internal static Vector3 FirstLanderAt;
+        internal static float FirstLanderLeft;
+
+        // The things thrown from the chimneys that come down near a player get the rings the planned blobs leave (fix-6 F7).
+        private static int LanderRingsFrom(int used)
+        {
+            var players = Net.LocalPlayers;
+            int count = 0;
+            for (int i = 0; i < players.Count && count < RingPlayers.Length; i++)
+            {
+                var at = players[i].Position;
+                if (at.HasValue) RingPlayers[count++] = at.Value;
+            }
+            if (count == 0) return used;
+            int n = GooErupt.Near(RingPlayers, count, LanderNear, (float)GooPlan.RingTime, RingTo, RingLeft, MostRings - used);
+            for (int i = 0; i < n; i++)
+            {
+                var ring = Rings[used++];
+                float radius = Mathf.Lerp(0.5f, 1.5f, 1f - RingLeft[i] / (float)GooPlan.RingTime);
+                ring.transform.position = RingTo[i] + Vector3.up * Over(RingTo[i], Vector3.up, radius);
+                ring.transform.rotation = Quaternion.identity;
+                ring.transform.localScale = new Vector3(radius, 1f, radius);
+                ring.SetActive(true);
+                if (LanderRings++ == 0)
+                {
+                    FirstLanderAt = RingTo[i];
+                    FirstLanderLeft = RingLeft[i];
+                }
+            }
+            return used;
         }
 
         // The warning ring stays on top: over the cover's domes where goo already lies under it.

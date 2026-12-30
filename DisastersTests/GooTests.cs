@@ -20,6 +20,30 @@ namespace DisastersTests
             Eruption(check);
             Fountains(check);
             RunsDown(check);
+            LanderRings(check);
+        }
+
+        private static void LanderRings(Action<string, bool, string> check)
+        {
+            var taken = new double[8];
+            var which = new int[8];
+            int n = 0;
+            // Twelve coming: three within 25 m and 3 s, the others too far, too late or landed.
+            var candidates = new[] { (1.0, 20.0), (1.0, 40.0), (5.0, 3.0), (2.0, 8.0), (-0.1, 2.0), (3.0, 14.0), (1.0, 26.0), (4.0, 10.0),
+                                     (-2.0, 30.0), (3.5, 1.0), (0.5, 60.0), (6.0, 24.0) };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                int was = n, at = EruptRules.RingPlace(taken, ref n, candidates[i].Item1, 3, candidates[i].Item2, 25, 8);
+                if (at < 0) continue;
+                for (int k = (n > was ? n : 8) - 1; k > at; k--) which[k] = which[k - 1];
+                which[at] = i;
+            }
+            int few = 0;
+            var two = new double[2];
+            foreach (double away in new[] { 9.0, 5.0, 7.0, 3.0 }) EruptRules.RingPlace(two, ref few, 1, 3, away, 25, 2);
+            check("N-ring landers within 25 m and 3 s get a ring, the nearest first, none once landed",
+                  n == 3 && which[0] == 3 && which[1] == 5 && which[2] == 0 && few == 2 && two[0] == 3 && two[1] == 5,
+                  $"{n}: {which[0]}, {which[1]}, {which[2]}; of two places {two[0]}, {two[1]}");
         }
 
         private static void Plans(Action<string, bool, string> check)
