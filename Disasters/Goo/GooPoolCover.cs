@@ -114,6 +114,9 @@ namespace Disasters.Goo
                 if (detail == MergeRules.Fine && t.Detail != MergeRules.Fine && t.Surveyed && t.WallMark != GooWalls.Evicted) t.Reprobe = true;
                 // Its pieces' size changes: so does the outline its neighbours see.
                 if (step != t.Step && t.Surveyed) Redraw(t);
+                // No longer a near wait; or a landing not yet drawn comes near and starts its near clock now.
+                if (t.Detail == MergeRules.Fine && detail != MergeRules.Fine) { t.LandedAt = 0; t.NearFrames = 0; }
+                else if (detail == MergeRules.Fine && t.CoverDirty && t.DirtySince > 0 && t.LandedAt <= 0) t.LandedAt = Time.time;
                 t.Step = step;
                 t.Detail = detail;
                 t.CoverDirty = true;
@@ -574,6 +577,7 @@ namespace Disasters.Goo
                 longest = Mathf.Max(longest, age);
                 if (landed) landedWaiting++;
                 if (t.Urgent) urgentWaiting++;
+                if (t.NearFrames < ushort.MaxValue) t.NearFrames++;
                 FirstSlots[waiting] = i;
                 FirstSince[waiting] = landed ? t.LandedAt : t.DirtySince;
                 FirstUrgent[waiting++] = t.Urgent;

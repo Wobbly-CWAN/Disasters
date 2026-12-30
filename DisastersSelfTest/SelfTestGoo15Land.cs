@@ -247,7 +247,7 @@ namespace DisastersSelfTest
                   $"{100 * sprayed:F1} %: bare {GooErupt.NoneBare}, far {GooErupt.NoneFar}, water {GooErupt.NoneWater}, high {GooErupt.NoneHigh}, " +
                   $"unsurveyed {GooErupt.NoTile} of {thrown}");
             Check($"goo15land {name} 6 a near landing is drawn within 1.5 s", GooPool.LandWaitWorst < 1.5f,
-                  $"worst {GooPool.LandWaitWorst:F2} s; DATA near redraws: most due a frame {GooPool.NearDueMost}, {GooPool.NearLateFrames} frames out of time; widest ball {GooErupt.BallWidest:F1} degrees");
+                  $"worst {GooPool.LandWaitWorst:F2} s; DATA near redraws: most due a frame {GooPool.NearDueMost}, {GooPool.NearLateFrames} frames out of time; widest ball {GooErupt.BallWidest:F1} degrees; {GooPool.LandWaitWhere}");
             Check($"goo15land {name} 7 every thing thrown for a site comes down", GooErupt.Landers > 0
                   && GooErupt.Landers == GooErupt.LandersDown + GooErupt.LandersFlying,
                   $"{GooErupt.Landers} made, {GooErupt.LandersDown} down, {GooErupt.LandersFlying} flying, {GooErupt.LandersMost} most at once");

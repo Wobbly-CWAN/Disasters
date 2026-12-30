@@ -15,6 +15,8 @@ namespace Disasters.Goo
             internal ushort Landed, Promised, Seen;
             internal float NextLand = float.PositiveInfinity, DirtySince, LandedAt;
             internal bool Urgent;
+            /// <summary>Frames it has been in the near list since its landing.</summary>
+            internal ushort NearFrames;
             // Its thing in the air: when it leaves, by which burst, whether that has been seen to, and the next to leave.
             internal readonly float[] ThrownAt = new float[BlobRules.Sites];
             internal readonly byte[] Burst = new byte[BlobRules.Sites];
@@ -37,12 +39,15 @@ namespace Disasters.Goo
         // For the log and the self-test.
         internal static int LandedSites, LandRedraws;
         internal static float LandWaitWorst;
+        /// <summary>The log's line of the worst wait over a second.</summary>
+        internal static string LandWaitWhere = "";
 
         internal static void LandReset()
         {
             Early.Clear();
             _fates = LandedSites = LandRedraws = 0;
             LandWaitWorst = 0;
+            LandWaitWhere = "";
             NearDueMost = NearLateFrames = 0;
         }
 
@@ -54,6 +59,7 @@ namespace Disasters.Goo
             t.Promised = t.Seen = t.Thrown = t.Sent = 0;
             t.NextThrow = 0;
             t.DirtySince = t.LandedAt = 0;
+            t.NearFrames = 0;
             t.Urgent = false;
             LandRules.Due(t.LandAt, GooCover.Since, ref t.Landed, out t.NextLand);
         }
@@ -152,8 +158,20 @@ namespace Disasters.Goo
         private static void EmitDone(Tile t)
         {
             if (t.DirtySince > 0) LandRedraws++;
-            if (t.LandedAt > 0) LandWaitWorst = Mathf.Max(LandWaitWorst, Time.time - t.LandedAt);
+            if (t.LandedAt > 0)
+            {
+                float wait = Time.time - t.LandedAt;
+                if (wait > 1f)
+                {
+                    string line = FormattableString.Invariant(
+                        $"cover near: tile ({t.Tx}, {t.Tz}) drawn {wait:F2} s after its landing, {t.NearFrames} frames in the near list, detail {t.Detail}, urgent {t.Urgent}, {Away(t):F0} m");
+                    Plugin.Write.LogInfo(line);
+                    if (wait > LandWaitWorst) LandWaitWhere = line;
+                }
+                LandWaitWorst = Mathf.Max(LandWaitWorst, wait);
+            }
             t.DirtySince = t.LandedAt = 0;
+            t.NearFrames = 0;
             t.Urgent = false;
             t.Seen = t.Landed;
         }
