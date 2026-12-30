@@ -57,11 +57,77 @@ namespace Disasters.Goo
         internal bool Used, Leaving;
     }
 
+    /// <summary>A pop to start: the source it comes from, its file counted from the first pop, its pitch, the cutoff of
+    /// its low-pass and its share of the source's level.</summary>
+    internal struct GooPop
+    {
+        internal int Source, File;
+        internal float Pitch, Cutoff, Gain;
+    }
+
+    /// <summary>One clock for all the goo masses: single pops, now here, now there, unevenly, like foam.</summary>
+    internal sealed class PopClock
+    {
+        private Rng _rng = new Rng(0);
+        private double _wait;
+        private int _source = -1, _file = -1;
+        private bool _paired;
+
+        internal void Seed(uint seed)
+        {
+            _rng = new Rng(seed ^ 0xb0bb1e5u);
+            _source = _file = -1;
+            _paired = false;
+            _wait = _rng.Range(0.1, 0.5);
+        }
+
+        /// <summary>Every frame; true when a pop is to start now. <paramref name="sounding"/> pops are still heard, and
+        /// <paramref name="held"/> are the sources; the nearer come a little more often, none twice running.</summary>
+        internal bool Next(double seconds, int sounding, BubbleSpot[] held, bool little, out GooPop pop)
+        {
+            pop = default;
+            if (_wait > 0) _wait -= seconds;
+            if (_wait > 0 || sounding >= GooSoundRules.MostPops) return false;
+            int sources = 0;
+            for (int i = 0; i < held.Length; i++)
+                if (held[i].Used && !held[i].Leaving) sources++;
+            if (sources == 0) return false;
+            double all = 0;
+            for (int i = 0; i < held.Length; i++) all += Weight(held, i, sources);
+            double at = _rng.Next01() * all;
+            int source = -1;
+            for (int i = 0; i < held.Length && at >= 0; i++)
+            {
+                double weight = Weight(held, i, sources);
+                if (weight <= 0) continue;
+                source = i;
+                at -= weight;
+            }
+            pop.Source = _source = source;
+            pop.File = GooSoundRules.Pick(0, OwnSounds.Pops, ref _file, _rng.Next01());
+            pop.Pitch = (float)_rng.Range(GooSoundRules.PopPitchLeast, GooSoundRules.PopPitchMost);
+            pop.Cutoff = (float)_rng.Range(GooSoundRules.PopToneLeast, GooSoundRules.PopToneMost);
+            pop.Gain = (float)System.Math.Pow(10, _rng.Range(-GooSoundRules.PopSpreadDb, GooSoundRules.PopSpreadDb) / 20);
+            // No pair after a pair, so it takes a larger share of the other gaps to be one in five of all. A pair needs
+            // two places.
+            double u = _rng.Next01(), pairs = _paired || sources < 2 ? 0 : GooSoundRules.PairShare / (1 - GooSoundRules.PairShare);
+            _paired = u < pairs;
+            _wait = _paired ? _rng.Range(GooSoundRules.PairLeast, GooSoundRules.PairMost)
+                  : u < pairs + GooSoundRules.HushShare ? _rng.Range(GooSoundRules.HushLeast, GooSoundRules.HushMost)
+                  : _rng.Range(GooSoundRules.PopGapLeast, GooSoundRules.PopGapMost);
+            if (little) _wait *= GooSoundRules.LittleStretch;
+            return true;
+        }
+
+        private double Weight(BubbleSpot[] held, int i, int sources) =>
+            !held[i].Used || held[i].Leaving || (i == _source && sources > 1) ? 0 : 1 / (1 + held[i].Away / 15);
+    }
+
     /// <summary>The choices behind the goo's sounds. No Unity types; every level is a first guess, to be tuned by ear.</summary>
     internal static class GooSoundRules
     {
         /// <summary>One-shots, splats and bursts in any second. Over the first only the blow, bursts and big splats still play.</summary>
-        internal const int MostShots = 20, MostSplats = 6, MostBursts = 4, MostFalls = 4, MostBubbles = 3;
+        internal const int MostShots = 20, MostSplats = 6, MostBursts = 4, MostFalls = 4, MostBubbles = 3, MostPops = 2;
 
         internal static float FallLength = 2.4f, FallReach = 150f;
 
@@ -107,8 +173,26 @@ namespace Disasters.Goo
         /// <summary>The sources on the goo masses: at most so many round one player, and in all with several.</summary>
         internal const int MostMassesEach = 4, MostMasses = 6;
 
-        internal static float MassLevel = RumbleLevel, MassMost = BubbleLevel, MassStep = 0.012f, MassNear = 4f, MassFar = 45f,
+        internal static float MassLevel = 0.2f, MassMost = 0.3f, MassStep = 0.015f, MassNear = 6f, MassFar = 45f,
             MassGone = 50f, MassApart = 12f, MassFade = 0.5f, MassLook = 1f;
+
+        // The pops' gaps, from start to start: mostly Gap, sometimes a quick pair or a longer silence.
+        internal static float PopGapLeast = 0.35f, PopGapMost = 1.6f, PairLeast = 0.12f, PairMost = 0.25f, HushLeast = 2f, HushMost = 3.5f,
+            PairShare = 0.2f, HushShare = 0.125f, LittleStretch = 2f;
+        internal static float PopPitchLeast = 0.85f, PopPitchMost = 1.18f, PopSpreadDb = 3f, PopToneLeast = 1200f, PopToneMost = 3500f;
+
+        /// <summary>With one mass only, or none with more than a piece of goo, the pops come half as often.</summary>
+        internal static bool LittleGoo(BubbleSpot[] held, int[] pieces)
+        {
+            int sources = 0, most = 0;
+            for (int i = 0; i < held.Length; i++)
+            {
+                if (!held[i].Used || held[i].Leaving) continue;
+                sources++;
+                if (pieces[i] > most) most = pieces[i];
+            }
+            return sources < 2 || most <= 1;
+        }
 
         /// <summary>A mass's level by the pieces of goo at it, before distance and fade.</summary>
         internal static double MassVolume(int pieces) => System.Math.Min(MassMost, MassLevel + MassStep * System.Math.Max(0, pieces));

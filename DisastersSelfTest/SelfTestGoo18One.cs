@@ -46,9 +46,7 @@ namespace DisastersSelfTest
                 Check("goo18one leak", tail.Ok && GooCover.Rules != null, $"clean-up {tail.Ok}, phase {GooEvent.Phase}");
                 yield return Teleport(GooGate);
                 yield return Wait(4f);
-                int heard = GooSounds.MassesHeard(out int dry), playing = GooSounds.MassesPlaying();
-                Check("goo18one B1 the goo round the player bubbles from several places", heard >= 2 && dry == 0 && playing <= 4,
-                      $"{heard} heard within 45 m, {dry} on no goo, {playing} playing");
+                yield return Goo18Pops();
 
                 yield return Goo18Look();
                 yield return Goo18Feet();
@@ -58,8 +56,10 @@ namespace DisastersSelfTest
                 yield return Goo18Memory();
                 yield return Goo18Pace();
                 yield return Wait(2f);
-                Check("goo18one B2 the bubbling is silent after the end", !GooEvent.Live && GooSounds.MassesPlaying() == 0,
-                      $"live {GooEvent.Live}, {GooSounds.MassesPlaying()} playing");
+                GooSounds.ResetCounts();
+                yield return Wait(6f);
+                Check("goo18one B2 no pops after the end", !GooEvent.Live && GooSounds.Popped.Count == 0 && GooSounds.PopsSounding() == 0,
+                      $"live {GooEvent.Live}, {GooSounds.Popped.Count} started, {GooSounds.PopsSounding()} sounding");
                 Goo18Cost();
             }
             finally
@@ -71,6 +71,39 @@ namespace DisastersSelfTest
                 patch?.Harmony.UnpatchSelf();
                 Goo23UnwatchPopups();
             }
+        }
+
+        // 30 s of the pops round a player with goo all round.
+        private IEnumerator Goo18Pops()
+        {
+            GooSounds.ResetCounts();
+            float began = Time.time, last = Time.time, heard = 0f, quiet = 0f, longest = 0f;
+            int most = 0;
+            while (Time.time - began < 30f)
+            {
+                yield return null;
+                float step = Time.time - last;
+                last = Time.time;
+                int sounding = GooSounds.PopsSounding();
+                most = Math.Max(most, sounding);
+                if (sounding > 0) { heard += step; quiet = 0f; }
+                else longest = Mathf.Max(longest, quiet += step);
+            }
+            var pops = GooSounds.Popped;
+            int sameSource = 0, sameFile = 0, fewest = int.MaxValue;
+            for (int i = 1; i < pops.Count; i++)
+            {
+                if (pops[i].Source == pops[i - 1].Source) sameSource++;
+                if (pops[i].File == pops[i - 1].File) sameFile++;
+            }
+            foreach (float from in new[] { 0f, 5f, 10f })
+                fewest = Math.Min(fewest, pops.Where(x => x.At - began >= from && x.At - began < from + 20f)
+                    .Select(x => (Mathf.RoundToInt(x.Spot.x), Mathf.RoundToInt(x.Spot.z))).Distinct().Count());
+            float share = heard / Mathf.Max(1f, last - began);
+            int dry = pops.Count(x => x.Dry);
+            Check("goo18one B1 the goo round the player pops from place to place",
+                  fewest >= 3 && dry == 0 && sameSource == 0 && sameFile == 0 && most <= 2 && share >= 0.2f && share <= 0.45f && longest <= 4f,
+                  FormattableString.Invariant($"{pops.Count} pops in 30 s, {fewest} places in 20 s at least, {dry} on no goo, {sameSource} same place and {sameFile} same file twice running, {most} at once, heard {share:P0} of the time, longest silence {longest:F1} s"));
         }
 
         private static Vector3 Goo18Up(Vector3 at) => at + Vector3.up * 0.05f;

@@ -232,6 +232,7 @@ The sirens, the plant's alarm, the deep wind and the goo's sounds come from reco
 - [boiling eggs water bubbling slime slime-sound venom monster alien creature liquid squish foley horror zoom-h5 xy-microphone](https://freesound.org/people/dimapain/sounds/865644/) by dimapain
 - [gretzos2](https://freesound.org/people/ady_vornicu/sounds/200288/) by ady_vornicu
 - [Bubbles 001](https://freesound.org/people/ristooooo1/sounds/539823/) by ristooooo1
+- [Bubble bursting, popping](https://freesound.org/people/ianslattery/sounds/168861/) by ianslattery
 
 ## License
 
