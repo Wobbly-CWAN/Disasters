@@ -418,8 +418,8 @@ namespace Disasters.Goo
         private static int _slicksAsked;
 
         /// <summary>A falling thing may end on the water here: in a slick that is near, which the place is then moved into, or
-        /// in a new one of its own.</summary>
-        internal static bool SlickRoom(ref float x, ref float z)
+        /// in a new one of its own. Near is <paramref name="within"/> metres.</summary>
+        internal static bool SlickRoom(ref float x, ref float z, float within = SlickNear)
         {
             if (!_holder || _slicksBroken) return false;
             foreach (var one in Slicks)
@@ -427,7 +427,7 @@ namespace Disasters.Goo
                 // One that will still be there when the thing is.
                 if (one == null || !one.Object.activeSelf || Time.time - one.Born > SlickLife * 0.6f) continue;
                 float dx = one.At.x - x, dz = one.At.z - z, away = Mathf.Sqrt(dx * dx + dz * dz);
-                if (away > SlickNear) continue;
+                if (away > within) continue;
                 float r = one.Object.transform.localScale.x * 0.6f;
                 if (away > r)
                 {

@@ -15,7 +15,7 @@ namespace Disasters.Goo
         private const byte Gob = 0, Drop = 1, Mist = 2, Smoke = 3, Core = 4, Comet = 5, Kinds = 6;
         private const int Capacity = 6144, Cameras = 8, Side = 64;
         // How far from where it would come down a thing looks for its place, by what it is.
-        private const float GobReach = 10f, CometReach = 20f, DropReach = 6f, DripReach = 6f;
+        private const float GobReach = 16f, CometReach = 24f, DropReach = 10f, DripReach = 8f;
         // What has landed stays this long, near a camera until its goo is drawn and so long at most.
         private const float Sit = 0.25f, SitMost = 1.2f, SitNear = 64f;
         private const int Ring = 64;
@@ -40,6 +40,8 @@ namespace Disasters.Goo
             internal Fate Fate;
             internal byte Site;
             internal short Tx, Tz;
+            /// <summary>Bound for the far sheet's green that comes only after it is there.</summary>
+            internal bool Soon;
         }
 
         private struct Landing
@@ -57,6 +59,8 @@ namespace Disasters.Goo
 
         // For the log and the self-test: this leak's.
         internal static int Reached, OnSite, InGoo, OnFar, OnSlick, Sprayed, Aged, Fell, Looked, Unsplatted;
+        // Why things sprayed, and the far ones whose green comes late.
+        internal static int NoneBare, NoneFar, NoneWater, NoneHigh, NoTile, FarSoon;
 
         private static readonly Bit[] Bits = new Bit[Capacity];
         private static readonly int[] Live = new int[Kinds];
@@ -125,6 +129,7 @@ namespace Disasters.Goo
             _governor = Governor = 1;
             Most = MostDrawn = Jolted = JetFills = _timed = _made = 0;
             Reached = OnSite = InGoo = OnFar = OnSlick = Sprayed = Aged = Fell = Looked = Unsplatted = 0;
+            NoneBare = NoneFar = NoneWater = NoneHigh = NoTile = FarSoon = 0;
             _lookFirst = _lookCount = _gooSeen = 0;
             _now = 0;
             _makeWorst = 0;
@@ -217,7 +222,7 @@ namespace Disasters.Goo
             if (_broken || _made < Pieces || Live[Gob] >= Caps[Gob] || _count >= Bits.Length) return false;
             var bit = new Bit { At = at, Speed = new Vector3(sideways.x, -2f, sideways.z), Size = size, Life = BitLife, Kind = Gob };
             // With nowhere to come down it is not shown falling.
-            if (!Aim(ref bit, DripReach, false)) return false;
+            if (!Aim(ref bit, DripReach, false, out _)) return false;
             Keep(bit);
             return true;
         }
@@ -672,16 +677,17 @@ namespace Disasters.Goo
         }
 
         // Where a thing comes down, asked once, while it is high: its path is bent to end there at its time.
-        private static bool Aim(ref Bit bit, float reach, bool small)
+        private static bool Aim(ref Bit bit, float reach, bool small, out byte why)
         {
             float drop = bit.At.y - Ground, t = drop > 0f ? (float)LandRules.Fall(drop, bit.Speed.y) : 0f;
             var fate = GooPool.CoverFate(bit.At.x + bit.Speed.x * t, bit.At.z + bit.Speed.z * t, bit.At.y, bit.Speed.y, reach, small,
-                                         _now, out var to, out int tx, out int tz, out int site);
+                                         _now, out var to, out int tx, out int tz, out int site, out why);
             if (fate == Fate.None) return false;
             t = Mathf.Max(0.05f, (float)LandRules.Fall(bit.At.y - to.y, bit.Speed.y));
             bit.Speed.x = (to.x - bit.At.x) / t;
             bit.Speed.z = (to.z - bit.At.z) / t;
             bit.Fate = fate;
+            bit.Soon = fate == Fate.Far && why == 6;
             bit.To = to;
             bit.Lands = (float)(_now + t);
             bit.Life = Mathf.Max(bit.Life, bit.Age + t + 2f);
@@ -695,8 +701,13 @@ namespace Disasters.Goo
         private static bool Catch(ref Bit bit)
         {
             float reach = bit.Kind == Comet ? CometReach : bit.Kind == Drop ? DropReach : GobReach;
-            if (Aim(ref bit, reach, bit.Kind == Drop)) return true;
+            if (Aim(ref bit, reach, bit.Kind == Drop, out byte why)) return true;
             Sprayed++;
+            if (why == 1) NoneBare++;
+            else if (why == 2) NoneFar++;
+            else if (why == 3) NoneWater++;
+            else if (why == 4) NoneHigh++;
+            else if (why == 5) NoTile++;
             if (Live[Mist] >= Caps[Mist]) return false;
             Live[bit.Kind]--;
             Live[Mist]++;
@@ -725,7 +736,8 @@ namespace Disasters.Goo
                     if (_gooSeen++ % 8 == 0) Note(bit, false);
                     break;
                 case Fate.Far:
-                    OnFar++;
+                    if (bit.Soon) FarSoon++;
+                    else OnFar++;
                     return false;
                 default:
                     if (GooView.Splashed(bit.To, Mathf.Clamp(0.6f * bit.Size, 1.5f, 5f))) OnSlick++;
@@ -769,8 +781,9 @@ namespace Disasters.Goo
 
         /// <summary>The log's line of the leak's landings.</summary>
         internal static string Landings() =>
-            $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, slick {OnSlick}; sprayed {Sprayed} " +
-            $"({(Reached + Sprayed > 0 ? 100.0 * Sprayed / (Reached + Sprayed) : 0):F1} %), aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
+            $"landings: reached {Reached}: claim {OnSite}, goo {InGoo}, far {OnFar}, farSoon {FarSoon}, slick {OnSlick}; sprayed {Sprayed} " +
+            $"({(Reached + Sprayed > 0 ? 100.0 * Sprayed / (Reached + Sprayed) : 0):F1} %: bare {NoneBare}, far {NoneFar}, water {NoneWater}, " +
+            $"high {NoneHigh}, unsurveyed {NoTile}), aged {Aged}, fell {Fell}, unsplatted {Unsplatted} of {Looked} looked at; " +
             $"blobs {GooEvent.Landed} landed, {GooEvent.Marked} left goo; sites landed {GooPool.LandedSites}, redraws {GooPool.LandRedraws}, " +
             $"worst wait to a redraw near a camera {GooPool.LandWaitWorst:F2} s; eruption {MsMean:F2} ms mean, {MsWorst:F2} worst; " +
             $"cover emit {(GooCover.Emits > 0 ? GooCover.MsSum / GooCover.Emits : 0):F2} ms mean over {GooCover.Emits}";

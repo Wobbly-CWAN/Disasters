@@ -105,16 +105,53 @@ namespace Disasters.Goo
             return t != null && t.Cover && t.Surveyed ? t : null;
         }
 
+        /// <summary>Seconds later that the far sheet may be green for a thing that finds none at its arrival.</summary>
+        private const double FarLate = 4;
+        // Round a point with no tile: eight ways at 16, 32 and 48 m.
+        private static readonly Vector2[] Ring = FarRing();
+
+        private static Vector2[] FarRing()
+        {
+            var ring = new Vector2[24];
+            for (int i = 0; i < ring.Length; i++)
+            {
+                float a = (i % 8) * Mathf.PI / 4f, r = 16f * (1 + i / 8);
+                ring[i] = new Vector2(Mathf.Cos(a) * r, Mathf.Sin(a) * r);
+            }
+            return ring;
+        }
+
+        private static bool Water(float x, float z) => Ground.Lake(x, z) || Weather.ModSea.Depth(x, z) > 0.5;
+
+        // The point, else one round it, on dry ground where the far sheet is green at that time; the point moves there.
+        private static bool FarGreen(ref float x, ref float z, double at)
+        {
+            for (int i = -1; i < Ring.Length; i++)
+            {
+                float qx = i < 0 ? x : x + Ring[i].x, qz = i < 0 ? z : z + Ring[i].y;
+                if (GooCover.FieldAt(qx, qz, at) < 0.5 || Water(qx, qz)) continue;
+                x = qx;
+                z = qz;
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>Where a thing comes down that is at height <paramref name="top"/> now, going up at <paramref name="vy"/>, and
         /// would reach the plant's ground at (<paramref name="x"/>, <paramref name="z"/>). A site it claims is promised to it.
-        /// None: nothing there can take it.</summary>
+        /// None: nothing there can take it, and <paramref name="why"/> says why: 1 a tile with nothing in reach, 2 no tile
+        /// and no green, 3 water with no slick, 4 its place is higher than it is, 5 the tile near a camera is not looked at
+        /// yet. With Far, 6: the sheet is green only a while after it is there.</summary>
         internal static Fate CoverFate(float x, float z, float top, float vy, float reach, bool small, double since,
-                                       out Vector3 to, out int tx, out int tz, out int site)
+                                       out Vector3 to, out int tx, out int tz, out int site, out byte why)
         {
+            why = 0;
             to = default;
             tx = tz = site = 0;
             var rules = GooCover.Rules;
             if (rules == null) return Fate.None;
+            // The latest a site may land and still be there before the thing: by the lowest ground.
+            double soon = since + LandRules.Fall(Math.Max(0, top - 71f), vy) + 1;
             bool tile = Looked(Mathf.FloorToInt(x / 16f), Mathf.FloorToInt(z / 16f)) != null;
             Tile claim = null, goo = null;
             int claimPiece = -1, gooPiece = -1;
@@ -135,16 +172,28 @@ namespace Disasters.Goo
                         found = LandRules.Unlanded(t.Pieces, t.PieceCount, taken, x, z, top, true, ref smallAway);
                         if (found >= 0) { smallTile = t; smallPiece = found; }
                     }
-                    found = LandRules.Lying(t.Pieces, t.PieceCount, t.Landed, rules, Level(t), x, z, top, ref gooAway);
+                    int coming = 0;
+                    for (int s = 0; s < BlobRules.Sites; s++)
+                        if (!LandRules.Has(t.Landed, s) && t.LandAt[s] <= soon) coming |= 1 << s;
+                    found = LandRules.Lying(t.Pieces, t.PieceCount, t.Landed, rules, Level(t), x, z, top, ref gooAway, coming, t.LandAt, since, vy);
                     if (found >= 0) { goo = t; gooPiece = found; }
                 }
             if (smallTile != null) { claim = smallTile; claimPiece = smallPiece; }
-            bool farGoo = false, water = false, room = false;
+            bool farGoo = false, water = false, room = false, late = false;
+            float px = x, pz = z;
             if (claim == null && goo == null)
             {
-                water = Ground.Lake(x, z) || Weather.ModSea.Depth(x, z) > 0.5;
-                farGoo = !tile && !water && GooCover.FieldAt(x, z, since + LandRules.Fall(Math.Max(0, top - 71f), vy)) >= 0.5;
-                if (water) room = GooView.SlickRoom(ref x, ref z);
+                water = Water(x, z);
+                if (!tile)
+                {
+                    double arrive = since + LandRules.Fall(Math.Max(0, top - 71f), vy);
+                    farGoo = FarGreen(ref x, ref z, arrive);
+                    if (!farGoo) farGoo = late = FarGreen(ref x, ref z, arrive + FarLate);
+                    // The green is on dry ground.
+                    if (farGoo) water = false;
+                }
+                // With no room for a new slick, into one a little farther.
+                if (water) room = GooView.SlickRoom(ref x, ref z) || GooView.SlickRoom(ref x, ref z, 40f);
             }
             var fate = LandRules.Order(small, claim != null, goo != null, tile, farGoo, water, room);
             if (fate == Fate.Claim || fate == Fate.Goo)
@@ -156,18 +205,32 @@ namespace Disasters.Goo
                 double a = (h & 0xffff) / 65536.0 * 2 * Math.PI, r = (fate == Fate.Claim ? 0.3 : 0.5) * p.R * ((h >> 16) / 65536.0);
                 double c = Math.Cos(a) * r, s = Math.Sin(a) * r;
                 to = new Vector3((float)(p.X + ux * c + vx * s), (float)(p.Y + uy * c + vY * s), (float)(p.Z + uz * c + vz * s));
-                if (to.y >= top) return Fate.None;
+                if (to.y >= top) { why = 4; return Fate.None; }
                 tx = t.Tx;
                 tz = t.Tz;
                 site = LandRules.SiteOf(p);
-                if (fate == Fate.Claim)
-                    LandRules.Promise(t.LandAt, ref t.Promised, ref t.NextLand, site, (float)(since + LandRules.Fall(top - to.y, vy)));
+                float there = (float)(since + LandRules.Fall(top - to.y, vy));
+                if (fate == Fate.Claim) LandRules.Promise(t.LandAt, ref t.Promised, ref t.NextLand, site, there);
+                else if (!LandRules.Has(t.Landed, site) && t.LandAt[site] > there)
+                {
+                    // It comes down on a site still on its way: that is there no later than the thing.
+                    t.LandAt[site] = there;
+                    t.NextLand = Mathf.Min(t.NextLand, there);
+                }
             }
             else if (fate == Fate.Far)
                 to = new Vector3(x, Ground.Terrain(x, z, out var h) ? (float)h : x > -770.8f && x < -715.1f && z > -282.3f && z < -167.8f ? 115.3f : 71f, z);
             else if (fate == Fate.Slick)
                 to = new Vector3(x, Ground.Lake(x, z) ? (float)Ground.Level(x, z) : (float)Weather.ModSea.Surface(x, z), z);
-            return fate != Fate.None && to.y < top ? fate : Fate.None;
+            if (fate == Fate.None)
+                why = (byte)(water ? 3 : tile ? 1 : Flat(px, pz) <= GooCover.Reach ? 5 : 2);
+            else if (to.y >= top)
+            {
+                why = 4;
+                return Fate.None;
+            }
+            else if (late && fate == Fate.Far) why = 6;
+            return fate;
         }
 
         /// <summary>A blob's landing: the nearest site not yet landed lands now.</summary>

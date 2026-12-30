@@ -174,21 +174,35 @@ namespace Disasters.Goo
             return found;
         }
 
-        /// <summary>The landed site nearest within reach, by its largest piece that shows: that piece's index, or -1.</summary>
+        /// <summary>The site of this piece shows for a thing that comes down on it: it has landed, or it is in
+        /// <paramref name="coming"/> and lands before the thing is there.</summary>
+        private static bool There(in BlobRules.Piece p, int landed, int coming, float[] landAt, CoverRules rules, double level,
+                                  double top, double since, double vy)
+        {
+            int site = SiteOf(p);
+            if (Has(landed, site)) return BlobRules.Shown(p, rules, level);
+            // A level that isn't full yet may be by then.
+            return Has(coming, site) && landAt[site] <= since + Fall(Math.Max(0, top - p.Y), vy)
+                   && (level < 1 || BlobRules.Shown(p, rules, level));
+        }
+
+        /// <summary>The site that has landed, or will before the thing is there (<paramref name="coming"/>, by
+        /// <paramref name="landAt"/>), nearest within reach, by its largest piece that shows: that piece's index, or -1.</summary>
         internal static int Lying(BlobRules.Piece[] pieces, int count, int landed, CoverRules rules, double level, double x, double z,
-                                  double top, ref double best)
+                                  double top, ref double best, int coming = 0, float[] landAt = null, double since = 0, double vy = 0)
         {
             int found = -1;
             for (int i = 0; i < count; i++)
             {
                 ref readonly var p = ref pieces[i];
                 int site = SiteOf(p);
-                if (!Has(landed, site) || p.Y >= top || !BlobRules.Shown(p, rules, level)) continue;
+                if (!Has(landed | coming, site) || p.Y >= top) continue;
                 double dx = p.X - x, dz = p.Z - z, away = dx * dx + dz * dz;
-                if (away > best) continue;
+                if (away > best || !There(p, landed, coming, landAt, rules, level, top, since, vy)) continue;
                 bool larger = false;
                 for (int k = 0; k < count && !larger; k++)
-                    larger = SiteOf(pieces[k]) == site && pieces[k].R > p.R && BlobRules.Shown(pieces[k], rules, level);
+                    larger = SiteOf(pieces[k]) == site && pieces[k].R > p.R
+                             && There(pieces[k], landed, coming, landAt, rules, level, top, since, vy);
                 if (larger) continue;
                 best = away;
                 found = i;

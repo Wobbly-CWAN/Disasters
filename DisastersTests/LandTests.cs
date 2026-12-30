@@ -20,6 +20,7 @@ namespace DisastersTests
             Leak();
             Mist();
             Masked();
+            Coming();
         }
 
         private static void Thrown()
@@ -247,6 +248,42 @@ namespace DisastersTests
                 least = Math.Min(least, y);
             }
             _check("L8 mist stays well over the ground for all its life", least >= 71 + 14 + 12, $"lowest {least:F1} m");
+        }
+
+        private static void Coming()
+        {
+            var rules = new CoverRules(9, GooSize.Normal);
+            int tx = (int)Math.Floor(GooPlan.PlantX / 16), tz = (int)Math.Floor(GooPlan.PlantZ / 16);
+            var pieces = Stub(rules, 9, tx, tz, out int count);
+            int site = LandRules.SiteOf(pieces[0]);
+            var landAt = new float[BlobRules.Sites];
+            for (int s = 0; s < landAt.Length; s++) landAt[s] = 100;
+            ushort promised = 0;
+            float next = 100;
+            LandRules.Promise(landAt, ref promised, ref next, site, 12);
+            double x = pieces[0].X, z = pieces[0].Z, top = 171, fall = LandRules.Fall(top - 71, 0);
+            // A second thing for the same spot: after the goo it lands in it, before the goo it finds nothing.
+            int Found(double since)
+            {
+                double best = 256;
+                return LandRules.Lying(pieces, count, 0, rules, 1, x, z, top, ref best, 0xffff, landAt, since, 0);
+            }
+            int after = Found(12 - fall + 0.2), before = Found(12 - fall - 0.2);
+            _check("L10 a second thing for a promised site lands in its goo if it gets there after it, else not",
+                   after >= 0 && LandRules.SiteOf(pieces[after]) == site && before < 0, $"after {after}, before {before}");
+            var fates = new[]
+            {
+                LandRules.Order(false, true, false, true, false, false, false) == Fate.Claim,
+                LandRules.Order(false, true, true, true, false, false, false) == Fate.Claim,
+                LandRules.Order(true, true, true, true, false, false, false) == Fate.Goo,
+                LandRules.Order(false, false, true, true, false, false, false) == Fate.Goo,
+                LandRules.Order(false, false, false, false, true, false, false) == Fate.Far,
+                LandRules.Order(false, false, false, false, true, true, true) == Fate.Slick,
+                LandRules.Order(false, false, false, true, false, true, true) == Fate.Slick,
+                LandRules.Order(false, false, false, true, false, false, false) == Fate.None,
+                LandRules.Order(false, false, false, false, false, true, false) == Fate.None,
+            };
+            _check("L11 the fate's order is as it was for the nine old cases", Array.TrueForAll(fates, f => f), string.Join(" ", fates));
         }
 
         private static void Masked()
