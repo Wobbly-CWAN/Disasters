@@ -92,11 +92,11 @@ namespace Disasters.Goo
 
         /// <summary>What a burst throws out at once as it starts, on top of its surge, as a share of a second's rate at
         /// power 1: gobs and drops, mist, comets. The blow counts as 3 blobs on every chimney.</summary>
-        internal static double Clump(int blobs) => 0.25 + 0.2 * Math.Min(blobs, 5);
+        internal static double Clump(int blobs) => 0.4 + 0.32 * Math.Min(blobs, 5);
 
         internal static double ClumpMist(int blobs) => 0.2 + 0.1 * Math.Min(blobs, 5);
 
-        internal static double ClumpComets(int blobs) => 0.3 + 0.25 * Math.Min(blobs, 5);
+        internal static double ClumpComets(int blobs) => 1.5 * (0.3 + 0.25 * Math.Min(blobs, 5));
 
         /// <summary>How long ago a flying drop was where the <paramref name="k"/>th puff of its tail hangs: close together
         /// behind the head, then ever further apart, 3.5 s for the 30th and 6.2 s for the 40th.</summary>
@@ -184,7 +184,11 @@ namespace Disasters.Goo
         /// <summary>0.35 before the leak's first burst, 1 after.</summary>
         internal static double Calm(GooPlan plan, double age) => plan.Bursts.Count == 0 || age < plan.Bursts[0].Time ? 0.35 : 1;
 
-        internal static double Amount(double tuning, double governor) => Math.Max(0.25, Math.Min(1.5, tuning)) * governor;
+        /// <summary>The governor cannot take what a burst throws at once under this.</summary>
+        internal const double BurstFloor = 0.6;
+
+        internal static double Amount(double tuning, double governor, double floor = 0) =>
+            Math.Max(0.25, Math.Min(1.5, tuning)) * Math.Max(governor, floor);
 
         internal static double Govern(double governor, double frameSeconds) =>
             frameSeconds > 0.028 ? Math.Max(0.3, governor * 0.7) : frameSeconds < 0.019 ? Math.Min(1, governor * 1.15) : governor;

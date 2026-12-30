@@ -536,6 +536,8 @@ namespace Disasters.Goo
         {
             float far = RenderSettings.fog ? RenderSettings.fogEndDistance + 300f : float.MaxValue;
             double amount = EruptRules.Amount(Tuning.Debris, _governor);
+            // What a burst throws at once, however slow the frames.
+            double burst = EruptRules.Amount(Tuning.Debris, _governor, EruptRules.BurstFloor);
             double share = plan.Smoke(age, stoppedAt), calm = EruptRules.Calm(plan, age);
             for (int c = 0; c < Powers.Length; c++)
             {
@@ -545,7 +547,7 @@ namespace Disasters.Goo
                 double power = Powers[c];
                 // A burst's first frame: a lot at once, thrown as hard as its peak will be, as loose spray and not down a jet.
                 int kick = Kick[c];
-                double clump = kick > 0 ? EruptRules.Clump(kick) * amount : 0;
+                double clump = kick > 0 ? EruptRules.Clump(kick) * burst : 0;
                 float push = Mathf.Sqrt(Mathf.Clamp((float)(kick > 0 ? Math.Max(power, EruptRules.BurstPeak(kick)) : power), 0.5f, 1.5f));
                 int loose = (int)(EruptRules.Gobs[kind] * clump);
 
@@ -554,8 +556,8 @@ namespace Disasters.Goo
                 // The comets: big drops thrown high, slowly outward, each with a beaded tail. They fill the sky from the city.
                 // By chance and not by turns: no two chimneys send one in the same frame, none at even gaps.
                 double comets = EruptRules.Comets[kind] * Math.Max(power, calm < 1 || power <= 0 ? 0 : EruptRules.CometLeast);
-                Comets(c, kind, mouth, Chance((comets * dt + (kick > 0 ? EruptRules.Comets[kind] * EruptRules.ClumpComets(kick) : 0)) * amount), push, wind);
-                int mists = Due(c, Mist, EruptRules.Mists[kind] * (power * dt + (kick > 0 ? EruptRules.ClumpMist(kick) : 0)) * amount);
+                Comets(c, kind, mouth, Chance(comets * dt * amount + (kick > 0 ? EruptRules.Comets[kind] * EruptRules.ClumpComets(kick) * burst : 0)), push, wind);
+                int mists = Due(c, Mist, EruptRules.Mists[kind] * (power * dt * amount + (kick > 0 ? EruptRules.ClumpMist(kick) * burst : 0)));
                 int smokes = share > 0 ? Due(c, Smoke, EruptRules.SmokeRate(plan, kind, age, stoppedAt, power) * amount * dt) : 0;
                 int cores = _lean ? 0 : Due(c, Core, EruptRules.CoreRate(plan, kind, age, stoppedAt, power) * amount * dt);
                 Soft(c, kind, mouth, mists, smokes, cores, power, calm < 1, amount);

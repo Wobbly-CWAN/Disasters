@@ -375,7 +375,8 @@ namespace DisastersTests
                   bits * EruptRules.Amount(1, 1) >= 4300 && bits <= 4800 && bits * EruptRules.Amount(0.25, 1) < 1200, $"{bits:F0}");
             check("N16 eruption: a burst pushes at 0.95 to 1.5 and throws out 0.45 to 1.25 of a second's gobs at once",
                   Near(EruptRules.BurstPeak(1), 0.95) && Near(EruptRules.BurstPeak(4), 1.5) && Near(EruptRules.BurstPeak(9), 1.5)
-                  && Near(EruptRules.Clump(1), 0.45) && Near(EruptRules.Clump(5), 1.25) && Near(EruptRules.Clump(9), 1.25)
+                  && Near(EruptRules.Clump(1), 0.72) && Near(EruptRules.Clump(5), 2.0) && Near(EruptRules.Clump(9), 2.0)
+                  && Near(EruptRules.Amount(1, 0.3, EruptRules.BurstFloor), 0.6) && Near(EruptRules.Amount(1, 0.3), 0.3)
                   && EruptRules.ClumpComets(3) > 1 && EruptRules.ClumpMist(3) < 1, "");
 
             int towers = 0, faces = 0, wrong = 0;
