@@ -79,6 +79,9 @@ namespace DisastersTests
             TruckRules.Fetch F(bool template = false, bool live = true, bool held = false, bool there = false, bool spent = false,
                                double heldFor = 0, double backFor = 1000, int asked = 0) =>
                 TruckRules.Fetching(template, live, held, there, spent, heldFor, backFor, asked);
+            double looks = TruckRules.FetchLooks * 0.25;
+            check("B950 a slow PC has 10 s or more to find the worker, and both tries fit in the 40 s of the alarm",
+                  looks >= 10 && looks < TruckRules.FetchMost && TruckRules.FetchTries * looks + TruckRules.FetchAgain < 40, $"{looks} s a try");
             var idle = TruckRules.Fetch.Idle;
             var ask = TruckRules.Fetch.Ask;
             var wait = TruckRules.Fetch.Wait;

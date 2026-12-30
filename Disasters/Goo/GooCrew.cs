@@ -134,7 +134,7 @@ namespace Disasters.Goo
         internal static string SourceName = "Mopping";
 
         /// <summary>The copy's own tries are used up.</summary>
-        internal static bool Spent => _tries >= 5;
+        internal static bool Spent => _tries >= (GooFetch.Held ? TruckRules.FetchLooks : 5);
 
         internal static void TryAgain()
         {
@@ -259,7 +259,7 @@ namespace Disasters.Goo
         {
             bool live = GooEvent.Live;
             _nextLearn = now + (GooFetch.Held ? 0.25f : live ? 2f : 10f);
-            if (_template || !TruckRules.Crew || _tries >= 5 || GooTrucks.Off) return;
+            if (_template || !TruckRules.Crew || Spent || GooTrucks.Off) return;
             if (!live)
             {
                 if (!Settings.ActiveHere || ModWorld.Kind != WorldKind.Island) return;
@@ -273,7 +273,7 @@ namespace Disasters.Goo
             try { Copy(); }
             catch (Exception e)
             {
-                _tries++;
+                _tries += GooFetch.Held ? TruckRules.FetchLooks / 4 : 1;
                 Plugin.Write.LogWarning("no goo worker can be copied: " + e);
             }
         }

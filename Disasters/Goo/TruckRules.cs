@@ -42,6 +42,9 @@ namespace Disasters.Goo
 
         internal const double FetchMost = 20, FetchAgain = 10;
         internal const int FetchTries = 2;
+        /// <summary>Looks for the worker in a borrowed chunk, 0.25 s apart: a slow PC has its people a few seconds after the
+        /// scene. Both tries fit in the alarm.</summary>
+        internal const int FetchLooks = 48;
 
         /// <summary>The plant's chunk is borrowed for the worker, and kept for as long as its copies are needed: they are
         /// drawn with the plant's own meshes and materials, which go with the chunk. heldFor/backFor in seconds; spent: the
