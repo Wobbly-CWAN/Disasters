@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-31)
 
 - New: the power plant meltdown. Summon it from the menu, in three sizes. The plant sounds its alarm from its own speakers, and the alarm carries across town. It never comes by itself.
 - New: the plant really erupts. Its chimneys clog, swell and shiver, then blow like a volcano: fountains of glowing green goo, thick green smoke, goo running down the cooling towers, and a shaking ground near the plant.
