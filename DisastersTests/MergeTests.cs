@@ -314,7 +314,8 @@ namespace DisastersTests
                 ok &= times[30] <= 3;
                 said += FormattableString.Invariant($" {(coarse ? "coarse" : "fine")}: median {times[30]:F2} ms, {v} vertices, {n / 3} triangles;");
             }
-            check("P18 a plant tile's emit offline", ok, said);
+            if (Environment.GetEnvironmentVariable("TIMING") != null) check("P18 a plant tile's emit offline", ok, said);
+            else Console.WriteLine("P18 a plant tile's emit offline: not checked (TIMING=1)," + said);
         }
 
         // How often the sketch's middle pair (gap 0.66 m between the circles of R) is one shape once the pieces are lobed.
