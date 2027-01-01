@@ -333,7 +333,7 @@ namespace Disasters
         {
             return Refusals.Of(new SummonFacts
             {
-                Active = Settings.ActiveHere, Online = OnlineGate.Allows(out var reason) ? null : reason ?? "Not in this online game",
+                Active = Settings.ActiveHere, WhyOff = Settings.WhyOff, Online = OnlineGate.Allows(out var reason) ? null : reason ?? "Not in this online game",
                 Island = ModWorld.Kind == WorldKind.Island, Tornados = Settings.Tornados.Value, LoadFailed = _loadFailed,
                 Loaded = TornadoModel.Prefab, Super = kind == TornadoKind.Super, Supertornados = Settings.Supertornados.Value,
                 Running = Vortexes.Count, Most = MostAtOnce,
@@ -497,8 +497,9 @@ namespace Disasters
         {
             if (_scope == null)
             {
-                var scope = ModScope.Begin(Settings.File, "tornado");
-                if (scope.Ended) return false;
+                // The mod's scope, not the world file's: a game mode ends those at once, and a tornado has to fade.
+                if (!Settings.File.ActiveHere) return false;
+                var scope = ModScope.Begin(Plugin.Instance, "tornado");
                 _scope = scope;
                 // Runs after the undo below: whatever that let go of has the game's controls back by now.
                 scope.OnEnd(Claims.EndAll);
@@ -506,7 +507,7 @@ namespace Disasters
                 Walls.Read();
                 scope.OnEnd(() =>
                 {
-                    // Also reached when the world unloads or the mod is switched off here: gone at once.
+                    // Also reached when the world unloads: gone at once.
                     _scope = null;
                     Storm.Release();
                     PlayerCatch.ReleaseAll();
@@ -555,6 +556,15 @@ namespace Disasters
             StopTornados();
             FloodEvent.Stop(FloodStop.Asked);
             Water.HighWater.StopSoon();
+        }
+
+        /// <summary>A game mode took control: everything stops now, before the mode's script runs. Its storm goes at once too, or a
+        /// script that sets the weather would take our storm for the weather from before.</summary>
+        internal static void ModeChanged()
+        {
+            if (!ModGameMode.Running || Settings.ActiveHere || !Net.IsAuthority || ModWorld.Kind != WorldKind.Island) return;
+            StopAll();
+            Storm.End();
         }
 
         /// <summary>Ends every tornado over a few seconds, from the shape it has now.</summary>

@@ -419,6 +419,11 @@ internal static class FloodEventTests
         };
         var wrong = new List<string>();
         if (FloodRefusals.Of(fine) != null) wrong.Add("none: " + FloodRefusals.Of(fine));
+        var mode = fine;
+        mode.WhyOff = "Off while Race is running.";
+        if (FloodRefusals.Of(mode) != null) wrong.Add("on, with a mode's reason: " + FloodRefusals.Of(mode));
+        mode.Active = false;
+        if (FloodRefusals.Of(mode) != "Off while Race is running.") wrong.Add("off in a mode: " + FloodRefusals.Of(mode));
         for (int i = 0; i < each.Length; i++)
         {
             string one = FloodRefusals.Of(each[i].Make(fine));

@@ -112,7 +112,7 @@ namespace Disasters.Flood
         private static FloodFacts Facts(ModPlayer presser, WaterKind kind = WaterKind.Flood) => new FloodFacts
         {
             Tsunami = kind == WaterKind.Tsunami, SurgeLive = Weather.ModSea.SurgeLive,
-            Active = Settings.ActiveHere, Online = OnlineGate.Allows(out var reason) ? null : reason ?? "Not in this online game",
+            Active = Settings.ActiveHere, WhyOff = Settings.WhyOff, Online = OnlineGate.Allows(out var reason) ? null : reason ?? "Not in this online game",
             Island = ModWorld.Kind == WorldKind.Island, Floods = kind == WaterKind.Tsunami ? Settings.Tsunamis.Value : Settings.Floods.Value,
             Failed = _failed || HighWater.Failed || Weather.ModSea.Failed, GoingDown = _asked == null && _run != null && _run.GoesDown,
             Mapped = Weather.ModSea.Mapped, Live = Live, PuttingBack = HighWater.Putting != null || _run != null && _run.Phase == FloodPhase.After,

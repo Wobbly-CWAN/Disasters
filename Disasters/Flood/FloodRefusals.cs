@@ -15,6 +15,8 @@ namespace Disasters.Flood
         internal bool SurgeLive;
         /// <summary>Why not in this online game, or null.</summary>
         internal string Online;
+        /// <summary>Why a game mode keeps it off, or null.</summary>
+        internal string WhyOff;
         /// <summary>A player asks for it.</summary>
         internal bool Asked;
         internal TargetPlayer Player;
@@ -26,7 +28,7 @@ namespace Disasters.Flood
         /// </summary>
         internal static string Of(FloodFacts f)
         {
-            if (!f.Active) return FloodTexts.ModOff;
+            if (!f.Active) return f.WhyOff ?? FloodTexts.ModOff;
             if (f.Online != null) return f.Online;
             if (!f.Island) return FloodTexts.NotIsland;
             if (!f.Floods) return f.Tsunami ? TsunamiTexts.Off : FloodTexts.Off;

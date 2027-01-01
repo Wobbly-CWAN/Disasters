@@ -136,8 +136,8 @@ namespace Disasters
                 else if (FloodEvent.Live) return;
                 else
                 {
-                    // Its begin failed: no more of them in this world.
-                    _floodBroken = true;
+                    // Its begin failed: no more of them in this world. Called off by a game mode isn't a failure.
+                    if (Settings.ActiveHere) _floodBroken = true;
                     _asked = null;
                 }
             }

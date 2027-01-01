@@ -52,10 +52,13 @@ namespace Disasters
 
         /// <summary>On in this world, and the player is in free roam.</summary>
         internal static bool ActiveHere => File.ActiveHere && Active.Value;
+        /// <summary>Why a game mode keeps it off, or null.</summary>
+        internal static string WhyOff => ModGameMode.WhyOff("disasters");
 
         internal static void Bind(ToolkitMod mod)
         {
             File = WorldConfig.For(mod);
+            File.StepBackInGameModes("disasters");
             // On in every world until someone switches it off. The toolkit's own activation starts off, so this is an ordinary
             // setting under the same name: a world where it was switched off stays off.
             Active = File.Bind("Toolkit", "Active", true, "Whether Disasters is on in this world");

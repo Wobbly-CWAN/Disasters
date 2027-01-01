@@ -238,8 +238,8 @@ namespace Disasters
 
         private static void Begin()
         {
-            var scope = ModScope.Begin(Settings.File, "tornado view");
-            if (scope.Ended) return;
+            // The mod's scope: the view has to live until the funnel has faded, in a game mode too.
+            var scope = ModScope.Begin(Plugin.Instance, "tornado view");
             _scope = scope;
             scope.OnEnd(() =>
             {

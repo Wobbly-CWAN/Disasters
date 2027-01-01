@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+- While a script's game mode is running, there are no disasters. One that's under way stops when the mode starts and doesn't come back afterwards. Water from a flood needs half a minute to a bit over a minute to go down.
+- The time until the next disaster stands still during a game mode.
+- A game mode can leave disasters on.
+- Needs ModdingToolkit 0.9.0. CWAN updates it for you.
+
 ## 0.4.0 (2026-12-31)
 
 - New: the power plant meltdown. Summon it from the menu, in three sizes. The plant sounds its alarm from its own speakers, and the alarm carries across town. It never comes by itself.

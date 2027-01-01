@@ -87,6 +87,11 @@ internal static class CoastTests
         };
         string With(Func<SummonFacts, SummonFacts> change) => Refusals.Of(change(fine));
         _check("B280 nothing in the way", Refusals.Of(fine) == null, "");
+        var mode = fine;
+        mode.WhyOff = "Off while Race is running.";
+        var on = Refusals.Of(mode);
+        mode.Active = false;
+        _check("B280 in a game mode the refusal names it", on == null && Refusals.Of(mode) == mode.WhyOff, on + " / " + Refusals.Of(mode));
         int refused = 0;
         foreach (var p in Outermost.Concat(ByTheWalls).Concat(new[] { new Point2(0, 0), new Point2(5000, -9000) }))
             foreach (double y in new[] { -19.0, 5, 8, 480 })

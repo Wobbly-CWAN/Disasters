@@ -114,7 +114,7 @@ namespace Disasters.Goo
         /// <summary>Why none can be called now, or null. Changes nothing.</summary>
         internal static string Refusal(ModPlayer presser)
         {
-            if (!Settings.ActiveHere) return "Disasters is off in this world";
+            if (!Settings.ActiveHere) return Settings.WhyOff ?? "Disasters is off in this world";
             if (!OnlineGate.Allows(out var reason)) return reason ?? "Not in this online game";
             if (ModWorld.Kind != WorldKind.Island) return "Only on the island";
             if (_failed) return GooTexts.Error;

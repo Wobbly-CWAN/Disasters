@@ -8,6 +8,7 @@ using UnityEngine.SceneManagement;
 
 // Lets the self-test project read the mod's internal members.
 [assembly: InternalsVisibleTo("DisastersSelfTest")]
+[assembly: InternalsVisibleTo("ModesJointTest")]
 
 namespace Disasters
 {
@@ -31,6 +32,7 @@ namespace Disasters
             TuningConfig.Bind(this);
             Log.LogInfo(TuningConfig.Changed());
             DisasterMenu.Bind(this);
+            ModGameMode.Changed += Engine.ModeChanged;
             // Builds the rules' lists now, while the game starts: at the first tornado it is a visible hitch.
             Island.Warm();
             CatchRules.Judge(new ObjectFacts { Name = "Barrel (1)" });
@@ -78,6 +80,7 @@ namespace Disasters
 
         private void OnDestroy()
         {
+            ModGameMode.Changed -= Engine.ModeChanged;
             Water.Stalled.Forget();
             Flood.FloodEvent.Quit();
             Goo.GooEvent.Quit();

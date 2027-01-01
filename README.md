@@ -4,16 +4,18 @@ Tornados, floods, tsunamis and a storm sea for Wobbly Life's island. A tornado d
 
 **Single player and split screen only for now.** In an online game the mod stays off.
 
+While a script's game mode runs, there are no disasters. They can come again when it ends.
+
 ## What you need
 
 - Wobbly Life on Steam, game version 1.2, 1.1, 1.0 or 0.9.6.5
-- BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.5.0 or later. CWAN installs both for you.
+- BepInEx 5 and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.9.0 or later. CWAN installs both for you.
 
 Version 0.4.0 has been run in the game on Steam, on game versions 1.2, 1.1, 1.0 and 0.9.6.5.
 
 By hand: unzip the release into `BepInEx/plugins`, so you get `BepInEx/plugins/Disasters/Disasters.dll`.
 
-The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). CWAN lists only the Steam version. Version 0.4.0 has been run in the Game Pass game with ModdingToolkit 0.5.0 and 0.7.1.
+The release also has a zip for PC Game Pass (`Disasters-IL2CPP-...`). CWAN has both. Version 0.4.0 has been run in the Game Pass game with ModdingToolkit 0.5.0 and 0.7.1.
 
 ## What happens in a tornado
 
